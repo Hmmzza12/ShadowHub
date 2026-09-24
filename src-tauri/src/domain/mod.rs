@@ -1,0 +1,229 @@
+use std::{ffi::OsString, fmt, num::NonZeroUsize, path::PathBuf};
+
+use thiserror::Error;
+
+macro_rules! string_id {
+    ($name:ident) => {
+        #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Self {
+                Self(value.into())
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(formatter)
+            }
+        }
+
+        impl From<&str> for $name {
+            fn from(value: &str) -> Self {
+                Self::new(value)
+            }
+        }
+    };
+}
+
+string_id!(SourceTypeId);
+string_id!(SourceInstanceId);
+string_id!(ProviderId);
+string_id!(CanonicalGameId);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SourceGameRef {
+    pub source_instance_id: SourceInstanceId,
+    pub source_game_id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GameIdentity {
+    pub canonical_id: CanonicalGameId,
+    pub sources: Vec<SourceGameRef>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LaunchTarget {
+    Uri(String),
+    Executable {
+        program: PathBuf,
+        arguments: Vec<OsString>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Availability {
+    Available,
+    Degraded { reason: String },
+    RequiresConfiguration { missing_fields: Vec<String> },
+    Unavailable { reason: String },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstallationState {
+    Installed,
+    NotInstalled,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScanObservation {
+    pub game: SourceGameRef,
+    pub title: String,
+    pub installation: InstallationState,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScanContext {
+    max_batch_size: NonZeroUsize,
+}
+
+impl ScanContext {
+    pub fn new(max_batch_size: NonZeroUsize) -> Self {
+        Self { max_batch_size }
+    }
+
+    pub fn max_batch_size(&self) -> NonZeroUsize {
+        self.max_batch_size
+    }
+
+    pub fn batch(&self, observations: Vec<ScanObservation>) -> Result<ScanBatch, ScanBatchError> {
+        ScanBatch::new(observations, self.max_batch_size)
+    }
+}
+
+impl Default for ScanContext {
+    fn default() -> Self {
+        Self::new(NonZeroUsize::new(128).expect("128 is non-zero"))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScanBatch {
+    observations: Vec<ScanObservation>,
+}
+
+impl ScanBatch {
+    fn new(
+        observations: Vec<ScanObservation>,
+        max_batch_size: NonZeroUsize,
+    ) -> Result<Self, ScanBatchError> {
+        if observations.is_empty() {
+            return Err(ScanBatchError::Empty);
+        }
+        if observations.len() > max_batch_size.get() {
+            return Err(ScanBatchError::TooLarge {
+                size: observations.len(),
+                maximum: max_batch_size.get(),
+            });
+        }
+        Ok(Self { observations })
+    }
+
+    pub fn len(&self) -> usize {
+        self.observations.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.observations.is_empty()
+    }
+
+    pub fn into_observations(self) -> Vec<ScanObservation> {
+        self.observations
+    }
+}
+
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+pub enum ScanBatchError {
+    #[error("scan batches must contain at least one observation")]
+    Empty,
+    #[error("scan batch contains {size} observations; the configured maximum is {maximum}")]
+    TooLarge { size: usize, maximum: usize },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ScanCompletion {
+    Complete,
+    Partial { reason: String },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScanSummary {
+    pub observations: u64,
+    pub batches: u64,
+    pub completion: ScanCompletion,
+}
+
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+pub enum ScanSinkError {
+    #[error("the scan sink is no longer accepting observations")]
+    Closed,
+    #[error("the scan sink rejected a batch: {reason}")]
+    Rejected { reason: String },
+}
+
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+pub enum SourceError {
+    #[error("operation {operation} is not supported")]
+    UnsupportedOperation { operation: &'static str },
+    #[error("source is unavailable: {reason}")]
+    Unavailable { reason: String },
+    #[error("source scan failed: {reason}")]
+    ScanFailed { reason: String },
+    #[error(transparent)]
+    Sink(#[from] ScanSinkError),
+    #[error(transparent)]
+    InvalidBatch(#[from] ScanBatchError),
+}
+
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+pub enum ProviderError {
+    #[error("provider is unavailable: {reason}")]
+    Unavailable { reason: String },
+    #[error("provider request failed: {reason}")]
+    RequestFailed { reason: String },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FieldUpdate<T> {
+    NoChange,
+    Set(T),
+    Clear,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MetadataMatch {
+    pub provider_match_id: String,
+    pub display_name: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MetadataPatch {
+    pub title: FieldUpdate<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Achievement {
+    pub provider_achievement_id: String,
+    pub name: String,
+    pub unlocked: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AchievementFetchResult {
+    Complete(Vec<Achievement>),
+    Incomplete {
+        achievements: Vec<Achievement>,
+        reason: String,
+    },
+    Unavailable {
+        reason: String,
+    },
+    Unsupported,
+}

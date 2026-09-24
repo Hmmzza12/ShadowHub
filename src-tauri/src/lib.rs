@@ -4,7 +4,9 @@ use infrastructure::{diagnostics::Diagnostics, storage::StorageRuntime};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
+pub mod domain;
 pub mod infrastructure;
+pub mod plugins;
 
 #[derive(Debug, Error)]
 pub enum StartupError {
