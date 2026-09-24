@@ -5,16 +5,19 @@ fn config() -> Value {
 }
 
 #[test]
-fn shell_has_one_native_window_and_no_global_tauri_api() {
+fn shell_defers_window_creation_until_after_storage_initialization() {
     let config = config();
     let app = &config["app"];
-    assert_eq!(app["windows"].as_array().unwrap().len(), 1);
-    assert_eq!(app["windows"][0]["label"], "main");
+    assert!(app["windows"].as_array().unwrap().is_empty());
     assert_ne!(app["withGlobalTauri"], true);
     assert!(app["security"]["csp"]
         .as_str()
         .unwrap()
         .contains("object-src 'none'"));
+
+    let bootstrap = include_str!("../src/lib.rs");
+    assert!(bootstrap.contains("StorageRuntime::initialize_current()?"));
+    assert!(bootstrap.contains(".data_directory(webview_data)"));
 }
 
 #[test]
