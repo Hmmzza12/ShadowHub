@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
 use infrastructure::{diagnostics::Diagnostics, storage::StorageRuntime};
+use persistence::Database;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
 pub mod domain;
 pub mod infrastructure;
+pub mod persistence;
 pub mod plugins;
 
 #[derive(Debug, Error)]
@@ -14,6 +16,8 @@ pub enum StartupError {
     Storage(#[from] infrastructure::storage::StorageError),
     #[error(transparent)]
     Diagnostics(#[from] infrastructure::diagnostics::DiagnosticsError),
+    #[error(transparent)]
+    Database(#[from] persistence::DatabaseError),
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -21,6 +25,7 @@ pub enum StartupError {
 pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
+    let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
     let webview_data = storage.paths().webview.clone();
 
     tracing::info!(
@@ -31,6 +36,7 @@ pub fn run() -> Result<(), StartupError> {
     );
 
     let app = tauri::Builder::default()
+        .manage(database)
         .setup(move |app| {
             create_main_window(app, webview_data)?;
             Ok(())
