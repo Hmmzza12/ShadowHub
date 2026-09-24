@@ -1,0 +1,15 @@
+.agents/
+.codex/
+AGENTS.md
+SHADOW_HUB.md
+skills-lock.json
+package-lock.json
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/Cargo.lock
+graphify-out/
+coverage/
+test-results/
+playwright-report/

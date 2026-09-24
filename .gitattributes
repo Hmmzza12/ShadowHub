@@ -1,0 +1,19 @@
+* text=auto
+*.rs text eol=lf
+*.sql text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
+*.lock text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.prettierignore text eol=lf
+README.md text eol=lf
+docs/*.md text eol=lf
+*.ico binary
+*.png binary

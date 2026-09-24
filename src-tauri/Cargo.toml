@@ -1,0 +1,19 @@
+[package]
+name = "shadow-hub"
+version = "0.1.0"
+description = "SHADOW HUB desktop application shell"
+edition = "2021"
+publish = false
+
+[lib]
+name = "shadow_hub_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[dev-dependencies]
+serde_json = "1"
