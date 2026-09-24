@@ -1,0 +1,69 @@
+# JavaScript / frontend dependencies and generated output
+node_modules/
+.pnpm-store/
+/dist/
+/dist-ssr/
+/build/
+/coverage/
+/.vite/
+*.tsbuildinfo
+
+# Rust / Tauri build output
+target/
+*.rs.bk
+
+# Environment files and local secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+/.secrets/
+/secrets/
+/local-secrets/
+*.local.secret
+credentials.local.*
+*.pem
+*.p12
+*.pfx
+
+# Local databases and runtime data
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/data/
+/logs/
+*.log
+/graphify-out/
+
+# Test and tool output
+/test-results/
+/playwright-report/
+/.cache/
+/.turbo/
+__pycache__/
+*.py[cod]
+
+# IDE and user-specific files
+/.idea/
+/.vscode/*.local.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Operating-system and temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Package-manager debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
