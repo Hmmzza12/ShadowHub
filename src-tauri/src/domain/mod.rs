@@ -72,11 +72,26 @@ pub enum InstallationState {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OwnershipState {
+    Owned,
+    Accessible,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstallationObservation {
+    pub location_key: String,
+    pub state: InstallationState,
+    pub install_path: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScanObservation {
     pub game: SourceGameRef,
-    pub title: String,
-    pub installation: InstallationState,
+    pub title: Option<String>,
+    pub ownership: OwnershipState,
+    pub installations: Vec<InstallationObservation>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

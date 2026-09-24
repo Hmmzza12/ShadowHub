@@ -5,6 +5,7 @@ use persistence::Database;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
+pub mod application;
 pub mod domain;
 pub mod infrastructure;
 pub mod persistence;
@@ -26,6 +27,7 @@ pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
     let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
+    let library = application::LibraryService::new(&database);
     let webview_data = storage.paths().webview.clone();
 
     tracing::info!(
@@ -37,6 +39,7 @@ pub fn run() -> Result<(), StartupError> {
 
     let app = tauri::Builder::default()
         .manage(database)
+        .manage(library)
         .setup(move |app| {
             create_main_window(app, webview_data)?;
             Ok(())

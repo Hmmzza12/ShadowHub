@@ -1,0 +1,716 @@
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::{SystemTime, SystemTimeError, UNIX_EPOCH},
+};
+
+use sqlx::{Row, Sqlite, SqlitePool, Transaction};
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::domain::{
+    CanonicalGameId, InstallationObservation, InstallationState, OwnershipState, ScanBatch,
+    ScanObservation, SourceInstanceId, SourceTypeId,
+};
+
+const TITLE_FIELD: &str = "title";
+const MAX_PAGE_SIZE: u32 = 200;
+
+#[derive(Clone)]
+pub struct LibraryStore {
+    pool: SqlitePool,
+}
+
+impl LibraryStore {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn register_source(
+        &self,
+        instance_id: &SourceInstanceId,
+        source_type_id: &SourceTypeId,
+        display_name: &str,
+    ) -> Result<bool, LibraryPersistenceError> {
+        validate_required("source instance ID", instance_id.as_str())?;
+        validate_required("source type ID", source_type_id.as_str())?;
+        validate_required("source display name", display_name)?;
+
+        let now = unix_milliseconds()?;
+        let mut transaction = self.pool.begin().await?;
+        let existing = sqlx::query(
+            "SELECT source_type_id, display_name, enabled \
+             FROM source_instances WHERE id = ?",
+        )
+        .bind(instance_id.as_str())
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        let changed = match existing {
+            None => {
+                sqlx::query(
+                    "INSERT INTO source_instances \
+                     (id, source_type_id, display_name, enabled, created_at, updated_at) \
+                     VALUES (?, ?, ?, 1, ?, ?)",
+                )
+                .bind(instance_id.as_str())
+                .bind(source_type_id.as_str())
+                .bind(display_name.trim())
+                .bind(now)
+                .bind(now)
+                .execute(&mut *transaction)
+                .await?;
+                true
+            }
+            Some(row) => {
+                let existing_type: String = row.try_get("source_type_id")?;
+                if existing_type != source_type_id.as_str() {
+                    return Err(LibraryPersistenceError::SourceTypeMismatch {
+                        instance_id: instance_id.clone(),
+                        existing: SourceTypeId::new(existing_type),
+                        requested: source_type_id.clone(),
+                    });
+                }
+                let existing_name: String = row.try_get("display_name")?;
+                let enabled: i64 = row.try_get("enabled")?;
+                if existing_name == display_name.trim() && enabled == 1 {
+                    false
+                } else {
+                    sqlx::query(
+                        "UPDATE source_instances \
+                         SET display_name = ?, enabled = 1, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(display_name.trim())
+                    .bind(now)
+                    .bind(instance_id.as_str())
+                    .execute(&mut *transaction)
+                    .await?;
+                    true
+                }
+            }
+        };
+
+        if changed {
+            increment_revision(&mut transaction, now).await?;
+        }
+        transaction.commit().await?;
+        Ok(changed)
+    }
+
+    pub async fn ingest_batch(
+        &self,
+        batch: ScanBatch,
+    ) -> Result<IngestResult, LibraryPersistenceError> {
+        let observations = batch.into_observations();
+        for observation in &observations {
+            validate_observation(observation)?;
+        }
+
+        let now = unix_milliseconds()?;
+        let mut transaction = self.pool.begin().await?;
+        let mut changed_observations = 0_u64;
+
+        for observation in &observations {
+            if ingest_observation(&mut transaction, observation, now).await? {
+                changed_observations += 1;
+            }
+        }
+
+        let revision = if changed_observations > 0 {
+            increment_revision(&mut transaction, now).await?
+        } else {
+            let current = sqlx::query_scalar::<_, i64>(
+                "SELECT library_revision FROM library_meta WHERE singleton = 1",
+            )
+            .fetch_one(&mut *transaction)
+            .await?;
+            to_u64("library revision", current)?
+        };
+        transaction.commit().await?;
+
+        Ok(IngestResult {
+            observations: observations.len() as u64,
+            changed_observations,
+            revision,
+        })
+    }
+
+    pub async fn revision(&self) -> Result<u64, LibraryPersistenceError> {
+        let revision = sqlx::query_scalar::<_, i64>(
+            "SELECT library_revision FROM library_meta WHERE singleton = 1",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        to_u64("library revision", revision)
+    }
+
+    pub async fn page(
+        &self,
+        request: LibraryPageRequest,
+    ) -> Result<LibraryPage, LibraryPersistenceError> {
+        let mut transaction = self.pool.begin().await?;
+        let revision = sqlx::query_scalar::<_, i64>(
+            "SELECT library_revision FROM library_meta WHERE singleton = 1",
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
+        let total = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+            .fetch_one(&mut *transaction)
+            .await?;
+        let rows = sqlx::query(
+            "WITH requested_games AS ( \
+                 SELECT id, title, title_sort FROM games \
+                 ORDER BY title_sort, id LIMIT ? OFFSET ? \
+             ) \
+             SELECT g.id AS game_id, g.title, g.title_sort, \
+                    gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
+                    si.id AS source_instance_id, si.source_type_id, si.display_name, \
+                    i.location_key, i.state AS installation_state, i.install_path \
+             FROM requested_games g \
+             LEFT JOIN game_sources gs ON gs.game_id = g.id \
+             LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
+             LEFT JOIN installations i ON i.game_source_id = gs.id \
+             ORDER BY g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key",
+        )
+        .bind(i64::from(request.limit))
+        .bind(request.offset)
+        .fetch_all(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+
+        let mut items = Vec::<LibraryItem>::new();
+        let mut item_indexes = HashMap::<String, usize>::new();
+        let mut source_indexes = HashMap::<String, HashSet<String>>::new();
+        let mut installation_keys = HashSet::<(String, String)>::new();
+
+        for row in rows {
+            let game_id: String = row.try_get("game_id")?;
+            let item_index = if let Some(index) = item_indexes.get(&game_id) {
+                *index
+            } else {
+                let index = items.len();
+                items.push(LibraryItem {
+                    id: CanonicalGameId::new(game_id.clone()),
+                    title: row.try_get("title")?,
+                    sources: Vec::new(),
+                    installations: Vec::new(),
+                });
+                item_indexes.insert(game_id.clone(), index);
+                index
+            };
+
+            let game_source_id: Option<String> = row.try_get("game_source_id")?;
+            let Some(game_source_id) = game_source_id else {
+                continue;
+            };
+
+            if source_indexes
+                .entry(game_id)
+                .or_default()
+                .insert(game_source_id.clone())
+            {
+                items[item_index].sources.push(LibrarySourceState {
+                    game_source_id: game_source_id.clone(),
+                    source_instance_id: SourceInstanceId::new(
+                        row.try_get::<String, _>("source_instance_id")?,
+                    ),
+                    source_type_id: SourceTypeId::new(row.try_get::<String, _>("source_type_id")?),
+                    source_label: row.try_get("display_name")?,
+                    external_id: row.try_get("external_id")?,
+                    ownership: parse_ownership(row.try_get::<String, _>("ownership_status")?)?,
+                });
+            }
+
+            let location_key: Option<String> = row.try_get("location_key")?;
+            if let Some(location_key) = location_key {
+                let key = (game_source_id.clone(), location_key.clone());
+                if installation_keys.insert(key) {
+                    let path: Option<String> = row.try_get("install_path")?;
+                    items[item_index].installations.push(LibraryInstallation {
+                        game_source_id,
+                        location_key,
+                        state: parse_installation_state(
+                            row.try_get::<String, _>("installation_state")?,
+                        )?,
+                        install_path: path.map(PathBuf::from),
+                    });
+                }
+            }
+        }
+
+        Ok(LibraryPage {
+            revision: to_u64("library revision", revision)?,
+            total: to_u64("library count", total)?,
+            items,
+        })
+    }
+}
+
+async fn ingest_observation(
+    transaction: &mut Transaction<'_, Sqlite>,
+    observation: &ScanObservation,
+    now: i64,
+) -> Result<bool, LibraryPersistenceError> {
+    let source_exists = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM source_instances WHERE id = ? AND enabled = 1",
+    )
+    .bind(observation.game.source_instance_id.as_str())
+    .fetch_one(&mut **transaction)
+    .await?
+        > 0;
+    if !source_exists {
+        return Err(LibraryPersistenceError::UnknownSourceInstance(
+            observation.game.source_instance_id.clone(),
+        ));
+    }
+
+    let existing = sqlx::query(
+        "SELECT id, game_id, ownership_status FROM game_sources \
+         WHERE source_instance_id = ? AND external_id = ?",
+    )
+    .bind(observation.game.source_instance_id.as_str())
+    .bind(&observation.game.source_game_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    match existing {
+        Some(row) => {
+            let game_source_id: String = row.try_get("id")?;
+            let game_id: String = row.try_get("game_id")?;
+            let ownership: String = row.try_get("ownership_status")?;
+            update_existing(
+                transaction,
+                observation,
+                &game_id,
+                &game_source_id,
+                &ownership,
+                now,
+            )
+            .await
+        }
+        None => create_new(transaction, observation, now).await,
+    }
+}
+
+async fn create_new(
+    transaction: &mut Transaction<'_, Sqlite>,
+    observation: &ScanObservation,
+    now: i64,
+) -> Result<bool, LibraryPersistenceError> {
+    let title = observation
+        .title
+        .as_deref()
+        .ok_or_else(|| LibraryPersistenceError::MissingInitialTitle {
+            source_instance_id: observation.game.source_instance_id.clone(),
+            external_id: observation.game.source_game_id.clone(),
+        })?
+        .trim();
+    let game_id = Uuid::new_v4().to_string();
+    let game_source_id = Uuid::new_v4().to_string();
+
+    sqlx::query(
+        "INSERT INTO games (id, title, title_sort, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&game_id)
+    .bind(title)
+    .bind(title_sort(title))
+    .bind(now)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_sources \
+         (id, game_id, source_instance_id, external_id, ownership_status, first_seen_at, last_seen_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&game_source_id)
+    .bind(&game_id)
+    .bind(observation.game.source_instance_id.as_str())
+    .bind(&observation.game.source_game_id)
+    .bind(ownership_for_new(observation.ownership))
+    .bind(now)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO field_provenance \
+         (game_id, field_name, provenance_kind, game_source_id, updated_at) \
+         VALUES (?, ?, 'source', ?, ?)",
+    )
+    .bind(&game_id)
+    .bind(TITLE_FIELD)
+    .bind(&game_source_id)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+
+    for installation in &observation.installations {
+        create_installation(transaction, &game_source_id, installation, now).await?;
+    }
+    Ok(true)
+}
+
+async fn update_existing(
+    transaction: &mut Transaction<'_, Sqlite>,
+    observation: &ScanObservation,
+    game_id: &str,
+    game_source_id: &str,
+    current_ownership: &str,
+    now: i64,
+) -> Result<bool, LibraryPersistenceError> {
+    let mut changed = false;
+    let desired_ownership = updated_ownership(current_ownership, observation.ownership)?;
+    if desired_ownership != current_ownership {
+        sqlx::query("UPDATE game_sources SET ownership_status = ?, last_seen_at = ? WHERE id = ?")
+            .bind(desired_ownership)
+            .bind(now)
+            .bind(game_source_id)
+            .execute(&mut **transaction)
+            .await?;
+        changed = true;
+    }
+
+    if let Some(title) = observation.title.as_deref() {
+        let title = title.trim();
+        let row = sqlx::query(
+            "SELECT g.title, fp.provenance_kind, fp.game_source_id \
+             FROM games g \
+             LEFT JOIN field_provenance fp \
+               ON fp.game_id = g.id AND fp.field_name = ? \
+             WHERE g.id = ?",
+        )
+        .bind(TITLE_FIELD)
+        .bind(game_id)
+        .fetch_one(&mut **transaction)
+        .await?;
+        let current_title: String = row.try_get("title")?;
+        let provenance: Option<String> = row.try_get("provenance_kind")?;
+        let provenance_source: Option<String> = row.try_get("game_source_id")?;
+
+        if provenance.as_deref() != Some("user")
+            && (current_title != title
+                || provenance.as_deref() != Some("source")
+                || provenance_source.as_deref() != Some(game_source_id))
+        {
+            sqlx::query("UPDATE games SET title = ?, title_sort = ?, updated_at = ? WHERE id = ?")
+                .bind(title)
+                .bind(title_sort(title))
+                .bind(now)
+                .bind(game_id)
+                .execute(&mut **transaction)
+                .await?;
+            sqlx::query(
+                "INSERT INTO field_provenance \
+                 (game_id, field_name, provenance_kind, game_source_id, provider_id, updated_at) \
+                 VALUES (?, ?, 'source', ?, NULL, ?) \
+                 ON CONFLICT(game_id, field_name) DO UPDATE SET \
+                     provenance_kind = 'source', game_source_id = excluded.game_source_id, \
+                     provider_id = NULL, updated_at = excluded.updated_at",
+            )
+            .bind(game_id)
+            .bind(TITLE_FIELD)
+            .bind(game_source_id)
+            .bind(now)
+            .execute(&mut **transaction)
+            .await?;
+            changed = true;
+        }
+    }
+
+    for installation in &observation.installations {
+        changed |= upsert_installation(transaction, game_source_id, installation, now).await?;
+    }
+    Ok(changed)
+}
+
+async fn create_installation(
+    transaction: &mut Transaction<'_, Sqlite>,
+    game_source_id: &str,
+    installation: &InstallationObservation,
+    now: i64,
+) -> Result<(), LibraryPersistenceError> {
+    let path = installation_path(installation)?;
+    sqlx::query(
+        "INSERT INTO installations \
+         (id, game_source_id, location_key, state, install_path, discovered_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(game_source_id)
+    .bind(installation.location_key.trim())
+    .bind(installation_state(installation.state))
+    .bind(path)
+    .bind(now)
+    .bind(now)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+async fn upsert_installation(
+    transaction: &mut Transaction<'_, Sqlite>,
+    game_source_id: &str,
+    installation: &InstallationObservation,
+    now: i64,
+) -> Result<bool, LibraryPersistenceError> {
+    let desired_path = installation_path(installation)?;
+    let desired_state = installation_state(installation.state);
+    let existing = sqlx::query(
+        "SELECT state, install_path FROM installations \
+         WHERE game_source_id = ? AND location_key = ?",
+    )
+    .bind(game_source_id)
+    .bind(installation.location_key.trim())
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    match existing {
+        None => {
+            create_installation(transaction, game_source_id, installation, now).await?;
+            Ok(true)
+        }
+        Some(row) => {
+            let current_state: String = row.try_get("state")?;
+            let current_path: Option<String> = row.try_get("install_path")?;
+            if current_state == desired_state && current_path.as_deref() == desired_path.as_deref()
+            {
+                return Ok(false);
+            }
+            sqlx::query(
+                "UPDATE installations SET state = ?, install_path = ?, updated_at = ? \
+                 WHERE game_source_id = ? AND location_key = ?",
+            )
+            .bind(desired_state)
+            .bind(desired_path)
+            .bind(now)
+            .bind(game_source_id)
+            .bind(installation.location_key.trim())
+            .execute(&mut **transaction)
+            .await?;
+            Ok(true)
+        }
+    }
+}
+
+async fn increment_revision(
+    transaction: &mut Transaction<'_, Sqlite>,
+    now: i64,
+) -> Result<u64, LibraryPersistenceError> {
+    let revision = sqlx::query_scalar::<_, i64>(
+        "UPDATE library_meta \
+         SET library_revision = library_revision + 1, updated_at = ? WHERE singleton = 1 \
+         RETURNING library_revision",
+    )
+    .bind(now)
+    .fetch_one(&mut **transaction)
+    .await?;
+    to_u64("library revision", revision)
+}
+
+fn validate_observation(observation: &ScanObservation) -> Result<(), LibraryPersistenceError> {
+    validate_required(
+        "source instance ID",
+        observation.game.source_instance_id.as_str(),
+    )?;
+    validate_required("external game ID", &observation.game.source_game_id)?;
+    if let Some(title) = &observation.title {
+        validate_required("game title", title)?;
+    }
+    let mut locations = HashSet::new();
+    for installation in &observation.installations {
+        validate_required("installation location key", &installation.location_key)?;
+        if !locations.insert(installation.location_key.trim()) {
+            return Err(LibraryPersistenceError::DuplicateInstallationLocation(
+                installation.location_key.trim().to_owned(),
+            ));
+        }
+        installation_path(installation)?;
+    }
+    Ok(())
+}
+
+fn validate_required(field: &'static str, value: &str) -> Result<(), LibraryPersistenceError> {
+    if value.trim().is_empty() {
+        Err(LibraryPersistenceError::InvalidObservation { field })
+    } else {
+        Ok(())
+    }
+}
+
+fn installation_path(
+    installation: &InstallationObservation,
+) -> Result<Option<String>, LibraryPersistenceError> {
+    installation
+        .install_path
+        .as_deref()
+        .map(|path| {
+            let value = path
+                .to_str()
+                .ok_or_else(|| LibraryPersistenceError::NonUnicodePath(path.to_path_buf()))?;
+            validate_required("installation path", value)?;
+            Ok(value.to_owned())
+        })
+        .transpose()
+}
+
+fn ownership_for_new(ownership: OwnershipState) -> &'static str {
+    match ownership {
+        OwnershipState::Owned => "owned",
+        OwnershipState::Accessible => "accessible",
+        OwnershipState::Unknown => "unknown",
+    }
+}
+
+fn updated_ownership(
+    current: &str,
+    observed: OwnershipState,
+) -> Result<&str, LibraryPersistenceError> {
+    match (parse_ownership(current.to_owned())?, observed) {
+        (_, OwnershipState::Unknown) | (OwnershipState::Owned, OwnershipState::Accessible) => {
+            Ok(current)
+        }
+        (_, OwnershipState::Owned) => Ok("owned"),
+        (OwnershipState::Unknown, OwnershipState::Accessible) => Ok("accessible"),
+        (OwnershipState::Accessible, OwnershipState::Accessible) => Ok(current),
+    }
+}
+
+fn installation_state(state: InstallationState) -> &'static str {
+    match state {
+        InstallationState::Installed => "installed",
+        InstallationState::NotInstalled => "not_installed",
+        InstallationState::Unknown => "unknown",
+    }
+}
+
+fn parse_ownership(value: String) -> Result<OwnershipState, LibraryPersistenceError> {
+    match value.as_str() {
+        "owned" => Ok(OwnershipState::Owned),
+        "accessible" => Ok(OwnershipState::Accessible),
+        "unknown" => Ok(OwnershipState::Unknown),
+        _ => Err(LibraryPersistenceError::CorruptData("ownership_status")),
+    }
+}
+
+fn parse_installation_state(value: String) -> Result<InstallationState, LibraryPersistenceError> {
+    match value.as_str() {
+        "installed" => Ok(InstallationState::Installed),
+        "not_installed" => Ok(InstallationState::NotInstalled),
+        "unknown" => Ok(InstallationState::Unknown),
+        _ => Err(LibraryPersistenceError::CorruptData("installation state")),
+    }
+}
+
+fn title_sort(title: &str) -> String {
+    title.trim().to_lowercase()
+}
+
+fn unix_milliseconds() -> Result<i64, LibraryPersistenceError> {
+    let value = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    i64::try_from(value).map_err(|_| LibraryPersistenceError::TimestampOverflow)
+}
+
+fn to_u64(field: &'static str, value: i64) -> Result<u64, LibraryPersistenceError> {
+    u64::try_from(value).map_err(|_| LibraryPersistenceError::CorruptData(field))
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IngestResult {
+    pub observations: u64,
+    pub changed_observations: u64,
+    pub revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LibraryPageRequest {
+    offset: i64,
+    limit: u32,
+}
+
+impl LibraryPageRequest {
+    pub fn new(offset: u64, limit: u32) -> Result<Self, PageRequestError> {
+        if limit == 0 || limit > MAX_PAGE_SIZE {
+            return Err(PageRequestError::InvalidLimit {
+                requested: limit,
+                maximum: MAX_PAGE_SIZE,
+            });
+        }
+        let offset = i64::try_from(offset).map_err(|_| PageRequestError::OffsetTooLarge(offset))?;
+        Ok(Self { offset, limit })
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryPage {
+    pub revision: u64,
+    pub total: u64,
+    pub items: Vec<LibraryItem>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryItem {
+    pub id: CanonicalGameId,
+    pub title: String,
+    pub sources: Vec<LibrarySourceState>,
+    pub installations: Vec<LibraryInstallation>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibrarySourceState {
+    pub game_source_id: String,
+    pub source_instance_id: SourceInstanceId,
+    pub source_type_id: SourceTypeId,
+    pub source_label: String,
+    pub external_id: String,
+    pub ownership: OwnershipState,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryInstallation {
+    pub game_source_id: String,
+    pub location_key: String,
+    pub state: InstallationState,
+    pub install_path: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+pub enum PageRequestError {
+    #[error("page limit {requested} is outside 1..={maximum}")]
+    InvalidLimit { requested: u32, maximum: u32 },
+    #[error("page offset {0} is too large for SQLite")]
+    OffsetTooLarge(u64),
+}
+
+#[derive(Debug, Error)]
+pub enum LibraryPersistenceError {
+    #[error("a required observation field is invalid: {field}")]
+    InvalidObservation { field: &'static str },
+    #[error("an observation repeats installation location {0}")]
+    DuplicateInstallationLocation(String),
+    #[error("the source instance {0} has not been registered")]
+    UnknownSourceInstance(SourceInstanceId),
+    #[error("source instance {instance_id} is already registered as {existing}, not {requested}")]
+    SourceTypeMismatch {
+        instance_id: SourceInstanceId,
+        existing: SourceTypeId,
+        requested: SourceTypeId,
+    },
+    #[error(
+        "a new source game from {source_instance_id} with external ID {external_id} has no title"
+    )]
+    MissingInitialTitle {
+        source_instance_id: SourceInstanceId,
+        external_id: String,
+    },
+    #[error("an installation path cannot be represented safely: {0}")]
+    NonUnicodePath(PathBuf),
+    #[error("stored library data is invalid in {0}")]
+    CorruptData(&'static str),
+    #[error("the system clock is before the Unix epoch: {0}")]
+    Clock(#[from] SystemTimeError),
+    #[error("the current timestamp cannot be represented as signed milliseconds")]
+    TimestampOverflow,
+    #[error("the library database operation failed")]
+    Database(#[from] sqlx::Error),
+}

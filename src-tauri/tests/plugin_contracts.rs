@@ -4,9 +4,10 @@ use async_trait::async_trait;
 use shadow_hub_lib::{
     domain::{
         Achievement, AchievementFetchResult, Availability, CanonicalGameId, FieldUpdate,
-        GameIdentity, InstallationState, MetadataMatch, MetadataPatch, ProviderError, ProviderId,
-        ScanBatch, ScanCompletion, ScanContext, ScanObservation, ScanSinkError, ScanSummary,
-        SourceError, SourceGameRef, SourceInstanceId, SourceTypeId,
+        GameIdentity, InstallationObservation, InstallationState, MetadataMatch, MetadataPatch,
+        OwnershipState, ProviderError, ProviderId, ScanBatch, ScanCompletion, ScanContext,
+        ScanObservation, ScanSinkError, ScanSummary, SourceError, SourceGameRef, SourceInstanceId,
+        SourceTypeId,
     },
     plugins::{
         AchievementProvider, AchievementProviderRegistry, ConfigurationFieldDescriptor,
@@ -46,8 +47,13 @@ impl FakeLibrarySource {
                     source_instance_id: instance_id.clone(),
                     source_game_id: "source-game-1".into(),
                 },
-                title: "Contract Test Game".into(),
-                installation: InstallationState::Installed,
+                title: Some("Contract Test Game".into()),
+                ownership: OwnershipState::Owned,
+                installations: vec![InstallationObservation {
+                    location_key: "default".into(),
+                    state: InstallationState::Installed,
+                    install_path: None,
+                }],
             }],
             instance_id,
         }
