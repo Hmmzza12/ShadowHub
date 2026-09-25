@@ -1,3 +1,4 @@
+pub mod ea;
 pub mod epic;
 pub mod gog;
 pub mod local_support;

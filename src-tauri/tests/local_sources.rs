@@ -259,3 +259,44 @@ async fn ubisoft_registry_identity_and_title_fallback_are_testable() {
     .await
     .is_err());
 }
+
+#[tokio::test]
+async fn ea_manifest_evidence_is_installed_only_and_isolates_bad_files() {
+    use shadow_hub_lib::sources::ea::EaSource;
+    let temp = tempfile::tempdir().unwrap();
+    let content = temp.path().join("content");
+    let directory = content.join("Game Ω");
+    std::fs::create_dir_all(&directory).unwrap();
+    let text = form_urlencoded::Serializer::new(String::new())
+        .append_pair("id", "OFB-EAST:52209")
+        .append_pair("dipinstallpath", directory.to_str().unwrap())
+        .append_pair("currentstate", "kReadyToStart")
+        .finish();
+    std::fs::write(directory.join("game.mfst"), text).unwrap();
+    std::fs::write(directory.join("broken.mfst"), "not a manifest").unwrap();
+    let source = EaSource::new(content, Arc::new(KeyedRegistry::default()));
+    let mut sink = Sink::default();
+    let summary = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(sink.0.len(), 1);
+    assert_eq!(sink.0[0].game.source_game_id, "OFB-EAST:52209");
+    assert_eq!(
+        sink.0[0].installations[0].state,
+        InstallationState::Installed
+    );
+    assert!(matches!(summary.completion, ScanCompletion::Partial { .. }));
+    let missing = EaSource::new(
+        temp.path().join("changed-layout"),
+        Arc::new(KeyedRegistry::default()),
+    );
+    assert!(matches!(
+        missing.availability().await.unwrap(),
+        Availability::Unavailable { .. }
+    ));
+    assert!(missing
+        .scan(&ScanContext::default(), &mut Sink::default())
+        .await
+        .is_err());
+}

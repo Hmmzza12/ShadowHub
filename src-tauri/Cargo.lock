@@ -3546,6 +3546,7 @@ dependencies = [
  "async-trait",
  "directories",
  "file-rotate",
+ "form_urlencoded",
  "reqwest",
  "serde",
  "serde_json",
