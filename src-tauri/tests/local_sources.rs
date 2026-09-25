@@ -17,6 +17,22 @@ impl RegistryReader for Registry {
         Ok(self.0.clone())
     }
 }
+
+#[derive(Default)]
+struct KeyedRegistry {
+    entries: std::collections::BTreeMap<String, Vec<RegistryEntry>>,
+    fail: bool,
+}
+impl RegistryReader for KeyedRegistry {
+    fn children(&self, path: &str, _: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
+        if self.fail {
+            return Err(SourceError::Unavailable {
+                reason: "synthetic denied access".into(),
+            });
+        }
+        Ok(self.entries.get(path).cloned().unwrap_or_default())
+    }
+}
 #[derive(Default)]
 struct Sink(Vec<ScanObservation>);
 #[async_trait]
@@ -193,4 +209,53 @@ async fn epic_incomplete_and_unsafe_paths_are_not_installed() {
     assert_eq!(result.observations, 1);
     assert_eq!(sink.0[0].installations[0].state, InstallationState::Unknown);
     assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+}
+
+#[tokio::test]
+async fn ubisoft_registry_identity_and_title_fallback_are_testable() {
+    use shadow_hub_lib::sources::ubisoft::UbisoftSource;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Game Ω");
+    std::fs::create_dir(&path).unwrap();
+    let mut registry = KeyedRegistry::default();
+    registry.entries.insert(
+        r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs".into(),
+        vec![
+            RegistryEntry {
+                key: "80".into(),
+                values: [("InstallDir".into(), path.to_str().unwrap().into())].into(),
+            },
+            RegistryEntry {
+                key: "invalid".into(),
+                ..Default::default()
+            },
+        ],
+    );
+    let source = UbisoftSource::new(Arc::new(registry));
+    assert_eq!(
+        source.availability().await.unwrap(),
+        Availability::Available
+    );
+    let mut sink = Sink::default();
+    let result = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(sink.0[0].game.source_game_id, "80");
+    assert_eq!(sink.0[0].title.as_deref(), Some("Game Ω"));
+    assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+    assert!(matches!(
+        UbisoftSource::new(Arc::new(KeyedRegistry::default()))
+            .availability()
+            .await
+            .unwrap(),
+        Availability::Unavailable { .. }
+    ));
+    assert!(UbisoftSource::new(Arc::new(KeyedRegistry {
+        fail: true,
+        ..Default::default()
+    }))
+    .availability()
+    .await
+    .is_err());
 }
