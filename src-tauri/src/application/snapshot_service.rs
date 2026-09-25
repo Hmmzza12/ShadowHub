@@ -1,0 +1,311 @@
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+use serde_json::Value;
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
+
+const FORMAT: &str = "shadow-hub-library";
+const FORMAT_VERSION: u32 = 1;
+const MAX_SCHEMA_VERSION: i64 = 2;
+const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
+const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
+const MAX_TOTAL_RECORDS: usize = 500_000;
+const MAX_ID_CHARS: usize = 512;
+const MAX_TEXT_CHARS: usize = 4_096;
+const MAX_PATH_CHARS: usize = 32_768;
+
+#[derive(Clone)]
+pub struct LibrarySnapshotService {
+    store: SnapshotStore,
+}
+
+impl LibrarySnapshotService {
+    pub fn new(database: &Database) -> Self {
+        Self {
+            store: SnapshotStore::new(database),
+        }
+    }
+
+    pub async fn export_json(&self) -> Result<String, SnapshotError> {
+        let snapshot = self.store.export().await?;
+        validate(&snapshot)?;
+        let json = serde_json::to_string_pretty(&snapshot)?;
+        if json.len() > MAX_JSON_BYTES {
+            return Err(SnapshotError::TooLarge);
+        }
+        Ok(json)
+    }
+
+    pub fn preview_json(&self, json: &str) -> Result<SnapshotPreview, SnapshotError> {
+        let snapshot = parse_and_validate(json)?;
+        Ok(SnapshotPreview::from(&snapshot))
+    }
+}
+
+pub(crate) fn parse_and_validate(json: &str) -> Result<LibrarySnapshot, SnapshotError> {
+    if json.len() > MAX_JSON_BYTES {
+        return Err(SnapshotError::TooLarge);
+    }
+    let value: Value = serde_json::from_str(json)?;
+    let format = value
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or(SnapshotError::Invalid("format header"))?;
+    if format != FORMAT {
+        return Err(SnapshotError::Invalid("format identifier"));
+    }
+    let version = value
+        .get("formatVersion")
+        .and_then(Value::as_u64)
+        .ok_or(SnapshotError::Invalid("format version"))?;
+    if version != u64::from(FORMAT_VERSION) {
+        return Err(SnapshotError::UnsupportedVersion(version));
+    }
+    let snapshot: LibrarySnapshot = serde_json::from_value(value)?;
+    validate(&snapshot)?;
+    Ok(snapshot)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotPreview {
+    pub format_version: u32,
+    pub dataset_id: String,
+    pub schema_version: i64,
+    pub library_revision: i64,
+    pub sources: usize,
+    pub games: usize,
+    pub game_sources: usize,
+    pub installations: usize,
+    pub field_provenance: usize,
+    pub play_sessions: usize,
+}
+
+impl From<&LibrarySnapshot> for SnapshotPreview {
+    fn from(snapshot: &LibrarySnapshot) -> Self {
+        Self {
+            format_version: snapshot.format_version,
+            dataset_id: snapshot.dataset.id.clone(),
+            schema_version: snapshot.dataset.schema_version,
+            library_revision: snapshot.dataset.library_revision,
+            sources: snapshot.sources.len(),
+            games: snapshot.games.len(),
+            game_sources: snapshot.game_sources.len(),
+            installations: snapshot.installations.len(),
+            field_provenance: snapshot.field_provenance.len(),
+            play_sessions: snapshot.play_sessions.len(),
+        }
+    }
+}
+
+fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
+    if snapshot.format != FORMAT || snapshot.format_version != FORMAT_VERSION {
+        return Err(SnapshotError::Invalid("format header"));
+    }
+    if snapshot.exported_at < 0
+        || Uuid::parse_str(&snapshot.dataset.id).is_err()
+        || !(1..=MAX_SCHEMA_VERSION).contains(&snapshot.dataset.schema_version)
+        || snapshot.dataset.library_revision < 0
+        || snapshot.dataset.created_at < 0
+        || snapshot.dataset.updated_at < snapshot.dataset.created_at
+    {
+        return Err(SnapshotError::Invalid("dataset metadata"));
+    }
+    validate_counts(snapshot)?;
+
+    let mut source_ids = HashSet::new();
+    for source in &snapshot.sources {
+        unique(&mut source_ids, &source.id, "source ID")?;
+        required(&source.source_type_id, MAX_ID_CHARS, "source type ID")?;
+        required(&source.display_name, MAX_TEXT_CHARS, "source label")?;
+        valid_times(source.created_at, source.updated_at, "source timestamps")?;
+    }
+
+    let mut game_ids = HashSet::new();
+    for game in &snapshot.games {
+        unique(&mut game_ids, &game.id, "game ID")?;
+        required(&game.title, MAX_TEXT_CHARS, "game title")?;
+        required(&game.title_sort, MAX_TEXT_CHARS, "game sort title")?;
+        valid_times(game.created_at, game.updated_at, "game timestamps")?;
+    }
+
+    let mut game_source_ids = HashSet::new();
+    let mut source_external_ids = HashSet::new();
+    let mut game_source_games = HashMap::new();
+    for association in &snapshot.game_sources {
+        unique(&mut game_source_ids, &association.id, "game source ID")?;
+        if !game_ids.contains(association.game_id.as_str())
+            || !source_ids.contains(association.source_instance_id.as_str())
+        {
+            return Err(SnapshotError::Invalid("game source reference"));
+        }
+        required(&association.external_id, MAX_ID_CHARS, "external game ID")?;
+        if !matches!(
+            association.ownership_status.as_str(),
+            "unknown" | "owned" | "accessible"
+        ) || association.first_seen_at < 0
+            || association.last_seen_at < association.first_seen_at
+        {
+            return Err(SnapshotError::Invalid("game source data"));
+        }
+        if !source_external_ids.insert((
+            association.source_instance_id.as_str(),
+            association.external_id.as_str(),
+        )) {
+            return Err(SnapshotError::Invalid("duplicate source game"));
+        }
+        game_source_games.insert(association.id.as_str(), association.game_id.as_str());
+    }
+
+    let mut installation_ids = HashSet::new();
+    let mut installation_locations = HashSet::new();
+    for installation in &snapshot.installations {
+        unique(&mut installation_ids, &installation.id, "installation ID")?;
+        if !game_source_ids.contains(installation.game_source_id.as_str()) {
+            return Err(SnapshotError::Invalid("installation reference"));
+        }
+        required(
+            &installation.location_key,
+            MAX_PATH_CHARS,
+            "installation location",
+        )?;
+        if !matches!(
+            installation.state.as_str(),
+            "unknown" | "installed" | "not_installed"
+        ) || installation.discovered_at < 0
+            || installation.updated_at < installation.discovered_at
+            || installation
+                .install_path
+                .as_deref()
+                .is_some_and(|path| path.trim().is_empty() || path.chars().count() > MAX_PATH_CHARS)
+        {
+            return Err(SnapshotError::Invalid("installation data"));
+        }
+        if !installation_locations.insert((
+            installation.game_source_id.as_str(),
+            installation.location_key.as_str(),
+        )) {
+            return Err(SnapshotError::Invalid("duplicate installation"));
+        }
+    }
+
+    let mut provenance_fields = HashSet::new();
+    for provenance in &snapshot.field_provenance {
+        if !game_ids.contains(provenance.game_id.as_str()) {
+            return Err(SnapshotError::Invalid("provenance game reference"));
+        }
+        required(&provenance.field_name, MAX_ID_CHARS, "provenance field")?;
+        if provenance.updated_at < 0
+            || !provenance_fields
+                .insert((provenance.game_id.as_str(), provenance.field_name.as_str()))
+        {
+            return Err(SnapshotError::Invalid("duplicate provenance winner"));
+        }
+        match provenance.provenance_kind.as_str() {
+            "source" => {
+                let source = provenance
+                    .game_source_id
+                    .as_deref()
+                    .and_then(|id| game_source_games.get(id).copied());
+                if source != Some(provenance.game_id.as_str()) || provenance.provider_id.is_some() {
+                    return Err(SnapshotError::Invalid("source provenance"));
+                }
+            }
+            "provider" => {
+                if provenance.game_source_id.is_some()
+                    || provenance
+                        .provider_id
+                        .as_deref()
+                        .is_none_or(|id| id.trim().is_empty() || id.chars().count() > MAX_ID_CHARS)
+                {
+                    return Err(SnapshotError::Invalid("provider provenance"));
+                }
+            }
+            "user" | "system" => {
+                if provenance.game_source_id.is_some() || provenance.provider_id.is_some() {
+                    return Err(SnapshotError::Invalid("direct provenance"));
+                }
+            }
+            _ => return Err(SnapshotError::Invalid("provenance kind")),
+        }
+    }
+
+    let mut session_ids = HashSet::new();
+    for session in &snapshot.play_sessions {
+        unique(&mut session_ids, &session.id, "play session ID")?;
+        if !game_ids.contains(session.game_id.as_str())
+            || session.started_at < 0
+            || session.created_at < 0
+            || session
+                .ended_at
+                .is_some_and(|ended| ended < session.started_at)
+        {
+            return Err(SnapshotError::Invalid("play session data"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
+    let counts = [
+        snapshot.sources.len(),
+        snapshot.games.len(),
+        snapshot.game_sources.len(),
+        snapshot.installations.len(),
+        snapshot.field_provenance.len(),
+        snapshot.play_sessions.len(),
+    ];
+    if counts
+        .iter()
+        .any(|count| *count > MAX_RECORDS_PER_COLLECTION)
+        || counts.iter().sum::<usize>() > MAX_TOTAL_RECORDS
+    {
+        return Err(SnapshotError::TooManyRecords);
+    }
+    Ok(())
+}
+
+fn unique<'a>(
+    values: &mut HashSet<&'a str>,
+    value: &'a str,
+    field: &'static str,
+) -> Result<(), SnapshotError> {
+    required(value, MAX_ID_CHARS, field)?;
+    if !values.insert(value) {
+        return Err(SnapshotError::Invalid(field));
+    }
+    Ok(())
+}
+
+fn required(value: &str, maximum: usize, field: &'static str) -> Result<(), SnapshotError> {
+    if value.trim().is_empty() || value.chars().count() > maximum {
+        return Err(SnapshotError::Invalid(field));
+    }
+    Ok(())
+}
+
+fn valid_times(created: i64, updated: i64, field: &'static str) -> Result<(), SnapshotError> {
+    if created < 0 || updated < created {
+        return Err(SnapshotError::Invalid(field));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Error)]
+pub enum SnapshotError {
+    #[error(transparent)]
+    Persistence(#[from] SnapshotPersistenceError),
+    #[error("snapshot JSON is malformed: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("snapshot format version {0} is not supported")]
+    UnsupportedVersion(u64),
+    #[error("snapshot payload exceeds the safety limit")]
+    TooLarge,
+    #[error("snapshot contains too many records")]
+    TooManyRecords,
+    #[error("snapshot validation failed for {0}")]
+    Invalid(&'static str),
+}

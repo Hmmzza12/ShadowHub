@@ -3,6 +3,7 @@ mod database;
 mod library;
 mod migrations;
 mod scan_runs;
+mod snapshot;
 
 pub use database::{Database, DatabaseError};
 pub use library::{
@@ -10,3 +11,8 @@ pub use library::{
     LibraryPersistenceError, LibrarySourceState, LibraryStore, PageRequestError,
 };
 pub use scan_runs::{ScanRunPersistenceError, ScanRunStore};
+pub use snapshot::{
+    DatasetSnapshot, FieldProvenanceSnapshot, GameSnapshot, GameSourceSnapshot,
+    InstallationSnapshot, LibrarySnapshot, PlaySessionSnapshot, SnapshotPersistenceError,
+    SnapshotStore, SourceInstanceSnapshot,
+};

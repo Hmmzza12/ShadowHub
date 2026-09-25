@@ -39,6 +39,7 @@ pub fn run() -> Result<(), StartupError> {
     let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
+    let snapshots = application::LibrarySnapshotService::new(&database);
     let steam_settings =
         application::SteamSettingsService::new(Arc::new(NativeCredentialStore), &dataset_id);
     let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
@@ -63,6 +64,7 @@ pub fn run() -> Result<(), StartupError> {
     let app = tauri::Builder::default()
         .manage(database)
         .manage(library)
+        .manage(snapshots)
         .manage(scans)
         .manage(steam_settings)
         .manage(sources)
@@ -75,6 +77,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::start_source_scan,
             commands::cancel_source_scan,
             commands::diagnostic_logs,
+            commands::export_library_snapshot,
+            commands::preview_library_snapshot,
             commands::steam_settings_status,
             commands::save_steam_settings,
             commands::remove_steam_settings

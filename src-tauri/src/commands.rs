@@ -3,8 +3,8 @@ use tauri::State;
 
 use crate::{
     application::{
-        LibraryService, ScanCoordinator, SteamCredentialStatus, SteamSettingsError,
-        SteamSettingsService,
+        LibraryService, LibrarySnapshotService, ScanCoordinator, SnapshotPreview,
+        SteamCredentialStatus, SteamSettingsError, SteamSettingsService,
     },
     domain::{
         Availability, ScanProgress, ScanRunId, ScanRunState, ScopeCompleteness, SourceInstanceId,
@@ -214,6 +214,26 @@ pub fn diagnostic_logs(
     reader
         .page(cursor.as_deref(), limit)
         .map_err(|_| "The diagnostic logs could not be read.".to_owned())
+}
+
+#[tauri::command]
+pub async fn export_library_snapshot(
+    snapshots: State<'_, LibrarySnapshotService>,
+) -> Result<String, String> {
+    snapshots
+        .export_json()
+        .await
+        .map_err(|_| "The library export could not be created.".to_owned())
+}
+
+#[tauri::command]
+pub fn preview_library_snapshot(
+    json: String,
+    snapshots: State<'_, LibrarySnapshotService>,
+) -> Result<SnapshotPreview, String> {
+    snapshots
+        .preview_json(&json)
+        .map_err(|_| "The snapshot is invalid or unsupported.".to_owned())
 }
 
 #[tauri::command]
