@@ -34,6 +34,8 @@ pub enum StartupError {
 pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
+    let diagnostic_logs =
+        infrastructure::diagnostics::DiagnosticsLogReader::new(storage.paths().logs.clone());
     let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
@@ -64,6 +66,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(scans)
         .manage(steam_settings)
         .manage(sources)
+        .manage(diagnostic_logs)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
             commands::library_revision,
@@ -71,6 +74,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::source_descriptors,
             commands::start_source_scan,
             commands::cancel_source_scan,
+            commands::diagnostic_logs,
             commands::steam_settings_status,
             commands::save_steam_settings,
             commands::remove_steam_settings

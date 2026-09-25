@@ -9,6 +9,7 @@ use crate::{
     domain::{
         Availability, ScanProgress, ScanRunId, ScanRunState, ScopeCompleteness, SourceInstanceId,
     },
+    infrastructure::diagnostics::{DiagnosticLogPage, DiagnosticsLogReader},
     persistence::{
         LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest, LibrarySourceState,
     },
@@ -202,6 +203,17 @@ pub async fn cancel_source_scan(
         .cancel_scan(&ScanRunId::new(run_id))
         .await
         .map_err(|_| "The source refresh could not be cancelled.".to_owned())
+}
+
+#[tauri::command]
+pub fn diagnostic_logs(
+    cursor: Option<String>,
+    limit: u32,
+    reader: State<'_, DiagnosticsLogReader>,
+) -> Result<DiagnosticLogPage, String> {
+    reader
+        .page(cursor.as_deref(), limit)
+        .map_err(|_| "The diagnostic logs could not be read.".to_owned())
 }
 
 #[tauri::command]

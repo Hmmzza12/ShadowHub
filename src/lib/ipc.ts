@@ -70,6 +70,21 @@ export interface SourceDescriptor {
   }>
 }
 
+export interface DiagnosticLogEntry {
+  timestamp: string | null
+  level: string | null
+  event: string | null
+  message: string
+  sourceInstanceId: string | null
+  runId: string | null
+}
+
+export interface DiagnosticLogPage {
+  entries: DiagnosticLogEntry[]
+  nextCursor: string | null
+  malformedEntriesSkipped: number
+}
+
 export const libraryIpc = {
   page(offset: number, limit: number) {
     return invoke<LibraryPage>('list_library', { offset, limit })
@@ -109,5 +124,11 @@ export const sourceIpc = {
   },
   cancel(runId: string) {
     return invoke<boolean>('cancel_source_scan', { runId })
+  },
+}
+
+export const diagnosticIpc = {
+  page(cursor: string | null, limit: number) {
+    return invoke<DiagnosticLogPage>('diagnostic_logs', { cursor, limit })
   },
 }

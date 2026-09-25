@@ -237,6 +237,27 @@
   .source-control > .form-actions {
     @apply mt-0 shrink-0;
   }
+  .diagnostic-list {
+    @apply m-0 max-h-96 list-none divide-y overflow-auto p-0;
+  }
+  .diagnostic-list li {
+    @apply py-3 first:pt-0;
+  }
+  .diagnostic-list li > p {
+    @apply mb-0 mt-1 text-sm leading-5;
+  }
+  .diagnostic-meta {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground;
+  }
+  .diagnostic-meta span {
+    @apply font-semibold text-foreground;
+  }
+  .diagnostic-meta code {
+    @apply rounded bg-muted px-1.5 py-0.5;
+  }
+  .diagnostic-list .diagnostic-context {
+    @apply text-xs text-muted-foreground;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { steamSettingsIpc } from '@/lib/ipc'
 import { SourceControls } from './source-controls'
+import { DiagnosticLogPanel } from './diagnostic-log-panel'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -200,6 +201,16 @@ export function SettingsPage() {
           </div>
         </div>
         <SourceControls />
+      </section>
+
+      <section className="settings-panel" aria-labelledby="diagnostics-title">
+        <div className="settings-panel-heading">
+          <div>
+            <p className="eyebrow">Local diagnostics</p>
+            <h2 id="diagnostics-title">Recent logs</h2>
+          </div>
+        </div>
+        <DiagnosticLogPanel />
       </section>
     </section>
   )

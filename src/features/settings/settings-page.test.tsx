@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
 import {
+  diagnosticIpc,
   sourceIpc,
   steamSettingsIpc,
   type SourceDescriptor,
@@ -43,7 +44,12 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
     .spyOn(sourceIpc, 'start')
     .mockResolvedValue(scanStatus('queued'))
   const cancel = vi.spyOn(sourceIpc, 'cancel').mockResolvedValue(true)
-  return { save, remove, start, cancel }
+  const logs = vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
+    entries: [],
+    nextCursor: null,
+    malformedEntriesSkipped: 0,
+  })
+  return { save, remove, start, cancel, logs }
 }
 
 function renderSettings() {
@@ -139,6 +145,49 @@ describe('Steam settings', () => {
       await screen.findByRole('button', { name: 'Cancel refresh' }),
     )
     await waitFor(() => expect(configured.cancel).toHaveBeenCalledWith('run-1'))
+  })
+
+  it('renders sanitized diagnostic source and run context', async () => {
+    const configured = configureSettings()
+    configured.logs.mockResolvedValue({
+      entries: [
+        {
+          timestamp: '2026-01-01T00:00:00Z',
+          level: 'WARN',
+          event: 'scan_partial',
+          message: 'The source completed with incomplete coverage.',
+          sourceInstanceId: 'steam-default',
+          runId: 'run-safe',
+        },
+      ],
+      nextCursor: null,
+      malformedEntriesSkipped: 0,
+    })
+    renderSettings()
+    expect(
+      await screen.findByText('The source completed with incomplete coverage.'),
+    ).toBeVisible()
+    expect(
+      screen.getByText('Source: steam-default · Run: run-safe'),
+    ).toBeVisible()
+  })
+
+  it('renders an empty diagnostic state', async () => {
+    configureSettings()
+    renderSettings()
+    expect(
+      await screen.findByText('No diagnostic entries are available.'),
+    ).toBeVisible()
+  })
+
+  it('shows a diagnostic read error without exposing backend details', async () => {
+    const configured = configureSettings()
+    configured.logs.mockRejectedValue(new Error('private path detail'))
+    renderSettings()
+    expect(
+      await screen.findByText('Diagnostic logs could not be read.'),
+    ).toBeVisible()
+    expect(screen.queryByText('private path detail')).not.toBeInTheDocument()
   })
 })
 
