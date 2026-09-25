@@ -1,0 +1,141 @@
+use async_trait::async_trait;
+use shadow_hub_lib::{
+    domain::*,
+    plugins::{LibrarySource, ScanSink},
+    sources::{
+        gog::GogSource,
+        local_support::{RegistryEntry, RegistryReader},
+    },
+};
+use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+use std::{path::Path, sync::Arc};
+
+#[derive(Default)]
+struct Registry(Vec<RegistryEntry>);
+impl RegistryReader for Registry {
+    fn children(&self, _: &str, _: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
+        Ok(self.0.clone())
+    }
+}
+#[derive(Default)]
+struct Sink(Vec<ScanObservation>);
+#[async_trait]
+impl ScanSink for Sink {
+    async fn send(&mut self, batch: ScanBatch) -> Result<(), ScanSinkError> {
+        self.0.extend(batch.into_observations());
+        Ok(())
+    }
+}
+async fn fixture(path: &Path, install: &Path) {
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE Products(productId INTEGER,title TEXT); CREATE VIEW [Product Details View] AS SELECT * FROM Products; CREATE TABLE InstalledBaseProducts(productId INTEGER,installationPath TEXT); INSERT INTO Products VALUES(123,'Witcher Ω');").execute(&mut db).await.unwrap();
+    for _ in 0..2 {
+        sqlx::query("INSERT INTO InstalledBaseProducts VALUES(123,?)")
+            .bind(install.to_str().unwrap())
+            .execute(&mut db)
+            .await
+            .unwrap();
+    }
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn gog_database_is_readonly_unicode_and_deduplicated() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("galaxy.db");
+    let install = temp.path().join("Games Ω");
+    std::fs::create_dir(&install).unwrap();
+    fixture(&db, &install).await;
+    let before = std::fs::read(&db).unwrap();
+    let source: Arc<dyn LibrarySource> =
+        Arc::new(GogSource::new(db.clone(), Arc::new(Registry::default())));
+    assert_eq!(
+        source.availability().await.unwrap(),
+        Availability::Available
+    );
+    let mut sink = Sink::default();
+    let result = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(result.observations, 1);
+    assert_eq!(sink.0[0].game.source_game_id, "123");
+    assert_eq!(sink.0[0].title.as_deref(), Some("Witcher Ω"));
+    assert_eq!(
+        sink.0[0].installations[0].state,
+        InstallationState::Installed
+    );
+    assert_eq!(std::fs::read(db).unwrap(), before);
+}
+
+#[tokio::test]
+async fn gog_absent_and_registry_fallback() {
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("missing.db");
+    let absent = GogSource::new(missing.clone(), Arc::new(Registry::default()));
+    assert!(matches!(
+        absent.availability().await.unwrap(),
+        Availability::Unavailable { .. }
+    ));
+    assert!(!missing.exists());
+    let registry = Registry(vec![RegistryEntry {
+        key: "42".into(),
+        values: [
+            ("gameName".into(), "Game Ω".into()),
+            ("path".into(), temp.path().to_str().unwrap().into()),
+        ]
+        .into(),
+    }]);
+    let source = GogSource::new(missing, Arc::new(registry));
+    assert!(matches!(
+        source.availability().await.unwrap(),
+        Availability::Degraded { .. }
+    ));
+    let mut sink = Sink::default();
+    assert_eq!(
+        source
+            .scan(&ScanContext::default(), &mut sink)
+            .await
+            .unwrap()
+            .observations,
+        1
+    );
+}
+
+#[tokio::test]
+async fn gog_incompatible_and_malformed_are_isolated_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    for malformed in [false, true] {
+        let path = temp.path().join(if malformed {
+            "malformed.db"
+        } else {
+            "incompatible.db"
+        });
+        if malformed {
+            std::fs::write(&path, "not sqlite").unwrap();
+        } else {
+            SqliteConnection::connect_with(
+                &SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap()
+            .close()
+            .await
+            .unwrap();
+        }
+        let source = GogSource::new(path, Arc::new(Registry::default()));
+        assert!(source.availability().await.is_err());
+        assert!(source
+            .scan(&ScanContext::default(), &mut Sink::default())
+            .await
+            .is_err());
+    }
+}
