@@ -94,6 +94,128 @@ impl SnapshotStore {
             play_sessions,
         })
     }
+
+    pub async fn replace_with(
+        &self,
+        snapshot: &LibrarySnapshot,
+    ) -> Result<(), SnapshotPersistenceError> {
+        let mut transaction = self.pool.begin().await?;
+        for statement in [
+            "DELETE FROM scan_runs",
+            "DELETE FROM play_sessions",
+            "DELETE FROM field_provenance",
+            "DELETE FROM installations",
+            "DELETE FROM game_sources",
+            "DELETE FROM games",
+            "DELETE FROM source_instances",
+            "DELETE FROM library_meta",
+        ] {
+            sqlx::query(statement).execute(&mut *transaction).await?;
+        }
+
+        sqlx::query(
+            "INSERT INTO library_meta \
+             (singleton, dataset_id, library_revision, created_at, updated_at) \
+             VALUES (1, ?, ?, ?, ?)",
+        )
+        .bind(&snapshot.dataset.id)
+        .bind(snapshot.dataset.library_revision)
+        .bind(snapshot.dataset.created_at)
+        .bind(snapshot.dataset.updated_at)
+        .execute(&mut *transaction)
+        .await?;
+
+        for source in &snapshot.sources {
+            sqlx::query(
+                "INSERT INTO source_instances \
+                 (id, source_type_id, display_name, enabled, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&source.id)
+            .bind(&source.source_type_id)
+            .bind(&source.display_name)
+            .bind(source.enabled)
+            .bind(source.created_at)
+            .bind(source.updated_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for game in &snapshot.games {
+            sqlx::query(
+                "INSERT INTO games (id, title, title_sort, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&game.id)
+            .bind(&game.title)
+            .bind(&game.title_sort)
+            .bind(game.created_at)
+            .bind(game.updated_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for association in &snapshot.game_sources {
+            sqlx::query(
+                "INSERT INTO game_sources \
+                 (id, game_id, source_instance_id, external_id, ownership_status, \
+                  first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&association.id)
+            .bind(&association.game_id)
+            .bind(&association.source_instance_id)
+            .bind(&association.external_id)
+            .bind(&association.ownership_status)
+            .bind(association.first_seen_at)
+            .bind(association.last_seen_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for installation in &snapshot.installations {
+            sqlx::query(
+                "INSERT INTO installations \
+                 (id, game_source_id, location_key, state, install_path, discovered_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&installation.id)
+            .bind(&installation.game_source_id)
+            .bind(&installation.location_key)
+            .bind(&installation.state)
+            .bind(&installation.install_path)
+            .bind(installation.discovered_at)
+            .bind(installation.updated_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for provenance in &snapshot.field_provenance {
+            sqlx::query(
+                "INSERT INTO field_provenance \
+                 (game_id, field_name, provenance_kind, game_source_id, provider_id, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&provenance.game_id)
+            .bind(&provenance.field_name)
+            .bind(&provenance.provenance_kind)
+            .bind(&provenance.game_source_id)
+            .bind(&provenance.provider_id)
+            .bind(provenance.updated_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        for session in &snapshot.play_sessions {
+            sqlx::query(
+                "INSERT INTO play_sessions (id, game_id, started_at, ended_at, created_at) \
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&session.id)
+            .bind(&session.game_id)
+            .bind(session.started_at)
+            .bind(session.ended_at)
+            .bind(session.created_at)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

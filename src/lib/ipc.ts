@@ -85,6 +85,25 @@ export interface DiagnosticLogPage {
   malformedEntriesSkipped: number
 }
 
+export interface SnapshotPreview {
+  formatVersion: number
+  datasetId: string
+  schemaVersion: number
+  libraryRevision: number
+  sources: number
+  games: number
+  gameSources: number
+  installations: number
+  fieldProvenance: number
+  playSessions: number
+}
+
+export interface RestoreSchedule {
+  restartRequired: boolean
+  recoveryBackupCreated: boolean
+  adjustedInstallations: number
+}
+
 export const libraryIpc = {
   page(offset: number, limit: number) {
     return invoke<LibraryPage>('list_library', { offset, limit })
@@ -130,5 +149,20 @@ export const sourceIpc = {
 export const diagnosticIpc = {
   page(cursor: string | null, limit: number) {
     return invoke<DiagnosticLogPage>('diagnostic_logs', { cursor, limit })
+  },
+}
+
+export const recoveryIpc = {
+  exportSnapshot() {
+    return invoke<string>('export_library_snapshot')
+  },
+  previewSnapshot(json: string) {
+    return invoke<SnapshotPreview>('preview_library_snapshot', { json })
+  },
+  restoreSnapshot(json: string, confirmed: boolean) {
+    return invoke<RestoreSchedule>('restore_library_snapshot', {
+      json,
+      confirmed,
+    })
   },
 }

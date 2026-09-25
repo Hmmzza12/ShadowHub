@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
 import {
   diagnosticIpc,
+  recoveryIpc,
   sourceIpc,
   steamSettingsIpc,
   type SourceDescriptor,
@@ -49,7 +50,25 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
     nextCursor: null,
     malformedEntriesSkipped: 0,
   })
-  return { save, remove, start, cancel, logs }
+  const preview = vi.spyOn(recoveryIpc, 'previewSnapshot').mockResolvedValue({
+    formatVersion: 1,
+    datasetId: 'dataset-1',
+    schemaVersion: 2,
+    libraryRevision: 4,
+    sources: 1,
+    games: 3,
+    gameSources: 3,
+    installations: 2,
+    fieldProvenance: 3,
+    playSessions: 1,
+  })
+  const restore = vi.spyOn(recoveryIpc, 'restoreSnapshot').mockResolvedValue({
+    restartRequired: true,
+    recoveryBackupCreated: true,
+    adjustedInstallations: 2,
+  })
+  vi.spyOn(recoveryIpc, 'exportSnapshot').mockResolvedValue('{}')
+  return { save, remove, start, cancel, logs, preview, restore }
 }
 
 function renderSettings() {
@@ -188,6 +207,51 @@ describe('Steam settings', () => {
       await screen.findByText('Diagnostic logs could not be read.'),
     ).toBeVisible()
     expect(screen.queryByText('private path detail')).not.toBeInTheDocument()
+  })
+
+  it('validates a restore file without modifying data', async () => {
+    const configured = configureSettings()
+    renderSettings()
+    const file = new File(['{"format":"shadow-hub-library"}'], 'library.json', {
+      type: 'application/json',
+    })
+
+    await screen.findByText('Library snapshot')
+    fireEvent.change(screen.getByLabelText('Choose restore file'), {
+      target: { files: [file] },
+    })
+
+    await waitFor(() =>
+      expect(configured.preview).toHaveBeenCalledWith(
+        '{"format":"shadow-hub-library"}',
+      ),
+    )
+    expect(await screen.findByText(/Valid v1 snapshot/)).toBeVisible()
+    expect(configured.restore).not.toHaveBeenCalled()
+  })
+
+  it('requires a second confirmation action and supports cancellation', async () => {
+    const configured = configureSettings()
+    renderSettings()
+    await screen.findByText('Library snapshot')
+    fireEvent.change(screen.getByLabelText('Choose restore file'), {
+      target: { files: [new File(['{}'], 'library.json')] },
+    })
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Review restore' }),
+    )
+    expect(configured.restore).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(configured.restore).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review restore' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
+    await waitFor(() =>
+      expect(configured.restore).toHaveBeenCalledWith('{}', true),
+    )
+    expect(
+      await screen.findByText(/Restore verified and backed up/),
+    ).toBeVisible()
   })
 })
 

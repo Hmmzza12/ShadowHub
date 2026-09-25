@@ -3,8 +3,9 @@ use tauri::State;
 
 use crate::{
     application::{
-        LibraryService, LibrarySnapshotService, ScanCoordinator, SnapshotPreview,
-        SteamCredentialStatus, SteamSettingsError, SteamSettingsService,
+        LibraryRestoreService, LibraryService, LibrarySnapshotService, RestoreSchedule,
+        ScanCoordinator, SnapshotPreview, SteamCredentialStatus, SteamSettingsError,
+        SteamSettingsService,
     },
     domain::{
         Availability, ScanProgress, ScanRunId, ScanRunState, ScopeCompleteness, SourceInstanceId,
@@ -190,6 +191,9 @@ pub async fn start_source_scan(
             crate::application::ScanCoordinatorError::ActiveScanExists(_) => {
                 "This source is already refreshing.".to_owned()
             }
+            crate::application::ScanCoordinatorError::Paused => {
+                "Source refresh is temporarily paused for recovery preparation.".to_owned()
+            }
             _ => "The source refresh could not be started.".to_owned(),
         })
 }
@@ -234,6 +238,26 @@ pub fn preview_library_snapshot(
     snapshots
         .preview_json(&json)
         .map_err(|_| "The snapshot is invalid or unsupported.".to_owned())
+}
+
+#[tauri::command]
+pub async fn restore_library_snapshot(
+    json: String,
+    confirmed: bool,
+    restore: State<'_, LibraryRestoreService>,
+) -> Result<RestoreSchedule, String> {
+    restore
+        .schedule_restore(&json, confirmed)
+        .await
+        .map_err(|error| match error {
+            crate::application::RestoreError::ConfirmationRequired => {
+                "Explicit confirmation is required before restoring.".to_owned()
+            }
+            crate::application::RestoreError::ScansStillActive => {
+                "Active source refreshes could not be stopped safely.".to_owned()
+            }
+            _ => "The library restore could not be prepared safely.".to_owned(),
+        })
 }
 
 #[tauri::command]

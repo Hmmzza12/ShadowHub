@@ -285,6 +285,34 @@ async fn wait_for_terminal(coordinator: &ScanCoordinator, run_id: &ScanRunId) ->
     .expect("scan did not finish")
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn maintenance_pause_rejects_new_scans_until_released() {
+    let source: Arc<dyn LibrarySource> = Arc::new(FakeSource::complete("source-a", &["1"]));
+    let fixture = Fixture::new(vec![source]).await;
+    let pause = fixture.coordinator.pause_new_scans().unwrap();
+
+    assert!(matches!(
+        fixture
+            .coordinator
+            .start_scan(&SourceInstanceId::new("source-a"))
+            .await,
+        Err(ScanCoordinatorError::Paused)
+    ));
+
+    drop(pause);
+    let run = fixture
+        .coordinator
+        .start_scan(&SourceInstanceId::new("source-a"))
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_for_terminal(&fixture.coordinator, &run.run_id)
+            .await
+            .state,
+        ScanRunState::Completed
+    );
+}
+
 async fn wait_for_state(
     coordinator: &ScanCoordinator,
     run_id: &ScanRunId,

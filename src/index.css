@@ -205,6 +205,15 @@
   .text-action.danger {
     @apply text-red-700 hover:bg-red-50 hover:text-red-800;
   }
+  .file-action {
+    @apply inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground;
+  }
+  .restore-preview {
+    @apply mt-5 border-t pt-5;
+  }
+  .restore-preview > p:first-child {
+    @apply mt-0 text-sm;
+  }
   .form-error,
   .form-success {
     @apply my-3 rounded-lg border px-3 py-2 text-sm;

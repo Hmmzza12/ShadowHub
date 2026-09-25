@@ -27,6 +27,10 @@ pub enum StartupError {
     ScanCoordinator(#[from] application::ScanCoordinatorError),
     #[error(transparent)]
     Registry(#[from] plugins::RegistryError),
+    #[error(transparent)]
+    Recovery(#[from] infrastructure::recovery::RecoveryError),
+    #[error("the restored database identity did not match the validated snapshot")]
+    RestoredDatasetMismatch,
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -36,7 +40,25 @@ pub fn run() -> Result<(), StartupError> {
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
     let diagnostic_logs =
         infrastructure::diagnostics::DiagnosticsLogReader::new(storage.paths().logs.clone());
-    let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
+    let applied_restore = infrastructure::recovery::apply_pending(storage.paths())?;
+    let database = match tauri::async_runtime::block_on(Database::initialize(storage.paths())) {
+        Ok(database) => database,
+        Err(error) => {
+            if let Some(applied) = applied_restore {
+                applied.rollback()?;
+            }
+            return Err(error.into());
+        }
+    };
+    if let Some(applied) = applied_restore {
+        let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
+        if dataset_id != applied.expected_dataset_id() {
+            tauri::async_runtime::block_on(database.pool().close());
+            applied.rollback()?;
+            return Err(StartupError::RestoredDatasetMismatch);
+        }
+        applied.commit()?;
+    }
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
     let snapshots = application::LibrarySnapshotService::new(&database);
@@ -52,6 +74,8 @@ pub fn run() -> Result<(), StartupError> {
         library.clone(),
         application::ScanCoordinatorConfig::default(),
     ))?;
+    let restore =
+        application::LibraryRestoreService::new(&database, storage.paths().clone(), scans.clone());
     let webview_data = storage.paths().webview.clone();
 
     tracing::info!(
@@ -65,6 +89,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(database)
         .manage(library)
         .manage(snapshots)
+        .manage(restore)
         .manage(scans)
         .manage(steam_settings)
         .manage(sources)
@@ -79,6 +104,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::diagnostic_logs,
             commands::export_library_snapshot,
             commands::preview_library_snapshot,
+            commands::restore_library_snapshot,
             commands::steam_settings_status,
             commands::save_steam_settings,
             commands::remove_steam_settings

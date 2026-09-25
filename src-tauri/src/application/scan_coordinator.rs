@@ -1,4 +1,11 @@
-use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
+use std::{
+    collections::HashMap,
+    num::NonZeroUsize,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use async_trait::async_trait;
 use thiserror::Error;
@@ -51,6 +58,7 @@ struct CoordinatorInner {
     runs: ScanRunStore,
     permits: Arc<Semaphore>,
     active: Mutex<HashMap<ScanRunId, watch::Sender<bool>>>,
+    paused: AtomicBool,
     config: ScanCoordinatorConfig,
 }
 
@@ -80,6 +88,7 @@ impl ScanCoordinator {
                 runs,
                 permits: Arc::new(Semaphore::new(config.max_concurrent_jobs.get())),
                 active: Mutex::new(HashMap::new()),
+                paused: AtomicBool::new(false),
                 config,
             }),
         })
@@ -89,6 +98,9 @@ impl ScanCoordinator {
         &self,
         source_instance_id: &SourceInstanceId,
     ) -> Result<ScanProgress, ScanCoordinatorError> {
+        if self.inner.paused.load(Ordering::Acquire) {
+            return Err(ScanCoordinatorError::Paused);
+        }
         let source = self
             .inner
             .registry
@@ -137,6 +149,16 @@ impl ScanCoordinator {
 
     pub async fn latest_source_statuses(&self) -> Result<Vec<ScanProgress>, ScanCoordinatorError> {
         self.inner.runs.latest_by_source().await.map_err(Into::into)
+    }
+
+    pub fn pause_new_scans(&self) -> Result<ScanPause, ScanCoordinatorError> {
+        self.inner
+            .paused
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| ScanCoordinatorError::Paused)?;
+        Ok(ScanPause {
+            inner: self.inner.clone(),
+        })
     }
 
     async fn run_supervised(
@@ -381,6 +403,16 @@ impl ScanCoordinator {
     }
 }
 
+pub struct ScanPause {
+    inner: Arc<CoordinatorInner>,
+}
+
+impl Drop for ScanPause {
+    fn drop(&mut self) {
+        self.inner.paused.store(false, Ordering::Release);
+    }
+}
+
 struct BoundedScanSink {
     sender: mpsc::Sender<ScanBatch>,
     cancellation: watch::Receiver<bool>,
@@ -442,6 +474,8 @@ pub enum ScanCoordinatorError {
     UnknownSource(SourceInstanceId),
     #[error("source instance {0} already has an active scan")]
     ActiveScanExists(SourceInstanceId),
+    #[error("new scans are temporarily paused")]
+    Paused,
     #[error("the scan coordinator is stopping")]
     CoordinatorStopped,
     #[error(transparent)]
@@ -455,6 +489,7 @@ impl ScanCoordinatorError {
         match self {
             Self::UnknownSource(_) => "unknown_source",
             Self::ActiveScanExists(_) => "active_scan_exists",
+            Self::Paused => "paused",
             Self::CoordinatorStopped => "coordinator_stopped",
             Self::Library(_) => "library",
             Self::Persistence(_) => "persistence",

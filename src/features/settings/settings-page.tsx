@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { steamSettingsIpc } from '@/lib/ipc'
 import { SourceControls } from './source-controls'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
+import { RecoveryPanel } from './recovery-panel'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -211,6 +212,16 @@ export function SettingsPage() {
           </div>
         </div>
         <DiagnosticLogPanel />
+      </section>
+
+      <section className="settings-panel" aria-labelledby="recovery-title">
+        <div className="settings-panel-heading">
+          <div>
+            <p className="eyebrow">Backup and recovery</p>
+            <h2 id="recovery-title">Library snapshot</h2>
+          </div>
+        </div>
+        <RecoveryPanel />
       </section>
     </section>
   )
