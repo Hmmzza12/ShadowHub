@@ -1,11 +1,15 @@
 mod api;
 mod local;
+mod source;
 mod vdf;
 
-pub use api::{SteamApiError, SteamOwnedGamesClient};
+pub use api::{SteamApiError, SteamOwnedGamesClient, SteamOwnershipProvider};
 pub use local::{
     LocalInstallState, LocalSteamGame, LocalSteamIssue, LocalSteamIssueKind, LocalSteamScan,
     LocalSteamScanner, SteamRootError,
+};
+pub use source::{
+    SteamCredentialProvider, SteamCredentialProviderError, SteamSource, SteamSourceCredentials,
 };
 
 const FIRST_INDIVIDUAL_STEAM_ID: u64 = 76_561_197_960_265_728;

@@ -6,11 +6,16 @@ use crate::{
         LibraryService, ScanCoordinator, SteamCredentialStatus, SteamSettingsError,
         SteamSettingsService,
     },
-    domain::{ScanProgress, ScanRunState, ScopeCompleteness},
+    domain::{
+        Availability, ScanProgress, ScanRunId, ScanRunState, ScopeCompleteness, SourceInstanceId,
+    },
     persistence::{
         LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest, LibrarySourceState,
     },
+    plugins::{ConfigurationFieldKind, LibrarySourceRegistry},
 };
+
+use std::sync::Arc;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +73,27 @@ pub struct SteamSettingsStatusDto {
     message: Option<&'static str>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceDescriptorDto {
+    source_instance_id: String,
+    source_type_id: String,
+    display_name: String,
+    availability: &'static str,
+    availability_message: Option<String>,
+    library_scan: bool,
+    configuration_fields: Vec<ConfigurationFieldDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigurationFieldDto {
+    key: String,
+    label: String,
+    kind: &'static str,
+    required: bool,
+}
+
 #[tauri::command]
 pub async fn list_library(
     offset: u64,
@@ -100,6 +126,82 @@ pub async fn source_scan_statuses(
         .await
         .map(|statuses| statuses.into_iter().map(Into::into).collect())
         .map_err(|_| "Source status could not be read.".to_owned())
+}
+
+#[tauri::command]
+pub async fn source_descriptors(
+    registry: State<'_, Arc<LibrarySourceRegistry>>,
+) -> Result<Vec<SourceDescriptorDto>, String> {
+    let mut output = Vec::with_capacity(registry.len());
+    for source in registry.list() {
+        let (availability, availability_message) = match source.availability().await {
+            Ok(Availability::Available) => ("available", None),
+            Ok(Availability::Degraded { reason }) => ("degraded", Some(reason)),
+            Ok(Availability::RequiresConfiguration { .. }) => (
+                "requiresConfiguration",
+                Some("This source needs configuration before it can be refreshed.".to_owned()),
+            ),
+            Ok(Availability::Unavailable { reason }) => ("unavailable", Some(reason)),
+            Err(_) => (
+                "unavailable",
+                Some("The source availability check failed.".to_owned()),
+            ),
+        };
+        let descriptor = source.descriptor();
+        output.push(SourceDescriptorDto {
+            source_instance_id: source.instance_id().to_string(),
+            source_type_id: descriptor.source_type_id.to_string(),
+            display_name: descriptor.display_name.clone(),
+            availability,
+            availability_message,
+            library_scan: descriptor.capabilities.library_scan,
+            configuration_fields: descriptor
+                .required_configuration
+                .iter()
+                .map(|field| ConfigurationFieldDto {
+                    key: field.key.clone(),
+                    label: field.label.clone(),
+                    kind: match field.kind {
+                        ConfigurationFieldKind::Text => "text",
+                        ConfigurationFieldKind::Secret => "secret",
+                    },
+                    required: field.required,
+                })
+                .collect(),
+        });
+    }
+    Ok(output)
+}
+
+#[tauri::command]
+pub async fn start_source_scan(
+    source_instance_id: String,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<SourceScanStatusDto, String> {
+    scans
+        .start_scan(&SourceInstanceId::new(source_instance_id))
+        .await
+        .map(Into::into)
+        .map_err(|error| match error {
+            crate::application::ScanCoordinatorError::UnknownSource(_) => {
+                "The requested source is not registered.".to_owned()
+            }
+            crate::application::ScanCoordinatorError::ActiveScanExists(_) => {
+                "This source is already refreshing.".to_owned()
+            }
+            _ => "The source refresh could not be started.".to_owned(),
+        })
+}
+
+#[tauri::command]
+pub async fn cancel_source_scan(
+    run_id: String,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<bool, String> {
+    scans
+        .cancel_scan(&ScanRunId::new(run_id))
+        .await
+        .map_err(|_| "The source refresh could not be cancelled.".to_owned())
 }
 
 #[tauri::command]

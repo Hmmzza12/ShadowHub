@@ -2,7 +2,13 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
-import { steamSettingsIpc, type SteamSettingsStatus } from '@/lib/ipc'
+import {
+  sourceIpc,
+  steamSettingsIpc,
+  type SourceDescriptor,
+  type SourceScanStatus,
+  type SteamSettingsStatus,
+} from '@/lib/ipc'
 
 const unconfigured: SteamSettingsStatus = {
   state: 'unconfigured',
@@ -22,7 +28,22 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
   const remove = vi
     .spyOn(steamSettingsIpc, 'remove')
     .mockResolvedValue(unconfigured)
-  return { save, remove }
+  const descriptor: SourceDescriptor = {
+    sourceInstanceId: 'steam-default',
+    sourceTypeId: 'steam',
+    displayName: 'Steam',
+    availability: 'degraded',
+    availabilityMessage: 'Local Steam libraries are available.',
+    libraryScan: true,
+    configurationFields: [],
+  }
+  vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([descriptor])
+  vi.spyOn(sourceIpc, 'statuses').mockResolvedValue([])
+  const start = vi
+    .spyOn(sourceIpc, 'start')
+    .mockResolvedValue(scanStatus('queued'))
+  const cancel = vi.spyOn(sourceIpc, 'cancel').mockResolvedValue(true)
+  return { save, remove, start, cancel }
 }
 
 function renderSettings() {
@@ -100,4 +121,37 @@ describe('Steam settings', () => {
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
+
+  it('starts a manual source refresh and shows committed progress', async () => {
+    const { start } = configureSettings()
+    renderSettings()
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+    await waitFor(() => expect(start).toHaveBeenCalledWith('steam-default'))
+    expect(await screen.findByText(/Queued · 0 committed/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel refresh' })).toBeEnabled()
+  })
+
+  it('cancels an active refresh by durable run ID', async () => {
+    const configured = configureSettings()
+    vi.mocked(sourceIpc.statuses).mockResolvedValue([scanStatus('running')])
+    renderSettings()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Cancel refresh' }),
+    )
+    await waitFor(() => expect(configured.cancel).toHaveBeenCalledWith('run-1'))
+  })
 })
+
+function scanStatus(state: SourceScanStatus['state']): SourceScanStatus {
+  return {
+    runId: 'run-1',
+    sourceInstanceId: 'steam-default',
+    state,
+    completeness: 'unavailable',
+    committedObservations: 0,
+    committedBatches: 0,
+    cancellationRequested: false,
+    errorCode: null,
+    errorMessage: null,
+  }
+}

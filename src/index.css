@@ -221,6 +221,22 @@
   .removal-confirmation p {
     @apply m-0 text-sm;
   }
+  .source-controls {
+    @apply divide-y;
+  }
+  .source-control {
+    @apply flex flex-col justify-between gap-4 py-5 first:pt-0 last:pb-0 sm:flex-row sm:items-start;
+  }
+  .source-control h3 {
+    @apply m-0 text-base font-semibold;
+  }
+  .source-availability,
+  .source-progress {
+    @apply mb-0 mt-1 text-sm text-muted-foreground;
+  }
+  .source-control > .form-actions {
+    @apply mt-0 shrink-0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

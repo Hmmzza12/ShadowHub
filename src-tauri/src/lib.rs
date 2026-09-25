@@ -25,6 +25,8 @@ pub enum StartupError {
     Database(#[from] persistence::DatabaseError),
     #[error(transparent)]
     ScanCoordinator(#[from] application::ScanCoordinatorError),
+    #[error(transparent)]
+    Registry(#[from] plugins::RegistryError),
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -37,10 +39,13 @@ pub fn run() -> Result<(), StartupError> {
     let library = application::LibraryService::new(&database);
     let steam_settings =
         application::SteamSettingsService::new(Arc::new(NativeCredentialStore), &dataset_id);
-    let sources = Arc::new(LibrarySourceRegistry::default());
+    let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
+        Arc::new(steam_settings.clone()),
+    ));
+    let sources = Arc::new(LibrarySourceRegistry::new([steam_source])?);
     let scans = tauri::async_runtime::block_on(application::ScanCoordinator::initialize(
         &database,
-        sources,
+        sources.clone(),
         library.clone(),
         application::ScanCoordinatorConfig::default(),
     ))?;
@@ -58,10 +63,14 @@ pub fn run() -> Result<(), StartupError> {
         .manage(library)
         .manage(scans)
         .manage(steam_settings)
+        .manage(sources)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
             commands::library_revision,
             commands::source_scan_statuses,
+            commands::source_descriptors,
+            commands::start_source_scan,
+            commands::cancel_source_scan,
             commands::steam_settings_status,
             commands::save_steam_settings,
             commands::remove_steam_settings

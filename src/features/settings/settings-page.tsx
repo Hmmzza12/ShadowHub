@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { steamSettingsIpc } from '@/lib/ipc'
+import { SourceControls } from './source-controls'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -20,6 +21,7 @@ export function SettingsPage() {
       setSteamIdDraft(next.steamId)
       setApiKey('')
       queryClient.setQueryData(SETTINGS_QUERY_KEY, next)
+      void queryClient.invalidateQueries({ queryKey: ['sources'] })
     },
   })
   const remove = useMutation({
@@ -29,6 +31,7 @@ export function SettingsPage() {
       setApiKey('')
       setConfirmingRemoval(false)
       queryClient.setQueryData(SETTINGS_QUERY_KEY, next)
+      void queryClient.invalidateQueries({ queryKey: ['sources'] })
     },
   })
 
@@ -184,6 +187,19 @@ export function SettingsPage() {
             </div>
           </div>
         ) : null}
+      </section>
+
+      <section
+        className="settings-panel"
+        aria-labelledby="library-sources-title"
+      >
+        <div className="settings-panel-heading">
+          <div>
+            <p className="eyebrow">Discovery</p>
+            <h2 id="library-sources-title">Library sources</h2>
+          </div>
+        </div>
+        <SourceControls />
       </section>
     </section>
   )

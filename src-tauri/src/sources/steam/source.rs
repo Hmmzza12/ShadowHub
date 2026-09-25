@@ -1,0 +1,294 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::sync::mpsc;
+
+use crate::{
+    domain::{
+        Availability, InstallationObservation, InstallationState, OwnershipState, ScanCompletion,
+        ScanContext, ScanObservation, ScanSummary, SourceError, SourceGameRef, SourceInstanceId,
+        SourceTypeId,
+    },
+    plugins::{
+        ConfigurationFieldDescriptor, ConfigurationFieldKind, LibrarySource, ScanSink,
+        SourceCapabilities, SourceDescriptor,
+    },
+};
+
+use super::{
+    LocalInstallState, LocalSteamGame, LocalSteamScanner, SteamOwnedGamesClient,
+    SteamOwnershipProvider,
+};
+
+const SOURCE_TYPE_ID: &str = "steam";
+const SOURCE_INSTANCE_ID: &str = "steam-default";
+const LOCAL_CHANNEL_CAPACITY: usize = 100;
+
+pub struct SteamSourceCredentials {
+    steam_id: String,
+    api_key: String,
+}
+
+impl SteamSourceCredentials {
+    pub fn new(steam_id: impl Into<String>, api_key: impl Into<String>) -> Self {
+        Self {
+            steam_id: steam_id.into(),
+            api_key: api_key.into(),
+        }
+    }
+
+    pub fn steam_id(&self) -> &str {
+        &self.steam_id
+    }
+
+    pub fn api_key(&self) -> &str {
+        &self.api_key
+    }
+}
+
+pub trait SteamCredentialProvider: Send + Sync {
+    fn load(&self) -> Result<Option<SteamSourceCredentials>, SteamCredentialProviderError>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SteamCredentialProviderError;
+
+pub struct SteamSource {
+    instance_id: SourceInstanceId,
+    descriptor: SourceDescriptor,
+    local: LocalSteamScanner,
+    credentials: Arc<dyn SteamCredentialProvider>,
+    ownership: Arc<dyn SteamOwnershipProvider>,
+}
+
+impl SteamSource {
+    pub fn new(credentials: Arc<dyn SteamCredentialProvider>) -> Self {
+        Self::with_dependencies(
+            LocalSteamScanner::default(),
+            credentials,
+            Arc::new(SteamOwnedGamesClient::default()),
+        )
+    }
+
+    pub fn with_dependencies(
+        local: LocalSteamScanner,
+        credentials: Arc<dyn SteamCredentialProvider>,
+        ownership: Arc<dyn SteamOwnershipProvider>,
+    ) -> Self {
+        Self {
+            instance_id: SourceInstanceId::new(SOURCE_INSTANCE_ID),
+            descriptor: SourceDescriptor {
+                source_type_id: SourceTypeId::new(SOURCE_TYPE_ID),
+                display_name: "Steam".to_owned(),
+                capabilities: SourceCapabilities {
+                    library_scan: true,
+                    launch_target: false,
+                },
+                required_configuration: vec![
+                    ConfigurationFieldDescriptor {
+                        key: "steam_id".to_owned(),
+                        label: "SteamID".to_owned(),
+                        kind: ConfigurationFieldKind::Text,
+                        required: false,
+                    },
+                    ConfigurationFieldDescriptor {
+                        key: "api_key".to_owned(),
+                        label: "Steam Web API key".to_owned(),
+                        kind: ConfigurationFieldKind::Secret,
+                        required: false,
+                    },
+                ],
+            },
+            local,
+            credentials,
+            ownership,
+        }
+    }
+}
+
+#[async_trait]
+impl LibrarySource for SteamSource {
+    fn instance_id(&self) -> &SourceInstanceId {
+        &self.instance_id
+    }
+
+    fn descriptor(&self) -> &SourceDescriptor {
+        &self.descriptor
+    }
+
+    async fn availability(&self) -> Result<Availability, SourceError> {
+        let local_available = self
+            .local
+            .resolve_root()
+            .is_ok_and(|root| root.join("steamapps").is_dir());
+        match (local_available, self.credentials.load()) {
+            (true, Ok(Some(_))) => Ok(Availability::Available),
+            (true, Ok(None)) => Ok(Availability::Degraded {
+                reason:
+                    "Local Steam libraries are available; ownership credentials are not configured."
+                        .to_owned(),
+            }),
+            (true, Err(_)) => Ok(Availability::Degraded {
+                reason:
+                    "Local Steam libraries are available; Credential Manager could not be read."
+                        .to_owned(),
+            }),
+            (false, Ok(Some(_))) => Ok(Availability::Degraded {
+                reason: "Steam ownership is available; local Steam libraries are unavailable."
+                    .to_owned(),
+            }),
+            (false, Ok(None)) => Ok(Availability::RequiresConfiguration {
+                missing_fields: vec!["steam_id".to_owned(), "api_key".to_owned()],
+            }),
+            (false, Err(_)) => Ok(Availability::Unavailable {
+                reason: "Neither local Steam libraries nor Credential Manager are available."
+                    .to_owned(),
+            }),
+        }
+    }
+
+    async fn scan(
+        &self,
+        context: &ScanContext,
+        sink: &mut dyn ScanSink,
+    ) -> Result<ScanSummary, SourceError> {
+        let mut observations = 0_u64;
+        let mut batches = 0_u64;
+        let mut incomplete = false;
+        let mut pending = Vec::with_capacity(context.max_batch_size().get());
+
+        let scanner = self.local.clone();
+        let (sender, mut receiver) = mpsc::channel(LOCAL_CHANNEL_CAPACITY);
+        let local_worker = tokio::task::spawn_blocking(move || {
+            scanner.scan(&mut |game| sender.blocking_send(game).is_ok())
+        });
+        while let Some(game) = receiver.recv().await {
+            pending.push(local_observation(self.instance_id(), game));
+            if pending.len() == context.max_batch_size().get() {
+                send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
+            }
+        }
+        match local_worker.await {
+            Ok(Ok(scan)) => incomplete |= !scan.complete,
+            Ok(Err(_)) | Err(_) => incomplete = true,
+        }
+        send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
+
+        match self.credentials.load() {
+            Ok(Some(credentials)) => match self
+                .ownership
+                .fetch(
+                    self.instance_id(),
+                    credentials.steam_id(),
+                    credentials.api_key(),
+                )
+                .await
+            {
+                Ok(remote) => {
+                    for observation in remote {
+                        pending.push(observation);
+                        if pending.len() == context.max_batch_size().get() {
+                            send_pending(
+                                context,
+                                sink,
+                                &mut pending,
+                                &mut observations,
+                                &mut batches,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                Err(_) => incomplete = true,
+            },
+            Ok(None) => {}
+            Err(_) => incomplete = true,
+        }
+        send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
+
+        Ok(ScanSummary {
+            observations,
+            batches,
+            completion: if incomplete {
+                ScanCompletion::Partial {
+                    reason: "One or more Steam discovery scopes were unavailable.".to_owned(),
+                }
+            } else {
+                ScanCompletion::Complete
+            },
+        })
+    }
+}
+
+async fn send_pending(
+    context: &ScanContext,
+    sink: &mut dyn ScanSink,
+    pending: &mut Vec<ScanObservation>,
+    observations: &mut u64,
+    batches: &mut u64,
+) -> Result<(), SourceError> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let count = pending.len() as u64;
+    let batch = context.batch(std::mem::take(pending))?;
+    sink.send(batch).await?;
+    *observations += count;
+    *batches += 1;
+    Ok(())
+}
+
+fn local_observation(
+    source_instance_id: &SourceInstanceId,
+    game: LocalSteamGame,
+) -> ScanObservation {
+    ScanObservation {
+        game: SourceGameRef {
+            source_instance_id: source_instance_id.clone(),
+            source_game_id: game.app_id.to_string(),
+        },
+        title: Some(game.title),
+        ownership: OwnershipState::Unknown,
+        installations: vec![InstallationObservation {
+            location_key: game.library_root.to_string_lossy().into_owned(),
+            state: match game.state {
+                LocalInstallState::Installed => InstallationState::Installed,
+                LocalInstallState::Partial | LocalInstallState::Unknown => {
+                    InstallationState::Unknown
+                }
+            },
+            install_path: Some(game.install_path),
+        }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::domain::SourceGameRef;
+
+    use super::*;
+
+    struct MissingCredentials;
+
+    impl SteamCredentialProvider for MissingCredentials {
+        fn load(&self) -> Result<Option<SteamSourceCredentials>, SteamCredentialProviderError> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn descriptor_and_launch_behavior_follow_the_plugin_contract() {
+        let source = SteamSource::new(Arc::new(MissingCredentials));
+        assert_eq!(source.instance_id().as_str(), SOURCE_INSTANCE_ID);
+        assert_eq!(source.source_type_id().as_str(), SOURCE_TYPE_ID);
+        assert!(source.descriptor().capabilities.library_scan);
+        assert!(!source.descriptor().capabilities.launch_target);
+        assert!(matches!(
+            source.launch_target(&SourceGameRef {
+                source_instance_id: source.instance_id().clone(),
+                source_game_id: "440".into(),
+            }),
+            Err(SourceError::UnsupportedOperation { .. })
+        ));
+    }
+}

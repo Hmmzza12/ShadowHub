@@ -54,6 +54,22 @@ export interface SteamSettingsStatus {
   message: string | null
 }
 
+export interface SourceDescriptor {
+  sourceInstanceId: string
+  sourceTypeId: string
+  displayName: string
+  availability:
+    'available' | 'degraded' | 'requiresConfiguration' | 'unavailable'
+  availabilityMessage: string | null
+  libraryScan: boolean
+  configurationFields: Array<{
+    key: string
+    label: string
+    kind: 'text' | 'secret'
+    required: boolean
+  }>
+}
+
 export const libraryIpc = {
   page(offset: number, limit: number) {
     return invoke<LibraryPage>('list_library', { offset, limit })
@@ -78,5 +94,20 @@ export const steamSettingsIpc = {
   },
   remove() {
     return invoke<SteamSettingsStatus>('remove_steam_settings')
+  },
+}
+
+export const sourceIpc = {
+  descriptors() {
+    return invoke<SourceDescriptor[]>('source_descriptors')
+  },
+  statuses() {
+    return invoke<SourceScanStatus[]>('source_scan_statuses')
+  },
+  start(sourceInstanceId: string) {
+    return invoke<SourceScanStatus>('start_source_scan', { sourceInstanceId })
+  },
+  cancel(runId: string) {
+    return invoke<boolean>('cancel_source_scan', { runId })
   },
 }

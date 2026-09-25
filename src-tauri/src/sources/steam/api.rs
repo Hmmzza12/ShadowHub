@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, time::Duration};
 
+use async_trait::async_trait;
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -21,6 +22,16 @@ pub struct SteamOwnedGamesClient {
     endpoint: String,
     max_attempts: u8,
     initial_backoff: Duration,
+}
+
+#[async_trait]
+pub trait SteamOwnershipProvider: Send + Sync {
+    async fn fetch(
+        &self,
+        source_instance_id: &SourceInstanceId,
+        steam_id: &str,
+        api_key: &str,
+    ) -> Result<Vec<ScanObservation>, SteamApiError>;
 }
 
 impl SteamOwnedGamesClient {
@@ -164,6 +175,18 @@ impl SteamOwnedGamesClient {
             max_attempts,
             initial_backoff,
         })
+    }
+}
+
+#[async_trait]
+impl SteamOwnershipProvider for SteamOwnedGamesClient {
+    async fn fetch(
+        &self,
+        source_instance_id: &SourceInstanceId,
+        steam_id: &str,
+        api_key: &str,
+    ) -> Result<Vec<ScanObservation>, SteamApiError> {
+        SteamOwnedGamesClient::fetch(self, source_instance_id, steam_id, api_key).await
     }
 }
 

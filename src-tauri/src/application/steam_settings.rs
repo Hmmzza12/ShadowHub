@@ -3,7 +3,10 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::infrastructure::credentials::{CredentialStore, CredentialStoreError, StoredCredential};
-use crate::sources::steam::is_valid_steam_id;
+use crate::sources::steam::{
+    is_valid_steam_id, SteamCredentialProvider, SteamCredentialProviderError,
+    SteamSourceCredentials,
+};
 
 const CREDENTIAL_TARGET_PREFIX: &str = "SHADOW_HUB/Steam";
 const MAX_API_KEY_BYTES: usize = 512;
@@ -26,6 +29,18 @@ impl SteamCredentials {
 
     pub fn api_key(&self) -> &str {
         &self.api_key
+    }
+}
+
+impl SteamCredentialProvider for SteamSettingsService {
+    fn load(&self) -> Result<Option<SteamSourceCredentials>, SteamCredentialProviderError> {
+        self.credentials()
+            .map(|credentials| {
+                credentials.map(|credentials| {
+                    SteamSourceCredentials::new(credentials.steam_id, credentials.api_key)
+                })
+            })
+            .map_err(|_| SteamCredentialProviderError)
     }
 }
 

@@ -67,7 +67,10 @@ impl Fixture {
     ) {
         let mut games = Vec::new();
         let scan = LocalSteamScanner::new(Some(self.root.clone()))
-            .scan(&mut |game| games.push(game))
+            .scan(&mut |game| {
+                games.push(game);
+                true
+            })
             .unwrap();
         (games, scan)
     }
@@ -223,7 +226,10 @@ fn partial_install_state_and_unsafe_install_directories_are_detected() {
 fn configured_root_must_be_absolute_and_free_of_traversal() {
     let mut games = Vec::new();
     let error = LocalSteamScanner::new(Some("relative\\..\\Steam".into()))
-        .scan(&mut |game| games.push(game))
+        .scan(&mut |game| {
+            games.push(game);
+            true
+        })
         .unwrap_err();
     assert!(matches!(error, SteamRootError::UnsafeConfiguredRoot));
 }

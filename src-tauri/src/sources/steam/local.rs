@@ -24,7 +24,7 @@ impl LocalSteamScanner {
 
     pub fn scan(
         &self,
-        on_game: &mut dyn FnMut(LocalSteamGame),
+        on_game: &mut dyn FnMut(LocalSteamGame) -> bool,
     ) -> Result<LocalSteamScan, SteamRootError> {
         let root = self.resolve_root()?;
         let mut issues = Vec::new();
@@ -62,13 +62,15 @@ impl LocalSteamScanner {
         let mut seen_apps = HashSet::new();
         let mut discovered_games = 0_u64;
         for library in libraries {
-            scan_library(
+            if !scan_library(
                 &library,
                 &mut seen_apps,
                 &mut issues,
                 &mut discovered_games,
                 on_game,
-            );
+            ) {
+                break;
+            }
         }
 
         Ok(LocalSteamScan {
@@ -163,8 +165,8 @@ fn scan_library(
     seen_apps: &mut HashSet<u32>,
     issues: &mut Vec<LocalSteamIssue>,
     discovered_games: &mut u64,
-    on_game: &mut dyn FnMut(LocalSteamGame),
-) {
+    on_game: &mut dyn FnMut(LocalSteamGame) -> bool,
+) -> bool {
     let steamapps = library.join("steamapps");
     let entries = match fs::read_dir(&steamapps) {
         Ok(entries) => entries,
@@ -173,7 +175,7 @@ fn scan_library(
                 LocalSteamIssueKind::LibraryUnavailable,
                 Some(library.to_path_buf()),
             ));
-            return;
+            return true;
         }
     };
 
@@ -196,7 +198,9 @@ fn scan_library(
             Ok(game) => {
                 if seen_apps.insert(game.app_id) {
                     *discovered_games += 1;
-                    on_game(game);
+                    if !on_game(game) {
+                        return false;
+                    }
                 } else {
                     issues.push(LocalSteamIssue::new(
                         LocalSteamIssueKind::DuplicateAppId,
@@ -207,6 +211,7 @@ fn scan_library(
             Err(kind) => issues.push(LocalSteamIssue::new(kind, Some(manifest))),
         }
     }
+    true
 }
 
 fn parse_manifest(
