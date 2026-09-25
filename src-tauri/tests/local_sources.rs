@@ -300,3 +300,59 @@ async fn ea_manifest_evidence_is_installed_only_and_isolates_bad_files() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn battle_net_requires_config_and_unique_registry_evidence() {
+    use shadow_hub_lib::sources::battle_net::BattleNetSource;
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("Battle.net.config");
+    std::fs::write(&config, r#"{"Games":{"osi_beta":{"ServerUid":"osi_beta","LastActioned":"123"},"unknown":{"ServerUid":"unknown"}}}"#).unwrap();
+    let mut registry = KeyedRegistry::default();
+    registry.entries.insert(
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall".into(),
+        vec![RegistryEntry {
+            key: "game".into(),
+            values: [
+                (
+                    "UninstallString".into(),
+                    r#""C:\Battle.net\Battle.net.exe" --uid=osi_beta --uninstall"#.into(),
+                ),
+                (
+                    "InstallLocation".into(),
+                    temp.path().to_str().unwrap().into(),
+                ),
+                ("DisplayName".into(), "Game Beta Ω".into()),
+            ]
+            .into(),
+        }],
+    );
+    let source = BattleNetSource::new(
+        config.clone(),
+        temp.path().join("product.db"),
+        Arc::new(registry),
+    );
+    let mut sink = Sink::default();
+    let result = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(sink.0.len(), 1);
+    assert_eq!(sink.0[0].game.source_game_id, "osi_beta");
+    assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+    std::fs::write(&config, "broken json").unwrap();
+    assert!(source
+        .scan(&ScanContext::default(), &mut Sink::default())
+        .await
+        .is_err());
+    let binary = temp.path().join("product.db");
+    std::fs::write(&binary, [0x08, 0xff]).unwrap();
+    let source = BattleNetSource::new(
+        temp.path().join("absent"),
+        binary,
+        Arc::new(KeyedRegistry::default()),
+    );
+    assert!(matches!(
+        source.availability().await.unwrap(),
+        Availability::Unavailable { .. }
+    ));
+}

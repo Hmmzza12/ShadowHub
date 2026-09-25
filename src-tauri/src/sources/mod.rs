@@ -1,3 +1,4 @@
+pub mod battle_net;
 pub mod ea;
 pub mod epic;
 pub mod gog;
