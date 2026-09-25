@@ -139,3 +139,58 @@ async fn gog_incompatible_and_malformed_are_isolated_errors() {
             .is_err());
     }
 }
+
+#[tokio::test]
+async fn epic_manifests_isolate_bad_files_and_preserve_composite_identity() {
+    use shadow_hub_lib::sources::epic::EpicSource;
+    let temp = tempfile::tempdir().unwrap();
+    let manifest = serde_json::json!({"AppName":"artifact", "CatalogNamespace":"namespace", "CatalogItemId":"catalog", "DisplayName":"Game Ω", "InstallLocation":temp.path(), "UnknownField":42});
+    for file in ["a.item", "b.item"] {
+        std::fs::write(temp.path().join(file), manifest.to_string()).unwrap();
+    }
+    std::fs::write(temp.path().join("c.item"), "{broken").unwrap();
+    std::fs::write(temp.path().join("d.item"), "{}").unwrap();
+    let source = EpicSource::new(temp.path().into());
+    let mut sink = Sink::default();
+    let summary = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(summary.observations, 1);
+    assert!(matches!(summary.completion, ScanCompletion::Partial { .. }));
+    assert_eq!(
+        sink.0[0].game.source_game_id,
+        r#"["namespace","catalog","artifact"]"#
+    );
+    assert_eq!(
+        sink.0[0].installations[0].state,
+        InstallationState::Installed
+    );
+    assert!(matches!(
+        EpicSource::new(temp.path().join("absent"))
+            .availability()
+            .await
+            .unwrap(),
+        Availability::Unavailable { .. }
+    ));
+}
+
+#[tokio::test]
+async fn epic_incomplete_and_unsafe_paths_are_not_installed() {
+    use shadow_hub_lib::sources::epic::EpicSource;
+    let temp = tempfile::tempdir().unwrap();
+    for (name, path, incomplete) in [
+        ("a", temp.path().to_path_buf(), true),
+        ("b", "relative".into(), false),
+    ] {
+        std::fs::write(temp.path().join(format!("{name}.item")), serde_json::json!({"AppName":name,"DisplayName":name,"InstallLocation":path,"bIsIncompleteInstall":incomplete}).to_string()).unwrap();
+    }
+    let mut sink = Sink::default();
+    let result = EpicSource::new(temp.path().into())
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(result.observations, 1);
+    assert_eq!(sink.0[0].installations[0].state, InstallationState::Unknown);
+    assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+}
