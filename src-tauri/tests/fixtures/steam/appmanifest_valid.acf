@@ -1,0 +1,7 @@
+"AppState"
+{
+    "appid" "{{APP_ID}}"
+    "name" "{{TITLE}}"
+    "StateFlags" "4"
+    "installdir" "{{INSTALL_DIR}}"
+}

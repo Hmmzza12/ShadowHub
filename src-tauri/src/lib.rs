@@ -13,6 +13,7 @@ pub mod domain;
 pub mod infrastructure;
 pub mod persistence;
 pub mod plugins;
+pub mod sources;
 
 #[derive(Debug, Error)]
 pub enum StartupError {

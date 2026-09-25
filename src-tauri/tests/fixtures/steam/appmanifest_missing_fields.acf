@@ -1,0 +1,5 @@
+"AppState"
+{
+    "appid" "{{APP_ID}}"
+    "StateFlags" "4"
+}
