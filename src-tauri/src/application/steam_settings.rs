@@ -3,11 +3,10 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::infrastructure::credentials::{CredentialStore, CredentialStoreError, StoredCredential};
+use crate::sources::steam::is_valid_steam_id;
 
 const CREDENTIAL_TARGET_PREFIX: &str = "SHADOW_HUB/Steam";
 const MAX_API_KEY_BYTES: usize = 512;
-const FIRST_INDIVIDUAL_STEAM_ID: u64 = 76_561_197_960_265_728;
-const LAST_INDIVIDUAL_STEAM_ID: u64 = FIRST_INDIVIDUAL_STEAM_ID + u32::MAX as u64;
 
 #[derive(Clone)]
 pub struct SteamSettingsService {
@@ -98,16 +97,11 @@ fn credentials_from_stored(
 }
 
 pub fn validate_steam_id(value: &str) -> Result<(), SteamSettingsError> {
-    if value.len() != 17 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(SteamSettingsError::InvalidSteamId);
+    if is_valid_steam_id(value) {
+        Ok(())
+    } else {
+        Err(SteamSettingsError::InvalidSteamId)
     }
-    let parsed = value
-        .parse::<u64>()
-        .map_err(|_| SteamSettingsError::InvalidSteamId)?;
-    if !(FIRST_INDIVIDUAL_STEAM_ID..=LAST_INDIVIDUAL_STEAM_ID).contains(&parsed) {
-        return Err(SteamSettingsError::InvalidSteamId);
-    }
-    Ok(())
 }
 
 fn validate_api_key(value: &str) -> Result<(), SteamSettingsError> {
