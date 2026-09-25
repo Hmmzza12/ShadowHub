@@ -356,3 +356,45 @@ async fn battle_net_requires_config_and_unique_registry_evidence() {
         Availability::Unavailable { .. }
     ));
 }
+
+#[tokio::test]
+async fn folder_scanner_filters_junk_and_handles_unreal_unicode_and_missing_roots() {
+    use shadow_hub_lib::sources::folder::FolderSource;
+    let temp = tempfile::tempdir().unwrap();
+    for path in [
+        "Unity Ω/Unity Ω.exe",
+        "Unity Ω/Launcher.exe",
+        "Unreal/Binaries/Win64/Unreal-Win64-Shipping.exe",
+        "Unreal/Engine/Binaries/ThirdParty/helper.exe",
+        "Junk/redist/helper.exe",
+        "Junk/setup.exe",
+        "Junk/unins000.exe",
+        "Junk/crashreport.exe",
+    ] {
+        let path = temp.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"fixture; never execute").unwrap();
+    }
+    let source = FolderSource::new(vec![temp.path().into(), temp.path().join("inaccessible")]);
+    let mut sink = Sink::default();
+    let result = source
+        .scan(&ScanContext::default(), &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(sink.0.len(), 2);
+    assert!(sink.0.iter().any(|g| g.title.as_deref() == Some("Unity Ω")));
+    assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+    assert!(matches!(
+        FolderSource::new(vec![]).availability().await.unwrap(),
+        Availability::RequiresConfiguration { .. }
+    ));
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(
+        FolderSource::new(vec![empty.path().into()])
+            .scan(&ScanContext::default(), &mut Sink::default())
+            .await
+            .unwrap()
+            .observations,
+        0
+    );
+}
