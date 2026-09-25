@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use infrastructure::{diagnostics::Diagnostics, storage::StorageRuntime};
 use persistence::Database;
+use plugins::LibrarySourceRegistry;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
@@ -19,6 +20,8 @@ pub enum StartupError {
     Diagnostics(#[from] infrastructure::diagnostics::DiagnosticsError),
     #[error(transparent)]
     Database(#[from] persistence::DatabaseError),
+    #[error(transparent)]
+    ScanCoordinator(#[from] application::ScanCoordinatorError),
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -28,6 +31,13 @@ pub fn run() -> Result<(), StartupError> {
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
     let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
     let library = application::LibraryService::new(&database);
+    let sources = Arc::new(LibrarySourceRegistry::default());
+    let scans = tauri::async_runtime::block_on(application::ScanCoordinator::initialize(
+        &database,
+        sources,
+        library.clone(),
+        application::ScanCoordinatorConfig::default(),
+    ))?;
     let webview_data = storage.paths().webview.clone();
 
     tracing::info!(
@@ -40,6 +50,7 @@ pub fn run() -> Result<(), StartupError> {
     let app = tauri::Builder::default()
         .manage(database)
         .manage(library)
+        .manage(scans)
         .setup(move |app| {
             create_main_window(app, webview_data)?;
             Ok(())

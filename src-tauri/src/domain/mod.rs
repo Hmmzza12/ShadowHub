@@ -35,6 +35,45 @@ string_id!(SourceTypeId);
 string_id!(SourceInstanceId);
 string_id!(ProviderId);
 string_id!(CanonicalGameId);
+string_id!(ScanRunId);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScanRunState {
+    Queued,
+    Running,
+    Completed,
+    Partial,
+    Cancelled,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScopeCompleteness {
+    Complete,
+    Partial,
+    Unavailable,
+    Cancelled,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SafeScanError {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScanProgress {
+    pub run_id: ScanRunId,
+    pub source_instance_id: SourceInstanceId,
+    pub state: ScanRunState,
+    pub scope: String,
+    pub completeness: ScopeCompleteness,
+    pub committed_observations: u64,
+    pub committed_batches: u64,
+    pub cancellation_requested: bool,
+    pub error: Option<SafeScanError>,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceGameRef {

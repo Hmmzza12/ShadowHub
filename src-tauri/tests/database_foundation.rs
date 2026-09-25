@@ -4,7 +4,7 @@ use shadow_hub_lib::{
     infrastructure::storage::StoragePaths,
     persistence::{Database, DatabaseError},
 };
-use sqlx::{sqlite::SqliteConnectOptions, Executor, SqlitePool};
+use sqlx::{raw_sql, sqlite::SqliteConnectOptions, Executor, SqlitePool};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -114,12 +114,13 @@ async fn fresh_database_applies_migration_and_records_identity() {
     );
 
     let (version, success, checksum_size) = sqlx::query_as::<_, (i64, bool, i64)>(
-        "SELECT version, success, length(checksum) FROM _sqlx_migrations",
+        "SELECT version, success, length(checksum) FROM _sqlx_migrations \
+         ORDER BY version DESC LIMIT 1",
     )
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -127,7 +128,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        1
+        2
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -173,7 +174,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        1
+        2
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -384,11 +385,187 @@ async fn only_one_active_scan_is_allowed_per_source() {
     sqlx::query(
         "INSERT INTO scan_runs \
          (id, source_instance_id, status, created_at, started_at, finished_at) \
-         VALUES ('scan-3', 'source-1', 'succeeded', 100, 100, 200)",
+         VALUES ('scan-3', 'source-1', 'completed', 100, 100, 200)",
     )
     .execute(database.pool())
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn migration_002_upgrades_001_and_preserves_existing_scan_runs() {
+    let temporary = TempDir::new().unwrap();
+    let database_path = temporary.path().join("migration-upgrade.sqlite3");
+    let pool = raw_pool(&database_path).await;
+
+    sqlx::query(
+        "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, success BOOLEAN NOT NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    raw_sql(include_str!("../migrations/0001_foundation.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    seed_source(&pool).await;
+    sqlx::query(
+        "INSERT INTO scan_runs \
+         (id, source_instance_id, status, created_at, started_at, finished_at, error_message) \
+         VALUES ('existing-run', 'source-1', 'succeeded', 100, 110, 120, 'preserved')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    raw_sql(include_str!("../migrations/0002_scan_run_lifecycle.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            bool,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        "SELECT source_instance_id, status, completeness, committed_observations, \
+         committed_batches, cancellation_requested, error_code, error_message \
+         FROM scan_runs WHERE id = 'existing-run'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "source-1".to_owned(),
+            "completed".to_owned(),
+            "complete".to_owned(),
+            0,
+            0,
+            false,
+            Some("LEGACY_SCAN_ERROR".to_owned()),
+            Some("preserved".to_owned()),
+        )
+    );
+
+    let columns =
+        sqlx::query_scalar::<_, String>("SELECT name FROM pragma_table_info('scan_runs')")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for expected in [
+        "scope",
+        "completeness",
+        "committed_observations",
+        "committed_batches",
+        "cancellation_requested",
+        "error_code",
+    ] {
+        assert!(
+            columns.iter().any(|actual| actual == expected),
+            "{expected}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn migration_002_enforces_lifecycle_states_and_recreates_scan_indexes() {
+    let temporary = TempDir::new().unwrap();
+    let paths = storage_paths(temporary.path());
+    let database = Database::initialize(&paths).await.unwrap();
+    let pool = database.pool();
+
+    for (index, status) in [
+        "queued",
+        "running",
+        "completed",
+        "partial",
+        "cancelled",
+        "failed",
+        "interrupted",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source_id = format!("lifecycle-source-{index}");
+        let run_id = format!("lifecycle-run-{index}");
+        sqlx::query(
+            "INSERT INTO source_instances \
+             (id, source_type_id, display_name, enabled, created_at, updated_at) \
+             VALUES (?, 'fake', ?, 1, 100, 100)",
+        )
+        .bind(&source_id)
+        .bind(&source_id)
+        .execute(pool)
+        .await
+        .unwrap();
+
+        let (started_at, finished_at) = match status {
+            "queued" => (None, None),
+            "running" => (Some(110_i64), None),
+            "cancelled" | "interrupted" => (None, Some(120_i64)),
+            _ => (Some(110_i64), Some(120_i64)),
+        };
+        sqlx::query(
+            "INSERT INTO scan_runs \
+             (id, source_instance_id, status, created_at, started_at, finished_at) \
+             VALUES (?, ?, ?, 100, ?, ?)",
+        )
+        .bind(run_id)
+        .bind(source_id)
+        .bind(status)
+        .bind(started_at)
+        .bind(finished_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    assert!(sqlx::query(
+        "INSERT INTO scan_runs (id, source_instance_id, status, created_at) \
+         VALUES ('invalid-state', 'lifecycle-source-0', 'succeeded', 100)",
+    )
+    .execute(pool)
+    .await
+    .is_err());
+    assert!(sqlx::query(
+        "INSERT INTO scan_runs (id, source_instance_id, status, created_at) \
+         VALUES ('duplicate-active', 'lifecycle-source-0', 'queued', 100)",
+    )
+    .execute(pool)
+    .await
+    .is_err());
+
+    let indexes = sqlx::query_as::<_, (String, String)>(
+        "SELECT name, sql FROM sqlite_schema \
+         WHERE type = 'index' AND tbl_name = 'scan_runs' \
+         AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        indexes
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["ix_scan_runs_source_started", "ux_scan_runs_active_source"]
+    );
+    let active_index_sql = indexes
+        .iter()
+        .find(|(name, _)| name == "ux_scan_runs_active_source")
+        .map(|(_, sql)| sql)
+        .unwrap();
+    assert!(active_index_sql.contains("WHERE status IN ('queued', 'running')"));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -413,7 +590,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 1
+            supported: 2
         }
     ));
     let pool = raw_pool(&paths.database).await;
@@ -432,7 +609,7 @@ async fn migration_checksum_mismatch_is_not_ignored() {
     let paths = storage_paths(temporary.path());
     let database = Database::initialize(&paths).await.unwrap();
     seed_game(database.pool()).await;
-    sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 1")
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 2")
         .execute(database.pool())
         .await
         .unwrap();
