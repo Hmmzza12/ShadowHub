@@ -55,6 +55,13 @@ impl Database {
         &self.pool
     }
 
+    pub async fn dataset_id(&self) -> Result<String, DatabaseError> {
+        sqlx::query_scalar("SELECT dataset_id FROM library_meta WHERE singleton = 1")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(Into::into)
+    }
+
     pub const fn max_connections() -> u32 {
         MAX_CONNECTIONS
     }

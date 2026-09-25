@@ -48,6 +48,12 @@ export interface SourceScanStatus {
   errorMessage: string | null
 }
 
+export interface SteamSettingsStatus {
+  state: 'unconfigured' | 'configured' | 'unavailable'
+  steamId: string | null
+  message: string | null
+}
+
 export const libraryIpc = {
   page(offset: number, limit: number) {
     return invoke<LibraryPage>('list_library', { offset, limit })
@@ -57,5 +63,20 @@ export const libraryIpc = {
   },
   sourceStatuses() {
     return invoke<SourceScanStatus[]>('source_scan_statuses')
+  },
+}
+
+export const steamSettingsIpc = {
+  status() {
+    return invoke<SteamSettingsStatus>('steam_settings_status')
+  },
+  save(steamId: string, apiKey: string) {
+    return invoke<SteamSettingsStatus>('save_steam_settings', {
+      steamId,
+      apiKey,
+    })
+  },
+  remove() {
+    return invoke<SteamSettingsStatus>('remove_steam_settings')
   },
 }

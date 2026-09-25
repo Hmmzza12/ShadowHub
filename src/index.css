@@ -53,6 +53,9 @@
   .wordmark {
     @apply text-sm font-bold tracking-[0.16em] text-foreground no-underline;
   }
+  .app-bar nav {
+    @apply flex items-center gap-1;
+  }
   .app-bar nav a {
     @apply flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground;
   }
@@ -137,6 +140,86 @@
   }
   .loading-more {
     @apply sr-only;
+  }
+  .settings-view {
+    @apply mx-auto max-w-3xl space-y-6 px-5 py-8 sm:px-8;
+  }
+  .settings-header h1 {
+    @apply m-0 text-3xl font-semibold tracking-tight;
+  }
+  .settings-header p {
+    @apply mb-0 mt-2 max-w-2xl leading-6 text-muted-foreground;
+  }
+  .settings-panel {
+    @apply rounded-xl border bg-card p-5 sm:p-6;
+  }
+  .settings-panel-heading {
+    @apply mb-6 flex items-start justify-between gap-4;
+  }
+  .settings-panel-heading h2 {
+    @apply m-0 text-xl font-semibold;
+  }
+  .eyebrow {
+    @apply mb-1 mt-0 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground;
+  }
+  .configuration-state {
+    @apply rounded-md border px-2.5 py-1 text-xs font-semibold;
+  }
+  .configuration-state.configured {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-800;
+  }
+  .configuration-state.unconfigured {
+    @apply bg-muted text-muted-foreground;
+  }
+  .configuration-state.unavailable {
+    @apply border-[var(--danger-border)] bg-[var(--danger-surface)] text-red-800;
+  }
+  .settings-form {
+    @apply grid gap-2;
+  }
+  .settings-form label {
+    @apply mt-3 text-sm font-semibold;
+  }
+  .settings-form input {
+    @apply min-h-11 rounded-lg border bg-background px-3 text-sm;
+  }
+  .field-help {
+    @apply m-0 text-xs leading-5 text-muted-foreground;
+  }
+  .form-actions {
+    @apply mt-4 flex flex-wrap items-center gap-3;
+  }
+  .primary-action,
+  .danger-action {
+    @apply min-h-11 rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .primary-action {
+    @apply bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90;
+  }
+  .danger-action {
+    @apply bg-red-700 text-white hover:bg-red-800;
+  }
+  .text-action {
+    @apply min-h-11 rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground;
+  }
+  .text-action.danger {
+    @apply text-red-700 hover:bg-red-50 hover:text-red-800;
+  }
+  .form-error,
+  .form-success {
+    @apply my-3 rounded-lg border px-3 py-2 text-sm;
+  }
+  .form-error {
+    @apply border-[var(--danger-border)] bg-[var(--danger-surface)] text-red-800;
+  }
+  .form-success {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-800;
+  }
+  .removal-confirmation {
+    @apply mt-5 border-t pt-5;
+  }
+  .removal-confirmation p {
+    @apply m-0 text-sm;
   }
 }
 

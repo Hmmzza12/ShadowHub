@@ -1,5 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
+use infrastructure::credentials::NativeCredentialStore;
 use infrastructure::{diagnostics::Diagnostics, storage::StorageRuntime};
 use persistence::Database;
 use plugins::LibrarySourceRegistry;
@@ -31,7 +32,10 @@ pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
     let database = tauri::async_runtime::block_on(Database::initialize(storage.paths()))?;
+    let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
+    let steam_settings =
+        application::SteamSettingsService::new(Arc::new(NativeCredentialStore), &dataset_id);
     let sources = Arc::new(LibrarySourceRegistry::default());
     let scans = tauri::async_runtime::block_on(application::ScanCoordinator::initialize(
         &database,
@@ -52,10 +56,14 @@ pub fn run() -> Result<(), StartupError> {
         .manage(database)
         .manage(library)
         .manage(scans)
+        .manage(steam_settings)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
             commands::library_revision,
-            commands::source_scan_statuses
+            commands::source_scan_statuses,
+            commands::steam_settings_status,
+            commands::save_steam_settings,
+            commands::remove_steam_settings
         ])
         .setup(move |app| {
             create_main_window(app, webview_data)?;

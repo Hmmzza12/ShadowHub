@@ -2,7 +2,10 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::{
-    application::{LibraryService, ScanCoordinator},
+    application::{
+        LibraryService, ScanCoordinator, SteamCredentialStatus, SteamSettingsError,
+        SteamSettingsService,
+    },
     domain::{ScanProgress, ScanRunState, ScopeCompleteness},
     persistence::{
         LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest, LibrarySourceState,
@@ -57,6 +60,14 @@ pub struct SourceScanStatusDto {
     error_message: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamSettingsStatusDto {
+    state: &'static str,
+    steam_id: Option<String>,
+    message: Option<&'static str>,
+}
+
 #[tauri::command]
 pub async fn list_library(
     offset: u64,
@@ -89,6 +100,31 @@ pub async fn source_scan_statuses(
         .await
         .map(|statuses| statuses.into_iter().map(Into::into).collect())
         .map_err(|_| "Source status could not be read.".to_owned())
+}
+
+#[tauri::command]
+pub fn steam_settings_status(settings: State<'_, SteamSettingsService>) -> SteamSettingsStatusDto {
+    settings.status().into()
+}
+
+#[tauri::command]
+pub fn save_steam_settings(
+    steam_id: String,
+    api_key: String,
+    settings: State<'_, SteamSettingsService>,
+) -> Result<SteamSettingsStatusDto, String> {
+    settings
+        .save(&steam_id, &api_key)
+        .map_err(safe_settings_error)?;
+    Ok(settings.status().into())
+}
+
+#[tauri::command]
+pub fn remove_steam_settings(
+    settings: State<'_, SteamSettingsService>,
+) -> Result<SteamSettingsStatusDto, String> {
+    settings.remove().map_err(safe_settings_error)?;
+    Ok(settings.status().into())
 }
 
 impl From<LibraryPage> for LibraryPageDto {
@@ -179,5 +215,38 @@ fn completeness(value: ScopeCompleteness) -> &'static str {
         ScopeCompleteness::Partial => "partial",
         ScopeCompleteness::Unavailable => "unavailable",
         ScopeCompleteness::Cancelled => "cancelled",
+    }
+}
+
+impl From<SteamCredentialStatus> for SteamSettingsStatusDto {
+    fn from(status: SteamCredentialStatus) -> Self {
+        match status {
+            SteamCredentialStatus::Unconfigured => Self {
+                state: "unconfigured",
+                steam_id: None,
+                message: None,
+            },
+            SteamCredentialStatus::Configured { steam_id } => Self {
+                state: "configured",
+                steam_id: Some(steam_id),
+                message: None,
+            },
+            SteamCredentialStatus::Unavailable { message } => Self {
+                state: "unavailable",
+                steam_id: None,
+                message: Some(message),
+            },
+        }
+    }
+}
+
+fn safe_settings_error(error: SteamSettingsError) -> String {
+    match error {
+        SteamSettingsError::InvalidSteamId
+        | SteamSettingsError::InvalidApiKey
+        | SteamSettingsError::AccountReplacementRequiresRemoval => error.to_string(),
+        SteamSettingsError::Store(_) => {
+            "Windows Credential Manager could not update the Steam settings.".to_owned()
+        }
     }
 }

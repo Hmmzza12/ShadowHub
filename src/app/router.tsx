@@ -10,6 +10,7 @@ import {
 import { Shell } from './shell'
 import { NotFound } from './not-found'
 import { LibraryPage } from '@/features/library/library-page'
+import { SettingsPage } from '@/features/settings/settings-page'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Shell,
@@ -25,7 +26,16 @@ const libraryRoute = createRoute({
   path: '/library',
   component: LibraryPage,
 })
-const routeTree = rootRoute.addChildren([indexRoute, libraryRoute])
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: SettingsPage,
+})
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  libraryRoute,
+  settingsRoute,
+])
 
 export function createAppRouter(
   queryClient: QueryClient,

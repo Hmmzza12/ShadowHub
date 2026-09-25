@@ -11,6 +11,9 @@ export function Shell() {
           <Link activeProps={{ 'aria-current': 'page' }} to="/library">
             Library
           </Link>
+          <Link activeProps={{ 'aria-current': 'page' }} to="/settings">
+            Settings
+          </Link>
         </nav>
       </header>
       <main id="main-content">
