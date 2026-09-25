@@ -4,7 +4,12 @@ import { RouterProvider, type RouterHistory } from '@tanstack/react-router'
 import { createAppRouter } from './router'
 
 export function App({ history }: { history?: RouterHistory }) {
-  const [queryClient] = useState(() => new QueryClient())
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      }),
+  )
   const [router] = useState(() => createAppRouter(queryClient, history))
 
   return (

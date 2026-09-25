@@ -4,22 +4,28 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Outlet,
+  Navigate,
   type RouterHistory,
 } from '@tanstack/react-router'
 import { Shell } from './shell'
 import { NotFound } from './not-found'
+import { LibraryPage } from '@/features/library/library-page'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Outlet,
+  component: Shell,
   notFoundComponent: NotFound,
 })
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: Shell,
+  component: () => <Navigate to="/library" replace />,
 })
-const routeTree = rootRoute.addChildren([indexRoute])
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/library',
+  component: LibraryPage,
+})
+const routeTree = rootRoute.addChildren([indexRoute, libraryRoute])
 
 export function createAppRouter(
   queryClient: QueryClient,

@@ -7,6 +7,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
 pub mod application;
+mod commands;
 pub mod domain;
 pub mod infrastructure;
 pub mod persistence;
@@ -51,6 +52,11 @@ pub fn run() -> Result<(), StartupError> {
         .manage(database)
         .manage(library)
         .manage(scans)
+        .invoke_handler(tauri::generate_handler![
+            commands::list_library,
+            commands::library_revision,
+            commands::source_scan_statuses
+        ])
         .setup(move |app| {
             create_main_window(app, webview_data)?;
             Ok(())

@@ -384,6 +384,10 @@ async fn repeated_complete_scan_is_idempotent() {
         ScanRunState::Completed
     );
     assert_eq!(fixture.library.revision().await.unwrap(), revision);
+
+    let latest = fixture.coordinator.latest_source_statuses().await.unwrap();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0].run_id, second.run_id);
 }
 
 #[tokio::test]

@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef } from 'react'
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { LibraryGrid } from './virtual-library-grid'
+import { libraryIpc } from '@/lib/ipc'
+
+const PAGE_SIZE = 100
+const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
+
+export function LibraryPage() {
+  const queryClient = useQueryClient()
+  const previousRevision = useRef<number | undefined>(undefined)
+  const library = useInfiniteQuery({
+    queryKey: LIBRARY_QUERY_KEY,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => libraryIpc.page(pageParam, PAGE_SIZE),
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((total, page) => total + page.items.length, 0)
+      return loaded < lastPage.total ? loaded : undefined
+    },
+    retry: false,
+  })
+  const revision = useQuery({
+    queryKey: ['library', 'revision'],
+    queryFn: libraryIpc.revision,
+    refetchInterval: 1_000,
+    retry: false,
+  })
+  const sourceStatuses = useQuery({
+    queryKey: ['sources', 'scan-statuses'],
+    queryFn: libraryIpc.sourceStatuses,
+    refetchInterval: 1_000,
+    retry: false,
+  })
+
+  useEffect(() => {
+    if (revision.data === undefined) return
+    if (
+      previousRevision.current !== undefined &&
+      previousRevision.current !== revision.data
+    ) {
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_QUERY_KEY })
+    }
+    previousRevision.current = revision.data
+  }, [queryClient, revision.data])
+
+  const items = useMemo(
+    () => library.data?.pages.flatMap((page) => page.items) ?? [],
+    [library.data],
+  )
+  const total = library.data?.pages[0]?.total ?? 0
+  const sourceProblems =
+    sourceStatuses.data?.filter(
+      (status) => status.state === 'failed' || status.state === 'partial',
+    ) ?? []
+
+  return (
+    <section className="library-view" aria-labelledby="library-title">
+      <header className="library-header">
+        <div>
+          <h1 id="library-title">Library</h1>
+          <p>
+            {total === 0
+              ? 'Your cached collection is ready when a source is refreshed.'
+              : `${total.toLocaleString()} ${total === 1 ? 'game' : 'games'} cached locally`}
+          </p>
+        </div>
+      </header>
+
+      {sourceProblems.length > 0 ? (
+        <div className="source-warning" role="status">
+          <strong>Some sources need attention.</strong>
+          <span>
+            Cached games remain available. {sourceProblems[0]?.errorMessage}
+          </span>
+        </div>
+      ) : null}
+
+      {library.isPending ? <LibrarySkeleton /> : null}
+      {library.isError && items.length === 0 ? (
+        <div className="library-state" role="alert">
+          <h2>Library unavailable</h2>
+          <p>
+            The local database could not be read. Restart SHADOW HUB and try
+            again.
+          </p>
+          <button type="button" onClick={() => void library.refetch()}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {!library.isPending && !library.isError && total === 0 ? (
+        <div className="library-state">
+          <h2>No games yet</h2>
+          <p>Configure a source in Settings, then run a manual refresh.</p>
+        </div>
+      ) : null}
+      {items.length > 0 ? (
+        <>
+          {library.isRefetchError ? (
+            <p className="inline-error" role="status">
+              The cached library is shown, but the latest database refresh
+              failed.
+            </p>
+          ) : null}
+          <LibraryGrid
+            items={items}
+            total={total}
+            hasNextPage={library.hasNextPage}
+            isFetchingNextPage={library.isFetchingNextPage}
+            fetchNextPage={() => void library.fetchNextPage()}
+          />
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+function LibrarySkeleton() {
+  return (
+    <div
+      className="library-skeleton"
+      aria-label="Loading library"
+      role="status"
+    >
+      {Array.from({ length: 8 }, (_, index) => (
+        <div className="skeleton-card" key={index} />
+      ))}
+    </div>
+  )
+}

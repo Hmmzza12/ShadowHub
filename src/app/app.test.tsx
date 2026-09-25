@@ -1,43 +1,202 @@
-import { QueryClient } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './app'
-import { createAppRouter } from './router'
+import {
+  libraryIpc,
+  type LibraryItem,
+  type LibraryPage,
+  type SourceScanStatus,
+} from '@/lib/ipc'
 
-describe('application shell', () => {
-  it('renders the routed shell without feature controls', async () => {
-    render(<App history={createMemoryHistory({ initialEntries: ['/'] })} />)
+function item(index: number): LibraryItem {
+  return {
+    id: `game-${index.toString().padStart(5, '0')}`,
+    title: `Game ${index.toString().padStart(5, '0')}`,
+    sources: [
+      {
+        sourceInstanceId: 'source-a',
+        sourceTypeId: 'fake',
+        sourceLabel: 'Local source',
+        ownership: 'owned',
+      },
+    ],
+    installations: [
+      {
+        gameSourceId: `source-game-${index}`,
+        locationKey: 'default',
+        state: index % 2 === 0 ? 'installed' : 'notInstalled',
+      },
+    ],
+  }
+}
+
+function page(
+  items: LibraryItem[],
+  total = items.length,
+  revision = 1,
+): LibraryPage {
+  return { items, total, revision }
+}
+
+function configureIpc(options?: {
+  pages?: (offset: number, limit: number) => LibraryPage | Promise<LibraryPage>
+  revision?: () => number | Promise<number>
+  statuses?: () => SourceScanStatus[] | Promise<SourceScanStatus[]>
+}) {
+  const pageSpy = vi
+    .spyOn(libraryIpc, 'page')
+    .mockImplementation((offset, limit) =>
+      Promise.resolve(options?.pages?.(offset, limit) ?? page([])),
+    )
+  vi.spyOn(libraryIpc, 'revision').mockImplementation(() =>
+    Promise.resolve(options?.revision?.() ?? 1),
+  )
+  vi.spyOn(libraryIpc, 'sourceStatuses').mockImplementation(() =>
+    Promise.resolve(options?.statuses?.() ?? []),
+  )
+  return { pageSpy }
+}
+
+function renderLibrary() {
+  return render(
+    <App history={createMemoryHistory({ initialEntries: ['/library'] })} />,
+  )
+}
+
+describe('cached library route', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('renders an empty cached library state', async () => {
+    configureIpc()
+    renderLibrary()
     expect(
-      await screen.findByRole('heading', { name: 'SHADOW HUB', level: 1 }),
+      await screen.findByRole('heading', { name: 'No games yet' }),
     ).toBeVisible()
-    expect(screen.getByRole('main')).toHaveTextContent(
-      'Library features are not enabled yet.',
+    expect(screen.getAllByRole('link', { name: 'Library' })[0]).toHaveAttribute(
+      'aria-current',
+      'page',
     )
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('provides a recovery link for an unknown route', async () => {
-    render(
-      <App history={createMemoryHistory({ initialEntries: ['/missing'] })} />,
+  it('renders populated items in stable backend order with generic source state', async () => {
+    configureIpc({ pages: () => page([item(2), item(8), item(11)]) })
+    renderLibrary()
+    const cards = await screen.findAllByRole('article')
+    expect(cards.map((card) => card.textContent)).toEqual([
+      expect.stringContaining('Game 00002'),
+      expect.stringContaining('Game 00008'),
+      expect.stringContaining('Game 00011'),
+    ])
+    expect(cards[0]).toHaveTextContent('Installed / Owned')
+  })
+
+  it('shows cached games without waiting for a blocked source-status request', async () => {
+    configureIpc({
+      pages: () => page([item(1)]),
+      statuses: () => new Promise<SourceScanStatus[]>(() => undefined),
+    })
+    renderLibrary()
+    expect(await screen.findByText('Game 00001')).toBeVisible()
+  })
+
+  it('shows a safe source warning while preserving cached games', async () => {
+    configureIpc({
+      pages: () => page([item(1)]),
+      statuses: () => [
+        {
+          runId: 'run-1',
+          sourceInstanceId: 'source-a',
+          state: 'failed',
+          completeness: 'unavailable',
+          committedObservations: 0,
+          committedBatches: 0,
+          cancellationRequested: false,
+          errorCode: 'SOURCE_ERROR',
+          errorMessage: 'The source scan failed.',
+        },
+      ],
+    })
+    renderLibrary()
+    expect(await screen.findByText('Game 00001')).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Some sources need attention',
     )
+  })
+
+  it('renders a recoverable database error', async () => {
+    configureIpc({
+      pages: () => Promise.reject(new Error('private SQL detail')),
+    })
+    renderLibrary()
     expect(
-      await screen.findByRole('heading', { name: 'Page not found' }),
+      await screen.findByRole('heading', { name: 'Library unavailable' }),
     ).toBeVisible()
-    expect(
-      screen.getByRole('link', { name: 'Return to the application shell' }),
-    ).toHaveAttribute('href', '/')
+    expect(screen.queryByText('private SQL detail')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
   })
 
-  it('shares the in-memory query client with the router without fetching data', async () => {
-    const queryClient = new QueryClient()
-    const router = createAppRouter(
-      queryClient,
-      createMemoryHistory({ initialEntries: ['/'] }),
-    )
-    await router.load()
-    expect(router.options.context.queryClient).toBe(queryClient)
-    expect(queryClient.getQueryCache().getAll()).toEqual([])
-    queryClient.clear()
+  it('virtualizes a 5000-game result instead of rendering thousands of nodes', async () => {
+    configureIpc({
+      pages: (offset, limit) =>
+        page(
+          Array.from({ length: Math.min(limit, 5_000 - offset) }, (_, index) =>
+            item(offset + index),
+          ),
+          5_000,
+        ),
+    })
+    renderLibrary()
+    await screen.findByText('Game 00000')
+    expect(screen.getAllByRole('article').length).toBeLessThan(50)
   })
+
+  it('supports horizontal arrow-key focus between visible cards', async () => {
+    configureIpc({ pages: () => page([item(1), item(2)]) })
+    renderLibrary()
+    const cards = await screen.findAllByRole('article')
+    cards[0]?.focus()
+    fireEvent.keyDown(cards[0]!, { key: 'ArrowRight' })
+    expect(cards[1]).toHaveFocus()
+    fireEvent.keyDown(cards[1]!, { key: 'ArrowLeft' })
+    expect(cards[0]).toHaveFocus()
+  })
+
+  it('requests the next bounded page near the loaded range', async () => {
+    const { pageSpy } = configureIpc({
+      pages: (offset, limit) =>
+        page(
+          Array.from({ length: Math.min(limit, 101 - offset) }, (_, index) =>
+            item(offset + index),
+          ),
+          101,
+        ),
+    })
+    renderLibrary()
+    const region = await screen.findByRole('region', { name: 'Game library' })
+    Object.defineProperty(region, 'scrollHeight', { value: 10_000 })
+    Object.defineProperty(region, 'clientHeight', { value: 640 })
+    region.scrollTop = 7_000
+    fireEvent.scroll(region)
+    await waitFor(() => expect(pageSpy).toHaveBeenCalledWith(100, 100))
+  })
+
+  it('invalidates cached pages when the persisted revision changes', async () => {
+    let currentRevision = 1
+    let pageCalls = 0
+    configureIpc({
+      pages: () => {
+        pageCalls += 1
+        return page([item(1)], 1, currentRevision)
+      },
+      revision: () => currentRevision,
+    })
+    renderLibrary()
+    await waitFor(() => expect(pageCalls).toBeGreaterThanOrEqual(1))
+    const before = pageCalls
+    currentRevision = 2
+    await waitFor(() => expect(pageCalls).toBeGreaterThan(before), {
+      timeout: 2_500,
+    })
+  }, 3_000)
 })

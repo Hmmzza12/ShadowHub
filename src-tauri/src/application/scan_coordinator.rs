@@ -135,6 +135,10 @@ impl ScanCoordinator {
         self.inner.runs.active().await.map_err(Into::into)
     }
 
+    pub async fn latest_source_statuses(&self) -> Result<Vec<ScanProgress>, ScanCoordinatorError> {
+        self.inner.runs.latest_by_source().await.map_err(Into::into)
+    }
+
     async fn run_supervised(
         &self,
         run_id: ScanRunId,

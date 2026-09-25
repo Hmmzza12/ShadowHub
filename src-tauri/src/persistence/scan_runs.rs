@@ -172,6 +172,26 @@ impl ScanRunStore {
         rows.iter().map(progress_from_row).collect()
     }
 
+    pub async fn latest_by_source(&self) -> Result<Vec<ScanProgress>, ScanRunPersistenceError> {
+        let rows = sqlx::query(
+            "SELECT id, source_instance_id, status, scope, completeness, \
+                    committed_observations, committed_batches, cancellation_requested, \
+                    error_code, error_message \
+             FROM scan_runs AS current \
+             WHERE NOT EXISTS ( \
+                 SELECT 1 FROM scan_runs AS newer \
+                 WHERE newer.source_instance_id = current.source_instance_id \
+                   AND (newer.created_at > current.created_at \
+                        OR (newer.created_at = current.created_at \
+                            AND newer.rowid > current.rowid)) \
+             ) \
+             ORDER BY source_instance_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(progress_from_row).collect()
+    }
+
     pub async fn interrupt_stale(&self) -> Result<u64, ScanRunPersistenceError> {
         let now = unix_milliseconds()?;
         let result = sqlx::query(

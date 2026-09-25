@@ -3145,6 +3145,7 @@ dependencies = [
  "async-trait",
  "directories",
  "file-rotate",
+ "serde",
  "serde_json",
  "sqlx",
  "tauri",

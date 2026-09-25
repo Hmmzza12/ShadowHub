@@ -23,6 +23,10 @@
   --muted-foreground: #475569;
   --border: #cbd5e1;
   --ring: #0f172a;
+  --accent: #2563eb;
+  --accent-foreground: #ffffff;
+  --danger-surface: #fff7ed;
+  --danger-border: #c2410c;
 }
 
 @layer base {
@@ -31,5 +35,117 @@
   }
   body {
     @apply m-0 bg-background font-sans text-base text-foreground antialiased;
+  }
+  button,
+  a,
+  [tabindex='0'] {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
+  }
+}
+
+@layer components {
+  .app-shell {
+    @apply flex min-h-dvh flex-col;
+  }
+  .app-bar {
+    @apply flex h-16 shrink-0 items-center justify-between border-b bg-card px-6;
+  }
+  .wordmark {
+    @apply text-sm font-bold tracking-[0.16em] text-foreground no-underline;
+  }
+  .app-bar nav a {
+    @apply flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-foreground;
+  }
+  .app-bar nav a[aria-current='page'] {
+    @apply bg-muted text-foreground;
+  }
+  #main-content {
+    @apply min-h-0 flex-1;
+  }
+  .library-view {
+    @apply mx-auto flex h-[calc(100dvh-4rem)] max-w-[1500px] flex-col gap-5 px-5 py-6 sm:px-8;
+  }
+  .library-header {
+    @apply flex shrink-0 items-end justify-between;
+  }
+  .library-header h1 {
+    @apply m-0 text-3xl font-semibold tracking-tight;
+  }
+  .library-header p {
+    @apply mt-1 text-sm text-muted-foreground;
+  }
+  .source-warning {
+    @apply flex shrink-0 flex-wrap items-baseline gap-x-2 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-surface)] px-4 py-3 text-sm;
+  }
+  .source-warning span {
+    @apply text-muted-foreground;
+  }
+  .library-scroller {
+    @apply relative min-h-0 flex-1 overflow-auto rounded-xl border bg-card p-3;
+    scrollbar-gutter: stable;
+  }
+  .virtual-canvas {
+    @apply relative w-full;
+  }
+  .virtual-row {
+    @apply absolute left-0 top-0 grid w-full gap-3;
+    height: 292px;
+  }
+  .game-card {
+    @apply min-w-0 overflow-hidden rounded-xl border bg-card transition-colors hover:border-slate-400 focus-visible:border-foreground;
+    height: 280px;
+  }
+  .cover-placeholder {
+    @apply flex h-44 items-center justify-center bg-slate-900 text-4xl font-semibold text-slate-200;
+    background-image: linear-gradient(145deg, #0f172a, #334155);
+  }
+  .game-card-body {
+    @apply min-w-0 space-y-2 p-3;
+  }
+  .game-card h2 {
+    @apply m-0 truncate text-sm font-semibold;
+  }
+  .badge-row {
+    @apply flex min-w-0 gap-1 overflow-hidden;
+  }
+  .source-badge {
+    @apply max-w-full shrink truncate rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground;
+  }
+  .game-state {
+    @apply m-0 text-xs text-muted-foreground;
+  }
+  .library-state {
+    @apply m-auto max-w-md rounded-xl border bg-card px-8 py-10 text-center;
+  }
+  .library-state h2 {
+    @apply m-0 text-xl font-semibold;
+  }
+  .library-state p {
+    @apply mb-0 mt-2 leading-6 text-muted-foreground;
+  }
+  .library-state button {
+    @apply mt-5 min-h-11 rounded-lg bg-[var(--accent)] px-4 font-medium text-[var(--accent-foreground)] hover:opacity-90 active:translate-y-px;
+  }
+  .inline-error {
+    @apply m-0 rounded-lg border border-[var(--danger-border)] bg-[var(--danger-surface)] px-4 py-3 text-sm;
+  }
+  .library-skeleton {
+    @apply grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-hidden sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5;
+  }
+  .skeleton-card {
+    @apply h-[280px] animate-pulse rounded-xl border bg-muted;
+  }
+  .loading-more {
+    @apply sr-only;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-card {
+    animation: none;
+  }
+  .game-card,
+  .app-bar nav a {
+    transition: none;
   }
 }
