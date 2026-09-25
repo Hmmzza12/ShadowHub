@@ -124,11 +124,17 @@ pub fn run() -> Result<(), StartupError> {
             StartupError::from(error)
         })?;
 
-    app.run(move |_app, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
+    app.run(move |app, event| match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => app.exit(0),
+        tauri::RunEvent::Exit => {
             tracing::info!(event = "application_stopped", "SHADOW HUB stopped cleanly");
             diagnostics.flush();
         }
+        _ => {}
     });
     Ok(())
 }

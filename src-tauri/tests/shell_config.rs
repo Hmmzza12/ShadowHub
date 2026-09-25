@@ -31,6 +31,13 @@ fn shell_uses_installed_webview_without_bundling_or_installing_it() {
 }
 
 #[test]
+fn closing_the_main_window_exits_the_desktop_process() {
+    let bootstrap = include_str!("../src/lib.rs");
+    assert!(bootstrap.contains("event: tauri::WindowEvent::Destroyed"));
+    assert!(bootstrap.contains("if label == \"main\" => app.exit(0)"));
+}
+
+#[test]
 fn shell_grants_no_remote_or_native_command_permissions() {
     let capability: Value =
         serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
