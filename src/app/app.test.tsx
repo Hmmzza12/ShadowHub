@@ -15,6 +15,8 @@ function item(index: number): LibraryItem {
     title: `Game ${index.toString().padStart(5, '0')}`,
     sources: [
       {
+        gameSourceId: `source-game-${index}`,
+        externalId: String(index),
         sourceInstanceId: 'source-a',
         sourceTypeId: 'fake',
         sourceLabel: 'Local source',

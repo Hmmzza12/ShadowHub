@@ -4,6 +4,8 @@ export type OwnershipState = 'owned' | 'accessible' | 'unknown'
 export type InstallationState = 'installed' | 'notInstalled' | 'unknown'
 
 export interface LibrarySource {
+  gameSourceId: string
+  externalId: string
   sourceInstanceId: string
   sourceTypeId: string
   sourceLabel: string
@@ -105,6 +107,19 @@ export interface RestoreSchedule {
 }
 
 export const libraryIpc = {
+  split(
+    gameId: string,
+    associationIds: string[],
+    expectedRevision: number,
+    confirmed: boolean,
+  ) {
+    return invoke<string>('split_library_game', {
+      gameId,
+      associationIds,
+      expectedRevision,
+      confirmed,
+    })
+  },
   merge(gameIds: string[], expectedRevision: number, confirmed: boolean) {
     return invoke<string>('merge_library_games', {
       gameIds,

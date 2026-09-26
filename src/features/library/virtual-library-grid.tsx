@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LibraryItem } from '@/lib/ipc'
 
 interface LibraryGridProps {
+  onInspect?: (game: LibraryItem) => void
   selectedIds?: string[]
   onSelect?: (game: LibraryItem) => void
   items: LibraryItem[]
@@ -12,7 +13,7 @@ interface LibraryGridProps {
   fetchNextPage: () => void
 }
 
-const ROW_HEIGHT = 292
+const ROW_HEIGHT = 372
 
 export function LibraryGrid({
   items,
@@ -22,6 +23,7 @@ export function LibraryGrid({
   fetchNextPage,
   selectedIds = [],
   onSelect,
+  onInspect,
 }: LibraryGridProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(4)
@@ -131,6 +133,7 @@ export function LibraryGrid({
                 key={item.id}
                 selected={selectedIds.includes(item.id)}
                 onSelect={onSelect}
+                onInspect={onInspect}
               />
             ))}
           </div>
@@ -149,10 +152,12 @@ function GameCard({
   item,
   selected,
   onSelect,
+  onInspect,
 }: {
   item: LibraryItem
   selected: boolean
   onSelect?: (game: LibraryItem) => void
+  onInspect?: (game: LibraryItem) => void
 }) {
   const installed = item.installations.some(
     (installation) => installation.state === 'installed',
@@ -203,6 +208,16 @@ function GameCard({
           {installed ? 'Installed' : 'Not installed'}
           {owned ? ' / Owned' : ''}
         </p>
+        {onInspect ? (
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => onInspect(item)}
+            aria-label={`Sources for ${item.title}`}
+          >
+            Sources
+          </button>
+        ) : null}
       </div>
     </article>
   )

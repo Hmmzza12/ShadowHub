@@ -8,6 +8,7 @@ import { LibraryGrid } from './virtual-library-grid'
 import { libraryIpc } from '@/lib/ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { MergeControls } from './merge-controls'
+import { GameAssociations } from './game-associations'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
@@ -15,6 +16,10 @@ const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 export function LibraryPage() {
   const [selected, setSelected] = useState<LibraryItem[]>([])
   const [selectionRevision, setSelectionRevision] = useState(0)
+  const [inspected, setInspected] = useState<{
+    game: LibraryItem
+    revision: number
+  } | null>(null)
   const queryClient = useQueryClient()
   const previousRevision = useRef<number | undefined>(undefined)
   const library = useInfiniteQuery({
@@ -78,6 +83,14 @@ export function LibraryPage() {
         revision={selectionRevision}
         onClear={() => setSelected([])}
       />
+      {inspected ? (
+        <GameAssociations
+          key={inspected.game.id}
+          game={inspected.game}
+          revision={inspected.revision}
+          onClose={() => setInspected(null)}
+        />
+      ) : null}
 
       {sourceProblems.length > 0 ? (
         <div className="source-warning" role="status">
@@ -116,6 +129,12 @@ export function LibraryPage() {
             </p>
           ) : null}
           <LibraryGrid
+            onInspect={(game) =>
+              setInspected({
+                game,
+                revision: library.data?.pages[0]?.revision ?? 0,
+              })
+            }
             selectedIds={selected.map((game) => game.id)}
             onSelect={(game) => {
               if (selected.length === 0)

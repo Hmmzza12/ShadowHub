@@ -39,6 +39,8 @@ struct LibraryItemDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LibrarySourceDto {
+    game_source_id: String,
+    external_id: String,
     source_instance_id: String,
     source_type_id: String,
     source_label: String,
@@ -94,6 +96,28 @@ struct ConfigurationFieldDto {
     label: String,
     kind: &'static str,
     required: bool,
+}
+
+#[tauri::command]
+pub async fn split_library_game(
+    game_id: String,
+    association_ids: Vec<String>,
+    expected_revision: u64,
+    confirmed: bool,
+    identities: State<'_, crate::persistence::identity::IdentityStore>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<String, String> {
+    if !confirmed {
+        return Err("Explicit confirmation is required to split a game.".into());
+    }
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "A restore is pending. Restart before changing the library.")?;
+    identities
+        .split(&game_id, association_ids, expected_revision)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -380,6 +404,8 @@ impl From<LibraryItem> for LibraryItemDto {
 impl From<LibrarySourceState> for LibrarySourceDto {
     fn from(source: LibrarySourceState) -> Self {
         Self {
+            game_source_id: source.game_source_id,
+            external_id: source.external_id,
             source_instance_id: source.source_instance_id.to_string(),
             source_type_id: source.source_type_id.to_string(),
             source_label: source.source_label,

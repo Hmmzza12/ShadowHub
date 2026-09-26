@@ -394,3 +394,144 @@ async fn manual_merge_rejects_stale_duplicate_missing_selections_and_rolls_back(
     store.merge(ids, revision).await.unwrap();
     assert_eq!(f.count().await, 1);
 }
+
+#[tokio::test]
+async fn split_moves_installations_keeps_sessions_and_survives_restart_and_remerge() {
+    use shadow_hub_lib::persistence::identity::IdentityStore;
+    let f = Fixture::new().await;
+    let games = vec![
+        observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Games\Game")),
+    ];
+    f.ingest(games.clone()).await;
+    let original = f.game("steam", "1").await;
+    let selected: String =
+        sqlx::query_scalar("SELECT id FROM game_sources WHERE source_instance_id='gog'")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO play_sessions VALUES('session',?,1,2,1)")
+        .bind(&original)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO preferred_game_sources VALUES(?,?)")
+        .bind(&original)
+        .bind(&selected)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    let store = IdentityStore::new(f.database.pool().clone());
+    let split = store
+        .split(
+            &original,
+            vec![selected.clone()],
+            f.store.revision().await.unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.count().await, 2);
+    assert_eq!(f.game("gog", "2").await, split);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT game_id FROM play_sessions")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        original
+    );
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT gs.game_id FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id WHERE gs.id=?").bind(&selected).fetch_one(f.database.pool()).await.unwrap(),split);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT game_id FROM preferred_game_sources")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        split
+    );
+    f.database.pool().close().await;
+    let database = Database::initialize(&f.paths).await.unwrap();
+    let library = LibraryStore::new(database.pool().clone());
+    library
+        .ingest_batch(ScanContext::default().batch(games).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+            .fetch_one(database.pool())
+            .await
+            .unwrap(),
+        2
+    );
+    let store = IdentityStore::new(database.pool().clone());
+    store
+        .merge(
+            vec![original.clone(), split],
+            library.revision().await.unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM association_decisions WHERE decision='separate'"
+        )
+        .fetch_one(database.pool())
+        .await
+        .unwrap(),
+        0
+    );
+    database.pool().close().await;
+    let reopened = Database::initialize(&f.paths).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+            .fetch_one(reopened.pool())
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn split_user_title_is_copied_and_invalid_or_failed_splits_roll_back() {
+    use shadow_hub_lib::persistence::identity::IdentityStore;
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Games\Game")),
+    ])
+    .await;
+    let original = f.game("steam", "1").await;
+    let ids = sqlx::query_scalar::<_, String>("SELECT id FROM game_sources ORDER BY id")
+        .fetch_all(f.database.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE games SET title='Personal title'")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE field_provenance SET provenance_kind='user',game_source_id=NULL")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    let store = IdentityStore::new(f.database.pool().clone());
+    let revision = f.store.revision().await.unwrap();
+    assert!(store.split(&original, ids.clone(), revision).await.is_err());
+    assert!(store
+        .split(&original, vec!["foreign".into()], revision)
+        .await
+        .is_err());
+    sqlx::raw_sql("CREATE TRIGGER fail_split BEFORE UPDATE OF game_id ON game_sources BEGIN SELECT RAISE(ABORT,'fixture rollback'); END;").execute(f.database.pool()).await.unwrap();
+    assert!(store
+        .split(&original, vec![ids[0].clone()], revision)
+        .await
+        .is_err());
+    assert_eq!(f.count().await, 1);
+    assert_eq!(f.store.revision().await.unwrap(), revision);
+    sqlx::query("DROP TRIGGER fail_split")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    store
+        .split(&original, vec![ids[0].clone()], revision)
+        .await
+        .unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM games g JOIN field_provenance p ON p.game_id=g.id WHERE g.title='Personal title' AND p.provenance_kind='user'").fetch_one(f.database.pool()).await.unwrap(),2);
+}

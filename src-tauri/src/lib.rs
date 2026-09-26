@@ -115,6 +115,7 @@ pub fn run() -> Result<(), StartupError> {
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
             commands::merge_library_games,
+            commands::split_library_game,
             commands::library_revision,
             commands::source_scan_statuses,
             commands::source_descriptors,

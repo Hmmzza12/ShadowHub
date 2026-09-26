@@ -16,6 +16,114 @@ pub enum IdentityError {
     Database(#[from] sqlx::Error),
 }
 impl IdentityStore {
+    pub async fn split(
+        &self,
+        game: &str,
+        selected: Vec<String>,
+        expected: u64,
+    ) -> Result<String, IdentityError> {
+        let selected: BTreeSet<String> = {
+            let unique: BTreeSet<_> = selected.iter().cloned().collect();
+            if unique.is_empty() || unique.len() != selected.len() || unique.len() > 128 {
+                return Err(IdentityError::Rejected(
+                    "Select distinct source associations to split.",
+                ));
+            }
+            unique
+        };
+        let mut tx = self.transaction(expected).await?;
+        let all = associations(&mut tx, game).await?;
+        let extra: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM field_provenance WHERE game_id=? AND field_name!='title'",
+        )
+        .bind(game)
+        .fetch_one(&mut *tx)
+        .await?;
+        if extra > 0 {
+            return Err(IdentityError::Rejected(
+                "Unsupported provenance fields prevent a safe split.",
+            ));
+        }
+        if selected.len() >= all.len() || selected.iter().any(|id| !all.iter().any(|a| &a.id == id))
+        {
+            return Err(IdentityError::Rejected(
+                "Select some, but not all, associations belonging to this game.",
+            ));
+        }
+        let now = timestamp()?;
+        let new_game = Uuid::new_v4().to_string();
+        let first = selected.first().expect("non-empty selection");
+        let original=sqlx::query("SELECT g.title,COALESCE(fp.provenance_kind,'system') AS kind,fp.game_source_id FROM games g LEFT JOIN field_provenance fp ON fp.game_id=g.id AND fp.field_name='title' WHERE g.id=?").bind(game).fetch_one(&mut *tx).await?;
+        let kind: String = original.try_get("kind")?;
+        let original_title: String = original.try_get("title")?;
+        let provenance_source: Option<String> = original.try_get("game_source_id")?;
+        let reported: Option<String> =
+            sqlx::query_scalar("SELECT reported_title FROM game_sources WHERE id=?")
+                .bind(first)
+                .fetch_one(&mut *tx)
+                .await?;
+        let title = if kind == "user" {
+            original_title.clone()
+        } else {
+            reported.unwrap_or_else(|| original_title.clone())
+        };
+        sqlx::query("INSERT INTO games VALUES(?,?,?,?,?)")
+            .bind(&new_game)
+            .bind(&title)
+            .bind(title.to_lowercase())
+            .bind(now)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        let preferred: Option<String> =
+            sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if preferred.as_ref().is_some_and(|id| selected.contains(id)) {
+            sqlx::query("DELETE FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for id in &selected {
+            for other in all.iter().filter(|a| !selected.contains(&a.id)) {
+                let (l, r) = ordered(id, &other.id);
+                sqlx::query("INSERT INTO association_decisions VALUES(?,?,'separate','user','Explicit manual split',?) ON CONFLICT(left_id,right_id) DO UPDATE SET decision='separate',origin='user',reason=excluded.reason,decided_at=excluded.decided_at").bind(l).bind(r).bind(now).execute(&mut *tx).await?;
+            }
+            sqlx::query("UPDATE game_sources SET game_id=? WHERE id=?")
+                .bind(&new_game)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if provenance_source
+            .as_ref()
+            .is_some_and(|id| selected.contains(id))
+        {
+            sqlx::query("INSERT INTO merge_preserved_fields SELECT ?,?,?,'title',?,provenance_kind,game_source_id,provider_id,? FROM field_provenance WHERE game_id=? AND field_name='title'").bind(Uuid::new_v4().to_string()).bind(game).bind(game).bind(&original_title).bind(now).bind(game).execute(&mut *tx).await?;
+            sqlx::query("UPDATE field_provenance SET provenance_kind='system',game_source_id=NULL,provider_id=NULL,updated_at=? WHERE game_id=? AND field_name='title'").bind(now).bind(game).execute(&mut *tx).await?;
+        }
+        sqlx::query("INSERT INTO field_provenance VALUES(?,'title',?,?,NULL,?)")
+            .bind(&new_game)
+            .bind(if kind == "user" { "user" } else { "source" })
+            .bind(if kind == "user" { None } else { Some(first) })
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        if let Some(id) = preferred.filter(|id| selected.contains(id)) {
+            sqlx::query("INSERT INTO preferred_game_sources VALUES(?,?)")
+                .bind(&new_game)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        // Installations stay attached to associations. Ambiguous sessions and archived
+        // user conflicts stay with the original game; never guess ownership.
+        bump_revision(&mut tx, now).await?;
+        tx.commit().await?;
+        Ok(new_game)
+    }
     pub fn new(pool: sqlx::SqlitePool) -> Self {
         Self { pool }
     }
