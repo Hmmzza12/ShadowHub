@@ -101,6 +101,7 @@ impl Fixture {
 
 fn observation(source: &str, external_id: &str, title: Option<&str>) -> ScanObservation {
     ScanObservation {
+        reported_playtime_ms: None,
         identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(source),

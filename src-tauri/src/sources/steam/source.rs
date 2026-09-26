@@ -82,7 +82,7 @@ impl SteamSource {
                 display_name: "Steam".to_owned(),
                 capabilities: SourceCapabilities {
                     library_scan: true,
-                    launch_target: false,
+                    launch_target: true,
                 },
                 required_configuration: vec![
                     ConfigurationFieldDescriptor {
@@ -116,6 +116,20 @@ impl LibrarySource for SteamSource {
         &self.descriptor
     }
 
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = crate::sources::local_support::launch_id(game, self.instance_id(), true)?;
+        if id.parse::<u32>().is_err() {
+            return Err(SourceError::Unavailable {
+                reason: "Invalid Steam app ID.".into(),
+            });
+        }
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "steam://rungameid/{id}"
+        )))
+    }
     async fn availability(&self) -> Result<Availability, SourceError> {
         let local_available = self
             .local
@@ -243,6 +257,7 @@ fn local_observation(
     game: LocalSteamGame,
 ) -> ScanObservation {
     ScanObservation {
+        reported_playtime_ms: None,
         identifiers: vec![crate::domain::ExternalIdentifier {
             namespace: "steam:appid".into(),
             value: game.app_id.to_string(),
@@ -286,13 +301,13 @@ mod tests {
         assert_eq!(source.instance_id().as_str(), SOURCE_INSTANCE_ID);
         assert_eq!(source.source_type_id().as_str(), SOURCE_TYPE_ID);
         assert!(source.descriptor().capabilities.library_scan);
-        assert!(!source.descriptor().capabilities.launch_target);
+        assert!(source.descriptor().capabilities.launch_target);
         assert!(matches!(
             source.launch_target(&SourceGameRef {
                 source_instance_id: source.instance_id().clone(),
                 source_game_id: "440".into(),
             }),
-            Err(SourceError::UnsupportedOperation { .. })
+            Ok(crate::domain::LaunchTarget::Uri(_))
         ));
     }
 }

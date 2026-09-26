@@ -24,6 +24,7 @@ pub struct FolderSource {
 impl FolderSource {
     pub fn new(roots: Vec<PathBuf>) -> Self {
         let mut descriptor = descriptor("folder", "Game folders");
+        descriptor.capabilities.launch_target = true;
         descriptor
             .required_configuration
             .push(ConfigurationFieldDescriptor {
@@ -174,6 +175,28 @@ impl LibrarySource for FolderSource {
     }
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        if &game.source_instance_id != self.instance_id() {
+            return Err(failure("Wrong folder source instance."));
+        }
+        let root = PathBuf::from(&game.source_game_id);
+        if !safe_absolute(&root) || root.ancestors().any(reparse) {
+            return Err(failure("Unsafe folder launch root."));
+        }
+        let mut issues = 0;
+        let program = choose(&root, &mut issues)
+            .ok_or_else(|| failure("No candidate executable for this folder."))?;
+        if issues > 0 {
+            return Err(failure("Folder executable selection was incomplete."));
+        }
+        Ok(crate::domain::LaunchTarget::Executable {
+            program,
+            arguments: vec![],
+        })
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self.roots().await?.is_empty() {

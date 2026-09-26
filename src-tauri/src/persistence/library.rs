@@ -117,7 +117,20 @@ impl LibraryStore {
             .await?;
 
         for observation in &observations {
-            if ingest_observation(&mut transaction, observation, now).await? {
+            let mut changed = ingest_observation(&mut transaction, observation, now).await?;
+            if let Some(reported) = observation.reported_playtime_ms {
+                if !(0..=super::playtime::MAX_PLAYTIME_MS).contains(&reported) {
+                    return Err(LibraryPersistenceError::InvalidObservation {
+                        field: "reported playtime",
+                    });
+                }
+                let updated=sqlx::query("INSERT INTO reported_playtime SELECT id,?,?,'platform' FROM game_sources WHERE source_instance_id=? AND external_id=? ON CONFLICT(game_source_id) DO UPDATE SET reported_ms=excluded.reported_ms,observed_at=excluded.observed_at WHERE reported_playtime.reported_ms!=excluded.reported_ms")
+                    .bind(reported).bind(now).bind(observation.game.source_instance_id.as_str()).bind(&observation.game.source_game_id).execute(&mut *transaction).await?;
+                if updated.rows_affected() > 0 {
+                    changed = true;
+                }
+            }
+            if changed {
                 changed_observations += 1;
             }
             for identifier in &observation.identifiers {

@@ -31,6 +31,31 @@ pub fn safe_absolute(path: &Path) -> bool {
             .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
 }
 
+pub fn launch_id<'a>(
+    game: &'a SourceGameRef,
+    instance: &SourceInstanceId,
+    numeric: bool,
+) -> Result<&'a str, SourceError> {
+    let id = game.source_game_id.as_str();
+    if &game.source_instance_id != instance
+        || id.is_empty()
+        || id.len() > 128
+        || !id.bytes().all(|c| {
+            if numeric {
+                c.is_ascii_digit()
+            } else {
+                c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':')
+            }
+        })
+        || (numeric && id.parse::<u64>().map_or(true, |n| n == 0))
+    {
+        return Err(SourceError::Unavailable {
+            reason: "Invalid source-specific launch identity.".into(),
+        });
+    }
+    Ok(id)
+}
+
 pub fn read_text(path: &Path) -> io::Result<String> {
     const LIMIT: u64 = 4 * 1024 * 1024;
     let file = std::fs::File::open(path)?;
@@ -57,6 +82,7 @@ pub fn installed(
         ));
     }
     Ok(ScanObservation {
+        reported_playtime_ms: None,
         identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: instance.clone(),

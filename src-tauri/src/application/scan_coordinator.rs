@@ -531,6 +531,7 @@ mod tests {
     fn batch() -> ScanBatch {
         ScanContext::new(NonZeroUsize::new(1).unwrap())
             .batch(vec![ScanObservation {
+                reported_playtime_ms: None,
                 identifiers: vec![],
                 game: SourceGameRef {
                     source_instance_id: SourceInstanceId::new("backpressure"),

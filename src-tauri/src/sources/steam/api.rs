@@ -218,6 +218,8 @@ struct OwnedGamesResponse {
 struct OwnedGame {
     appid: u32,
     name: String,
+    #[serde(default)]
+    playtime_forever: Option<u64>,
 }
 
 fn parse_response(
@@ -238,12 +240,25 @@ fn parse_response(
         if game.appid == 0 || title.is_empty() {
             return Err(SteamApiError::MalformedResponse);
         }
-        unique.entry(game.appid).or_insert_with(|| title.to_owned());
+        let reported = match game.playtime_forever {
+            Some(minutes) => Some(
+                minutes
+                    .checked_mul(60_000)
+                    .and_then(|ms| i64::try_from(ms).ok())
+                    .filter(|ms| *ms <= crate::persistence::playtime::MAX_PLAYTIME_MS)
+                    .ok_or(SteamApiError::MalformedResponse)?,
+            ),
+            None => None,
+        };
+        unique
+            .entry(game.appid)
+            .or_insert_with(|| (title.to_owned(), reported));
     }
 
     Ok(unique
         .into_iter()
-        .map(|(app_id, title)| ScanObservation {
+        .map(|(app_id, (title, reported))| ScanObservation {
+            reported_playtime_ms: reported,
             identifiers: vec![crate::domain::ExternalIdentifier {
                 namespace: "steam:appid".into(),
                 value: app_id.to_string(),
@@ -318,6 +333,8 @@ mod tests {
         assert_eq!(observations[0].game.source_game_id, "440");
         assert_eq!(observations[0].ownership, OwnershipState::Owned);
         assert!(observations[0].installations.is_empty());
+        assert_eq!(observations[0].reported_playtime_ms, Some(300_000));
+        assert_eq!(observations[1].reported_playtime_ms, None);
         let request = server.requests().remove(0);
         let request_line = request.lines().next().unwrap();
         assert!(!request_line.contains(API_KEY));

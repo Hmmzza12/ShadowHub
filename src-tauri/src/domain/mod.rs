@@ -133,6 +133,8 @@ pub struct ExternalIdentifier {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScanObservation {
+    /// Latest platform-reported total; never merged into local session durations.
+    pub reported_playtime_ms: Option<i64>,
     pub identifiers: Vec<ExternalIdentifier>,
     pub game: SourceGameRef,
     pub title: Option<String>,

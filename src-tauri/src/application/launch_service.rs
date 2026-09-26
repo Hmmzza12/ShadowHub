@@ -1,0 +1,427 @@
+use super::{
+    play_watcher::{WatchAction, Watcher},
+    ScanCoordinator,
+};
+use crate::{
+    domain::{Availability, LaunchTarget, SourceGameRef},
+    infrastructure::launch::{candidates, path_key, Launcher, ProcessEnumerator},
+    persistence::playtime::{now_ms, PlaytimeStore},
+    plugins::LibrarySourceRegistry,
+};
+use serde::Serialize;
+use sqlx::{FromRow, SqlitePool};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchStatus {
+    pub id: String,
+    pub game_id: String,
+    pub association_id: String,
+    pub state: String,
+    pub message: String,
+    pub candidates: Vec<PathBuf>,
+    pub session_id: Option<String>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchChoice {
+    pub association_id: String,
+    pub label: String,
+    pub preferred: bool,
+    pub available: bool,
+    pub message: String,
+}
+#[derive(FromRow)]
+struct Association {
+    id: String,
+    source_instance_id: String,
+    external_id: String,
+    display_name: String,
+    enabled: bool,
+}
+struct Active {
+    status: LaunchStatus,
+    watcher: Watcher,
+    requested: Instant,
+    session_clock: Option<(i64, Instant)>,
+}
+#[derive(Default)]
+pub struct Watches {
+    active: BTreeMap<String, Active>,
+    recent: Vec<LaunchStatus>,
+}
+#[derive(Clone)]
+pub struct LaunchService {
+    pool: SqlitePool,
+    registry: Arc<LibrarySourceRegistry>,
+    launcher: Arc<dyn Launcher>,
+    processes: Arc<dyn ProcessEnumerator>,
+    scans: ScanCoordinator,
+    store: PlaytimeStore,
+    state: Arc<Mutex<Watches>>,
+    preparation: Arc<Semaphore>,
+    stopping: Arc<AtomicBool>,
+}
+impl LaunchService {
+    pub async fn new(
+        pool: SqlitePool,
+        registry: Arc<LibrarySourceRegistry>,
+        launcher: Arc<dyn Launcher>,
+        processes: Arc<dyn ProcessEnumerator>,
+        scans: ScanCoordinator,
+    ) -> Result<Self, String> {
+        let store = PlaytimeStore(pool.clone());
+        store.recover().await?;
+        Ok(Self {
+            pool,
+            registry,
+            launcher,
+            processes,
+            scans,
+            store,
+            state: Arc::new(Mutex::new(Watches::default())),
+            preparation: Arc::new(Semaphore::new(1)),
+            stopping: Arc::new(AtomicBool::new(false)),
+        })
+    }
+    pub fn supervise(&self) -> tokio::task::JoinHandle<()> {
+        let service = self.clone();
+        tokio::spawn(async move {
+            while !service.stopping.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                if let Err(error) = service.poll().await {
+                    tracing::error!(event="playtime_tracking_error",message=%error,"Playtime tracking interrupted");
+                }
+            }
+        })
+    }
+    async fn associations(&self, game: &str) -> Result<Vec<Association>, String> {
+        sqlx::query_as("SELECT gs.id,gs.source_instance_id,gs.external_id,s.display_name,s.enabled FROM game_sources gs JOIN source_instances s ON s.id=gs.source_instance_id WHERE gs.game_id=? ORDER BY s.display_name,gs.id").bind(game).fetch_all(&self.pool).await.map_err(|_|"Could not read source associations.".into())
+    }
+    async fn target(&self, a: &Association) -> Result<(LaunchTarget, Vec<PathBuf>), String> {
+        if !a.enabled {
+            return Err("Source is disabled.".into());
+        }
+        let source = self
+            .registry
+            .get(&a.source_instance_id.as_str().into())
+            .ok_or("Source adapter is unavailable.")?
+            .clone();
+        let checked = source.clone();
+        let availability = tokio::spawn(async move {
+            tokio::time::timeout(Duration::from_secs(5), checked.availability()).await
+        })
+        .await
+        .map_err(|_| "Source availability check failed.")?
+        .map_err(|_| "Source availability check timed out.")?
+        .map_err(|_| "Source availability check failed.")?;
+        match availability {
+            Availability::Available | Availability::Degraded { .. } => {}
+            Availability::Unavailable { reason } => return Err(reason),
+            _ => return Err("Source requires configuration.".into()),
+        }
+        let roots:Vec<String>=sqlx::query_scalar("SELECT install_path FROM installations WHERE game_source_id=? AND state='installed' AND install_path IS NOT NULL ORDER BY location_key LIMIT 17").bind(&a.id).fetch_all(&self.pool).await.map_err(|_|"Cannot read installation paths.")?;
+        if roots.is_empty() {
+            return Err(
+                "No verified installed directory. Refresh this source or install the game first."
+                    .into(),
+            );
+        }
+        let game = SourceGameRef {
+            source_instance_id: a.source_instance_id.as_str().into(),
+            source_game_id: a.external_id.clone(),
+        };
+        let launcher = self.launcher.clone();
+        let target = tokio::task::spawn_blocking(move || {
+            let target = source.launch_target(&game).map_err(|e| e.to_string())?;
+            launcher.validate(&target)?;
+            Ok::<_, String>(target)
+        })
+        .await
+        .map_err(|_| "Source launch target failed.")??;
+        Ok((target, roots.into_iter().map(PathBuf::from).collect()))
+    }
+    pub async fn choices(&self, game: &str) -> Result<Vec<LaunchChoice>, String> {
+        let preferred: Option<String> =
+            sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "Could not read preferred source.")?;
+        let mut choices = vec![];
+        for a in self.associations(game).await? {
+            let result = self.target(&a).await;
+            let notice = self
+                .registry
+                .get(&a.source_instance_id.as_str().into())
+                .map(|s| s.launch_notice().to_owned())
+                .unwrap_or_default();
+            choices.push(LaunchChoice {
+                preferred: preferred.as_deref() == Some(&a.id),
+                association_id: a.id,
+                label: a.display_name,
+                available: result.is_ok(),
+                message: result.err().unwrap_or(notice),
+            });
+        }
+        Ok(choices)
+    }
+    pub async fn launch(&self, game: &str, explicit: Option<&str>) -> Result<LaunchStatus, String> {
+        let _permit = self
+            .preparation
+            .try_acquire()
+            .map_err(|_| "Another launch is being prepared. Try again shortly.")?;
+        let _admission = self
+            .scans
+            .mutation_guard()
+            .await
+            .map_err(|_| "Restore pending; restart before launching.")?;
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("Application is stopping.".into());
+        }
+        let associations = self.associations(game).await?;
+        let preferred: Option<String> =
+            sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "Could not read preferred association.")?;
+        let choice = explicit.or(preferred.as_deref());
+        let a = match choice {
+            Some(id) => associations
+                .iter()
+                .find(|a| a.id == id)
+                .ok_or("Selected source does not belong to this game.")?,
+            None if associations.len() == 1 => &associations[0],
+            _ => return Err("Choose a source explicitly; no usable preference is saved.".into()),
+        };
+        let (target, roots) = self.target(a).await?;
+        let cancelled = self.stopping.clone();
+        let paths = tokio::task::spawn_blocking(move || candidates(&roots, &cancelled))
+            .await
+            .map_err(|_| "Candidate discovery failed.")??;
+        if let LaunchTarget::Executable { program, .. } = &target {
+            let program = program
+                .canonicalize()
+                .map_err(|_| "Direct executable is unavailable.")?;
+            if !paths.iter().any(|p| path_key(p) == path_key(&program)) {
+                return Err("Direct executable is outside verified candidates.".into());
+            }
+        }
+        let mut watcher = Watcher::new(paths.clone());
+        let mut state = self.state.lock().await;
+        if self.stopping.load(Ordering::Acquire) {
+            return Err("Launch cancelled during shutdown.".into());
+        }
+        if state.active.len() >= 4
+            || state
+                .active
+                .values()
+                .any(|a| a.status.game_id == game || a.watcher.overlaps(&watcher))
+        {
+            return Err("A duplicate or overlapping game is already being tracked, or the four-watch limit was reached.".into());
+        }
+        let processes = self.processes.clone();
+        let before = tokio::task::spawn_blocking(move || processes.snapshot())
+            .await
+            .map_err(|_| "Process inspection failed.")??;
+        if watcher.step(&before, Duration::ZERO) != WatchAction::Wait {
+            return Err("Candidate process already running or inaccessible; launch attribution is ambiguous.".into());
+        }
+        let status = LaunchStatus {
+            id: uuid::Uuid::new_v4().to_string(),
+            game_id: game.into(),
+            association_id: a.id.clone(),
+            state: "launching".into(),
+            message: "Dispatching launch request; this is not proof the game started.".into(),
+            candidates: paths,
+            session_id: None,
+        };
+        state.active.insert(
+            status.id.clone(),
+            Active {
+                status: status.clone(),
+                watcher,
+                requested: Instant::now(),
+                session_clock: None,
+            },
+        );
+        // A slow native protocol handler must not hold up existing watchers or shutdown.
+        // The preparation permit bounds native dispatch to one in-flight operation.
+        drop(state);
+        let launcher = self.launcher.clone();
+        let result = tokio::task::spawn_blocking(move || launcher.dispatch(&target))
+            .await
+            .map_err(|_| "Launch dispatcher failed.".to_string())
+            .and_then(|r| r);
+        let mut state = self.state.lock().await;
+        if let Err(error) = result {
+            if let Some(mut active) = state.active.remove(&status.id) {
+                active.status.state = "dispatch_failed".into();
+                active.status.message = error.clone();
+                state.recent.insert(0, active.status);
+                state.recent.truncate(100);
+            }
+            return Err(error);
+        }
+        let active = state
+            .active
+            .get_mut(&status.id)
+            .ok_or("Tracking stopped while Windows was dispatching; the game may still open.")?;
+        active.requested = Instant::now();
+        active.status.state = "waiting".into();
+        active.status.message =
+            "Request dispatched. Waiting up to 120 seconds for a verified game process.".into();
+        Ok(active.status.clone())
+    }
+    pub async fn statuses(&self) -> Vec<LaunchStatus> {
+        let state = self.state.lock().await;
+        state
+            .active
+            .values()
+            .map(|a| a.status.clone())
+            .chain(state.recent.clone())
+            .collect()
+    }
+    pub async fn poll(&self) -> Result<(), String> {
+        let mut state = self.state.lock().await;
+        if state.active.is_empty() {
+            return Ok(());
+        }
+        let processes = self.processes.clone();
+        let snapshot = tokio::task::spawn_blocking(move || processes.snapshot())
+            .await
+            .map_err(|_| "Process inspection worker failed.".to_string())
+            .and_then(|r| r);
+        let mut done = vec![];
+        let mut persistence_error = None;
+        for (id, active) in state.active.iter_mut() {
+            if active.status.state == "launching" {
+                continue;
+            }
+            // Automatic scan reconciliation can retain a different canonical game.
+            // Resolve the current owner without changing the stable source association.
+            if let Ok(game) =
+                sqlx::query_scalar::<_, String>("SELECT game_id FROM game_sources WHERE id=?")
+                    .bind(&active.status.association_id)
+                    .fetch_one(&self.pool)
+                    .await
+            {
+                active.status.game_id = game;
+            }
+            let action = if active.status.state == "failed" {
+                WatchAction::Ambiguous
+            } else {
+                match &snapshot {
+                    Ok(s) => active.watcher.step(s, active.requested.elapsed()),
+                    Err(_) => WatchAction::Ambiguous,
+                }
+            };
+            let result=match action {
+                WatchAction::Start=>match now_ms() {Ok(at)=>self.store.start(&active.status.association_id,at).await.map(|session|{active.session_clock=Some((at,Instant::now()));active.status.session_id=Some(session);active.status.state="running".into();active.status.message="Game process verified; local tracking is active.".into();}),Err(e)=>Err(e)},
+                WatchAction::Observe=>{
+                    let (start, clock)=active.session_clock.ok_or("Missing session clock.")?;
+                    let elapsed=i64::try_from(clock.elapsed().as_millis()).map_err(|_|"Session duration overflow.")?;
+                    let at=start.checked_add(elapsed).ok_or("Session timestamp overflow.")?;
+                    self.store.observe(active.status.session_id.as_deref().ok_or("Missing active session.")?,at).await
+                },
+                WatchAction::Complete=>self.finish_active(active,"completed","Two absent polls; recorded through the last verified presence.").await,
+                WatchAction::Timeout=>self.finish_active(active,"timed_out","No verified game process appeared within 120 seconds.").await,
+                WatchAction::Ambiguous=>self.finish_active(active,"interrupted","Process inspection is incomplete or ambiguous. Review the session and correct time if needed.").await,
+                WatchAction::Wait=>Ok(()),
+            };
+            if let Err(error) = result {
+                active.status.state = "failed".into();
+                active.status.message = error.clone();
+                persistence_error = Some(error);
+                // Keep candidate reservations until an interrupted session can be committed.
+                continue;
+            }
+            if !matches!(active.status.state.as_str(), "waiting" | "running") {
+                done.push(id.clone());
+            }
+        }
+        for id in done {
+            if let Some(active) = state.active.remove(&id) {
+                state.recent.insert(0, active.status);
+            }
+        }
+        state.recent.truncate(100);
+        if let Some(e) = persistence_error {
+            Err(e)
+        } else {
+            Ok(())
+        }
+    }
+    async fn finish_active(
+        &self,
+        active: &mut Active,
+        status: &str,
+        message: &str,
+    ) -> Result<(), String> {
+        if let Some(session) = &active.status.session_id {
+            self.store
+                .finish(session, status != "completed", message)
+                .await?;
+        }
+        active.status.state = status.into();
+        active.status.message = message.into();
+        Ok(())
+    }
+    pub async fn cancel(&self, id: &str) -> Result<(), String> {
+        let mut state = self.state.lock().await;
+        let active = state
+            .active
+            .get_mut(id)
+            .ok_or("Launch is no longer active.")?;
+        self.finish_active(
+            active,
+            "cancelled",
+            "Tracking cancelled by user; the game was not terminated.",
+        )
+        .await?;
+        let active = state.active.remove(id).ok_or("Launch disappeared.")?;
+        state.recent.insert(0, active.status);
+        state.recent.truncate(100);
+        Ok(())
+    }
+    pub async fn maintenance_guard(&self) -> Result<OwnedSemaphorePermit, String> {
+        // Same admission order as launch; never hold state while waiting on scan admission.
+        let permit = self
+            .preparation
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| "A launch is being prepared; wait before restoring.")?;
+        let state = self.state.lock().await;
+        if !state.active.is_empty() {
+            return Err(
+                "Stop active playtime tracking before restoring or changing game identity.".into(),
+            );
+        }
+        Ok(permit)
+    }
+    pub async fn shutdown(&self) -> Result<(), String> {
+        self.stopping.store(true, Ordering::Release);
+        let mut state = self.state.lock().await;
+        for active in state.active.values_mut() {
+            self.finish_active(
+                active,
+                "interrupted",
+                "SHADOW HUB closed; the game may still be running. Unobserved time is not counted.",
+            )
+            .await?;
+        }
+        state.active.clear();
+        Ok(())
+    }
+}

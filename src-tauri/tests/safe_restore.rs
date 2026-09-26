@@ -131,6 +131,22 @@ async fn restore_requires_confirmation_and_invalid_input_creates_no_recovery_fil
 async fn restore_builds_and_verifies_a_replacement_then_applies_on_restart() {
     let source = Fixture::new().await;
     source.seed("Restored Portal 2").await;
+    let playtime =
+        shadow_hub_lib::persistence::playtime::PlaytimeStore(source.database.pool().clone());
+    let session = playtime.start("association-1", 100).await.unwrap();
+    playtime.observe(&session, 3100).await.unwrap();
+    playtime
+        .finish(&session, true, "Recovery fixture")
+        .await
+        .unwrap();
+    playtime
+        .correct("game-1", 60000, "Unobserved interval", None, true)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO reported_playtime VALUES('association-1',120000,100,'platform')")
+        .execute(source.database.pool())
+        .await
+        .unwrap();
     let source_dataset = source.database.dataset_id().await.unwrap();
     let json = source.export().await;
 
@@ -155,6 +171,14 @@ async fn restore_builds_and_verifies_a_replacement_then_applies_on_restart() {
     let applied = recovery::apply_pending(&target.paths).unwrap().unwrap();
     assert_eq!(applied.expected_dataset_id(), source_dataset);
     let restored = Database::initialize(&target.paths).await.unwrap();
+    let view = shadow_hub_lib::persistence::playtime::PlaytimeStore(restored.pool().clone())
+        .view("game-1")
+        .await
+        .unwrap();
+    assert_eq!(view.local_ms, 63000);
+    assert_eq!(view.sessions[0].state, "interrupted");
+    assert_eq!(view.corrections.len(), 1);
+    assert_eq!(view.reported[0].reported_ms, 120000);
     assert_eq!(restored.dataset_id().await.unwrap(), source_dataset);
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT title FROM games")

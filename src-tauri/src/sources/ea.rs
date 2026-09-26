@@ -29,7 +29,11 @@ impl EaSource {
     pub fn new(content: PathBuf, registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "ea-local".into(),
-            descriptor: descriptor("ea", "EA App / Origin"),
+            descriptor: {
+                let mut value = descriptor("ea", "EA App / Origin");
+                value.capabilities.launch_target = true;
+                value
+            },
             content,
             registry,
         }
@@ -42,6 +46,16 @@ impl LibrarySource for EaSource {
     }
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = super::local_support::launch_id(game, self.instance_id(), false)?;
+        let encoded: String = form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "origin2://game/launch?offerIds={encoded}"
+        )))
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         match std::fs::metadata(&self.content) {

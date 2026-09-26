@@ -19,6 +19,66 @@ use crate::{
 
 use std::sync::Arc;
 
+#[tauri::command]
+pub async fn launch_choices(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Vec<crate::application::launch_service::LaunchChoice>, String> {
+    launches.choices(&game_id).await
+}
+#[tauri::command]
+pub async fn launch_game(
+    game_id: String,
+    association_id: Option<String>,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<crate::application::launch_service::LaunchStatus, String> {
+    launches.launch(&game_id, association_id.as_deref()).await
+}
+#[tauri::command]
+pub async fn launch_statuses(
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Vec<crate::application::launch_service::LaunchStatus>, String> {
+    Ok(launches.statuses().await)
+}
+#[tauri::command]
+pub async fn cancel_launch(
+    id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<(), String> {
+    launches.cancel(&id).await
+}
+#[tauri::command]
+pub async fn game_playtime(
+    game_id: String,
+    store: State<'_, crate::persistence::playtime::PlaytimeStore>,
+) -> Result<crate::persistence::playtime::PlaytimeView, String> {
+    store.view(&game_id).await
+}
+#[tauri::command]
+pub async fn correct_playtime(
+    game_id: String,
+    delta_ms: i64,
+    reason: String,
+    reverses_id: Option<String>,
+    confirmed: bool,
+    store: State<'_, crate::persistence::playtime::PlaytimeStore>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<(), String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "Restore pending; restart before editing playtime.")?;
+    store
+        .correct(
+            &game_id,
+            delta_ms,
+            &reason,
+            reverses_id.as_deref(),
+            confirmed,
+        )
+        .await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryPageDto {
@@ -125,10 +185,12 @@ pub async fn split_library_game(
     confirmed: bool,
     identities: State<'_, crate::persistence::identity::IdentityStore>,
     scans: State<'_, ScanCoordinator>,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
 ) -> Result<String, String> {
     if !confirmed {
         return Err("Explicit confirmation is required to split a game.".into());
     }
+    let _launch_guard = launches.maintenance_guard().await?;
     let _guard = scans
         .mutation_guard()
         .await
@@ -146,10 +208,12 @@ pub async fn merge_library_games(
     confirmed: bool,
     identities: State<'_, crate::persistence::identity::IdentityStore>,
     scans: State<'_, ScanCoordinator>,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
 ) -> Result<String, String> {
     if !confirmed {
         return Err("Explicit confirmation is required to merge games.".into());
     }
+    let _launch_guard = launches.maintenance_guard().await?;
     let _guard = scans
         .mutation_guard()
         .await
@@ -358,7 +422,9 @@ pub async fn restore_library_snapshot(
     json: String,
     confirmed: bool,
     restore: State<'_, LibraryRestoreService>,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
 ) -> Result<RestoreSchedule, String> {
+    let _guard = launches.maintenance_guard().await?;
     restore
         .schedule_restore(&json, confirmed)
         .await

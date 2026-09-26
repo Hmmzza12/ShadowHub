@@ -31,6 +31,8 @@ pub enum StartupError {
     Recovery(#[from] infrastructure::recovery::RecoveryError),
     #[error("the restored database identity did not match the validated snapshot")]
     RestoredDatasetMismatch,
+    #[error("playtime recovery failed: {0}")]
+    Playtime(String),
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -93,6 +95,19 @@ pub fn run() -> Result<(), StartupError> {
     let restore =
         application::LibraryRestoreService::new(&database, storage.paths().clone(), scans.clone());
     let webview_data = storage.paths().webview.clone();
+    let playtime = persistence::playtime::PlaytimeStore(database.pool().clone());
+    let launches = tauri::async_runtime::block_on(application::launch_service::LaunchService::new(
+        database.pool().clone(),
+        sources.clone(),
+        Arc::new(infrastructure::launch::NativeLauncher),
+        Arc::new(infrastructure::launch::NativeProcesses),
+        scans.clone(),
+    ))
+    .map_err(StartupError::Playtime)?;
+    tauri::async_runtime::block_on(async {
+        let _watcher = launches.supervise();
+    });
+    let shutdown_launches = launches.clone();
 
     tracing::info!(
         event = "application_starting",
@@ -112,8 +127,16 @@ pub fn run() -> Result<(), StartupError> {
         .manage(sources)
         .manage(diagnostic_logs)
         .manage(source_paths)
+        .manage(playtime)
+        .manage(launches)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
+            commands::launch_choices,
+            commands::launch_game,
+            commands::launch_statuses,
+            commands::cancel_launch,
+            commands::game_playtime,
+            commands::correct_playtime,
             commands::merge_library_games,
             commands::split_library_game,
             commands::set_preferred_source,
@@ -154,6 +177,9 @@ pub fn run() -> Result<(), StartupError> {
             ..
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
+            if let Err(error)=tauri::async_runtime::block_on(shutdown_launches.shutdown()) {
+                tracing::error!(event="playtime_shutdown_failed",message=%error,"Sessions will require conservative restart recovery");
+            }
             tracing::info!(event = "application_stopped", "SHADOW HUB stopped cleanly");
             diagnostics.flush();
         }

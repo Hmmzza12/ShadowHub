@@ -71,6 +71,13 @@ impl LibrarySource for BattleNetSource {
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
     }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let _ = super::local_support::launch_id(game, self.instance_id(), false)?;
+        Err(SourceError::UnsupportedOperation{operation:"Battle.net bare URI launch is unverified; no game-code mapping or executable arguments are guessed"})
+    }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self
             .config

@@ -78,4 +78,12 @@ async fn snapshot_v3_preserves_tracking_reports_and_reversal_audit() {
     assert!(service
         .preview_json(&serde_json::to_string(&invalid).unwrap())
         .is_err());
+    let mut negative = before.clone();
+    negative.corrections.clear();
+    let mut correction = before.corrections[0].clone();
+    correction.delta_ms = -101;
+    negative.corrections.push(correction);
+    assert!(service
+        .preview_json(&serde_json::to_string(&negative).unwrap())
+        .is_err());
 }

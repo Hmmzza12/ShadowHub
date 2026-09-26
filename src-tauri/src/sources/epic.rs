@@ -38,7 +38,11 @@ impl EpicSource {
     pub fn new(directory: PathBuf) -> Self {
         Self {
             id: "epic-local".into(),
-            descriptor: descriptor("epic", "Epic Games Store"),
+            descriptor: {
+                let mut value = descriptor("epic", "Epic Games Store");
+                value.capabilities.launch_target = true;
+                value
+            },
             directory,
         }
     }
@@ -50,6 +54,31 @@ impl LibrarySource for EpicSource {
     }
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        if &game.source_instance_id != self.instance_id() {
+            return Err(failure("Wrong source instance."));
+        }
+        let parts: [String; 3] = serde_json::from_str(&game.source_game_id)
+            .map_err(|_| failure("Invalid Epic identity."))?;
+        if parts.iter().any(|p| {
+            p.is_empty()
+                || p.len() > 128
+                || !p
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        }) {
+            return Err(failure(
+                "Epic launch requires valid namespace, catalog and artifact IDs.",
+            ));
+        }
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch",
+            parts[0], parts[1], parts[2]
+        )))
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         match std::fs::metadata(&self.directory) {

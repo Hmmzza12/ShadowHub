@@ -51,6 +51,11 @@ pub trait LibrarySource: Send + Sync {
         &self.descriptor().display_name
     }
 
+    /// Adapter-owned explanation of dispatch semantics, not proof of process start.
+    fn launch_notice(&self) -> &str {
+        "Dispatch is available; Running requires a verified process match."
+    }
+
     async fn availability(&self) -> Result<Availability, SourceError>;
     async fn scan(
         &self,

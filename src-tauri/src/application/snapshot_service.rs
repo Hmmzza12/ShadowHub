@@ -311,11 +311,24 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         }
     }
     let mut tracked = HashSet::new();
+    let sessions_by_id: HashMap<_, _> = snapshot
+        .play_sessions
+        .iter()
+        .map(|s| (s.id.as_str(), s))
+        .collect();
+    let tracking_by_id: HashMap<_, _> = snapshot
+        .tracking
+        .iter()
+        .map(|t| (t.session_id.as_str(), t))
+        .collect();
+    let corrections_by_id: HashMap<_, _> = snapshot
+        .corrections
+        .iter()
+        .map(|c| (c.id.as_str(), c))
+        .collect();
     for t in &snapshot.tracking {
-        let session = snapshot
-            .play_sessions
-            .iter()
-            .find(|s| s.id == t.session_id)
+        let session = sessions_by_id
+            .get(t.session_id.as_str())
             .ok_or(SnapshotError::Invalid("tracking session reference"))?;
         if !tracked.insert(&t.session_id)
             || !game_source_ids.contains(t.game_source_id.as_str())
@@ -355,10 +368,8 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
             return Err(SnapshotError::Invalid("playtime correction"));
         }
         if let Some(id) = &t.reverses_id {
-            let original = snapshot
-                .corrections
-                .iter()
-                .find(|c| &c.id == id)
+            let original = corrections_by_id
+                .get(id.as_str())
                 .ok_or(SnapshotError::Invalid("correction reversal reference"))?;
             if !reversals.insert(id)
                 || original.reverses_id.is_some()
@@ -369,6 +380,29 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
                 return Err(SnapshotError::Invalid("correction reversal"));
             }
         }
+    }
+    // Validate aggregate invariants too; individually valid negative adjustments
+    // must not manufacture a negative total in a restored dataset.
+    let mut totals: HashMap<&str, i128> = HashMap::new();
+    for s in &snapshot.play_sessions {
+        let end = s
+            .ended_at
+            .or_else(|| {
+                tracking_by_id
+                    .get(s.id.as_str())
+                    .map(|t| t.last_observed_at)
+            })
+            .unwrap_or(s.started_at);
+        *totals.entry(&s.game_id).or_default() += i128::from(end) - i128::from(s.started_at);
+    }
+    for c in &snapshot.corrections {
+        *totals.entry(&c.game_id).or_default() += i128::from(c.delta_ms);
+    }
+    if totals
+        .values()
+        .any(|v| *v < 0 || *v > i128::from(crate::persistence::playtime::MAX_PLAYTIME_MS))
+    {
+        return Err(SnapshotError::Invalid("playtime total"));
     }
     Ok(())
 }

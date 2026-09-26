@@ -32,7 +32,11 @@ impl GogSource {
     pub fn new(database: PathBuf, registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "gog-local".into(),
-            descriptor: descriptor("gog", "GOG Galaxy"),
+            descriptor: {
+                let mut value = descriptor("gog", "GOG Galaxy");
+                value.capabilities.launch_target = true;
+                value
+            },
             database,
             registry,
         }
@@ -63,6 +67,18 @@ impl LibrarySource for GogSource {
     }
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+    fn launch_notice(&self) -> &str {
+        "Opens this game's Galaxy view. Press Play there within 120 seconds; tracking starts only after the game process is verified."
+    }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = super::local_support::launch_id(game, self.instance_id(), true)?;
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "goggalaxy://openGameView/{id}"
+        )))
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self

@@ -17,7 +17,11 @@ impl UbisoftSource {
     pub fn new(registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "ubisoft-local".into(),
-            descriptor: descriptor("ubisoft", "Ubisoft Connect"),
+            descriptor: {
+                let mut value = descriptor("ubisoft", "Ubisoft Connect");
+                value.capabilities.launch_target = true;
+                value
+            },
             registry,
         }
     }
@@ -29,6 +33,15 @@ impl LibrarySource for UbisoftSource {
     }
     fn descriptor(&self) -> &SourceDescriptor {
         &self.descriptor
+    }
+    fn launch_target(
+        &self,
+        game: &crate::domain::SourceGameRef,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = super::local_support::launch_id(game, self.instance_id(), true)?;
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "uplay://launch/{id}/0"
+        )))
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         let registry = self.registry.clone();
