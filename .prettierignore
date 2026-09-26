@@ -2,6 +2,7 @@
 .codex/
 AGENTS.md
 SHADOW_HUB.md
+SHADOW_HUB_UPDATED.md
 skills-lock.json
 package-lock.json
 node_modules/
