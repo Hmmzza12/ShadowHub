@@ -110,13 +110,41 @@ impl LibraryStore {
         let mut transaction = self.pool.begin().await?;
         let mut changed_observations = 0_u64;
 
+        // Acquire SQLite's writer reservation before reading identities. Parallel scans
+        // cannot upgrade competing stale read snapshots during a merge.
+        sqlx::query("UPDATE library_meta SET library_revision=library_revision WHERE singleton=1")
+            .execute(&mut *transaction)
+            .await?;
+
         for observation in &observations {
             if ingest_observation(&mut transaction, observation, now).await? {
                 changed_observations += 1;
             }
+            for identifier in &observation.identifiers {
+                if identifier.namespace.trim().is_empty()
+                    || identifier.value.trim().is_empty()
+                    || identifier.namespace.len() > 512
+                    || identifier.value.len() > 512
+                {
+                    return Err(LibraryPersistenceError::InvalidObservation {
+                        field: "external identifier",
+                    });
+                }
+                sqlx::query("INSERT OR IGNORE INTO source_identifiers SELECT id,?,? FROM game_sources WHERE source_instance_id=? AND external_id=?").bind(&identifier.namespace).bind(&identifier.value).bind(observation.game.source_instance_id.as_str()).bind(&observation.game.source_game_id).execute(&mut *transaction).await?;
+            }
         }
 
-        let revision = if changed_observations > 0 {
+        let identities = observations
+            .iter()
+            .map(|o| {
+                (
+                    o.game.source_instance_id.to_string(),
+                    o.game.source_game_id.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let merged = super::identity::reconcile(&mut transaction, &identities, now).await?;
+        let revision = if changed_observations > 0 || merged {
             increment_revision(&mut transaction, now).await?
         } else {
             let current = sqlx::query_scalar::<_, i64>(
@@ -321,8 +349,8 @@ async fn create_new(
     .await?;
     sqlx::query(
         "INSERT INTO game_sources \
-         (id, game_id, source_instance_id, external_id, ownership_status, first_seen_at, last_seen_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         (id, game_id, source_instance_id, external_id, ownership_status, first_seen_at, last_seen_at, reported_title, matching_key) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&game_source_id)
     .bind(&game_id)
@@ -331,6 +359,8 @@ async fn create_new(
     .bind(ownership_for_new(observation.ownership))
     .bind(now)
     .bind(now)
+    .bind(title)
+    .bind(super::identity::matching_key(title))
     .execute(&mut **transaction)
     .await?;
     sqlx::query(
@@ -373,6 +403,8 @@ async fn update_existing(
 
     if let Some(title) = observation.title.as_deref() {
         let title = title.trim();
+        let result=sqlx::query("UPDATE game_sources SET reported_title=?,matching_key=? WHERE id=? AND reported_title IS NOT ?").bind(title).bind(super::identity::matching_key(title)).bind(game_source_id).bind(title).execute(&mut **transaction).await?;
+        changed |= result.rows_affected() > 0;
         let row = sqlx::query(
             "SELECT g.title, fp.provenance_kind, fp.game_source_id \
              FROM games g \
@@ -389,6 +421,7 @@ async fn update_existing(
         let provenance_source: Option<String> = row.try_get("game_source_id")?;
 
         if provenance.as_deref() != Some("user")
+            && (provenance_source.is_none() || provenance_source.as_deref() == Some(game_source_id))
             && (current_title != title
                 || provenance.as_deref() != Some("source")
                 || provenance_source.as_deref() != Some(game_source_id))

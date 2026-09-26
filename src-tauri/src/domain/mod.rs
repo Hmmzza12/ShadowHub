@@ -126,7 +126,14 @@ pub struct InstallationObservation {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalIdentifier {
+    pub namespace: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScanObservation {
+    pub identifiers: Vec<ExternalIdentifier>,
     pub game: SourceGameRef,
     pub title: Option<String>,
     pub ownership: OwnershipState,

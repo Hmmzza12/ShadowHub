@@ -243,6 +243,10 @@ fn local_observation(
     game: LocalSteamGame,
 ) -> ScanObservation {
     ScanObservation {
+        identifiers: vec![crate::domain::ExternalIdentifier {
+            namespace: "steam:appid".into(),
+            value: game.app_id.to_string(),
+        }],
         game: SourceGameRef {
             source_instance_id: source_instance_id.clone(),
             source_game_id: game.app_id.to_string(),

@@ -1,5 +1,6 @@
 mod backup;
 mod database;
+pub mod identity;
 mod library;
 mod migrations;
 mod scan_runs;

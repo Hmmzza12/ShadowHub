@@ -43,6 +43,7 @@ impl FakeLibrarySource {
             },
             availability: Ok(Availability::Available),
             observations: vec![ScanObservation {
+                identifiers: vec![],
                 game: SourceGameRef {
                     source_instance_id: instance_id.clone(),
                     source_game_id: "source-game-1".into(),

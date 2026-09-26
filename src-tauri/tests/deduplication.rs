@@ -1,0 +1,293 @@
+use shadow_hub_lib::{
+    domain::*,
+    infrastructure::storage::StoragePaths,
+    persistence::{Database, LibraryStore},
+};
+use std::path::PathBuf;
+struct Fixture {
+    _temp: tempfile::TempDir,
+    pub database: Database,
+    pub store: LibraryStore,
+    pub paths: StoragePaths,
+}
+impl Fixture {
+    async fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let paths = StoragePaths {
+            root: root.into(),
+            database: root.join("library.db"),
+            logs: root.join("logs"),
+            backups: root.join("backups"),
+            temp: root.join("temp"),
+            webview: root.join("webview"),
+        };
+        let database = Database::initialize(&paths).await.unwrap();
+        let store = LibraryStore::new(database.pool().clone());
+        for id in ["steam", "gog", "epic"] {
+            store
+                .register_source(&id.into(), &id.into(), id)
+                .await
+                .unwrap();
+        }
+        Self {
+            _temp: temp,
+            database,
+            store,
+            paths,
+        }
+    }
+    async fn ingest(&self, games: Vec<ScanObservation>) {
+        self.store
+            .ingest_batch(ScanContext::default().batch(games).unwrap())
+            .await
+            .unwrap();
+    }
+    async fn count(&self) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM games")
+            .fetch_one(self.database.pool())
+            .await
+            .unwrap()
+    }
+    async fn game(&self, source: &str, id: &str) -> String {
+        sqlx::query_scalar(
+            "SELECT game_id FROM game_sources WHERE source_instance_id=? AND external_id=?",
+        )
+        .bind(source)
+        .bind(id)
+        .fetch_one(self.database.pool())
+        .await
+        .unwrap()
+    }
+}
+fn observation(source: &str, id: &str, title: &str, path: Option<&str>) -> ScanObservation {
+    ScanObservation {
+        game: SourceGameRef {
+            source_instance_id: source.into(),
+            source_game_id: id.into(),
+        },
+        title: Some(title.into()),
+        identifiers: vec![],
+        ownership: OwnershipState::Owned,
+        installations: path
+            .into_iter()
+            .map(|p| InstallationObservation {
+                location_key: p.into(),
+                state: InstallationState::Installed,
+                install_path: Some(PathBuf::from(p)),
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn title_alone_and_separate_installations_never_merge() {
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", None),
+        observation("gog", "2", "Game", None),
+    ])
+    .await;
+    assert_eq!(f.count().await, 2);
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Steam\Game")),
+        observation("gog", "2", "Game", Some(r"C:\GOG\Game")),
+    ])
+    .await;
+    assert_eq!(f.count().await, 2);
+}
+#[tokio::test]
+async fn unicode_title_and_shared_install_path_merge_three_sources_idempotently() {
+    let f = Fixture::new().await;
+    let games = vec![
+        observation("steam", "1", "Café™: Two", Some(r"C:\Games\Café")),
+        observation("gog", "2", "Cafe\u{301} - Two", Some(r"c:\games\café")),
+        observation("epic", "3", "CAFÉ TWO", Some(r"C:/Games/Café")),
+    ];
+    f.ingest(games.clone()).await;
+    assert_eq!(f.count().await, 1);
+    let revision = f.store.revision().await.unwrap();
+    f.ingest(games).await;
+    assert_eq!(f.store.revision().await.unwrap(), revision);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM game_sources")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM installations")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        3
+    );
+    f.database.pool().close().await;
+    let db = Database::initialize(&f.paths).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+            .fetch_one(db.pool())
+            .await
+            .unwrap(),
+        1
+    );
+}
+#[tokio::test]
+async fn editions_remakes_demos_dlc_and_sequels_remain_distinct() {
+    for suffix in [
+        "Remastered",
+        "Remake",
+        "Definitive Edition",
+        "GOTY",
+        "Deluxe",
+        "Complete",
+        "Director's Cut",
+        "Demo",
+        "Beta",
+        "DLC",
+        "Episode 2",
+        "Chapter 2",
+        "2",
+    ] {
+        let f = Fixture::new().await;
+        f.ingest(vec![
+            observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+            observation(
+                "gog",
+                "2",
+                &format!("Game {suffix}"),
+                Some(r"C:\Games\Game"),
+            ),
+        ])
+        .await;
+        assert_eq!(f.count().await, 2, "{suffix}");
+    }
+}
+#[tokio::test]
+async fn equivalent_edition_spelling_can_merge_with_installation_evidence() {
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation(
+            "steam",
+            "1",
+            "Game: Game of the Year Edition",
+            Some(r"C:\Games\Game"),
+        ),
+        observation("gog", "2", "Game GOTY Edition", Some(r"C:\Games\Game")),
+    ])
+    .await;
+    assert_eq!(f.count().await, 1);
+}
+#[tokio::test]
+async fn explicit_shared_ids_merge_but_conflicting_ids_veto() {
+    let f = Fixture::new().await;
+    let mut a = observation("steam", "1", "Name", None);
+    let mut b = observation("gog", "2", "Localized name", None);
+    a.identifiers = vec![ExternalIdentifier {
+        namespace: "trusted:fixture".into(),
+        value: "shared".into(),
+    }];
+    b.identifiers = a.identifiers.clone();
+    f.ingest(vec![a, b]).await;
+    assert_eq!(f.count().await, 1);
+    let f = Fixture::new().await;
+    let mut a = observation("steam", "1", "Game", Some(r"C:\Games\Game"));
+    let mut b = observation("gog", "2", "Game", Some(r"C:\Games\Game"));
+    a.identifiers = vec![ExternalIdentifier {
+        namespace: "fixture".into(),
+        value: "1".into(),
+    }];
+    b.identifiers = vec![ExternalIdentifier {
+        namespace: "fixture".into(),
+        value: "2".into(),
+    }];
+    f.ingest(vec![a, b]).await;
+    assert_eq!(f.count().await, 2);
+}
+#[tokio::test]
+async fn ambiguous_same_source_candidates_are_not_greedily_merged() {
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "3", "Game", Some(r"C:\Games\Game")),
+    ])
+    .await;
+    assert_eq!(f.count().await, 3);
+}
+#[tokio::test]
+async fn user_title_and_sessions_survive_automatic_merge() {
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", None),
+        observation("gog", "2", "Game", None),
+    ])
+    .await;
+    let id = f.game("gog", "2").await;
+    sqlx::query("UPDATE games SET title='My personal title' WHERE id=?")
+        .bind(&id)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE field_provenance SET provenance_kind='user',game_source_id=NULL WHERE game_id=?",
+    )
+    .bind(&id)
+    .execute(f.database.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO play_sessions VALUES('session',?,10,20,10)")
+        .bind(&id)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Games\Game")),
+    ])
+    .await;
+    assert_eq!(f.count().await, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT title FROM games")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        "My personal title"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM play_sessions p JOIN games g ON g.id=p.game_id"
+        )
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap(),
+        1
+    );
+}
+#[tokio::test]
+async fn durable_separation_vetoes_direct_and_transitive_matching() {
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", None),
+        observation("gog", "2", "Game", None),
+    ])
+    .await;
+    let ids = sqlx::query_scalar::<_, String>("SELECT id FROM game_sources ORDER BY id")
+        .fetch_all(f.database.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO association_decisions VALUES(?,?,'separate','user','User split',1)")
+        .bind(&ids[0])
+        .bind(&ids[1])
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Games\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Games\Game")),
+        observation("epic", "3", "Game", Some(r"C:\Games\Game")),
+    ])
+    .await;
+    assert_ne!(f.game("steam", "1").await, f.game("gog", "2").await);
+}

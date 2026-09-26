@@ -101,6 +101,7 @@ impl Fixture {
 
 fn observation(source: &str, external_id: &str, title: Option<&str>) -> ScanObservation {
     ScanObservation {
+        identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(source),
             source_game_id: external_id.into(),
@@ -262,8 +263,9 @@ async fn user_title_provenance_blocks_automated_overwrite() {
         )]))
         .await
         .unwrap();
-    assert_eq!(result.changed_observations, 0);
-    assert_eq!(result.revision, revision);
+    // The source-reported title changes as matching evidence, not the user's value.
+    assert_eq!(result.changed_observations, 1);
+    assert_eq!(result.revision, revision + 1);
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT title FROM games")
             .fetch_one(fixture.database.pool())

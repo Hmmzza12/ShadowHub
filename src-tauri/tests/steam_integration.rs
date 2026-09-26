@@ -380,6 +380,7 @@ fn prepare_local_owned(root: &Path, games: &[(u32, String, bool)]) {
 
 fn remote_game(app_id: u32, title: &str) -> ScanObservation {
     ScanObservation {
+        identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(SOURCE_ID),
             source_game_id: app_id.to_string(),

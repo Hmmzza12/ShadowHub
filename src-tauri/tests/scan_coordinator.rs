@@ -244,6 +244,7 @@ fn storage_paths(root: &Path) -> StoragePaths {
 
 fn observation(source: &str, game: &str) -> ScanObservation {
     ScanObservation {
+        identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(source),
             source_game_id: game.into(),

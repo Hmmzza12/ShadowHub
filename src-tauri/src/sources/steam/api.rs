@@ -244,6 +244,10 @@ fn parse_response(
     Ok(unique
         .into_iter()
         .map(|(app_id, title)| ScanObservation {
+            identifiers: vec![crate::domain::ExternalIdentifier {
+                namespace: "steam:appid".into(),
+                value: app_id.to_string(),
+            }],
             game: SourceGameRef {
                 source_instance_id: source_instance_id.clone(),
                 source_game_id: app_id.to_string(),

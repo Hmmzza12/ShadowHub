@@ -57,6 +57,7 @@ pub fn installed(
         ));
     }
     Ok(ScanObservation {
+        identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: instance.clone(),
             source_game_id: id,
