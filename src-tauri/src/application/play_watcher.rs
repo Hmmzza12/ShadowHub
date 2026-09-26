@@ -16,6 +16,7 @@ pub struct Watcher {
     pub candidates: Vec<PathBuf>,
     pub running: bool,
     absent: u8,
+    last_poll: Option<Duration>,
 }
 impl Watcher {
     pub fn new(candidates: Vec<PathBuf>) -> Self {
@@ -23,6 +24,7 @@ impl Watcher {
             candidates,
             running: false,
             absent: 0,
+            last_poll: None,
         }
     }
     pub fn overlaps(&self, other: &Self) -> bool {
@@ -30,6 +32,14 @@ impl Watcher {
         other.candidates.iter().any(|p| keys.contains(&path_key(p)))
     }
     pub fn step(&mut self, snapshot: &ProcessSnapshot, elapsed: Duration) -> WatchAction {
+        let gap = self
+            .last_poll
+            .replace(elapsed)
+            .map(|last| elapsed.saturating_sub(last));
+        if self.running && gap.is_some_and(|gap| gap > Duration::from_secs(10)) {
+            // A suspended/stalled observer cannot safely count a long unobserved interval.
+            return WatchAction::Ambiguous;
+        }
         let keys: BTreeSet<_> = self.candidates.iter().map(|p| path_key(p)).collect();
         let found = snapshot.paths.iter().any(|p| keys.contains(&path_key(p)));
         let uncertain = snapshot.unresolved_names.iter().any(|n| {
@@ -157,6 +167,16 @@ mod tests {
         assert_ne!(
             path_key(std::path::Path::new("C:\\İ\\game.exe")),
             path_key(std::path::Path::new("C:\\i\u{307}\\game.exe"))
+        );
+    }
+    #[test]
+    fn long_observation_gaps_never_inflate_a_session() {
+        let mut watcher = Watcher::new(vec![r"C:\Game\game.exe".into()]);
+        let present = snapshot(&[r"C:\Game\game.exe"]);
+        assert_eq!(watcher.step(&present, Duration::ZERO), WatchAction::Start);
+        assert_eq!(
+            watcher.step(&present, Duration::from_secs(3600)),
+            WatchAction::Ambiguous
         );
     }
 }
