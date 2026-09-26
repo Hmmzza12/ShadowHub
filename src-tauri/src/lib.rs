@@ -67,7 +67,22 @@ pub fn run() -> Result<(), StartupError> {
     let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
         Arc::new(steam_settings.clone()),
     ));
-    let sources = Arc::new(LibrarySourceRegistry::new([steam_source])?);
+    let source_list: Vec<Arc<dyn plugins::LibrarySource>> = vec![
+        steam_source,
+        Arc::new(sources::gog::GogSource::native()),
+        Arc::new(sources::epic::EpicSource::native()),
+        Arc::new(sources::ea::EaSource::native()),
+        Arc::new(sources::ubisoft::UbisoftSource::new(Arc::new(
+            sources::local_support::NativeRegistry,
+        ))),
+        Arc::new(sources::battle_net::BattleNetSource::native()),
+        Arc::new(sources::folder::FolderSource::with_database(
+            database.pool().clone(),
+        )),
+    ];
+    let sources = Arc::new(LibrarySourceRegistry::new(source_list)?);
+    let source_paths =
+        application::SourcePathSettings::new(database.pool().clone(), sources.clone());
     let scans = tauri::async_runtime::block_on(application::ScanCoordinator::initialize(
         &database,
         sources.clone(),
@@ -94,11 +109,14 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_settings)
         .manage(sources)
         .manage(diagnostic_logs)
+        .manage(source_paths)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
             commands::library_revision,
             commands::source_scan_statuses,
             commands::source_descriptors,
+            commands::source_scan_paths,
+            commands::save_source_scan_paths,
             commands::start_source_scan,
             commands::cancel_source_scan,
             commands::diagnostic_logs,

@@ -80,6 +80,49 @@ function renderSettings() {
 describe('Steam settings', () => {
   beforeEach(() => vi.restoreAllMocks())
 
+  it('renders descriptor-driven scan directories and keeps failures isolated', async () => {
+    configureSettings()
+    vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([
+      {
+        sourceInstanceId: 'folder-local',
+        sourceTypeId: 'folder',
+        displayName: 'Game folders',
+        availability: 'requiresConfiguration',
+        availabilityMessage: null,
+        libraryScan: true,
+        configurationFields: [
+          {
+            key: 'scanPaths',
+            label: 'Game directories',
+            kind: 'text',
+            required: true,
+          },
+        ],
+      },
+      {
+        sourceInstanceId: 'broken-local',
+        sourceTypeId: 'broken',
+        displayName: 'Unavailable store',
+        availability: 'unavailable',
+        availabilityMessage: 'Unsupported local format.',
+        libraryScan: true,
+        configurationFields: [],
+      },
+    ])
+    vi.spyOn(sourceIpc, 'paths').mockResolvedValue([])
+    const save = vi.spyOn(sourceIpc, 'savePaths').mockResolvedValue(undefined)
+    renderSettings()
+    const input = await screen.findByLabelText('Game directories')
+    await waitFor(() => expect(input).toBeEnabled())
+    fireEvent.change(input, { target: { value: 'C:\\Games Ω' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save directories' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('folder-local', ['C:\\Games Ω']),
+    )
+    expect(screen.getByText('Unavailable store')).toBeVisible()
+    expect(await screen.findByText('Source directories saved.')).toBeVisible()
+  })
+
   it('reports configured state without displaying the stored secret', async () => {
     configureSettings({
       state: 'configured',

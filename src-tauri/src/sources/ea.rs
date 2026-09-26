@@ -17,6 +17,15 @@ pub struct EaSource {
     registry: Arc<dyn RegistryReader>,
 }
 impl EaSource {
+    pub fn native() -> Self {
+        Self::new(
+            std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+                .join("Origin/LocalContent"),
+            Arc::new(super::local_support::NativeRegistry),
+        )
+    }
     pub fn new(content: PathBuf, registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "ea-local".into(),

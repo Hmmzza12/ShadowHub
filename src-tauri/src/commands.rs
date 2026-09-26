@@ -135,8 +135,27 @@ pub async fn source_descriptors(
     registry: State<'_, Arc<LibrarySourceRegistry>>,
 ) -> Result<Vec<SourceDescriptorDto>, String> {
     let mut output = Vec::with_capacity(registry.len());
-    for source in registry.list() {
-        let (availability, availability_message) = match source.availability().await {
+    let checks: Vec<_> = registry
+        .list()
+        .into_iter()
+        .map(|source| {
+            let source = source.clone();
+            let checked = source.clone();
+            let task = tokio::spawn(async move {
+                tokio::time::timeout(std::time::Duration::from_secs(5), checked.availability())
+                    .await
+            });
+            (source, task)
+        })
+        .collect();
+    for (source, task) in checks {
+        let result = match task.await {
+            Ok(Ok(result)) => result,
+            _ => Err(crate::domain::SourceError::Unavailable {
+                reason: "Availability check did not finish safely.".into(),
+            }),
+        };
+        let (availability, availability_message) = match result {
             Ok(Availability::Available) => ("available", None),
             Ok(Availability::Degraded { reason }) => ("degraded", Some(reason)),
             Ok(Availability::RequiresConfiguration { .. }) => (
@@ -173,6 +192,37 @@ pub async fn source_descriptors(
         });
     }
     Ok(output)
+}
+
+#[tauri::command]
+pub async fn source_scan_paths(
+    source_instance_id: String,
+    settings: State<'_, crate::application::SourcePathSettings>,
+) -> Result<Vec<String>, String> {
+    settings.paths(&source_instance_id).await
+}
+
+#[tauri::command]
+pub async fn save_source_scan_paths(
+    source_instance_id: String,
+    paths: Vec<String>,
+    settings: State<'_, crate::application::SourcePathSettings>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<(), String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "A restore is pending. Restart before changing source settings.")?;
+    if scans
+        .active_scans()
+        .await
+        .map_err(|_| "Scan status could not be read.")?
+        .iter()
+        .any(|s| s.source_instance_id.as_str() == source_instance_id)
+    {
+        return Err("Cancel this source's active scan before changing directories.".into());
+    }
+    settings.save(&source_instance_id, paths).await
 }
 
 #[tauri::command]

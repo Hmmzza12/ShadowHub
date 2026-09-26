@@ -132,6 +132,12 @@ export const steamSettingsIpc = {
 }
 
 export const sourceIpc = {
+  paths(sourceInstanceId: string) {
+    return invoke<string[]>('source_scan_paths', { sourceInstanceId })
+  },
+  savePaths(sourceInstanceId: string, paths: string[]) {
+    return invoke<void>('save_source_scan_paths', { sourceInstanceId, paths })
+  },
   descriptors() {
     return invoke<SourceDescriptor[]>('source_descriptors')
   },

@@ -27,6 +27,14 @@ pub struct EpicSource {
     directory: PathBuf,
 }
 impl EpicSource {
+    pub fn native() -> Self {
+        Self::new(
+            std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+                .join("Epic/EpicGamesLauncher/Data/Manifests"),
+        )
+    }
     pub fn new(directory: PathBuf) -> Self {
         Self {
             id: "epic-local".into(),

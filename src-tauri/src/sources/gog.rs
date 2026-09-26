@@ -20,6 +20,15 @@ pub struct GogSource {
 }
 
 impl GogSource {
+    pub fn native() -> Self {
+        Self::new(
+            std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+                .join("GOG.com/Galaxy/storage/galaxy-2.0.db"),
+            Arc::new(super::local_support::NativeRegistry),
+        )
+    }
     pub fn new(database: PathBuf, registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "gog-local".into(),

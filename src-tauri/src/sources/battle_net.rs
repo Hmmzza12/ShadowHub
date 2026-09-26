@@ -29,6 +29,20 @@ pub struct BattleNetSource {
     registry: Arc<dyn RegistryReader>,
 }
 impl BattleNetSource {
+    pub fn native() -> Self {
+        let data = std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        // An absent roaming directory is an unavailable config, never the working directory.
+        let roaming = directories::BaseDirs::new()
+            .map(|d| d.config_dir().to_path_buf())
+            .unwrap_or_else(|| data.join("ShadowHub-unavailable-roaming"));
+        Self::new(
+            roaming.join("Battle.net/Battle.net.config"),
+            data.join("Battle.net/Agent/product.db"),
+            Arc::new(super::local_support::NativeRegistry),
+        )
+    }
     pub fn new(config: PathBuf, product_db: PathBuf, registry: Arc<dyn RegistryReader>) -> Self {
         Self {
             id: "battle-net-local".into(),

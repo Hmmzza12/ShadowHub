@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import {
   sourceIpc,
   type SourceDescriptor,
@@ -93,6 +94,16 @@ function SourceControl({
             ? `${scanLabel(status.state)} · ${status.committedObservations.toLocaleString()} committed`
             : 'Never refreshed'}
         </p>
+        {descriptor.configurationFields
+          .filter((field) => field.key === 'scanPaths' && field.kind === 'text')
+          .map((field) => (
+            <SourcePaths
+              key={field.key}
+              sourceId={descriptor.sourceInstanceId}
+              label={field.label}
+              active={active}
+            />
+          ))}
         {status?.errorMessage ? (
           <p className="form-error" role="status">
             {status.errorMessage}
@@ -101,6 +112,11 @@ function SourceControl({
         {start.isError ? (
           <p className="form-error" role="alert">
             {safeError(start.error, 'The refresh could not be started.')}
+          </p>
+        ) : null}
+        {cancel.isError ? (
+          <p className="form-error" role="alert">
+            The refresh could not be cancelled. Try again.
           </p>
         ) : null}
       </div>
@@ -125,6 +141,76 @@ function SourceControl({
         ) : null}
       </div>
     </section>
+  )
+}
+
+function SourcePaths({
+  sourceId,
+  label,
+  active,
+}: {
+  sourceId: string
+  label: string
+  active: boolean
+}) {
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string | null>(null)
+  const paths = useQuery({
+    queryKey: ['sources', 'paths', sourceId],
+    queryFn: () => sourceIpc.paths(sourceId),
+    retry: false,
+  })
+  const save = useMutation({
+    mutationFn: () =>
+      sourceIpc.savePaths(
+        sourceId,
+        (draft ?? paths.data?.join('\n') ?? '')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean),
+      ),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['sources'] })
+      setDraft(null)
+    },
+  })
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        save.mutate()
+      }}
+    >
+      <label htmlFor={`paths-${sourceId}`}>{label}</label>
+      <textarea
+        id={`paths-${sourceId}`}
+        aria-describedby={`paths-help-${sourceId}`}
+        value={draft ?? paths.data?.join('\n') ?? ''}
+        onChange={(event) => setDraft(event.target.value)}
+        disabled={active || paths.isPending || save.isPending || paths.isError}
+        rows={3}
+      />
+      <p id={`paths-help-${sourceId}`}>
+        One absolute directory per line. Files are inspected, never executed.
+        Save, then refresh manually.
+      </p>
+      {paths.isError || save.isError ? (
+        <p className="form-error" role="alert">
+          {safeError(
+            save.error,
+            'Directories could not be loaded or saved. Check the paths and try again.',
+          )}
+        </p>
+      ) : null}
+      <button
+        className="text-action"
+        type="submit"
+        disabled={active || paths.isPending || paths.isError || save.isPending}
+      >
+        {save.isPending ? 'Saving…' : 'Save directories'}
+      </button>
+      {save.isSuccess ? <p role="status">Source directories saved.</p> : null}
+    </form>
   )
 }
 
