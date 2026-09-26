@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
+import { PlayPanel } from './play-panel'
 
 export function GameAssociations({
   game,
@@ -70,9 +71,7 @@ export function GameAssociations({
           </span>
         </label>
       ))}
-      <label htmlFor="preferred-source">
-        Preferred source for future launching
-      </label>
+      <label htmlFor="preferred-source">Preferred launch source</label>
       <select
         id="preferred-source"
         value={game.preferredSourceId ?? ''}
@@ -86,7 +85,8 @@ export function GameAssociations({
           </option>
         ))}
       </select>
-      <p>This only saves a preference. Game launching is not implemented.</p>
+      <p>Saving a preference does not launch a game.</p>
+      <PlayPanel game={game} />
       {prefer.isError ? (
         <p role="alert" className="form-error">
           {errorMessage(prefer.error)}

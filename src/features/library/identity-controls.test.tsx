@@ -77,11 +77,12 @@ it('saves a preferred association without launching and exposes per-source insta
   ).toBeVisible()
   expect(screen.getByText('Installed / owned')).toBeVisible()
   expect(screen.getByText('Not installed / owned')).toBeVisible()
-  expect(screen.getByText(/Game launching is not implemented/)).toBeVisible()
-  fireEvent.change(
-    screen.getByLabelText('Preferred source for future launching'),
-    { target: { value: 'association-1' } },
-  )
+  expect(
+    screen.getByText(/Saving a preference does not launch a game/),
+  ).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Preferred launch source'), {
+    target: { value: 'association-1' },
+  })
   await waitFor(() =>
     expect(prefer).toHaveBeenCalledWith('combined', 'association-1', 11),
   )

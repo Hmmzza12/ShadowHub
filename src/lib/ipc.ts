@@ -1,5 +1,71 @@
 import { invoke } from '@tauri-apps/api/core'
 
+export interface LaunchChoice {
+  associationId: string
+  label: string
+  preferred: boolean
+  available: boolean
+  message: string
+}
+export interface LaunchStatus {
+  id: string
+  gameId: string
+  associationId: string
+  state: string
+  message: string
+  candidates: string[]
+  sessionId: string | null
+}
+export interface PlaytimeCorrection {
+  id: string
+  gameId: string
+  deltaMs: number
+  reason: string
+  createdAt: number
+  reversesId: string | null
+}
+export interface PlaytimeView {
+  localMs: number
+  correctionsMs: number
+  sessions: Array<{
+    id: string
+    startedAt: number
+    endedAt: number | null
+    gameSourceId: string | null
+    state: string
+    endReason: string | null
+  }>
+  reported: Array<{
+    gameSourceId: string
+    reportedMs: number
+    observedAt: number
+    provenance: string
+  }>
+  corrections: PlaytimeCorrection[]
+}
+export const playIpc = {
+  choices: (gameId: string) =>
+    invoke<LaunchChoice[]>('launch_choices', { gameId }),
+  launch: (gameId: string, associationId: string | null) =>
+    invoke<LaunchStatus>('launch_game', { gameId, associationId }),
+  statuses: () => invoke<LaunchStatus[]>('launch_statuses'),
+  cancel: (id: string) => invoke<void>('cancel_launch', { id }),
+  time: (gameId: string) => invoke<PlaytimeView>('game_playtime', { gameId }),
+  correct: (
+    gameId: string,
+    deltaMs: number,
+    reason: string,
+    reversesId: string | null,
+  ) =>
+    invoke<void>('correct_playtime', {
+      gameId,
+      deltaMs,
+      reason,
+      reversesId,
+      confirmed: true,
+    }),
+}
+
 export type OwnershipState = 'owned' | 'accessible' | 'unknown'
 export type InstallationState = 'installed' | 'notInstalled' | 'unknown'
 
