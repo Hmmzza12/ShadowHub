@@ -291,3 +291,106 @@ async fn durable_separation_vetoes_direct_and_transitive_matching() {
     .await;
     assert_ne!(f.game("steam", "1").await, f.game("gog", "2").await);
 }
+
+#[tokio::test]
+async fn manual_merge_preserves_conflicting_user_values_sessions_and_repeat_scans() {
+    use shadow_hub_lib::persistence::identity::IdentityStore;
+    let f = Fixture::new().await;
+    let games = vec![
+        observation("steam", "1", "First", Some(r"C:\First")),
+        observation("gog", "2", "Second", Some(r"C:\Second")),
+        observation("epic", "3", "Third", None),
+    ];
+    f.ingest(games.clone()).await;
+    let ids = vec![
+        f.game("steam", "1").await,
+        f.game("gog", "2").await,
+        f.game("epic", "3").await,
+    ];
+    sqlx::query("UPDATE field_provenance SET provenance_kind='user',game_source_id=NULL")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    for (n, id) in ids.iter().enumerate() {
+        sqlx::query("INSERT INTO play_sessions VALUES(?,?,1,2,1)")
+            .bind(n.to_string())
+            .bind(id)
+            .execute(f.database.pool())
+            .await
+            .unwrap();
+    }
+    let store = IdentityStore::new(f.database.pool().clone());
+    assert_eq!(
+        store
+            .merge(ids.clone(), f.store.revision().await.unwrap())
+            .await
+            .unwrap(),
+        ids[0]
+    );
+    assert_eq!(f.count().await, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM merge_preserved_fields WHERE provenance_kind='user'"
+        )
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM play_sessions")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        3
+    );
+    f.ingest(games).await;
+    assert_eq!(f.count().await, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT title FROM games")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        "First"
+    );
+}
+
+#[tokio::test]
+async fn manual_merge_rejects_stale_duplicate_missing_selections_and_rolls_back() {
+    use shadow_hub_lib::persistence::identity::IdentityStore;
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "First", None),
+        observation("steam", "2", "Second", None),
+    ])
+    .await;
+    let ids = vec![f.game("steam", "1").await, f.game("steam", "2").await];
+    let revision = f.store.revision().await.unwrap();
+    let store = IdentityStore::new(f.database.pool().clone());
+    assert!(store.merge(ids.clone(), revision - 1).await.is_err());
+    assert!(store
+        .merge(vec![ids[0].clone(), ids[0].clone()], revision)
+        .await
+        .is_err());
+    assert!(store
+        .merge(vec![ids[0].clone(), "missing".into()], revision)
+        .await
+        .is_err());
+    sqlx::raw_sql("CREATE TRIGGER fail_merge BEFORE DELETE ON games BEGIN SELECT RAISE(ABORT,'fixture rollback'); END;").execute(f.database.pool()).await.unwrap();
+    assert!(store.merge(ids.clone(), revision).await.is_err());
+    assert_eq!(f.count().await, 2);
+    assert_eq!(f.store.revision().await.unwrap(), revision);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM association_decisions")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fail_merge")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    store.merge(ids, revision).await.unwrap();
+    assert_eq!(f.count().await, 1);
+}

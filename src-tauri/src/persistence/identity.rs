@@ -4,6 +4,81 @@ use std::collections::BTreeSet;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+#[derive(Clone)]
+pub struct IdentityStore {
+    pool: sqlx::SqlitePool,
+}
+#[derive(Debug, thiserror::Error)]
+pub enum IdentityError {
+    #[error("{0}")]
+    Rejected(&'static str),
+    #[error("The identity change could not be committed.")]
+    Database(#[from] sqlx::Error),
+}
+impl IdentityStore {
+    pub fn new(pool: sqlx::SqlitePool) -> Self {
+        Self { pool }
+    }
+    async fn transaction(&self, expected: u64) -> Result<Transaction<'_, Sqlite>, IdentityError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE library_meta SET library_revision=library_revision WHERE singleton=1")
+            .execute(&mut *tx)
+            .await?;
+        let revision: i64 =
+            sqlx::query_scalar("SELECT library_revision FROM library_meta WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await?;
+        if u64::try_from(revision).ok() != Some(expected) {
+            return Err(IdentityError::Rejected(
+                "The library changed. Refresh the selection and try again.",
+            ));
+        }
+        Ok(tx)
+    }
+    pub async fn merge(&self, games: Vec<String>, expected: u64) -> Result<String, IdentityError> {
+        if games.len() < 2
+            || games.len() > 32
+            || games.iter().collect::<BTreeSet<_>>().len() != games.len()
+        {
+            return Err(IdentityError::Rejected(
+                "Select between 2 and 32 distinct games.",
+            ));
+        }
+        let mut tx = self.transaction(expected).await?;
+        let mut count = 0;
+        for game in &games {
+            let source_count = associations(&mut tx, game).await?.len();
+            if source_count == 0 {
+                return Err(IdentityError::Rejected(
+                    "A selected game no longer has source associations.",
+                ));
+            }
+            count += source_count;
+        }
+        if count > 128 {
+            return Err(IdentityError::Rejected(
+                "This merge has too many source associations.",
+            ));
+        }
+        let now = timestamp()?;
+        merge_records(&mut tx, &games, "user", "Explicit manual merge", now).await?;
+        bump_revision(&mut tx, now).await?;
+        tx.commit().await?;
+        Ok(games[0].clone())
+    }
+}
+fn timestamp() -> Result<i64, IdentityError> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .ok_or(IdentityError::Rejected("The system clock is invalid."))
+}
+async fn bump_revision(tx: &mut Transaction<'_, Sqlite>, now: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE library_meta SET library_revision=library_revision+1,updated_at=? WHERE singleton=1").bind(now).execute(&mut **tx).await?;
+    Ok(())
+}
+
 pub fn matching_key(title: &str) -> String {
     let cleaned: String = title
         .chars()

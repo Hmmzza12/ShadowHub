@@ -62,6 +62,7 @@ pub fn run() -> Result<(), StartupError> {
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
     let snapshots = application::LibrarySnapshotService::new(&database);
+    let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
         application::SteamSettingsService::new(Arc::new(NativeCredentialStore), &dataset_id);
     let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
@@ -104,6 +105,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(database)
         .manage(library)
         .manage(snapshots)
+        .manage(identities)
         .manage(restore)
         .manage(scans)
         .manage(steam_settings)
@@ -112,6 +114,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(source_paths)
         .invoke_handler(tauri::generate_handler![
             commands::list_library,
+            commands::merge_library_games,
             commands::library_revision,
             commands::source_scan_statuses,
             commands::source_descriptors,

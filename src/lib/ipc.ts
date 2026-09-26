@@ -105,6 +105,13 @@ export interface RestoreSchedule {
 }
 
 export const libraryIpc = {
+  merge(gameIds: string[], expectedRevision: number, confirmed: boolean) {
+    return invoke<string>('merge_library_games', {
+      gameIds,
+      expectedRevision,
+      confirmed,
+    })
+  },
   page(offset: number, limit: number) {
     return invoke<LibraryPage>('list_library', { offset, limit })
   },

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   useInfiniteQuery,
   useQuery,
@@ -6,11 +6,15 @@ import {
 } from '@tanstack/react-query'
 import { LibraryGrid } from './virtual-library-grid'
 import { libraryIpc } from '@/lib/ipc'
+import type { LibraryItem } from '@/lib/ipc'
+import { MergeControls } from './merge-controls'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 
 export function LibraryPage() {
+  const [selected, setSelected] = useState<LibraryItem[]>([])
+  const [selectionRevision, setSelectionRevision] = useState(0)
   const queryClient = useQueryClient()
   const previousRevision = useRef<number | undefined>(undefined)
   const library = useInfiniteQuery({
@@ -69,6 +73,11 @@ export function LibraryPage() {
           </p>
         </div>
       </header>
+      <MergeControls
+        selected={selected}
+        revision={selectionRevision}
+        onClear={() => setSelected([])}
+      />
 
       {sourceProblems.length > 0 ? (
         <div className="source-warning" role="status">
@@ -107,6 +116,16 @@ export function LibraryPage() {
             </p>
           ) : null}
           <LibraryGrid
+            selectedIds={selected.map((game) => game.id)}
+            onSelect={(game) => {
+              if (selected.length === 0)
+                setSelectionRevision(library.data?.pages[0]?.revision ?? 0)
+              setSelected((current) =>
+                current.some((item) => item.id === game.id)
+                  ? current.filter((item) => item.id !== game.id)
+                  : [...current, game],
+              )
+            }}
             items={items}
             total={total}
             hasNextPage={library.hasNextPage}

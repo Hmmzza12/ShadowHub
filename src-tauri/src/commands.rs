@@ -97,6 +97,27 @@ struct ConfigurationFieldDto {
 }
 
 #[tauri::command]
+pub async fn merge_library_games(
+    game_ids: Vec<String>,
+    expected_revision: u64,
+    confirmed: bool,
+    identities: State<'_, crate::persistence::identity::IdentityStore>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<String, String> {
+    if !confirmed {
+        return Err("Explicit confirmation is required to merge games.".into());
+    }
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "A restore is pending. Restart before changing the library.")?;
+    identities
+        .merge(game_ids, expected_revision)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn list_library(
     offset: u64,
     limit: u32,

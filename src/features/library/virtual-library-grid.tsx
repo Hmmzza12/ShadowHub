@@ -3,6 +3,8 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LibraryItem } from '@/lib/ipc'
 
 interface LibraryGridProps {
+  selectedIds?: string[]
+  onSelect?: (game: LibraryItem) => void
   items: LibraryItem[]
   total: number
   hasNextPage: boolean
@@ -18,6 +20,8 @@ export function LibraryGrid({
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
+  selectedIds = [],
+  onSelect,
 }: LibraryGridProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(4)
@@ -122,7 +126,12 @@ export function LibraryGrid({
             }}
           >
             {row.items.map((item) => (
-              <GameCard item={item} key={item.id} />
+              <GameCard
+                item={item}
+                key={item.id}
+                selected={selectedIds.includes(item.id)}
+                onSelect={onSelect}
+              />
             ))}
           </div>
         ))}
@@ -136,7 +145,15 @@ export function LibraryGrid({
   )
 }
 
-function GameCard({ item }: { item: LibraryItem }) {
+function GameCard({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: LibraryItem
+  selected: boolean
+  onSelect?: (game: LibraryItem) => void
+}) {
   const installed = item.installations.some(
     (installation) => installation.state === 'installed',
   )
@@ -149,6 +166,7 @@ function GameCard({ item }: { item: LibraryItem }) {
       tabIndex={0}
       aria-label={`${item.title}. ${installed ? 'Installed' : 'Not installed'}.`}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
         if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
         const cards = Array.from(
           document.querySelectorAll<HTMLElement>('[data-game-card]'),
@@ -162,6 +180,17 @@ function GameCard({ item }: { item: LibraryItem }) {
         <span>{item.title.slice(0, 1).toLocaleUpperCase()}</span>
       </div>
       <div className="game-card-body">
+        {onSelect ? (
+          <label className="game-select">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={() => onSelect(item)}
+              aria-label={`Select ${item.title}`}
+            />{' '}
+            Select
+          </label>
+        ) : null}
         <h2 title={item.title}>{item.title}</h2>
         <div className="badge-row" aria-label="Sources">
           {item.sources.map((source) => (
