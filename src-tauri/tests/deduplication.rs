@@ -535,3 +535,63 @@ async fn split_user_title_is_copied_and_invalid_or_failed_splits_roll_back() {
         .unwrap();
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM games g JOIN field_provenance p ON p.game_id=g.id WHERE g.title='Personal title' AND p.provenance_kind='user'").fetch_one(f.database.pool()).await.unwrap(),2);
 }
+
+#[tokio::test]
+async fn preferred_source_is_membership_checked_and_survives_reopen() {
+    use shadow_hub_lib::persistence::{identity::IdentityStore, LibraryPageRequest};
+    let f = Fixture::new().await;
+    f.ingest(vec![
+        observation("steam", "1", "Game", Some(r"C:\Game")),
+        observation("gog", "2", "Game", Some(r"C:\Game")),
+        observation("epic", "3", "Other", None),
+    ])
+    .await;
+    let game = f.game("steam", "1").await;
+    let selected: String =
+        sqlx::query_scalar("SELECT id FROM game_sources WHERE source_instance_id='gog'")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap();
+    let foreign: String =
+        sqlx::query_scalar("SELECT id FROM game_sources WHERE source_instance_id='epic'")
+            .fetch_one(f.database.pool())
+            .await
+            .unwrap();
+    let store = IdentityStore::new(f.database.pool().clone());
+    let revision = f.store.revision().await.unwrap();
+    assert!(store
+        .preferred(&game, Some(&foreign), revision)
+        .await
+        .is_err());
+    store
+        .preferred(&game, Some(&selected), revision)
+        .await
+        .unwrap();
+    f.database.pool().close().await;
+    let db = Database::initialize(&f.paths).await.unwrap();
+    let library = LibraryStore::new(db.pool().clone());
+    let page = library
+        .page(LibraryPageRequest::new(0, 20).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        page.items
+            .iter()
+            .find(|g| g.id.as_str() == game)
+            .unwrap()
+            .preferred_source_id
+            .as_deref(),
+        Some(selected.as_str())
+    );
+    IdentityStore::new(db.pool().clone())
+        .preferred(&game, None, page.revision)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM preferred_game_sources")
+            .fetch_one(db.pool())
+            .await
+            .unwrap(),
+        0
+    );
+}

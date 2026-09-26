@@ -191,10 +191,12 @@ impl LibraryStore {
                  ORDER BY title_sort, id LIMIT ? OFFSET ? \
              ) \
              SELECT g.id AS game_id, g.title, g.title_sort, \
+                    preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
                     si.id AS source_instance_id, si.source_type_id, si.display_name, \
                     i.location_key, i.state AS installation_state, i.install_path \
              FROM requested_games g \
+             LEFT JOIN preferred_game_sources preference ON preference.game_id=g.id \
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
              LEFT JOIN installations i ON i.game_source_id = gs.id \
@@ -220,6 +222,7 @@ impl LibraryStore {
                 items.push(LibraryItem {
                     id: CanonicalGameId::new(game_id.clone()),
                     title: row.try_get("title")?,
+                    preferred_source_id: row.try_get("preferred_source_id")?,
                     sources: Vec::new(),
                     installations: Vec::new(),
                 });
@@ -683,6 +686,7 @@ pub struct LibraryPage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibraryItem {
+    pub preferred_source_id: Option<String>,
     pub id: CanonicalGameId,
     pub title: String,
     pub sources: Vec<LibrarySourceState>,

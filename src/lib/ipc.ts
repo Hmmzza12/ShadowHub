@@ -19,6 +19,7 @@ export interface LibraryInstallation {
 }
 
 export interface LibraryItem {
+  preferredSourceId?: string | null
   id: string
   title: string
   sources: LibrarySource[]
@@ -107,6 +108,17 @@ export interface RestoreSchedule {
 }
 
 export const libraryIpc = {
+  prefer(
+    gameId: string,
+    associationId: string | null,
+    expectedRevision: number,
+  ) {
+    return invoke<void>('set_preferred_source', {
+      gameId,
+      associationId,
+      expectedRevision,
+    })
+  },
   split(
     gameId: string,
     associationIds: string[],

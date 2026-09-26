@@ -16,6 +16,36 @@ pub enum IdentityError {
     Database(#[from] sqlx::Error),
 }
 impl IdentityStore {
+    pub async fn preferred(
+        &self,
+        game: &str,
+        source: Option<&str>,
+        expected: u64,
+    ) -> Result<(), IdentityError> {
+        let mut tx = self.transaction(expected).await?;
+        if let Some(source) = source {
+            let valid: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM game_sources WHERE game_id=? AND id=?")
+                    .bind(game)
+                    .bind(source)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if valid != 1 {
+                return Err(IdentityError::Rejected(
+                    "The preferred source must belong to this game.",
+                ));
+            }
+            sqlx::query("INSERT INTO preferred_game_sources VALUES(?,?) ON CONFLICT(game_id) DO UPDATE SET game_source_id=excluded.game_source_id").bind(game).bind(source).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("DELETE FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .execute(&mut *tx)
+                .await?;
+        }
+        bump_revision(&mut tx, timestamp()?).await?;
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn split(
         &self,
         game: &str,

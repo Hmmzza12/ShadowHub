@@ -178,7 +178,8 @@ describe('cached library route', () => {
     const region = await screen.findByRole('region', { name: 'Game library' })
     Object.defineProperty(region, 'scrollHeight', { value: 10_000 })
     Object.defineProperty(region, 'clientHeight', { value: 640 })
-    region.scrollTop = 7_000
+    // Near the end of 25 loaded rows at the current 372px row height.
+    region.scrollTop = 9_000
     fireEvent.scroll(region)
     await waitFor(() => expect(pageSpy).toHaveBeenCalledWith(100, 100))
   })

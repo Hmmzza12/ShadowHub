@@ -116,6 +116,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::list_library,
             commands::merge_library_games,
             commands::split_library_game,
+            commands::set_preferred_source,
             commands::library_revision,
             commands::source_scan_statuses,
             commands::source_descriptors,

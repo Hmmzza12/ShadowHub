@@ -30,6 +30,7 @@ pub struct LibraryPageDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LibraryItemDto {
+    preferred_source_id: Option<String>,
     id: String,
     title: String,
     sources: Vec<LibrarySourceDto>,
@@ -96,6 +97,24 @@ struct ConfigurationFieldDto {
     label: String,
     kind: &'static str,
     required: bool,
+}
+
+#[tauri::command]
+pub async fn set_preferred_source(
+    game_id: String,
+    association_id: Option<String>,
+    expected_revision: u64,
+    identities: State<'_, crate::persistence::identity::IdentityStore>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<(), String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "A restore is pending. Restart before changing the library.")?;
+    identities
+        .preferred(&game_id, association_id.as_deref(), expected_revision)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -182,7 +201,6 @@ pub async fn source_descriptors(
     let mut output = Vec::with_capacity(registry.len());
     let checks: Vec<_> = registry
         .list()
-        .into_iter()
         .map(|source| {
             let source = source.clone();
             let checked = source.clone();
@@ -393,6 +411,7 @@ impl From<LibraryPage> for LibraryPageDto {
 impl From<LibraryItem> for LibraryItemDto {
     fn from(item: LibraryItem) -> Self {
         Self {
+            preferred_source_id: item.preferred_source_id,
             id: item.id.to_string(),
             title: item.title,
             sources: item.sources.into_iter().map(Into::into).collect(),

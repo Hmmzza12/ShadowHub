@@ -99,7 +99,7 @@
     height: 360px;
   }
   .cover-placeholder {
-    @apply flex h-44 items-center justify-center bg-slate-900 text-4xl font-semibold text-slate-200;
+    @apply flex h-32 items-center justify-center bg-slate-900 text-4xl font-semibold text-slate-200;
     background-image: linear-gradient(145deg, #0f172a, #334155);
   }
   .game-card-body {
@@ -109,7 +109,7 @@
     @apply m-0 truncate text-sm font-semibold;
   }
   .badge-row {
-    @apply flex min-w-0 gap-1 overflow-hidden;
+    @apply flex min-w-0 flex-wrap gap-1;
   }
   .source-badge {
     @apply max-w-full shrink truncate rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground;
@@ -261,6 +261,22 @@
   .game-select input,
   .association-row input {
     @apply h-4 w-4;
+  }
+  dialog.game-associations {
+    @apply fixed m-auto w-[min(42rem,calc(100vw-2rem))] text-foreground shadow-xl;
+    max-height: 85dvh;
+  }
+  dialog.game-associations::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+  .game-associations select {
+    @apply my-2 block w-full rounded-md border bg-background p-2 text-foreground;
+  }
+  .association-row code {
+    overflow-wrap: anywhere;
+  }
+  .association-state {
+    @apply block text-xs text-muted-foreground;
   }
   .diagnostic-list {
     @apply m-0 max-h-96 list-none divide-y overflow-auto p-0;

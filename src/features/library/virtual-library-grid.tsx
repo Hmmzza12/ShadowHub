@@ -198,11 +198,25 @@ function GameCard({
         ) : null}
         <h2 title={item.title}>{item.title}</h2>
         <div className="badge-row" aria-label="Sources">
-          {item.sources.map((source) => (
-            <span className="source-badge" key={source.sourceInstanceId}>
+          {item.sources.slice(0, 2).map((source) => (
+            <span
+              className="source-badge"
+              key={source.gameSourceId}
+              title={source.sourceLabel}
+            >
               {source.sourceLabel}
             </span>
           ))}
+          {item.sources.length > 2 && onInspect ? (
+            <button
+              type="button"
+              className="source-badge"
+              onClick={() => onInspect(item)}
+              aria-label={`Show all ${item.sources.length} sources for ${item.title}`}
+            >
+              +{item.sources.length - 2}
+            </button>
+          ) : null}
         </div>
         <p className="game-state">
           {installed ? 'Installed' : 'Not installed'}
@@ -215,7 +229,8 @@ function GameCard({
             onClick={() => onInspect(item)}
             aria-label={`Sources for ${item.title}`}
           >
-            Sources
+            {item.sources.length}{' '}
+            {item.sources.length === 1 ? 'source' : 'sources'} / Details
           </button>
         ) : null}
       </div>

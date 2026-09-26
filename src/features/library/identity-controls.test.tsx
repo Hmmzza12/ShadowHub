@@ -4,8 +4,89 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import { MergeControls } from './merge-controls'
 import { GameAssociations } from './game-associations'
+import { LibraryGrid } from './virtual-library-grid'
 
 afterEach(() => vi.restoreAllMocks())
+
+it('shows one generic multi-source tile with an operable overflow disclosure', () => {
+  const inspect = vi.fn()
+  const unified: LibraryItem = {
+    id: 'combined',
+    title: 'Combined game',
+    installations: [
+      {
+        gameSourceId: 'association-0',
+        locationKey: 'local',
+        state: 'installed',
+      },
+    ],
+    sources: [
+      ...games.flatMap((g) => g.sources),
+      {
+        gameSourceId: 'third',
+        externalId: '3',
+        sourceInstanceId: 'third',
+        sourceTypeId: 'third',
+        sourceLabel: 'Third store',
+        ownership: 'unknown',
+      },
+    ],
+  }
+  wrap(
+    <LibraryGrid
+      items={[unified]}
+      total={1}
+      hasNextPage={false}
+      isFetchingNextPage={false}
+      fetchNextPage={vi.fn()}
+      onInspect={inspect}
+    />,
+  )
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(screen.getByText('Store 0')).toBeVisible()
+  expect(screen.getByText('Store 1')).toBeVisible()
+  const more = screen.getByRole('button', {
+    name: 'Show all 3 sources for Combined game',
+  })
+  more.focus()
+  expect(more).toHaveFocus()
+  fireEvent.click(more)
+  expect(inspect).toHaveBeenCalledWith(unified)
+  expect(screen.getByText('3 sources / Details')).toBeVisible()
+  expect(screen.getByText('Installed / Owned')).toBeVisible()
+})
+
+it('saves a preferred association without launching and exposes per-source installation state', async () => {
+  const prefer = vi.spyOn(libraryIpc, 'prefer').mockResolvedValue(undefined)
+  const close = vi.fn()
+  const unified: LibraryItem = {
+    id: 'combined',
+    title: 'Combined game',
+    sources: games.flatMap((g) => g.sources),
+    installations: [
+      {
+        gameSourceId: 'association-0',
+        locationKey: 'local',
+        state: 'installed',
+      },
+    ],
+  }
+  wrap(<GameAssociations game={unified} revision={11} onClose={close} />)
+  expect(
+    screen.getByRole('dialog', { name: 'Sources for Combined game' }),
+  ).toBeVisible()
+  expect(screen.getByText('Installed / owned')).toBeVisible()
+  expect(screen.getByText('Not installed / owned')).toBeVisible()
+  expect(screen.getByText(/Game launching is not implemented/)).toBeVisible()
+  fireEvent.change(
+    screen.getByLabelText('Preferred source for future launching'),
+    { target: { value: 'association-1' } },
+  )
+  await waitFor(() =>
+    expect(prefer).toHaveBeenCalledWith('combined', 'association-1', 11),
+  )
+  await waitFor(() => expect(close).toHaveBeenCalled())
+})
 
 it('split requires association selection and confirmation and explains session ownership', async () => {
   const split = vi.spyOn(libraryIpc, 'split').mockResolvedValue('new-game')

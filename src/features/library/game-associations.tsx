@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 
@@ -14,6 +14,19 @@ export function GameAssociations({
   const [selected, setSelected] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
   const client = useQueryClient()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+  const prefer = useMutation({
+    mutationFn: (id: string | null) => libraryIpc.prefer(game.id, id, revision),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['library'] })
+      onClose()
+    },
+  })
   const split = useMutation({
     mutationFn: () => libraryIpc.split(game.id, selected, revision, true),
     onSuccess: async () => {
@@ -22,7 +35,12 @@ export function GameAssociations({
     },
   })
   return (
-    <section
+    <dialog
+      ref={dialog}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!split.isPending && !prefer.isPending) onClose()
+      }}
       className="game-associations"
       aria-label={`Sources for ${game.title}`}
     >
@@ -46,9 +64,34 @@ export function GameAssociations({
           />
           <span>
             {source.sourceLabel} <code>{source.externalId}</code>
+            <span className="association-state">
+              {sourceState(game, source.gameSourceId)} / {source.ownership}
+            </span>
           </span>
         </label>
       ))}
+      <label htmlFor="preferred-source">
+        Preferred source for future launching
+      </label>
+      <select
+        id="preferred-source"
+        value={game.preferredSourceId ?? ''}
+        disabled={prefer.isPending || split.isPending}
+        onChange={(event) => prefer.mutate(event.target.value || null)}
+      >
+        <option value="">No preference</option>
+        {game.sources.map((source) => (
+          <option key={source.gameSourceId} value={source.gameSourceId}>
+            {source.sourceLabel} ({source.externalId})
+          </option>
+        ))}
+      </select>
+      <p>This only saves a preference. Game launching is not implemented.</p>
+      {prefer.isError ? (
+        <p role="alert" className="form-error">
+          {errorMessage(prefer.error)}
+        </p>
+      ) : null}
       <p>
         Splitting creates a new game from the selected sources. Installations
         follow their source. Existing play sessions and archived title conflicts
@@ -63,7 +106,7 @@ export function GameAssociations({
           <button
             type="button"
             className="primary-action"
-            disabled={split.isPending}
+            disabled={split.isPending || prefer.isPending}
             onClick={() => split.mutate()}
           >
             {split.isPending ? 'Splitting…' : 'Confirm split'}
@@ -82,7 +125,9 @@ export function GameAssociations({
           type="button"
           className="text-action"
           disabled={
-            selected.length === 0 || selected.length >= game.sources.length
+            selected.length === 0 ||
+            selected.length >= game.sources.length ||
+            prefer.isPending
           }
           onClick={() => setConfirm(true)}
         >
@@ -102,8 +147,20 @@ export function GameAssociations({
           {errorMessage(split.error)}
         </p>
       ) : null}
-    </section>
+    </dialog>
   )
+}
+function sourceState(game: LibraryItem, id: string) {
+  const installations = game.installations.filter(
+    (installation) => installation.gameSourceId === id,
+  )
+  return installations.some(
+    (installation) => installation.state === 'installed',
+  )
+    ? 'Installed'
+    : installations.some((installation) => installation.state === 'unknown')
+      ? 'Install state unknown'
+      : 'Not installed'
 }
 function errorMessage(error: unknown) {
   return typeof error === 'string'
