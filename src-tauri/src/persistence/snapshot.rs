@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 1;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 2;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -49,7 +49,7 @@ impl SnapshotStore {
         .await?;
         let game_sources = sqlx::query_as::<_, GameSourceSnapshot>(
             "SELECT id, game_id, source_instance_id, external_id, ownership_status, \
-                    first_seen_at, last_seen_at \
+                    first_seen_at, last_seen_at, reported_title, matching_key \
              FROM game_sources ORDER BY id",
         )
         .fetch_all(&mut *transaction)
@@ -73,6 +73,31 @@ impl SnapshotStore {
         )
         .fetch_all(&mut *transaction)
         .await?;
+        let identifiers = sqlx::query_as::<_, IdentifierSnapshot>(
+            "SELECT * FROM source_identifiers ORDER BY game_source_id,namespace,value",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let decisions = sqlx::query_as::<_, DecisionSnapshot>(
+            "SELECT * FROM association_decisions ORDER BY left_id,right_id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let preserved_fields = sqlx::query_as::<_, PreservedFieldSnapshot>(
+            "SELECT * FROM merge_preserved_fields ORDER BY id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let scan_paths = sqlx::query_as::<_, ScanPathSnapshot>(
+            "SELECT * FROM source_scan_paths ORDER BY source_instance_id,path",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let preferred_sources = sqlx::query_as::<_, PreferredSourceSnapshot>(
+            "SELECT * FROM preferred_game_sources ORDER BY game_id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
@@ -92,6 +117,11 @@ impl SnapshotStore {
             installations,
             field_provenance,
             play_sessions,
+            identifiers,
+            decisions,
+            preserved_fields,
+            scan_paths,
+            preferred_sources,
         })
     }
 
@@ -101,6 +131,11 @@ impl SnapshotStore {
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
         for statement in [
+            "DELETE FROM preferred_game_sources",
+            "DELETE FROM source_scan_paths",
+            "DELETE FROM merge_preserved_fields",
+            "DELETE FROM association_decisions",
+            "DELETE FROM source_identifiers",
             "DELETE FROM scan_runs",
             "DELETE FROM play_sessions",
             "DELETE FROM field_provenance",
@@ -157,7 +192,7 @@ impl SnapshotStore {
             sqlx::query(
                 "INSERT INTO game_sources \
                  (id, game_id, source_instance_id, external_id, ownership_status, \
-                  first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  first_seen_at, last_seen_at, reported_title, matching_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&association.id)
             .bind(&association.game_id)
@@ -166,6 +201,8 @@ impl SnapshotStore {
             .bind(&association.ownership_status)
             .bind(association.first_seen_at)
             .bind(association.last_seen_at)
+            .bind(&association.reported_title)
+            .bind(&association.matching_key)
             .execute(&mut *transaction)
             .await?;
         }
@@ -213,6 +250,53 @@ impl SnapshotStore {
             .execute(&mut *transaction)
             .await?;
         }
+        for item in &snapshot.identifiers {
+            sqlx::query("INSERT INTO source_identifiers VALUES(?,?,?)")
+                .bind(&item.game_source_id)
+                .bind(&item.namespace)
+                .bind(&item.value)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        for item in &snapshot.decisions {
+            sqlx::query("INSERT INTO association_decisions VALUES(?,?,?,?,?,?)")
+                .bind(&item.left_id)
+                .bind(&item.right_id)
+                .bind(&item.decision)
+                .bind(&item.origin)
+                .bind(&item.reason)
+                .bind(item.decided_at)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        for item in &snapshot.preserved_fields {
+            sqlx::query("INSERT INTO merge_preserved_fields VALUES(?,?,?,?,?,?,?,?,?)")
+                .bind(&item.id)
+                .bind(&item.original_game_id)
+                .bind(&item.retained_game_id)
+                .bind(&item.field_name)
+                .bind(&item.value)
+                .bind(&item.provenance_kind)
+                .bind(&item.game_source_id)
+                .bind(&item.provider_id)
+                .bind(item.preserved_at)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        for item in &snapshot.scan_paths {
+            sqlx::query("INSERT INTO source_scan_paths VALUES(?,?)")
+                .bind(&item.source_instance_id)
+                .bind(&item.path)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        for item in &snapshot.preferred_sources {
+            sqlx::query("INSERT INTO preferred_game_sources VALUES(?,?)")
+                .bind(&item.game_id)
+                .bind(&item.game_source_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         Ok(())
     }
@@ -231,6 +315,16 @@ pub struct LibrarySnapshot {
     pub installations: Vec<InstallationSnapshot>,
     pub field_provenance: Vec<FieldProvenanceSnapshot>,
     pub play_sessions: Vec<PlaySessionSnapshot>,
+    #[serde(default)]
+    pub identifiers: Vec<IdentifierSnapshot>,
+    #[serde(default)]
+    pub decisions: Vec<DecisionSnapshot>,
+    #[serde(default)]
+    pub preserved_fields: Vec<PreservedFieldSnapshot>,
+    #[serde(default)]
+    pub scan_paths: Vec<ScanPathSnapshot>,
+    #[serde(default)]
+    pub preferred_sources: Vec<PreferredSourceSnapshot>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -274,6 +368,53 @@ pub struct GameSourceSnapshot {
     pub ownership_status: String,
     pub first_seen_at: i64,
     pub last_seen_at: i64,
+    #[serde(default)]
+    pub reported_title: Option<String>,
+    #[serde(default)]
+    pub matching_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IdentifierSnapshot {
+    pub game_source_id: String,
+    pub namespace: String,
+    pub value: String,
+}
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionSnapshot {
+    pub left_id: String,
+    pub right_id: String,
+    pub decision: String,
+    pub origin: String,
+    pub reason: String,
+    pub decided_at: i64,
+}
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreservedFieldSnapshot {
+    pub id: String,
+    pub original_game_id: String,
+    pub retained_game_id: String,
+    pub field_name: String,
+    pub value: String,
+    pub provenance_kind: String,
+    pub game_source_id: Option<String>,
+    pub provider_id: Option<String>,
+    pub preserved_at: i64,
+}
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScanPathSnapshot {
+    pub source_instance_id: String,
+    pub path: String,
+}
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreferredSourceSnapshot {
+    pub game_id: String,
+    pub game_source_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]

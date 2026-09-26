@@ -15,6 +15,7 @@ struct Fixture {
     paths: StoragePaths,
     database: Database,
     restore: LibraryRestoreService,
+    scans: ScanCoordinator,
 }
 
 impl Fixture {
@@ -43,12 +44,13 @@ impl Fixture {
         )
         .await
         .unwrap();
-        let restore = LibraryRestoreService::new(&database, paths.clone(), scans);
+        let restore = LibraryRestoreService::new(&database, paths.clone(), scans.clone());
         Self {
             _temporary: temporary,
             paths,
             database,
             restore,
+            scans,
         }
     }
 
@@ -137,6 +139,8 @@ async fn restore_builds_and_verifies_a_replacement_then_applies_on_restart() {
     std::fs::write(&migration_sentinel, b"not a recovery backup").unwrap();
     let schedule = target.restore.schedule_restore(&json, true).await.unwrap();
     assert!(schedule.restart_required);
+    assert!(target.scans.mutation_guard().await.is_err());
+    assert!(target.scans.pause_new_scans().await.is_err());
     assert!(schedule.recovery_backup_created);
     assert_eq!(schedule.adjusted_installations, 1);
     assert_eq!(

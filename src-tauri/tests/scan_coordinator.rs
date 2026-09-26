@@ -289,7 +289,7 @@ async fn wait_for_terminal(coordinator: &ScanCoordinator, run_id: &ScanRunId) ->
 async fn maintenance_pause_rejects_new_scans_until_released() {
     let source: Arc<dyn LibrarySource> = Arc::new(FakeSource::complete("source-a", &["1"]));
     let fixture = Fixture::new(vec![source]).await;
-    let pause = fixture.coordinator.pause_new_scans().unwrap();
+    let pause = fixture.coordinator.pause_new_scans().await.unwrap();
 
     assert!(matches!(
         fixture

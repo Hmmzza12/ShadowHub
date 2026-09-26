@@ -59,6 +59,7 @@ struct CoordinatorInner {
     permits: Arc<Semaphore>,
     active: Mutex<HashMap<ScanRunId, watch::Sender<bool>>>,
     paused: AtomicBool,
+    admission: Mutex<()>,
     config: ScanCoordinatorConfig,
 }
 
@@ -89,6 +90,7 @@ impl ScanCoordinator {
                 permits: Arc::new(Semaphore::new(config.max_concurrent_jobs.get())),
                 active: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
+                admission: Mutex::new(()),
                 config,
             }),
         })
@@ -98,6 +100,7 @@ impl ScanCoordinator {
         &self,
         source_instance_id: &SourceInstanceId,
     ) -> Result<ScanProgress, ScanCoordinatorError> {
+        let _admission = self.mutation_guard().await?;
         if self.inner.paused.load(Ordering::Acquire) {
             return Err(ScanCoordinatorError::Paused);
         }
@@ -151,13 +154,25 @@ impl ScanCoordinator {
         self.inner.runs.latest_by_source().await.map_err(Into::into)
     }
 
-    pub fn pause_new_scans(&self) -> Result<ScanPause, ScanCoordinatorError> {
+    pub async fn mutation_guard(
+        &self,
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, ScanCoordinatorError> {
+        let guard = self.inner.admission.lock().await;
+        if self.inner.paused.load(Ordering::Acquire) {
+            return Err(ScanCoordinatorError::Paused);
+        }
+        Ok(guard)
+    }
+
+    pub async fn pause_new_scans(&self) -> Result<ScanPause, ScanCoordinatorError> {
+        let _admission = self.inner.admission.lock().await;
         self.inner
             .paused
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| ScanCoordinatorError::Paused)?;
         Ok(ScanPause {
             inner: self.inner.clone(),
+            resume_on_drop: true,
         })
     }
 
@@ -405,11 +420,20 @@ impl ScanCoordinator {
 
 pub struct ScanPause {
     inner: Arc<CoordinatorInner>,
+    resume_on_drop: bool,
+}
+
+impl ScanPause {
+    pub fn until_restart(mut self) {
+        self.resume_on_drop = false;
+    }
 }
 
 impl Drop for ScanPause {
     fn drop(&mut self) {
-        self.inner.paused.store(false, Ordering::Release);
+        if self.resume_on_drop {
+            self.inner.paused.store(false, Ordering::Release);
+        }
     }
 }
 

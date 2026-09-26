@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const MAX_SCHEMA_VERSION: i64 = 3;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
@@ -61,7 +61,7 @@ pub(crate) fn parse_and_validate(json: &str) -> Result<LibrarySnapshot, Snapshot
         .get("formatVersion")
         .and_then(Value::as_u64)
         .ok_or(SnapshotError::Invalid("format version"))?;
-    if version != u64::from(FORMAT_VERSION) {
+    if !(1..=u64::from(FORMAT_VERSION)).contains(&version) {
         return Err(SnapshotError::UnsupportedVersion(version));
     }
     let snapshot: LibrarySnapshot = serde_json::from_value(value)?;
@@ -102,7 +102,7 @@ impl From<&LibrarySnapshot> for SnapshotPreview {
 }
 
 fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
-    if snapshot.format != FORMAT || snapshot.format_version != FORMAT_VERSION {
+    if snapshot.format != FORMAT || !(1..=FORMAT_VERSION).contains(&snapshot.format_version) {
         return Err(SnapshotError::Invalid("format header"));
     }
     if snapshot.exported_at < 0
@@ -246,6 +246,70 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
             return Err(SnapshotError::Invalid("play session data"));
         }
     }
+    let mut identities = HashSet::new();
+    for item in &snapshot.identifiers {
+        required(&item.namespace, MAX_ID_CHARS, "identifier namespace")?;
+        required(&item.value, MAX_ID_CHARS, "identifier value")?;
+        if !game_source_ids.contains(item.game_source_id.as_str())
+            || !identities.insert((&item.game_source_id, &item.namespace, &item.value))
+        {
+            return Err(SnapshotError::Invalid("source identifier"));
+        }
+    }
+    let mut decisions = HashSet::new();
+    for item in &snapshot.decisions {
+        required(&item.reason, MAX_TEXT_CHARS, "decision reason")?;
+        if item.left_id >= item.right_id
+            || !game_source_ids.contains(item.left_id.as_str())
+            || !game_source_ids.contains(item.right_id.as_str())
+            || !decisions.insert((&item.left_id, &item.right_id))
+            || !matches!(item.decision.as_str(), "merge" | "separate")
+            || !matches!(item.origin.as_str(), "user" | "automatic")
+            || (item.decision == "separate" && item.origin != "user")
+            || item.decided_at < 0
+        {
+            return Err(SnapshotError::Invalid("association decision"));
+        }
+    }
+    let mut preserved = HashSet::new();
+    for item in &snapshot.preserved_fields {
+        unique(&mut preserved, &item.id, "preserved field ID")?;
+        required(&item.original_game_id, MAX_ID_CHARS, "original game ID")?;
+        required(&item.value, MAX_TEXT_CHARS, "preserved field value")?;
+        if !game_ids.contains(item.retained_game_id.as_str())
+            || item.field_name != "title"
+            || !matches!(
+                item.provenance_kind.as_str(),
+                "source" | "provider" | "user" | "system"
+            )
+            || item.preserved_at < 0
+            || item
+                .game_source_id
+                .as_deref()
+                .is_some_and(|id| !game_source_ids.contains(id))
+        {
+            return Err(SnapshotError::Invalid("preserved field"));
+        }
+    }
+    let mut paths = HashSet::new();
+    for item in &snapshot.scan_paths {
+        required(&item.path, MAX_PATH_CHARS, "scan path")?;
+        if !source_ids.contains(item.source_instance_id.as_str())
+            || !paths.insert((&item.source_instance_id, &item.path))
+            || !crate::sources::local_support::safe_absolute(std::path::Path::new(&item.path))
+        {
+            return Err(SnapshotError::Invalid("scan path"));
+        }
+    }
+    let mut preferred = HashSet::new();
+    for item in &snapshot.preferred_sources {
+        if !preferred.insert(&item.game_id)
+            || game_source_games.get(item.game_source_id.as_str()).copied()
+                != Some(item.game_id.as_str())
+        {
+            return Err(SnapshotError::Invalid("preferred source"));
+        }
+    }
     Ok(())
 }
 
@@ -257,6 +321,11 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         snapshot.installations.len(),
         snapshot.field_provenance.len(),
         snapshot.play_sessions.len(),
+        snapshot.identifiers.len(),
+        snapshot.decisions.len(),
+        snapshot.preserved_fields.len(),
+        snapshot.scan_paths.len(),
+        snapshot.preferred_sources.len(),
     ];
     if counts
         .iter()

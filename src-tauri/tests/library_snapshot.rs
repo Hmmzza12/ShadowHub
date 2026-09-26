@@ -99,7 +99,7 @@ async fn export_and_preview_round_trip_includes_supported_library_data() {
     let json = fixture.snapshots.export_json().await.unwrap();
     let preview = fixture.snapshots.preview_json(&json).unwrap();
 
-    assert_eq!(preview.format_version, 1);
+    assert_eq!(preview.format_version, 2);
     assert_eq!(preview.schema_version, 3);
     assert_eq!(preview.library_revision, 1);
     assert_eq!(preview.sources, 1);
@@ -108,6 +108,45 @@ async fn export_and_preview_round_trip_includes_supported_library_data() {
     assert_eq!(preview.installations, 1);
     assert_eq!(preview.field_provenance, 1);
     assert_eq!(preview.play_sessions, 1);
+}
+
+#[tokio::test]
+async fn phase_two_snapshot_roundtrip_preserves_decisions_and_preferences() {
+    use shadow_hub_lib::persistence::{LibrarySnapshot, SnapshotStore};
+    let fixture = Fixture::new().await;
+    fixture.seed().await;
+    sqlx::raw_sql("INSERT INTO game_sources VALUES('association-2','game-1','steam-main','621','owned',20,20,'Other title','other title'); INSERT INTO source_identifiers VALUES('association-1','steam','620'); INSERT INTO association_decisions VALUES('association-1','association-2','merge','user','Confirmed by user',20); INSERT INTO preferred_game_sources VALUES('game-1','association-2'); INSERT INTO merge_preserved_fields VALUES('preserved','former-game','game-1','title','User title','user',NULL,NULL,20);").execute(fixture.database.pool()).await.unwrap();
+    let json = fixture.snapshots.export_json().await.unwrap();
+    fixture.snapshots.preview_json(&json).unwrap();
+    let snapshot: LibrarySnapshot = serde_json::from_str(&json).unwrap();
+    let target = Fixture::new().await;
+    SnapshotStore::new(&target.database)
+        .replace_with(&snapshot)
+        .await
+        .unwrap();
+    let actual = SnapshotStore::new(&target.database).export().await.unwrap();
+    assert_eq!(snapshot.game_sources, actual.game_sources);
+    assert_eq!(snapshot.identifiers, actual.identifiers);
+    assert_eq!(snapshot.decisions, actual.decisions);
+    assert_eq!(snapshot.preserved_fields, actual.preserved_fields);
+    assert_eq!(snapshot.preferred_sources, actual.preferred_sources);
+    let mut legacy: Value =
+        serde_json::from_str(&fixture.snapshots.export_json().await.unwrap()).unwrap();
+    legacy["formatVersion"] = json!(1);
+    for field in [
+        "identifiers",
+        "decisions",
+        "preservedFields",
+        "scanPaths",
+        "preferredSources",
+    ] {
+        legacy.as_object_mut().unwrap().remove(field);
+    }
+    for association in legacy["gameSources"].as_array_mut().unwrap() {
+        association.as_object_mut().unwrap().remove("reportedTitle");
+        association.as_object_mut().unwrap().remove("matchingKey");
+    }
+    fixture.snapshots.preview_json(&legacy.to_string()).unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

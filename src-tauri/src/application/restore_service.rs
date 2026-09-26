@@ -55,7 +55,7 @@ impl LibraryRestoreService {
             return Err(RestoreError::Recovery(RecoveryError::PendingAlreadyExists));
         }
         let mut snapshot = parse_and_validate(json)?;
-        let _pause = self.scans.pause_new_scans()?;
+        let pause = self.scans.pause_new_scans().await?;
         self.cancel_and_wait_for_scans().await?;
         let adjusted_installations = revalidate_installations(&mut snapshot);
 
@@ -116,6 +116,8 @@ impl LibraryRestoreService {
             snapshot.dataset.id.clone(),
         );
         recovery::write_pending(&self.paths, &pending)?;
+        // No new changes may be acknowledged into the dataset scheduled for replacement.
+        pause.until_restart();
 
         tracing::info!(
             event = "library_restore_scheduled",
@@ -186,6 +188,11 @@ fn same_library_payload(expected: &LibrarySnapshot, actual: &LibrarySnapshot) ->
         && expected.installations == actual.installations
         && expected.field_provenance == actual.field_provenance
         && expected.play_sessions == actual.play_sessions
+        && expected.identifiers == actual.identifiers
+        && expected.decisions == actual.decisions
+        && expected.preserved_fields == actual.preserved_fields
+        && expected.scan_paths == actual.scan_paths
+        && expected.preferred_sources == actual.preferred_sources
 }
 
 async fn create_recovery_backup(pool: &SqlitePool, path: &Path) -> Result<(), RestoreError> {
