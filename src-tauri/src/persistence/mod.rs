@@ -3,6 +3,7 @@ mod database;
 pub mod identity;
 mod library;
 mod migrations;
+pub mod playtime;
 mod scan_runs;
 mod snapshot;
 

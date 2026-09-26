@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 2;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 3;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -98,6 +98,21 @@ impl SnapshotStore {
         )
         .fetch_all(&mut *transaction)
         .await?;
+        let tracking = sqlx::query_as::<_, super::playtime::SessionTracking>(
+            "SELECT * FROM session_tracking ORDER BY session_id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let reported_playtime = sqlx::query_as::<_, super::playtime::ReportedPlaytime>(
+            "SELECT * FROM reported_playtime ORDER BY game_source_id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        let corrections = sqlx::query_as::<_, super::playtime::PlaytimeCorrection>(
+            "SELECT * FROM playtime_corrections ORDER BY created_at,id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
@@ -122,6 +137,9 @@ impl SnapshotStore {
             preserved_fields,
             scan_paths,
             preferred_sources,
+            tracking,
+            reported_playtime,
+            corrections,
         })
     }
 
@@ -131,6 +149,10 @@ impl SnapshotStore {
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
         for statement in [
+            "DELETE FROM session_tracking",
+            "DELETE FROM reported_playtime",
+            "DELETE FROM playtime_corrections WHERE reverses_id IS NOT NULL",
+            "DELETE FROM playtime_corrections",
             "DELETE FROM preferred_game_sources",
             "DELETE FROM source_scan_paths",
             "DELETE FROM merge_preserved_fields",
@@ -297,6 +319,47 @@ impl SnapshotStore {
                 .execute(&mut *transaction)
                 .await?;
         }
+        for t in &snapshot.tracking {
+            sqlx::query("INSERT INTO session_tracking VALUES(?,?,?,?,?)")
+                .bind(&t.session_id)
+                .bind(&t.game_source_id)
+                .bind(&t.state)
+                .bind(t.last_observed_at)
+                .bind(&t.end_reason)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        for t in &snapshot.reported_playtime {
+            sqlx::query("INSERT INTO reported_playtime VALUES(?,?,?,?)")
+                .bind(&t.game_source_id)
+                .bind(t.reported_ms)
+                .bind(t.observed_at)
+                .bind(&t.provenance)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        // Insert originals first; reversals reference them regardless of supplied order.
+        for t in snapshot
+            .corrections
+            .iter()
+            .filter(|t| t.reverses_id.is_none())
+            .chain(
+                snapshot
+                    .corrections
+                    .iter()
+                    .filter(|t| t.reverses_id.is_some()),
+            )
+        {
+            sqlx::query("INSERT INTO playtime_corrections VALUES(?,?,?,?,?,?)")
+                .bind(&t.id)
+                .bind(&t.game_id)
+                .bind(t.delta_ms)
+                .bind(&t.reason)
+                .bind(t.created_at)
+                .bind(&t.reverses_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
         transaction.commit().await?;
         Ok(())
     }
@@ -325,6 +388,12 @@ pub struct LibrarySnapshot {
     pub scan_paths: Vec<ScanPathSnapshot>,
     #[serde(default)]
     pub preferred_sources: Vec<PreferredSourceSnapshot>,
+    #[serde(default)]
+    pub tracking: Vec<super::playtime::SessionTracking>,
+    #[serde(default)]
+    pub reported_playtime: Vec<super::playtime::ReportedPlaytime>,
+    #[serde(default)]
+    pub corrections: Vec<super::playtime::PlaytimeCorrection>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

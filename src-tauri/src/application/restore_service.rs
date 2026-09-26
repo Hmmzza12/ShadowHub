@@ -193,6 +193,9 @@ fn same_library_payload(expected: &LibrarySnapshot, actual: &LibrarySnapshot) ->
         && expected.preserved_fields == actual.preserved_fields
         && expected.scan_paths == actual.scan_paths
         && expected.preferred_sources == actual.preferred_sources
+        && expected.tracking == actual.tracking
+        && expected.reported_playtime == actual.reported_playtime
+        && expected.corrections == actual.corrections
 }
 
 async fn create_recovery_backup(pool: &SqlitePool, path: &Path) -> Result<(), RestoreError> {

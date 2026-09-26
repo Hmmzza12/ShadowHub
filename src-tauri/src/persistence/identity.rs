@@ -469,6 +469,11 @@ pub(crate) async fn merge_records(
             .bind(loser)
             .execute(&mut **tx)
             .await?;
+        sqlx::query("UPDATE playtime_corrections SET game_id=? WHERE game_id=?")
+            .bind(winner)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query(
             "UPDATE merge_preserved_fields SET retained_game_id=? WHERE retained_game_id=?",
         )

@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 2;
-const MAX_SCHEMA_VERSION: i64 = 3;
+const FORMAT_VERSION: u32 = 3;
+const MAX_SCHEMA_VERSION: i64 = 4;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -310,6 +310,66 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
             return Err(SnapshotError::Invalid("preferred source"));
         }
     }
+    let mut tracked = HashSet::new();
+    for t in &snapshot.tracking {
+        let session = snapshot
+            .play_sessions
+            .iter()
+            .find(|s| s.id == t.session_id)
+            .ok_or(SnapshotError::Invalid("tracking session reference"))?;
+        if !tracked.insert(&t.session_id)
+            || !game_source_ids.contains(t.game_source_id.as_str())
+            || t.last_observed_at < session.started_at
+            || !matches!(t.state.as_str(), "running" | "completed" | "interrupted")
+            || (t.state == "running" && (session.ended_at.is_some() || t.end_reason.is_some()))
+            || (t.state != "running"
+                && (session.ended_at != Some(t.last_observed_at)
+                    || t.end_reason
+                        .as_ref()
+                        .is_none_or(|r| r.trim().is_empty() || r.len() > 512)))
+        {
+            return Err(SnapshotError::Invalid("session tracking"));
+        }
+    }
+    let mut reports = HashSet::new();
+    for t in &snapshot.reported_playtime {
+        if !reports.insert(&t.game_source_id)
+            || !game_source_ids.contains(t.game_source_id.as_str())
+            || !(0..=crate::persistence::playtime::MAX_PLAYTIME_MS).contains(&t.reported_ms)
+            || t.observed_at < 0
+            || t.provenance != "platform"
+        {
+            return Err(SnapshotError::Invalid("reported playtime"));
+        }
+    }
+    let mut corrections = HashSet::new();
+    let mut reversals = HashSet::new();
+    for t in &snapshot.corrections {
+        unique(&mut corrections, &t.id, "correction ID")?;
+        required(&t.reason, 512, "correction reason")?;
+        if !game_ids.contains(t.game_id.as_str())
+            || t.delta_ms == 0
+            || t.delta_ms.unsigned_abs() > crate::persistence::playtime::MAX_PLAYTIME_MS as u64
+            || t.created_at < 0
+        {
+            return Err(SnapshotError::Invalid("playtime correction"));
+        }
+        if let Some(id) = &t.reverses_id {
+            let original = snapshot
+                .corrections
+                .iter()
+                .find(|c| &c.id == id)
+                .ok_or(SnapshotError::Invalid("correction reversal reference"))?;
+            if !reversals.insert(id)
+                || original.reverses_id.is_some()
+                || original.id == t.id
+                || original.game_id != t.game_id
+                || original.delta_ms != -t.delta_ms
+            {
+                return Err(SnapshotError::Invalid("correction reversal"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -326,6 +386,9 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         snapshot.preserved_fields.len(),
         snapshot.scan_paths.len(),
         snapshot.preferred_sources.len(),
+        snapshot.tracking.len(),
+        snapshot.reported_playtime.len(),
+        snapshot.corrections.len(),
     ];
     if counts
         .iter()
