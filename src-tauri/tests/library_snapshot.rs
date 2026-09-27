@@ -99,8 +99,8 @@ async fn export_and_preview_round_trip_includes_supported_library_data() {
     let json = fixture.snapshots.export_json().await.unwrap();
     let preview = fixture.snapshots.preview_json(&json).unwrap();
 
-    assert_eq!(preview.format_version, 3);
-    assert_eq!(preview.schema_version, 4);
+    assert_eq!(preview.format_version, 4);
+    assert_eq!(preview.schema_version, 5);
     assert_eq!(preview.library_revision, 1);
     assert_eq!(preview.sources, 1);
     assert_eq!(preview.games, 1);

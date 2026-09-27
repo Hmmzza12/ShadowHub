@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 3;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 4;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -113,9 +113,11 @@ impl SnapshotStore {
         )
         .fetch_all(&mut *transaction)
         .await?;
+        let metadata = super::metadata_snapshot::MetadataSnapshot::export(&mut transaction).await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
+            metadata,
             format: SNAPSHOT_FORMAT.to_owned(),
             format_version: SNAPSHOT_FORMAT_VERSION,
             exported_at: unix_milliseconds()?,
@@ -148,6 +150,7 @@ impl SnapshotStore {
         snapshot: &LibrarySnapshot,
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
+        super::metadata_snapshot::MetadataSnapshot::clear(&mut transaction).await?;
         for statement in [
             "DELETE FROM session_tracking",
             "DELETE FROM reported_playtime",
@@ -360,6 +363,7 @@ impl SnapshotStore {
                 .execute(&mut *transaction)
                 .await?;
         }
+        snapshot.metadata.insert(&mut transaction).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -368,6 +372,8 @@ impl SnapshotStore {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrarySnapshot {
+    #[serde(default)]
+    pub metadata: super::metadata_snapshot::MetadataSnapshot,
     pub format: String,
     pub format_version: u32,
     pub exported_at: i64,

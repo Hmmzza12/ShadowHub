@@ -196,6 +196,7 @@ fn same_library_payload(expected: &LibrarySnapshot, actual: &LibrarySnapshot) ->
         && expected.tracking == actual.tracking
         && expected.reported_playtime == actual.reported_playtime
         && expected.corrections == actual.corrections
+        && expected.metadata == actual.metadata
 }
 
 async fn create_recovery_backup(pool: &SqlitePool, path: &Path) -> Result<(), RestoreError> {

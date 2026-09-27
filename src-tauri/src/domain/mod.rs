@@ -1,3 +1,4 @@
+pub mod metadata;
 use std::{ffi::OsString, fmt, num::NonZeroUsize, path::PathBuf};
 
 use thiserror::Error;

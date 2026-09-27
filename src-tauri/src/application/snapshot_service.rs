@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 3;
-const MAX_SCHEMA_VERSION: i64 = 4;
+const FORMAT_VERSION: u32 = 4;
+const MAX_SCHEMA_VERSION: i64 = 5;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -115,6 +115,10 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         return Err(SnapshotError::Invalid("dataset metadata"));
     }
     validate_counts(snapshot)?;
+    snapshot
+        .metadata
+        .validate(snapshot)
+        .map_err(SnapshotError::Invalid)?;
 
     let mut source_ids = HashSet::new();
     for source in &snapshot.sources {
@@ -423,6 +427,7 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         snapshot.tracking.len(),
         snapshot.reported_playtime.len(),
         snapshot.corrections.len(),
+        snapshot.metadata.record_count(),
     ];
     if counts
         .iter()
