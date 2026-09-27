@@ -195,30 +195,55 @@ impl LibraryStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
-        let total = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+        let condition=match request.filter.as_str() {
+            "hidden"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)",
+            "favorites"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
+            "owned"=>"EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
+            "installed"=>"EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')",
+            "wanted"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='wanted')",
+            "backlog"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
+            "playing"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
+            "completed"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
+            _=>"1=1",
+        };
+        let visibility = if request.filter == "hidden" {
+            "1=1"
+        } else {
+            "NOT EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)"
+        };
+        let mut count =
+            sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM games WHERE ");
+        count
+            .push(condition)
+            .push(" AND ")
+            .push(visibility)
+            .push(" AND instr(title_sort,")
+            .push_bind(&request.search)
+            .push(")>0");
+        let total: i64 = count
+            .build_query_scalar()
             .fetch_one(&mut *transaction)
             .await?;
-        let rows = sqlx::query(
-            "WITH requested_games AS ( \
-                 SELECT id, title, title_sort FROM games \
-                 ORDER BY title_sort, id LIMIT ? OFFSET ? \
+        let mut page = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "WITH requested_games AS (SELECT id, title, title_sort FROM games WHERE ",
+        );
+        page.push(condition).push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY title_sort,id LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
              ) \
              SELECT g.id AS game_id, g.title, g.title_sort, \
+                    COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, \
                     preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
                     si.id AS source_instance_id, si.source_type_id, si.display_name, \
                     i.location_key, i.state AS installation_state, i.install_path \
              FROM requested_games g \
+             LEFT JOIN collection_entries collection ON collection.game_id=g.id \
+             LEFT JOIN artwork_assets art ON art.game_id=g.id AND art.kind='cover' AND art.selected=1 AND art.relative_path IS NOT NULL \
              LEFT JOIN preferred_game_sources preference ON preference.game_id=g.id \
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
              LEFT JOIN installations i ON i.game_source_id = gs.id \
-             ORDER BY g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key",
-        )
-        .bind(i64::from(request.limit))
-        .bind(request.offset)
-        .fetch_all(&mut *transaction)
-        .await?;
+             ORDER BY g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key");
+        let rows = page.build().fetch_all(&mut *transaction).await?;
         transaction.commit().await?;
 
         let mut items = Vec::<LibraryItem>::new();
@@ -233,6 +258,10 @@ impl LibraryStore {
             } else {
                 let index = items.len();
                 items.push(LibraryItem {
+                    favorite: row.try_get("favorite")?,
+                    collection_status: row.try_get("collection_status")?,
+                    hidden: row.try_get("hidden")?,
+                    cover_id: row.try_get("cover_id")?,
                     id: CanonicalGameId::new(game_id.clone()),
                     title: row.try_get("title")?,
                     preferred_source_id: row.try_get("preferred_source_id")?,
@@ -671,8 +700,10 @@ pub struct IngestResult {
     pub revision: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibraryPageRequest {
+    filter: String,
+    search: String,
     offset: i64,
     limit: u32,
 }
@@ -686,7 +717,32 @@ impl LibraryPageRequest {
             });
         }
         let offset = i64::try_from(offset).map_err(|_| PageRequestError::OffsetTooLarge(offset))?;
-        Ok(Self { offset, limit })
+        Ok(Self {
+            offset,
+            limit,
+            filter: "all".into(),
+            search: String::new(),
+        })
+    }
+    pub fn filtered(mut self, filter: &str, search: &str) -> Result<Self, PageRequestError> {
+        if !matches!(
+            filter,
+            "all"
+                | "hidden"
+                | "favorites"
+                | "owned"
+                | "installed"
+                | "wanted"
+                | "backlog"
+                | "playing"
+                | "completed"
+        ) || search.len() > 256
+        {
+            return Err(PageRequestError::InvalidFilter);
+        }
+        self.filter = filter.into();
+        self.search = search.trim().to_lowercase();
+        Ok(self)
     }
 }
 
@@ -699,6 +755,10 @@ pub struct LibraryPage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibraryItem {
+    pub favorite: bool,
+    pub collection_status: Option<String>,
+    pub hidden: bool,
+    pub cover_id: Option<String>,
     pub preferred_source_id: Option<String>,
     pub id: CanonicalGameId,
     pub title: String,
@@ -726,6 +786,8 @@ pub struct LibraryInstallation {
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum PageRequestError {
+    #[error("invalid collection filter or search")]
+    InvalidFilter,
     #[error("page limit {requested} is outside 1..={maximum}")]
     InvalidLimit { requested: u32, maximum: u32 },
     #[error("page offset {0} is too large for SQLite")]

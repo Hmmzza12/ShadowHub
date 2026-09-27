@@ -12,4 +12,5 @@ pub use snapshot_service::{LibrarySnapshotService, SnapshotError, SnapshotPrevie
 pub use source_paths::SourcePathSettings;
 pub use steam_settings::{SteamCredentialStatus, SteamSettingsError, SteamSettingsService};
 pub mod launch_service;
+pub mod metadata_service;
 pub mod play_watcher;

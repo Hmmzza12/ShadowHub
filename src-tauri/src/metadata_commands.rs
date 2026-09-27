@@ -1,0 +1,168 @@
+use crate::{
+    application::{
+        metadata_service::{MetadataService, RefreshProgress},
+        ScanCoordinator,
+    },
+    domain::MetadataMatch,
+    persistence::{metadata::GameDetails, metadata_snapshot::CollectionEntry},
+    providers::settings::{ProviderSettings, ProviderSettingsStatus},
+};
+use tauri::State;
+
+#[tauri::command]
+pub fn open_completion_time_lookup() -> Result<(), String> {
+    crate::infrastructure::external_lookup::open_hltb()
+}
+
+#[tauri::command]
+pub async fn metadata_details(
+    game_id: String,
+    metadata: State<'_, MetadataService>,
+) -> Result<GameDetails, String> {
+    metadata.store.details(&game_id).await
+}
+#[tauri::command]
+pub async fn add_collection_game(
+    title: String,
+    metadata: State<'_, MetadataService>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<String, String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "Restore pending; restart first.")?;
+    metadata.store.add_manual(&title).await
+}
+#[tauri::command]
+pub async fn save_collection(
+    entry: CollectionEntry,
+    expected_revision: i64,
+    metadata: State<'_, MetadataService>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<(), String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "Restore pending; restart first.")?;
+    metadata.store.collection(entry, expected_revision).await
+}
+#[tauri::command]
+pub async fn correct_metadata(
+    game_id: String,
+    field: String,
+    value_json: Option<String>,
+    expected_revision: i64,
+    confirmed: bool,
+    metadata: State<'_, MetadataService>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<(), String> {
+    if !confirmed {
+        return Err("Confirm the metadata correction.".into());
+    }
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "Restore pending; restart first.")?;
+    metadata
+        .store
+        .correct(&game_id, &field, value_json.as_deref(), expected_revision)
+        .await
+}
+#[tauri::command]
+pub async fn search_metadata(
+    provider_id: String,
+    query: String,
+    metadata: State<'_, MetadataService>,
+) -> Result<Vec<MetadataMatch>, String> {
+    metadata.search(&provider_id, &query).await
+}
+#[tauri::command]
+pub async fn choose_metadata_match(
+    game_id: String,
+    provider_id: String,
+    match_id: Option<String>,
+    expected_revision: i64,
+    confirmed: bool,
+    metadata: State<'_, MetadataService>,
+) -> Result<(), String> {
+    metadata
+        .choose(
+            &game_id,
+            &provider_id,
+            match_id.as_deref(),
+            expected_revision,
+            confirmed,
+        )
+        .await
+}
+#[tauri::command]
+pub async fn start_metadata_refresh(
+    game_ids: Vec<String>,
+    metadata: State<'_, MetadataService>,
+) -> Result<(), String> {
+    metadata.start(game_ids).await
+}
+#[tauri::command]
+pub async fn metadata_refresh_status(
+    metadata: State<'_, MetadataService>,
+) -> Result<RefreshProgress, String> {
+    Ok(metadata.status().await)
+}
+#[tauri::command]
+pub async fn cancel_metadata_refresh(metadata: State<'_, MetadataService>) -> Result<(), String> {
+    metadata.cancel().await
+}
+#[tauri::command]
+pub async fn choose_artwork(
+    id: String,
+    metadata: State<'_, MetadataService>,
+) -> Result<(), String> {
+    metadata.select_artwork(&id).await
+}
+#[tauri::command]
+pub async fn artwork_bytes(
+    id: String,
+    metadata: State<'_, MetadataService>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        metadata.artwork_bytes(&id).await?,
+    ))
+}
+#[tauri::command]
+pub async fn artwork_preview(
+    url: String,
+    metadata: State<'_, MetadataService>,
+) -> Result<tauri::ipc::Response, String> {
+    let relative = metadata.cache.download(&url).await?;
+    Ok(tauri::ipc::Response::new(metadata.cache.read(&relative)?))
+}
+#[tauri::command]
+pub fn metadata_settings_status(
+    settings: State<'_, ProviderSettings>,
+) -> Vec<ProviderSettingsStatus> {
+    settings.statuses()
+}
+#[tauri::command]
+pub async fn save_metadata_settings(
+    provider_id: String,
+    client_id: String,
+    secret: String,
+    settings: State<'_, ProviderSettings>,
+    metadata: State<'_, MetadataService>,
+) -> Result<(), String> {
+    metadata.cancel().await?;
+    settings
+        .save(&provider_id, &client_id, &secret)
+        .map_err(|e| crate::application::metadata_service::safe_error(&e).into())
+}
+#[tauri::command]
+pub async fn remove_metadata_settings(
+    provider_id: String,
+    settings: State<'_, ProviderSettings>,
+    metadata: State<'_, MetadataService>,
+) -> Result<(), String> {
+    metadata.cancel().await?;
+    settings
+        .remove(&provider_id)
+        .map_err(|e| crate::application::metadata_service::safe_error(&e).into())
+}

@@ -289,6 +289,12 @@ impl MetadataStore {
                     .map_err(db_error)?;
             }
         }
+        // Replace only disposable candidate records after a successful fetch. Selected
+        // and manual art (and every cached file) survive partial/network failures.
+        if !patch.artwork.is_empty() {
+            sqlx::query("DELETE FROM artwork_assets WHERE game_id=? AND provider_id=? AND selected=0 AND manual=0")
+                .bind(game).bind(provider).execute(&mut *tx).await.map_err(db_error)?;
+        }
         for a in patch.artwork {
             sqlx::query("INSERT OR IGNORE INTO artwork_assets VALUES(?,?,?,?,?,NULL,?,0,0,?)")
                 .bind(Uuid::new_v4().to_string())

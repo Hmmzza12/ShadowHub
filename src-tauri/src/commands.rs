@@ -90,6 +90,10 @@ pub struct LibraryPageDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LibraryItemDto {
+    favorite: bool,
+    collection_status: Option<String>,
+    hidden: bool,
+    cover_id: Option<String>,
     preferred_source_id: Option<String>,
     id: String,
     title: String,
@@ -228,9 +232,17 @@ pub async fn merge_library_games(
 pub async fn list_library(
     offset: u64,
     limit: u32,
+    filter: Option<String>,
+    search: Option<String>,
     library: State<'_, LibraryService>,
 ) -> Result<LibraryPageDto, String> {
     let request = LibraryPageRequest::new(offset, limit)
+        .and_then(|r| {
+            r.filtered(
+                filter.as_deref().unwrap_or("all"),
+                search.as_deref().unwrap_or(""),
+            )
+        })
         .map_err(|_| "The requested library page is invalid.".to_owned())?;
     library
         .library_page(request)
@@ -423,8 +435,10 @@ pub async fn restore_library_snapshot(
     confirmed: bool,
     restore: State<'_, LibraryRestoreService>,
     launches: State<'_, crate::application::launch_service::LaunchService>,
+    metadata: State<'_, crate::application::metadata_service::MetadataService>,
 ) -> Result<RestoreSchedule, String> {
     let _guard = launches.maintenance_guard().await?;
+    metadata.cancel().await?;
     restore
         .schedule_restore(&json, confirmed)
         .await
@@ -477,6 +491,10 @@ impl From<LibraryPage> for LibraryPageDto {
 impl From<LibraryItem> for LibraryItemDto {
     fn from(item: LibraryItem) -> Self {
         Self {
+            favorite: item.favorite,
+            collection_status: item.collection_status,
+            hidden: item.hidden,
+            cover_id: item.cover_id,
             preferred_source_id: item.preferred_source_id,
             id: item.id.to_string(),
             title: item.title,

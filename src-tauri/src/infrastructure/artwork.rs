@@ -1,0 +1,266 @@
+//! Validated raster cache; arbitrary remote URLs and filesystem paths are not accepted.
+use crate::persistence::metadata_snapshot::{valid_image_path, validate_artwork_url};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, OpenOptions},
+    io::{Cursor, Read, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::sync::Semaphore;
+
+const MAX_DOWNLOAD: usize = 8 * 1024 * 1024;
+const MAX_CACHE: u64 = 1024 * 1024 * 1024;
+#[derive(Clone)]
+pub struct ArtworkCache {
+    root: PathBuf,
+    client: reqwest::Client,
+    slots: Arc<Semaphore>,
+    write: Arc<Mutex<()>>,
+    recent: Arc<Mutex<BTreeMap<String, String>>>,
+}
+impl ArtworkCache {
+    pub fn new(data_root: &Path) -> Result<Self, String> {
+        let root = data_root.join("images");
+        fs::create_dir_all(&root).map_err(|_| "Artwork directory could not be created.")?;
+        let parent = fs::canonicalize(data_root).map_err(|_| "Artwork root unavailable.")?;
+        if fs::canonicalize(&root).map_err(|_| "Artwork root unavailable.")?
+            != parent.join("images")
+        {
+            return Err(
+                "Artwork directory must not redirect outside the selected data root.".into(),
+            );
+        }
+        Ok(Self {
+            root,
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .connect_timeout(Duration::from_secs(8))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|_| "Artwork HTTP setup failed.")?,
+            slots: Arc::new(Semaphore::new(2)),
+            write: Arc::new(Mutex::new(())),
+            recent: Arc::new(Mutex::new(BTreeMap::new())),
+        })
+    }
+    pub async fn download(&self, url: &str) -> Result<String, String> {
+        validate_artwork_url(url)?;
+        let permit = self
+            .slots
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "Artwork cancelled.")?;
+        let existing = self
+            .recent
+            .lock()
+            .map_err(|_| "Artwork cache unavailable.")?
+            .get(url)
+            .cloned();
+        if let Some(relative) = existing.filter(|p| self.read(p).is_ok()) {
+            return Ok(relative);
+        }
+        let mut response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|_| "Artwork download unavailable.")?;
+        if !response.status().is_success() {
+            return Err("Artwork server rejected the request.".into());
+        }
+        let mime = response
+            .headers()
+            .get("content-type")
+            .and_then(|s| s.to_str().ok())
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !matches!(mime, "image/png" | "image/jpeg" | "image/webp")
+            || response
+                .content_length()
+                .is_some_and(|n| n > MAX_DOWNLOAD as u64)
+        {
+            return Err("Unsupported or oversized artwork.".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Artwork download interrupted.")?
+        {
+            if bytes.len() + chunk.len() > MAX_DOWNLOAD {
+                return Err("Artwork download exceeds 8 MiB.".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let cache = self.clone();
+        let relative = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            cache.store_bytes(&bytes)
+        })
+        .await
+        .map_err(|_| "Artwork decoder failed.")??;
+        let mut recent = self
+            .recent
+            .lock()
+            .map_err(|_| "Artwork cache unavailable.")?;
+        if recent.len() >= 300 {
+            recent.pop_first();
+        }
+        recent.insert(url.to_owned(), relative.clone());
+        Ok(relative)
+    }
+    /// Also used by deterministic local fixtures. Re-encoding strips untrusted metadata.
+    pub fn store_bytes(&self, bytes: &[u8]) -> Result<String, String> {
+        if bytes.len() > MAX_DOWNLOAD {
+            return Err("Artwork exceeds the size limit.".into());
+        }
+        let mut reader = image::ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|_| "Invalid artwork.")?;
+        if !matches!(
+            reader.format(),
+            Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
+        ) {
+            return Err("Unsupported artwork format.".into());
+        }
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(8192);
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        reader.limits(limits);
+        let image = reader
+            .decode()
+            .map_err(|_| "Artwork is corrupt or exceeds decoding limits.")?
+            .thumbnail(1600, 1600);
+        let mut output = Cursor::new(Vec::new());
+        image
+            .write_to(&mut output, image::ImageFormat::Png)
+            .map_err(|_| "Artwork conversion failed.")?;
+        let bytes = output.into_inner();
+        if bytes.len() > MAX_DOWNLOAD {
+            return Err("Converted artwork exceeds limits.".into());
+        }
+        let name = format!("{:x}.png", Sha256::digest(&bytes));
+        let relative = format!("images/{name}");
+        let _guard = self
+            .write
+            .lock()
+            .map_err(|_| "Artwork cache unavailable.")?;
+        self.check_root()?;
+        let destination = self.root.join(&name);
+        if let Ok(existing) = self.read(&relative) {
+            if existing == bytes {
+                return Ok(relative);
+            }
+        }
+        let mut used = 0u64;
+        let mut entries = 0usize;
+        for entry in fs::read_dir(&self.root).map_err(|_| "Artwork directory unavailable.")? {
+            entries += 1;
+            if entries > 20_000 {
+                return Err("Artwork cache entry limit reached.".into());
+            }
+            let e = entry.map_err(|_| "Artwork cache unreadable.")?;
+            let metadata = e.metadata().map_err(|_| "Artwork cache unreadable.")?;
+            used = used.saturating_add(metadata.len());
+        }
+        if used.saturating_add(bytes.len() as u64) > MAX_CACHE {
+            return Err(
+                "Artwork cache reached its 1 GiB limit; existing images are preserved.".into(),
+            );
+        }
+        let temporary = self.root.join(format!("{}.tmp", uuid::Uuid::new_v4()));
+        let result = (|| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temporary, &destination)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+            return Err("Artwork could not be stored atomically.".into());
+        }
+        Ok(relative)
+    }
+    fn check_root(&self) -> Result<(), String> {
+        let parent = self.root.parent().ok_or("Artwork root unavailable.")?;
+        if fs::canonicalize(&self.root).map_err(|_| "Artwork root unavailable.")?
+            != fs::canonicalize(parent)
+                .map_err(|_| "Artwork root unavailable.")?
+                .join("images")
+        {
+            return Err("Artwork directory redirected.".into());
+        }
+        Ok(())
+    }
+    pub fn read(&self, relative: &str) -> Result<Vec<u8>, String> {
+        if !valid_image_path(relative) {
+            return Err("Invalid artwork reference.".into());
+        }
+        self.check_root()?;
+        let file = self.root.join(
+            relative
+                .strip_prefix("images/")
+                .ok_or("Invalid artwork reference.")?,
+        );
+        if fs::canonicalize(&file)
+            .map_err(|_| "Artwork is not cached on this device.")?
+            .parent()
+            != Some(
+                fs::canonicalize(&self.root)
+                    .map_err(|_| "Artwork root unavailable.")?
+                    .as_path(),
+            )
+        {
+            return Err("Artwork path escaped the cache.".into());
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(file)
+            .map_err(|_| "Artwork is not cached on this device.")?
+            .take(MAX_DOWNLOAD as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Artwork cannot be read.")?;
+        if bytes.len() > MAX_DOWNLOAD
+            || format!("images/{:x}.png", Sha256::digest(&bytes)) != relative
+        {
+            return Err("Cached artwork is corrupt; refresh it to repair.".into());
+        }
+        Ok(bytes)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_content_reuses_hashes_and_rejects_traversal() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = ArtworkCache::new(temp.path()).unwrap();
+        assert!(cache.store_bytes(b"<svg onload='bad()'>").is_err());
+        let mut bytes = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(20, 20)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let a = cache.store_bytes(bytes.get_ref()).unwrap();
+        assert_eq!(cache.store_bytes(bytes.get_ref()).unwrap(), a);
+        assert!(cache.read(&a).is_ok());
+        assert!(cache.read("../secret").is_err());
+        assert_eq!(fs::read_dir(&cache.root).unwrap().count(), 1);
+        fs::write(
+            cache.root.join(a.strip_prefix("images/").unwrap()),
+            b"corrupt",
+        )
+        .unwrap();
+        assert!(cache.read(&a).is_err());
+    }
+}

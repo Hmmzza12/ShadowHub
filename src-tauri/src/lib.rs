@@ -11,8 +11,10 @@ pub mod application;
 mod commands;
 pub mod domain;
 pub mod infrastructure;
+mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
+pub mod providers;
 pub mod sources;
 
 #[derive(Debug, Error)]
@@ -33,6 +35,8 @@ pub enum StartupError {
     RestoredDatasetMismatch,
     #[error("playtime recovery failed: {0}")]
     Playtime(String),
+    #[error("metadata initialization failed: {0}")]
+    Metadata(String),
     #[error("the desktop shell failed to start: {0}")]
     Tauri(#[from] tauri::Error),
 }
@@ -108,6 +112,30 @@ pub fn run() -> Result<(), StartupError> {
         let _watcher = launches.supervise();
     });
     let shutdown_launches = launches.clone();
+    let metadata_settings =
+        providers::settings::ProviderSettings::new(Arc::new(NativeCredentialStore), &dataset_id);
+    let metadata_providers: Vec<Arc<dyn plugins::MetadataProvider>> = vec![
+        Arc::new(
+            providers::igdb::Igdb::new(metadata_settings.clone())
+                .map_err(|e| StartupError::Metadata(e.to_string()))?,
+        ),
+        Arc::new(
+            providers::steamgriddb::SteamGridDb::new(metadata_settings.clone())
+                .map_err(|e| StartupError::Metadata(e.to_string()))?,
+        ),
+    ];
+    let metadata_registry = Arc::new(plugins::MetadataProviderRegistry::new(metadata_providers)?);
+    let cache = infrastructure::artwork::ArtworkCache::new(&storage.paths().root)
+        .map_err(StartupError::Metadata)?;
+    let metadata =
+        tauri::async_runtime::block_on(application::metadata_service::MetadataService::new(
+            persistence::metadata::MetadataStore(database.pool().clone()),
+            cache,
+            metadata_registry,
+            scans.clone(),
+        ))
+        .map_err(StartupError::Metadata)?;
+    let shutdown_metadata = metadata.clone();
 
     tracing::info!(
         event = "application_starting",
@@ -129,7 +157,25 @@ pub fn run() -> Result<(), StartupError> {
         .manage(source_paths)
         .manage(playtime)
         .manage(launches)
+        .manage(metadata)
+        .manage(metadata_settings)
         .invoke_handler(tauri::generate_handler![
+            metadata_commands::metadata_details,
+            metadata_commands::open_completion_time_lookup,
+            metadata_commands::add_collection_game,
+            metadata_commands::save_collection,
+            metadata_commands::correct_metadata,
+            metadata_commands::search_metadata,
+            metadata_commands::choose_metadata_match,
+            metadata_commands::start_metadata_refresh,
+            metadata_commands::metadata_refresh_status,
+            metadata_commands::cancel_metadata_refresh,
+            metadata_commands::choose_artwork,
+            metadata_commands::artwork_bytes,
+            metadata_commands::artwork_preview,
+            metadata_commands::metadata_settings_status,
+            metadata_commands::save_metadata_settings,
+            metadata_commands::remove_metadata_settings,
             commands::list_library,
             commands::launch_choices,
             commands::launch_game,
@@ -177,6 +223,7 @@ pub fn run() -> Result<(), StartupError> {
             ..
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
+            if tauri::async_runtime::block_on(shutdown_metadata.cancel()).is_err(){tracing::warn!(event="metadata_shutdown_interrupted","Metadata refresh will recover conservatively on restart");}
             if let Err(error)=tauri::async_runtime::block_on(shutdown_launches.shutdown()) {
                 tracing::error!(event="playtime_shutdown_failed",message=%error,"Sessions will require conservative restart recovery");
             }

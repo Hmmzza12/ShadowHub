@@ -135,7 +135,7 @@ async fn reliable_source_identity_attaches_to_existing_wishlist_record() {
         .await
         .unwrap();
     let evidence = ExternalIdentifier {
-        namespace: "steam".into(),
+        namespace: "steam:appid".into(),
         value: "620".into(),
     };
     s.apply(
@@ -185,4 +185,97 @@ async fn reliable_source_identity_attaches_to_existing_wishlist_record() {
         1
     );
     assert_eq!(s.details(&g).await.unwrap().title, "Confirmed catalogue");
+}
+
+#[tokio::test]
+async fn filters_are_bound_and_split_keeps_personal_state_on_original() {
+    use shadow_hub_lib::persistence::{LibraryPageRequest, LibraryStore};
+    let (_temp, db, s) = fixture().await;
+    let g = s.add_manual("Quoted ' % Ω").await.unwrap();
+    sqlx::query("INSERT INTO source_instances VALUES('s','fixture','Fixture',1,1,1)")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    for id in ["a", "b"] {
+        sqlx::query("INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES(?,?,'s',?,'owned',1,1)").bind(id).bind(&g).bind(id).execute(db.pool()).await.unwrap();
+    }
+    let d = s.details(&g).await.unwrap();
+    s.collection(
+        CollectionEntry {
+            game_id: g.clone(),
+            favorite: true,
+            status: Some("playing".into()),
+            hidden: false,
+            updated_at: 0,
+        },
+        d.revision,
+    )
+    .await
+    .unwrap();
+    let library = LibraryStore::new(db.pool().clone());
+    let page = library
+        .page(
+            LibraryPageRequest::new(0, 100)
+                .unwrap()
+                .filtered("favorites", "' %")
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+    assert!(page.items[0].favorite);
+    assert_eq!(
+        library
+            .page(
+                LibraryPageRequest::new(0, 100)
+                    .unwrap()
+                    .filtered("owned", "x' OR 1=1 --")
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+    let d = s.details(&g).await.unwrap();
+    let split = IdentityStore::new(db.pool().clone())
+        .split(&g, vec!["b".into()], d.revision as u64)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.details(&g)
+            .await
+            .unwrap()
+            .collection
+            .unwrap()
+            .status
+            .as_deref(),
+        Some("playing")
+    );
+    assert!(s.details(&split).await.unwrap().collection.is_none());
+    let d = s.details(&g).await.unwrap();
+    let mut c = d.collection.unwrap();
+    c.hidden = true;
+    s.collection(c, d.revision).await.unwrap();
+    assert_eq!(
+        library
+            .page(
+                LibraryPageRequest::new(0, 100)
+                    .unwrap()
+                    .filtered("hidden", "")
+                    .unwrap()
+            )
+            .await
+            .unwrap()
+            .total,
+        1
+    );
+    assert_eq!(
+        library
+            .page(LibraryPageRequest::new(0, 100).unwrap())
+            .await
+            .unwrap()
+            .total,
+        1
+    );
 }

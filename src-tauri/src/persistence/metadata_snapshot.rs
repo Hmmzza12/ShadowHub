@@ -412,6 +412,8 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
         || !url.username().is_empty()
         || url.password().is_some()
         || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
         || !matches!(
             url.host_str(),
             Some("images.igdb.com" | "cdn2.steamgriddb.com" | "cdn.steamgriddb.com")
