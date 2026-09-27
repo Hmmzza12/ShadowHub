@@ -2,6 +2,8 @@ mod backup;
 mod database;
 pub mod identity;
 mod library;
+pub mod metadata;
+mod metadata_identity;
 pub mod metadata_snapshot;
 mod migrations;
 pub mod playtime;

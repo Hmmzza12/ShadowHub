@@ -133,7 +133,10 @@ impl FakeMetadataProvider {
         Self {
             id: ProviderId::new(id),
             availability: Ok(Availability::Available),
-            patch: MetadataPatch { title },
+            patch: MetadataPatch {
+                title,
+                ..Default::default()
+            },
         }
     }
 
@@ -165,6 +168,7 @@ impl MetadataProvider for FakeMetadataProvider {
         Ok(vec![MetadataMatch {
             provider_match_id: "match-1".into(),
             display_name: query.into(),
+            ..Default::default()
         }])
     }
 

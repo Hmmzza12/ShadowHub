@@ -126,7 +126,7 @@ pub struct InstallationObservation {
     pub install_path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalIdentifier {
     pub namespace: String,
     pub value: String,
@@ -248,28 +248,47 @@ pub enum SourceError {
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum ProviderError {
+    #[error("Metadata provider error: {code}")]
+    Safe { code: &'static str },
     #[error("provider is unavailable: {reason}")]
     Unavailable { reason: String },
     #[error("provider request failed: {reason}")]
     RequestFailed { reason: String },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum FieldUpdate<T> {
+    #[default]
     NoChange,
     Set(T),
     Clear,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MetadataMatch {
     pub provider_match_id: String,
     pub display_name: String,
+    pub release_date: Option<i64>,
+    pub platforms: Vec<String>,
+    pub cover_url: Option<String>,
+    pub identifiers: Vec<ExternalIdentifier>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MetadataPatch {
     pub title: FieldUpdate<String>,
+    pub fields: std::collections::BTreeMap<String, FieldUpdate<String>>,
+    pub artwork: Vec<ArtworkCandidate>,
+    pub identifiers: Vec<ExternalIdentifier>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkCandidate {
+    pub kind: String,
+    pub url: String,
+    pub attribution: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

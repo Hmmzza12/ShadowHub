@@ -64,7 +64,7 @@ impl IdentityStore {
         let mut tx = self.transaction(expected).await?;
         let all = associations(&mut tx, game).await?;
         let extra: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM field_provenance WHERE game_id=? AND field_name!='title'",
+            "SELECT COUNT(*) FROM field_provenance p WHERE game_id=? AND field_name!='title' AND NOT EXISTS(SELECT 1 FROM metadata_values v WHERE v.game_id=p.game_id AND v.field_name=p.field_name)",
         )
         .bind(game)
         .fetch_one(&mut *tx)
@@ -186,10 +186,12 @@ impl IdentityStore {
         let mut count = 0;
         for game in &games {
             let source_count = associations(&mut tx, game).await?.len();
-            if source_count == 0 {
-                return Err(IdentityError::Rejected(
-                    "A selected game no longer has source associations.",
-                ));
+            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM games WHERE id=?")
+                .bind(game)
+                .fetch_one(&mut *tx)
+                .await?;
+            if exists == 0 {
+                return Err(IdentityError::Rejected("A selected game no longer exists."));
             }
             count += source_count;
         }
@@ -337,6 +339,7 @@ pub(crate) async fn reconcile(
         .bind(external)
         .fetch_one(&mut **tx)
         .await?;
+        let game = super::metadata_identity::attach_catalogue(tx, &game, now).await?;
         let candidates=sqlx::query_scalar::<_,String>("SELECT DISTINCT b.game_id FROM game_sources a JOIN game_sources b ON b.matching_key=a.matching_key WHERE a.game_id=? AND b.game_id!=a.game_id UNION SELECT DISTINCT b.game_id FROM game_sources a JOIN source_identifiers ai ON ai.game_source_id=a.id JOIN source_identifiers bi ON bi.namespace=ai.namespace AND bi.value=ai.value JOIN game_sources b ON b.id=bi.game_source_id WHERE a.game_id=? AND b.game_id!=a.game_id ORDER BY 1 LIMIT 51")
             .bind(&game).bind(&game).fetch_all(&mut **tx).await?;
         if candidates.len() > 50 {
@@ -481,9 +484,10 @@ pub(crate) async fn merge_records(
         .bind(loser)
         .execute(&mut **tx)
         .await?;
-        // Only title exists in the current supported model. Unknown fields cannot be discarded.
+        // Known metadata is transferred with user precedence and conflict audit.
+        // Unknown provenance still blocks rather than being silently discarded.
         let extra: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM field_provenance WHERE game_id=? AND field_name!='title'",
+            "SELECT COUNT(*) FROM field_provenance p WHERE game_id=? AND field_name!='title' AND NOT EXISTS(SELECT 1 FROM metadata_values v WHERE v.game_id=p.game_id AND v.field_name=p.field_name)",
         )
         .bind(loser)
         .fetch_one(&mut **tx)
@@ -493,6 +497,7 @@ pub(crate) async fn merge_records(
                 "Unsupported provenance fields prevent safe merge".into(),
             ));
         }
+        super::metadata_identity::merge(tx, winner, loser, now).await?;
         sqlx::query("DELETE FROM field_provenance WHERE game_id=?")
             .bind(loser)
             .execute(&mut **tx)
