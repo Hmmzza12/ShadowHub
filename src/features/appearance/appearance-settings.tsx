@@ -311,7 +311,10 @@ function ThemeOption({
           <i />
         </span>
         <span className="theme-copy">
-          <strong>{theme.name}</strong>
+          <strong>
+            {theme.name}
+            {selected ? <em className="theme-active">Active</em> : null}
+          </strong>
           <small>{theme.description}</small>
           <small>
             {theme.builtin

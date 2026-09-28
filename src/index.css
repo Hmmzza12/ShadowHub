@@ -42,6 +42,12 @@
   --sh-motion-fast: 120ms;
   --sh-motion-normal: 180ms;
   --sh-space-density: 1;
+  --sh-space-1: 0.25rem;
+  --sh-space-2: 0.5rem;
+  --sh-space-3: 0.75rem;
+  --sh-space-4: 1rem;
+  --sh-space-5: 1.5rem;
+  --sh-space-6: 2rem;
   --background: var(--sh-background);
   --foreground: var(--sh-foreground);
   --card: var(--sh-card);
@@ -101,6 +107,8 @@
   --sh-radius-medium: 0.35rem;
   --sh-radius-large: 0.5rem;
   --sh-shadow-card: 0 0 0 1px rgb(39 167 255 / 18%);
+  --sh-font-display: 'Arial Narrow', 'Segoe UI', sans-serif;
+  --sh-space-5: 1.25rem;
 }
 
 :root[data-theme='console-green'] {
@@ -127,6 +135,9 @@
   --sh-motion-fast: 80ms;
   --sh-motion-normal: 120ms;
   --sh-space-density: 0.88;
+  --sh-font-display: 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif;
+  --sh-space-4: 0.8rem;
+  --sh-space-5: 1rem;
 }
 
 @layer base {
@@ -173,13 +184,16 @@
     @apply min-h-0 flex-1;
   }
   .library-view {
-    @apply mx-auto flex h-[calc(100dvh-4rem)] max-w-[1500px] flex-col gap-5 px-5 py-6 sm:px-8;
+    @apply mx-auto flex h-[calc(100dvh-4rem)] max-w-[1500px] flex-col px-5 sm:px-8;
+    gap: var(--sh-space-5);
+    padding-block: var(--sh-space-5);
   }
   .library-header {
     @apply flex shrink-0 items-end justify-between;
   }
   .library-header h1 {
     @apply m-0 text-3xl font-semibold tracking-tight;
+    font-family: var(--sh-font-display);
   }
   .library-header p {
     @apply mt-1 text-sm text-muted-foreground;
@@ -258,10 +272,15 @@
     @apply sr-only;
   }
   .settings-view {
-    @apply mx-auto max-w-3xl space-y-6 px-5 py-8 sm:px-8;
+    @apply mx-auto max-w-3xl px-5 sm:px-8;
+    padding-block: var(--sh-space-6);
+  }
+  .settings-view > * + * {
+    margin-top: var(--sh-space-5);
   }
   .settings-header h1 {
     @apply m-0 text-3xl font-semibold tracking-tight;
+    font-family: var(--sh-font-display);
   }
   .settings-header p {
     @apply mb-0 mt-2 max-w-2xl leading-6 text-muted-foreground;
@@ -598,6 +617,22 @@
 .setting-toggle small {
   color: var(--sh-muted-foreground);
   line-height: 1.35;
+}
+.theme-copy > strong {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.theme-active {
+  padding: 0.15rem 0.35rem;
+  border-radius: var(--sh-radius-small);
+  color: var(--sh-accent-foreground);
+  background: var(--sh-accent);
+  font-size: 0.65rem;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .layout-option,
 .setting-toggle {

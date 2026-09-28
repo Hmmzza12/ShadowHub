@@ -6,7 +6,6 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::GenericImageView;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
 use tokio::sync::Mutex;
@@ -48,6 +47,12 @@ const TOKEN_NAMES: &[&str] = &[
     "--sh-motion-fast",
     "--sh-motion-normal",
     "--sh-space-density",
+    "--sh-space-1",
+    "--sh-space-2",
+    "--sh-space-3",
+    "--sh-space-4",
+    "--sh-space-5",
+    "--sh-space-6",
 ];
 
 #[derive(Clone)]
@@ -505,6 +510,15 @@ fn validate_token(name: &str, value: &str) -> Result<(), String> {
         || lower.contains("@import")
         || lower.contains("expression(")
         || lower.contains("javascript:")
+        || lower.contains("http:")
+        || lower.contains("https:")
+        || lower.contains("file:")
+        || lower.contains("data:")
+        || lower.contains("blob:")
+        || lower.contains("image(")
+        || lower.contains("image-set(")
+        || lower.contains("cross-fade(")
+        || lower.contains("src(")
         || lower.contains("!important")
         || value.contains([';', '{', '}', '\\'])
     {
@@ -558,9 +572,12 @@ fn validate_asset(path: &Path, contents: &[u8]) -> Result<(), String> {
         .to_ascii_lowercase();
     match extension.as_str() {
         "png" | "jpg" | "jpeg" | "webp" => {
-            let image = image::load_from_memory(contents)
+            let reader = image::ImageReader::new(std::io::Cursor::new(contents))
+                .with_guessed_format()
                 .map_err(|_| format!("Theme asset '{}' is not a valid image.", path.display()))?;
-            let (width, height) = image.dimensions();
+            let (width, height) = reader
+                .into_dimensions()
+                .map_err(|_| format!("Theme asset '{}' is not a valid image.", path.display()))?;
             if width == 0 || height == 0 || width > 4096 || height > 4096 {
                 return Err(format!(
                     "Theme asset '{}' has unsupported dimensions.",
@@ -602,7 +619,8 @@ fn load_installed_theme(path: &Path) -> Result<ThemeDefinition, String> {
         return Err("the entry is not a regular directory".into());
     }
     let mut package = BTreeMap::new();
-    for entry in walk_theme_files(path, path, 0)? {
+    let mut total_bytes = 0_u64;
+    for entry in walk_theme_files(path, path, 0, &mut total_bytes)? {
         package.insert(entry.0, entry.1);
     }
     let manifest = validate_package(&package)?;
@@ -613,6 +631,7 @@ fn walk_theme_files(
     root: &Path,
     directory: &Path,
     depth: usize,
+    total_bytes: &mut u64,
 ) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     if depth > 3 {
         return Err("theme folder nesting is too deep".into());
@@ -626,8 +645,19 @@ fn walk_theme_files(
             return Err("symbolic links are not allowed".into());
         }
         if metadata.is_dir() {
-            result.extend(walk_theme_files(root, &entry.path(), depth + 1)?);
+            result.extend(walk_theme_files(
+                root,
+                &entry.path(),
+                depth + 1,
+                total_bytes,
+            )?);
         } else if metadata.is_file() {
+            *total_bytes = total_bytes
+                .checked_add(metadata.len())
+                .ok_or("theme size overflow")?;
+            if *total_bytes > MAX_TOTAL_BYTES as u64 {
+                return Err("theme exceeds the 16 MiB limit".into());
+            }
             let relative = entry
                 .path()
                 .strip_prefix(root)
@@ -851,6 +881,10 @@ mod tests {
                 "theme.json",
                 r#"{"id":"bad-token","name":"Bad","version":"1","compatibilityVersion":1,"tokens":{"--unknown":"red"}}"#,
             )],
+            vec![encoded(
+                "theme.json",
+                r#"{"id":"future-theme","name":"Future","version":"1","compatibilityVersion":99}"#,
+            )],
             vec![
                 encoded("theme.json", &manifest("remote-css")),
                 encoded(
@@ -869,14 +903,18 @@ mod tests {
             0
         );
 
-        sqlx::query("UPDATE presentation_settings SET theme_id='missing-theme' WHERE singleton=1")
+        let corrupt = temporary.path().join("themes/corrupt-theme");
+        fs::create_dir(&corrupt).unwrap();
+        fs::write(corrupt.join("theme.json"), b"not json").unwrap();
+        sqlx::query("UPDATE presentation_settings SET theme_id='corrupt-theme' WHERE singleton=1")
             .execute(&service.pool)
             .await
             .unwrap();
         let state = service.state().await.unwrap();
         assert!(state.fell_back);
-        assert_eq!(state.active_theme_id, "missing-theme");
+        assert_eq!(state.active_theme_id, "corrupt-theme");
         assert_eq!(state.resolved_theme_id, DEFAULT_THEME);
+        assert_eq!(state.warnings.len(), 1);
     }
 
     #[tokio::test]
