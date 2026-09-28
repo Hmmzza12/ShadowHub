@@ -60,11 +60,14 @@ export function MetadataPanel({
   const [picker, setPicker] = useState(false)
   if (!details.data)
     return (
-      <p role={details.isError ? 'alert' : 'status'}>
-        {details.isError
-          ? 'Cached details could not be loaded. Close and reopen to retry.'
-          : 'Loading cached details…'}
-      </p>
+      <>
+        <p role={details.isError ? 'alert' : 'status'}>
+          {details.isError
+            ? 'Cached details could not be loaded. Close and reopen to retry.'
+            : 'Loading cached details…'}
+        </p>
+        {children}
+      </>
     )
   const d = details.data
   const entry = d.collection ?? {

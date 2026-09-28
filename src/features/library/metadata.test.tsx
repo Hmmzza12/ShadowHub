@@ -82,6 +82,23 @@ it('favorites a sourceless title without implying ownership', async () => {
     ),
   )
 })
+it('retains independent launch controls while metadata loads or fails', async () => {
+  vi.spyOn(metadataIpc, 'details').mockRejectedValue(new Error('unavailable'))
+  wrap(
+    <MetadataPanel gameId="g">
+      <button>Play existing source</button>
+    </MetadataPanel>,
+  )
+  expect(
+    screen.getByRole('button', { name: 'Play existing source' }),
+  ).toBeVisible()
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Cached details could not be loaded',
+  )
+  expect(
+    screen.getByRole('button', { name: 'Play existing source' }),
+  ).toBeVisible()
+})
 it('requires confirmation for explicit clear and preserves its null semantics', async () => {
   const save = vi.spyOn(metadataIpc, 'correct').mockResolvedValue()
   wrap(<MetadataEditor details={fixture} onSaved={async () => {}} />)
