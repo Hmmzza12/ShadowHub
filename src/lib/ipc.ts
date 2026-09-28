@@ -85,6 +85,10 @@ export interface LibraryInstallation {
 }
 
 export interface LibraryItem {
+  favorite?: boolean
+  collectionStatus?: string | null
+  hidden?: boolean
+  coverId?: string | null
   preferredSourceId?: string | null
   id: string
   title: string
@@ -205,8 +209,13 @@ export const libraryIpc = {
       confirmed,
     })
   },
-  page(offset: number, limit: number) {
-    return invoke<LibraryPage>('list_library', { offset, limit })
+  page(offset: number, limit: number, filter = 'all', search = '') {
+    return invoke<LibraryPage>('list_library', {
+      offset,
+      limit,
+      filter,
+      search,
+    })
   },
   revision() {
     return invoke<number>('library_revision')

@@ -9,11 +9,19 @@ import { libraryIpc } from '@/lib/ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { MergeControls } from './merge-controls'
 import { GameAssociations } from './game-associations'
+import { CollectionToolbar } from './collection-toolbar'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 
 export function LibraryPage() {
+  const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search), 250)
+    return () => clearTimeout(timer)
+  }, [search])
   const [selected, setSelected] = useState<LibraryItem[]>([])
   const [selectionRevision, setSelectionRevision] = useState(0)
   const [inspected, setInspected] = useState<{
@@ -23,9 +31,10 @@ export function LibraryPage() {
   const queryClient = useQueryClient()
   const previousRevision = useRef<number | undefined>(undefined)
   const library = useInfiniteQuery({
-    queryKey: LIBRARY_QUERY_KEY,
+    queryKey: [...LIBRARY_QUERY_KEY, filter, searchTerm],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => libraryIpc.page(pageParam, PAGE_SIZE),
+    queryFn: ({ pageParam }) =>
+      libraryIpc.page(pageParam, PAGE_SIZE, filter, searchTerm),
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((total, page) => total + page.items.length, 0)
       return loaded < lastPage.total ? loaded : undefined
@@ -78,6 +87,15 @@ export function LibraryPage() {
           </p>
         </div>
       </header>
+      <CollectionToolbar
+        filter={filter}
+        search={search}
+        onFilter={(value) => {
+          setFilter(value)
+          setSelected([])
+        }}
+        onSearch={setSearch}
+      />
       <MergeControls
         selected={selected}
         revision={selectionRevision}
@@ -116,8 +134,15 @@ export function LibraryPage() {
       ) : null}
       {!library.isPending && !library.isError && total === 0 ? (
         <div className="library-state">
-          <h2>No games yet</h2>
-          <p>Configure a source in Settings, then run a manual refresh.</p>
+          <h2>
+            {filter === 'all' && !searchTerm
+              ? 'No games yet'
+              : 'No matching games'}
+          </h2>
+          <p>
+            Add a personal game, change your filters, or configure a source in
+            Settings and refresh.
+          </p>
         </div>
       ) : null}
       {items.length > 0 ? (

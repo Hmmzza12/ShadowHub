@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LibraryItem } from '@/lib/ipc'
+import { CachedArtwork } from './cached-artwork'
 
 interface LibraryGridProps {
   onInspect?: (game: LibraryItem) => void
@@ -181,8 +182,8 @@ function GameCard({
         cards[next]?.focus()
       }}
     >
-      <div className="cover-placeholder" aria-hidden="true">
-        <span>{item.title.slice(0, 1).toLocaleUpperCase()}</span>
+      <div className="cover-placeholder">
+        <CachedArtwork id={item.coverId} alt={item.title} />
       </div>
       <div className="game-card-body">
         {onSelect ? (
@@ -219,8 +220,12 @@ function GameCard({
           ) : null}
         </div>
         <p className="game-state">
+          {item.favorite ? 'Favorite · ' : ''}
           {installed ? 'Installed' : 'Not installed'}
           {owned ? ' / Owned' : ''}
+          {item.collectionStatus
+            ? ` · ${item.collectionStatus === 'wanted' ? 'Wishlist' : item.collectionStatus}`
+            : ''}
         </p>
         {onInspect ? (
           <button

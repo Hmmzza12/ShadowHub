@@ -4,6 +4,7 @@ import { steamSettingsIpc } from '@/lib/ipc'
 import { SourceControls } from './source-controls'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { RecoveryPanel } from './recovery-panel'
+import { MetadataSettings } from './metadata-settings'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -202,6 +203,7 @@ export function SettingsPage() {
           </div>
         </div>
         <SourceControls />
+        <MetadataSettings />
       </section>
 
       <section className="settings-panel" aria-labelledby="diagnostics-title">

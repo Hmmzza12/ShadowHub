@@ -121,9 +121,9 @@ describe('cached library route', () => {
     })
     renderLibrary()
     expect(await screen.findByText('Game 00001')).toBeVisible()
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Some sources need attention',
-    )
+    expect(
+      screen.getByText('Some sources need attention.').parentElement,
+    ).toHaveTextContent('Some sources need attention')
   })
 
   it('renders a recoverable database error', async () => {
@@ -181,7 +181,9 @@ describe('cached library route', () => {
     // Near the end of 25 loaded rows at the current 372px row height.
     region.scrollTop = 9_000
     fireEvent.scroll(region)
-    await waitFor(() => expect(pageSpy).toHaveBeenCalledWith(100, 100))
+    await waitFor(() =>
+      expect(pageSpy).toHaveBeenCalledWith(100, 100, 'all', ''),
+    )
   })
 
   it('invalidates cached pages when the persisted revision changes', async () => {

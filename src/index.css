@@ -92,18 +92,18 @@
   }
   .virtual-row {
     @apply absolute left-0 top-0 grid w-full gap-3;
-    height: 292px;
+    height: 360px;
   }
   .game-card {
     @apply min-w-0 overflow-hidden rounded-xl border bg-card transition-colors hover:border-slate-400 focus-visible:border-foreground;
     height: 360px;
   }
   .cover-placeholder {
-    @apply flex h-32 items-center justify-center bg-slate-900 text-4xl font-semibold text-slate-200;
+    @apply flex h-48 items-center justify-center bg-slate-900 text-4xl font-semibold text-slate-200;
     background-image: linear-gradient(145deg, #0f172a, #334155);
   }
   .game-card-body {
-    @apply min-w-0 space-y-2 p-3;
+    @apply min-w-0 space-y-1 p-3;
   }
   .game-card h2 {
     @apply m-0 truncate text-sm font-semibold;
@@ -263,7 +263,7 @@
     @apply h-4 w-4;
   }
   dialog.game-associations {
-    @apply fixed m-auto w-[min(42rem,calc(100vw-2rem))] text-foreground shadow-xl;
+    @apply fixed m-auto w-[min(68rem,calc(100vw-2rem))] text-foreground shadow-xl;
     max-height: 85dvh;
   }
   dialog.game-associations::backdrop {
@@ -298,6 +298,271 @@
   }
   .diagnostic-list .diagnostic-context {
     @apply text-xs text-muted-foreground;
+  }
+}
+
+/* Metadata builds on the existing semantic palette; no remote images or theme reset. */
+.collection-toolbar {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+.collection-filters,
+.metadata-progress,
+.collection-toolbar > [role='alert'],
+.collection-toolbar > details[open] {
+  grid-column: 1 / -1;
+}
+.collection-filters,
+.inline-form,
+.metadata-progress,
+.detail-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.collection-toolbar label,
+.provider-form label,
+.metadata-editor label {
+  display: grid;
+  gap: 0.25rem;
+}
+.collection-toolbar input,
+.collection-toolbar select,
+.provider-form input,
+.metadata-editor input:not([type='checkbox']),
+.metadata-editor textarea {
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  color: var(--color-foreground);
+  width: 100%;
+}
+.collection-toolbar button,
+.metadata-panel button,
+.provider-form button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  min-height: 2.5rem;
+}
+.collection-toolbar button:hover,
+.metadata-panel button:hover {
+  background: var(--color-muted);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+summary {
+  cursor: pointer;
+  padding-block: 0.5rem;
+  font-weight: 600;
+}
+.cover-placeholder img,
+.cover-placeholder .artwork-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artwork-fallback {
+  display: grid;
+  place-content: center;
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+  font-size: 2rem;
+}
+.cached-artwork {
+  display: block;
+  overflow: hidden;
+}
+.cached-artwork > img,
+.cached-artwork > .artwork-fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: inherit;
+}
+.cover-placeholder > .cached-artwork {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.metadata-panel {
+  display: grid;
+  gap: 1.25rem;
+  margin-block: 1.25rem;
+}
+.detail-hero {
+  width: 100%;
+  height: 12rem;
+  object-fit: cover;
+  border-radius: 0.6rem;
+}
+.detail-heading {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 1.5rem;
+}
+.detail-cover {
+  width: 8rem;
+  height: 12rem;
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+.detail-logo {
+  max-width: 18rem;
+  height: 4rem;
+  object-fit: contain;
+}
+.screenshot-gallery .cached-artwork,
+.artwork-picker .cached-artwork,
+.match-results .cached-artwork {
+  height: 9rem;
+}
+.detail-heading h3 {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+.collection-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.collection-actions select {
+  min-width: 9rem;
+}
+.metadata-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.5rem;
+}
+.metadata-sections h3,
+.metadata-panel > section h3 {
+  font-weight: 650;
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+.provenance {
+  font-size: 0.75rem;
+  color: var(--color-muted-foreground);
+  margin-top: 0.5rem;
+}
+.facts {
+  display: grid;
+  gap: 0.5rem;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) 2fr;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0.4rem;
+}
+.facts dt {
+  color: var(--color-muted-foreground);
+}
+.facts dd {
+  overflow-wrap: anywhere;
+}
+.preserve-lines {
+  white-space: pre-wrap;
+}
+.metric-list {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.metric-list > div {
+  display: grid;
+  gap: 0.25rem;
+}
+.metric-list strong {
+  font-size: 1.4rem;
+}
+.screenshot-gallery,
+.artwork-picker,
+.match-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+}
+.screenshot-gallery img,
+.artwork-picker img,
+.artwork-picker .artwork-fallback {
+  width: 100%;
+  height: 9rem;
+  object-fit: contain;
+}
+figcaption {
+  font-size: 0.75rem;
+  color: var(--color-muted-foreground);
+}
+.match-results {
+  margin-block: 1rem;
+}
+.match-results button {
+  display: grid;
+  gap: 0.5rem;
+  text-align: left;
+}
+.match-results img,
+.match-results .artwork-fallback {
+  height: 8rem;
+  width: 100%;
+  object-fit: contain;
+}
+.metadata-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+.metadata-editor fieldset {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+.metadata-editor label:has(textarea) {
+  grid-column: 1/-1;
+}
+.confirmation {
+  border: 1px solid var(--color-border);
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+}
+.metadata-audit pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  max-height: 15rem;
+  font-size: 0.75rem;
+}
+.provider-form {
+  display: grid;
+  gap: 0.75rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.detail-close {
+  position: sticky;
+  top: 0;
+  float: right;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  .detail-heading {
+    grid-template-columns: 5rem 1fr;
+    gap: 0.75rem;
+  }
+  .detail-cover {
+    width: 5rem;
+    height: 7.5rem;
   }
 }
 

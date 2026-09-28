@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { metadataIpc } from '@/lib/metadata-ipc'
+
+// Only local, validated raster bytes reach the WebView. No remote image URLs.
+export function CachedArtwork({
+  id,
+  preview,
+  alt,
+  className = '',
+}: {
+  id?: string | null
+  preview?: string | null
+  alt: string
+  className?: string
+}) {
+  const container = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(
+    typeof IntersectionObserver === 'undefined',
+  )
+  useEffect(() => {
+    if (!container.current || typeof IntersectionObserver === 'undefined')
+      return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [])
+  const bytes = useQuery({
+    queryKey: ['artwork', id ?? preview],
+    queryFn: () => (id ? metadataIpc.image(id) : metadataIpc.preview(preview!)),
+    enabled: visible && Boolean(id || preview),
+    staleTime: Infinity,
+    gcTime: 30_000,
+    retry: false,
+  })
+  return (
+    <span ref={container} className={`cached-artwork ${className}`}>
+      {bytes.data ? (
+        <Raster data={bytes.data} alt={alt} />
+      ) : (
+        <span
+          className="artwork-fallback"
+          role="img"
+          aria-label={`${alt} — image unavailable`}
+        >
+          {alt.slice(0, 1).toLocaleUpperCase()}
+        </span>
+      )}
+    </span>
+  )
+}
+function Raster({ data, alt }: { data: ArrayBuffer; alt: string }) {
+  const img = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
+    if (img.current) img.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [data])
+  return <img ref={img} alt={alt} loading="lazy" decoding="async" />
+}

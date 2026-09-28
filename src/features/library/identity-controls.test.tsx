@@ -72,6 +72,7 @@ it('saves a preferred association without launching and exposes per-source insta
     ],
   }
   wrap(<GameAssociations game={unified} revision={11} onClose={close} />)
+  fireEvent.click(screen.getByText('Sources and identity management'))
   expect(
     screen.getByRole('dialog', { name: 'Sources for Combined game' }),
   ).toBeVisible()
@@ -99,6 +100,7 @@ it('split requires association selection and confirmation and explains session o
     sources: games.flatMap((game) => game.sources),
   }
   wrap(<GameAssociations game={unified} revision={9} onClose={close} />)
+  fireEvent.click(screen.getByText('Sources and identity management'))
   expect(
     screen.getByRole('button', { name: 'Split selected sources' }),
   ).toBeDisabled()
