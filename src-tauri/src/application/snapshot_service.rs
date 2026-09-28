@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 5;
-const MAX_SCHEMA_VERSION: i64 = 6;
+const FORMAT_VERSION: u32 = 6;
+const MAX_SCHEMA_VERSION: i64 = 7;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -130,6 +130,7 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
     {
         return Err(SnapshotError::Invalid("presentation settings"));
     }
+    validate_emulation(snapshot)?;
 
     let mut source_ids = HashSet::new();
     for source in &snapshot.sources {
@@ -439,6 +440,7 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         snapshot.reported_playtime.len(),
         snapshot.corrections.len(),
         snapshot.metadata.record_count(),
+        snapshot.emulation.record_count(),
     ];
     if counts
         .iter()
@@ -448,6 +450,195 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         return Err(SnapshotError::TooManyRecords);
     }
     Ok(())
+}
+
+fn validate_emulation(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
+    use std::path::{Component, Path};
+
+    let emulation = &snapshot.emulation;
+    let mut profile_ids = HashSet::new();
+    let mut profile_platforms = HashMap::new();
+    let mut profile_extensions = HashMap::new();
+    for profile in &emulation.profiles {
+        unique(&mut profile_ids, &profile.id, "emulator profile ID")?;
+        required(&profile.name, 128, "emulator profile name")?;
+        required(&profile.platform, 64, "emulator platform")?;
+        required(
+            &profile.executable_path,
+            MAX_PATH_CHARS,
+            "emulator executable path",
+        )?;
+        if !crate::sources::local_support::safe_absolute(Path::new(&profile.executable_path))
+            || profile.working_directory.as_deref().is_some_and(|path| {
+                !crate::sources::local_support::safe_absolute(Path::new(path))
+                    || path.chars().count() > MAX_PATH_CHARS
+            })
+            || crate::sources::emulation::validate_argument_template(&profile.argument_template)
+                .is_err()
+        {
+            return Err(SnapshotError::Invalid("emulator profile configuration"));
+        }
+        if let Some(kind) = &profile.preset_kind {
+            required(kind, 64, "emulator preset kind")?;
+        }
+        valid_times(
+            profile.created_at,
+            profile.updated_at,
+            "emulator profile timestamps",
+        )?;
+        let extensions = snapshot_extensions(&profile.supported_extensions_json)?;
+        profile_platforms.insert(profile.id.as_str(), profile.platform.as_str());
+        profile_extensions.insert(profile.id.as_str(), extensions);
+    }
+
+    let mut source_ids = HashSet::new();
+    let mut source_paths = HashSet::new();
+    let mut source_platforms = HashMap::new();
+    for source in &emulation.rom_sources {
+        unique(&mut source_ids, &source.id, "ROM source ID")?;
+        required(&source.label, 128, "ROM source label")?;
+        required(&source.platform, 64, "ROM source platform")?;
+        required(&source.directory_path, MAX_PATH_CHARS, "ROM source path")?;
+        if !crate::sources::local_support::safe_absolute(Path::new(&source.directory_path))
+            || source.directory_key != emulation_path_key(&source.directory_path)
+            || !source_paths.insert((&source.directory_key, &source.platform))
+            || profile_platforms
+                .get(source.emulator_profile_id.as_str())
+                .copied()
+                != Some(source.platform.as_str())
+        {
+            return Err(SnapshotError::Invalid("ROM source configuration"));
+        }
+        let extensions = snapshot_extensions(&source.supported_extensions_json)?;
+        let supported = profile_extensions
+            .get(source.emulator_profile_id.as_str())
+            .ok_or(SnapshotError::Invalid("ROM source profile"))?;
+        if extensions
+            .iter()
+            .any(|extension| !supported.contains(extension))
+        {
+            return Err(SnapshotError::Invalid("ROM source extensions"));
+        }
+        valid_times(
+            source.created_at,
+            source.updated_at,
+            "ROM source timestamps",
+        )?;
+        source_platforms.insert(source.id.as_str(), source.platform.as_str());
+    }
+
+    let mut group_ids = HashSet::new();
+    let mut group_keys = HashSet::new();
+    let mut group_sources = HashMap::new();
+    for group in &emulation.rom_groups {
+        unique(&mut group_ids, &group.id, "ROM group ID")?;
+        required(&group.group_key, 1024, "ROM group key")?;
+        required(&group.imported_title, 512, "ROM imported title")?;
+        if !source_ids.contains(group.rom_source_id.as_str())
+            || !group_keys.insert((&group.rom_source_id, &group.group_key))
+            || group
+                .user_title_override
+                .as_deref()
+                .is_some_and(|title| title.trim().is_empty() || title.chars().count() > 512)
+        {
+            return Err(SnapshotError::Invalid("ROM group"));
+        }
+        valid_times(group.created_at, group.updated_at, "ROM group timestamps")?;
+        group_sources.insert(group.id.as_str(), group.rom_source_id.as_str());
+    }
+
+    let mut file_ids = HashSet::new();
+    let mut file_paths = HashSet::new();
+    let mut file_groups = HashMap::new();
+    for file in &emulation.rom_files {
+        unique(&mut file_ids, &file.id, "ROM file ID")?;
+        required(&file.relative_path, MAX_PATH_CHARS, "ROM relative path")?;
+        let relative = Path::new(&file.relative_path);
+        if relative.is_absolute()
+            || relative.components().any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir
+                        | Component::CurDir
+                        | Component::RootDir
+                        | Component::Prefix(_)
+                )
+            })
+            || file.normalized_relative_path != file.relative_path.replace('/', "\\").to_lowercase()
+            || file.file_size < 0
+            || file.modified_at < 0
+            || file.last_seen_at < 0
+            || file
+                .disc_number
+                .is_some_and(|disc| !(1..=99).contains(&disc))
+            || group_sources.get(file.rom_group_id.as_str()).copied()
+                != Some(file.rom_source_id.as_str())
+            || !file_paths.insert((&file.rom_source_id, &file.normalized_relative_path))
+        {
+            return Err(SnapshotError::Invalid("ROM file"));
+        }
+        file_groups.insert(file.id.as_str(), file.rom_group_id.as_str());
+    }
+
+    let mut preferences = HashSet::new();
+    for preference in &emulation.launch_preferences {
+        if !preferences.insert(&preference.rom_group_id)
+            || file_groups.get(preference.rom_file_id.as_str()).copied()
+                != Some(preference.rom_group_id.as_str())
+            || preference.updated_at < 0
+        {
+            return Err(SnapshotError::Invalid("ROM launch preference"));
+        }
+        let group_source = group_sources
+            .get(preference.rom_group_id.as_str())
+            .and_then(|source| source_platforms.get(source).copied());
+        if group_source
+            != profile_platforms
+                .get(preference.emulator_profile_id.as_str())
+                .copied()
+        {
+            return Err(SnapshotError::Invalid("ROM launch profile"));
+        }
+    }
+
+    for association in &snapshot.game_sources {
+        if association.source_instance_id == crate::sources::emulation::SOURCE_INSTANCE_ID
+            && !group_ids.contains(association.external_id.as_str())
+        {
+            return Err(SnapshotError::Invalid("emulated game association"));
+        }
+    }
+    Ok(())
+}
+
+fn snapshot_extensions(json: &str) -> Result<HashSet<String>, SnapshotError> {
+    let values: Vec<String> =
+        serde_json::from_str(json).map_err(|_| SnapshotError::Invalid("ROM extensions JSON"))?;
+    if values.is_empty()
+        || values.len() > 32
+        || values.iter().any(|value| {
+            value.is_empty()
+                || value.len() > 16
+                || value.starts_with('.')
+                || value != &value.to_ascii_lowercase()
+                || !value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+    {
+        return Err(SnapshotError::Invalid("ROM extensions"));
+    }
+    let count = values.len();
+    let unique: HashSet<_> = values.into_iter().collect();
+    if unique.len() != count {
+        return Err(SnapshotError::Invalid("ROM extensions"));
+    }
+    Ok(unique)
+}
+
+fn emulation_path_key(value: &str) -> String {
+    value
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn unique<'a>(

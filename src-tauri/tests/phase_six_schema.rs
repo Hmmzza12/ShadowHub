@@ -1,4 +1,8 @@
-use shadow_hub_lib::{infrastructure::storage::StoragePaths, persistence::Database};
+use shadow_hub_lib::{
+    application::LibrarySnapshotService,
+    infrastructure::storage::StoragePaths,
+    persistence::{Database, SnapshotStore},
+};
 use sqlx::sqlite::SqliteConnectOptions;
 
 #[tokio::test]
@@ -114,4 +118,85 @@ async fn database_initializes_through_migration_007() {
         .unwrap(),
         7
     );
+}
+
+#[tokio::test]
+async fn emulation_snapshot_round_trip_preserves_configuration_without_rom_bytes() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let source_path = root.join("ROMs Ω");
+    let executable = root.join("Emulator Ω.exe");
+    std::fs::create_dir(&source_path).unwrap();
+    std::fs::write(&executable, b"not exported").unwrap();
+    std::fs::write(source_path.join("Game.iso"), vec![7_u8; 1024]).unwrap();
+    let paths = StoragePaths {
+        root: root.into(),
+        database: root.join("library.db"),
+        logs: root.join("logs"),
+        backups: root.join("backups"),
+        temp: root.join("temp"),
+        webview: root.join("webview"),
+    };
+    std::fs::create_dir_all(&paths.backups).unwrap();
+    let database = Database::initialize(&paths).await.unwrap();
+    let source_text = source_path.to_string_lossy().into_owned();
+    let source_key = source_text.replace('/', "\\").to_lowercase();
+    sqlx::query("INSERT INTO emulator_profiles VALUES('p','Fixture',NULL,'console',?,'\"{rom}\"',NULL,'[\"iso\"]',1,1)")
+        .bind(executable.to_string_lossy().into_owned())
+        .execute(database.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO rom_sources VALUES('s','ROMs',?,?,'console','p','[\"iso\"]',1,1,1,1)")
+        .bind(&source_text)
+        .bind(&source_key)
+        .execute(database.pool())
+        .await
+        .unwrap();
+    sqlx::raw_sql("INSERT INTO rom_groups VALUES('r','s','console||game','Game',NULL,1,1); INSERT INTO rom_files VALUES('f','s','r','Game.iso','game.iso',1024,1,NULL,0,1,1); INSERT INTO rom_launch_preferences VALUES('r','p','f',1);")
+        .execute(database.pool())
+        .await
+        .unwrap();
+
+    let service = LibrarySnapshotService::new(&database);
+    let json = service.export_json().await.unwrap();
+    assert!(!json.contains("7777777777"));
+    let snapshot: shadow_hub_lib::persistence::LibrarySnapshot =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(snapshot.emulation.record_count(), 5);
+
+    let target_root = tempfile::tempdir().unwrap();
+    let target_paths = StoragePaths {
+        root: target_root.path().into(),
+        database: target_root.path().join("library.db"),
+        logs: target_root.path().join("logs"),
+        backups: target_root.path().join("backups"),
+        temp: target_root.path().join("temp"),
+        webview: target_root.path().join("webview"),
+    };
+    std::fs::create_dir_all(&target_paths.backups).unwrap();
+    let target = Database::initialize(&target_paths).await.unwrap();
+    SnapshotStore::new(&target)
+        .replace_with(&snapshot)
+        .await
+        .unwrap();
+    assert_eq!(
+        SnapshotStore::new(&target)
+            .export()
+            .await
+            .unwrap()
+            .emulation,
+        snapshot.emulation
+    );
+
+    let mut legacy = serde_json::to_value(&snapshot).unwrap();
+    legacy["formatVersion"] = 5.into();
+    legacy["dataset"]["schemaVersion"] = 6.into();
+    legacy.as_object_mut().unwrap().remove("emulation");
+    assert!(service.preview_json(&legacy.to_string()).is_ok());
+
+    let mut hostile = snapshot.clone();
+    hostile.emulation.rom_files[0].relative_path = "..\\outside.iso".into();
+    assert!(service
+        .preview_json(&serde_json::to_string(&hostile).unwrap())
+        .is_err());
 }

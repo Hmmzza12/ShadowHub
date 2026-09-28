@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 5;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 6;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -114,6 +114,8 @@ impl SnapshotStore {
         .fetch_all(&mut *transaction)
         .await?;
         let metadata = super::metadata_snapshot::MetadataSnapshot::export(&mut transaction).await?;
+        let emulation =
+            super::emulation_snapshot::EmulationSnapshot::export(&mut transaction).await?;
         let presentation = sqlx::query_as::<_, PresentationSettingsSnapshot>(
             "SELECT theme_id, library_layout, tile_size, reduce_motion, updated_at \
              FROM presentation_settings WHERE singleton = 1",
@@ -124,6 +126,7 @@ impl SnapshotStore {
 
         Ok(LibrarySnapshot {
             metadata,
+            emulation,
             presentation,
             format: SNAPSHOT_FORMAT.to_owned(),
             format_version: SNAPSHOT_FORMAT_VERSION,
@@ -158,6 +161,7 @@ impl SnapshotStore {
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
         super::metadata_snapshot::MetadataSnapshot::clear(&mut transaction).await?;
+        super::emulation_snapshot::EmulationSnapshot::clear(&mut transaction).await?;
         for statement in [
             "DELETE FROM session_tracking",
             "DELETE FROM reported_playtime",
@@ -207,6 +211,7 @@ impl SnapshotStore {
             .execute(&mut *transaction)
             .await?;
         }
+        snapshot.emulation.insert(&mut transaction).await?;
         for game in &snapshot.games {
             sqlx::query(
                 "INSERT INTO games (id, title, title_sort, created_at, updated_at) \
@@ -397,6 +402,8 @@ impl SnapshotStore {
 pub struct LibrarySnapshot {
     #[serde(default)]
     pub metadata: super::metadata_snapshot::MetadataSnapshot,
+    #[serde(default)]
+    pub emulation: super::emulation_snapshot::EmulationSnapshot,
     #[serde(default)]
     pub presentation: PresentationSettingsSnapshot,
     pub format: String,

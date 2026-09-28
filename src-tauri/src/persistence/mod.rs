@@ -1,5 +1,6 @@
 mod backup;
 mod database;
+pub mod emulation_snapshot;
 pub mod identity;
 mod library;
 pub mod metadata;
