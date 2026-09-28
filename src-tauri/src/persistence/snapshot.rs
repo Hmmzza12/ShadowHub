@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 4;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 5;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -114,10 +114,17 @@ impl SnapshotStore {
         .fetch_all(&mut *transaction)
         .await?;
         let metadata = super::metadata_snapshot::MetadataSnapshot::export(&mut transaction).await?;
+        let presentation = sqlx::query_as::<_, PresentationSettingsSnapshot>(
+            "SELECT theme_id, library_layout, tile_size, reduce_motion, updated_at \
+             FROM presentation_settings WHERE singleton = 1",
+        )
+        .fetch_one(&mut *transaction)
+        .await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
             metadata,
+            presentation,
             format: SNAPSHOT_FORMAT.to_owned(),
             format_version: SNAPSHOT_FORMAT_VERSION,
             exported_at: unix_milliseconds()?,
@@ -364,6 +371,22 @@ impl SnapshotStore {
                 .await?;
         }
         snapshot.metadata.insert(&mut transaction).await?;
+        sqlx::query(
+            "INSERT INTO presentation_settings \
+             (singleton, theme_id, library_layout, tile_size, reduce_motion, updated_at) \
+             VALUES (1, ?, ?, ?, ?, ?) \
+             ON CONFLICT(singleton) DO UPDATE SET \
+             theme_id=excluded.theme_id, library_layout=excluded.library_layout, \
+             tile_size=excluded.tile_size, reduce_motion=excluded.reduce_motion, \
+             updated_at=excluded.updated_at",
+        )
+        .bind(&snapshot.presentation.theme_id)
+        .bind(&snapshot.presentation.library_layout)
+        .bind(snapshot.presentation.tile_size)
+        .bind(snapshot.presentation.reduce_motion)
+        .bind(snapshot.presentation.updated_at)
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -374,6 +397,8 @@ impl SnapshotStore {
 pub struct LibrarySnapshot {
     #[serde(default)]
     pub metadata: super::metadata_snapshot::MetadataSnapshot,
+    #[serde(default)]
+    pub presentation: PresentationSettingsSnapshot,
     pub format: String,
     pub format_version: u32,
     pub exported_at: i64,
@@ -400,6 +425,28 @@ pub struct LibrarySnapshot {
     pub reported_playtime: Vec<super::playtime::ReportedPlaytime>,
     #[serde(default)]
     pub corrections: Vec<super::playtime::PlaytimeCorrection>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PresentationSettingsSnapshot {
+    pub theme_id: String,
+    pub library_layout: String,
+    pub tile_size: i64,
+    pub reduce_motion: bool,
+    pub updated_at: i64,
+}
+
+impl Default for PresentationSettingsSnapshot {
+    fn default() -> Self {
+        Self {
+            theme_id: "shadow-dark".into(),
+            library_layout: "cover_grid".into(),
+            tile_size: 180,
+            reduce_motion: false,
+            updated_at: 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
