@@ -1,3 +1,4 @@
+pub mod appearance_service;
 mod library_service;
 mod restore_service;
 mod scan_coordinator;

@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 async-trait = "0.1"
+base64 = "0.22"
 directories = "6"
 file-rotate = "0.8"
 form_urlencoded = "1"

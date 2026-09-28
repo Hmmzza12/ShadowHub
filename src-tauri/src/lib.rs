@@ -7,6 +7,7 @@ use plugins::LibrarySourceRegistry;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
+mod appearance_commands;
 pub mod application;
 mod commands;
 pub mod domain;
@@ -136,6 +137,11 @@ pub fn run() -> Result<(), StartupError> {
         ))
         .map_err(StartupError::Metadata)?;
     let shutdown_metadata = metadata.clone();
+    let appearance = application::appearance_service::AppearanceService::new(
+        database.pool().clone(),
+        &storage.paths().root,
+    )
+    .map_err(StartupError::Metadata)?;
 
     tracing::info!(
         event = "application_starting",
@@ -159,7 +165,13 @@ pub fn run() -> Result<(), StartupError> {
         .manage(launches)
         .manage(metadata)
         .manage(metadata_settings)
+        .manage(appearance)
         .invoke_handler(tauri::generate_handler![
+            appearance_commands::appearance_state,
+            appearance_commands::update_appearance,
+            appearance_commands::restore_appearance_defaults,
+            appearance_commands::import_theme,
+            appearance_commands::remove_theme,
             metadata_commands::metadata_details,
             metadata_commands::open_completion_time_lookup,
             metadata_commands::add_collection_game,
