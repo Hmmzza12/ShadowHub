@@ -1,0 +1,22 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`library presentation regressions > keeps compact_list virtualized for a large collection 1`] = `
+{
+  "firstRowColumns": "repeat(1, minmax(0, 1fr))",
+  "layout": "compact_list",
+}
+`;
+
+exports[`library presentation regressions > keeps cover_grid virtualized for a large collection 1`] = `
+{
+  "firstRowColumns": "repeat(5, minmax(0, 1fr))",
+  "layout": "cover_grid",
+}
+`;
+
+exports[`library presentation regressions > keeps detailed_list virtualized for a large collection 1`] = `
+{
+  "firstRowColumns": "repeat(1, minmax(0, 1fr))",
+  "layout": "detailed_list",
+}
+`;

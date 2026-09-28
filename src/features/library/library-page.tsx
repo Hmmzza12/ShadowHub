@@ -10,11 +10,13 @@ import type { LibraryItem } from '@/lib/ipc'
 import { MergeControls } from './merge-controls'
 import { GameAssociations } from './game-associations'
 import { CollectionToolbar } from './collection-toolbar'
+import { useAppearance } from '@/features/appearance/appearance-context'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 
 export function LibraryPage() {
+  const { appearance } = useAppearance()
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
@@ -154,6 +156,8 @@ export function LibraryPage() {
             </p>
           ) : null}
           <LibraryGrid
+            layout={appearance.libraryLayout}
+            tileSize={appearance.tileSize}
             onInspect={(game) =>
               setInspected({
                 game,

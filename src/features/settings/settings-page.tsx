@@ -5,6 +5,7 @@ import { SourceControls } from './source-controls'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { RecoveryPanel } from './recovery-panel'
 import { MetadataSettings } from './metadata-settings'
+import { AppearanceSettings } from '@/features/appearance/appearance-settings'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -56,6 +57,8 @@ export function SettingsPage() {
           database.
         </p>
       </header>
+
+      <AppearanceSettings />
 
       <section
         className="settings-panel"

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LibraryItem } from '@/lib/ipc'
+import type { LibraryLayout } from '@/lib/appearance-ipc'
 import { CachedArtwork } from './cached-artwork'
 
 interface LibraryGridProps {
+  layout?: LibraryLayout
+  tileSize?: number
   onInspect?: (game: LibraryItem) => void
   selectedIds?: string[]
   onSelect?: (game: LibraryItem) => void
@@ -14,9 +17,9 @@ interface LibraryGridProps {
   fetchNextPage: () => void
 }
 
-const ROW_HEIGHT = 372
-
 export function LibraryGrid({
+  layout = 'cover_grid',
+  tileSize = 180,
   items,
   total,
   hasNextPage,
@@ -27,24 +30,30 @@ export function LibraryGrid({
   onInspect,
 }: LibraryGridProps) {
   const scroller = useRef<HTMLDivElement>(null)
-  const [columns, setColumns] = useState(4)
+  const [scrollerWidth, setScrollerWidth] = useState(960)
+
+  const availableWidth = Math.max(240, scrollerWidth - 24)
+  const columns =
+    layout === 'cover_grid'
+      ? Math.max(1, Math.floor(availableWidth / tileSize))
+      : 1
+  const cardWidth =
+    layout === 'cover_grid'
+      ? (availableWidth - (columns - 1) * 12) / columns
+      : availableWidth
+  const rowHeight =
+    layout === 'cover_grid'
+      ? Math.round(cardWidth * 1.5) + 168
+      : layout === 'detailed_list'
+        ? 144
+        : 76
 
   useEffect(() => {
     const element = scroller.current
     if (!element || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0
-      setColumns(
-        width >= 1040
-          ? 6
-          : width >= 820
-            ? 5
-            : width >= 620
-              ? 4
-              : width >= 400
-                ? 3
-                : 2,
-      )
+      setScrollerWidth(width)
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -56,7 +65,7 @@ export function LibraryGrid({
   const virtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: 2,
     useFlushSync: false,
     initialRect: { width: 960, height: 640 },
@@ -79,6 +88,10 @@ export function LibraryGrid({
   })
   const virtualRows = virtualizer.getVirtualItems()
   const lastRow = virtualRows.at(-1)?.index ?? 0
+
+  useEffect(() => {
+    virtualizer.measure()
+  }, [layout, rowHeight, virtualizer])
 
   useEffect(() => {
     const loadedRows = Math.ceil(items.length / columns)
@@ -113,6 +126,7 @@ export function LibraryGrid({
       ref={scroller}
       role="region"
       aria-label="Game library"
+      data-layout={layout}
       tabIndex={0}
     >
       <div
@@ -126,6 +140,7 @@ export function LibraryGrid({
             style={{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               transform: `translateY(${row.start}px)`,
+              height: row.size - 12,
             }}
           >
             {row.items.map((item) => (
@@ -135,6 +150,8 @@ export function LibraryGrid({
                 selected={selectedIds.includes(item.id)}
                 onSelect={onSelect}
                 onInspect={onInspect}
+                layout={layout}
+                columns={columns}
               />
             ))}
           </div>
@@ -154,11 +171,15 @@ function GameCard({
   selected,
   onSelect,
   onInspect,
+  layout,
+  columns,
 }: {
   item: LibraryItem
   selected: boolean
   onSelect?: (game: LibraryItem) => void
   onInspect?: (game: LibraryItem) => void
+  layout: LibraryLayout
+  columns: number
 }) {
   const installed = item.installations.some(
     (installation) => installation.state === 'installed',
@@ -173,12 +194,23 @@ function GameCard({
       aria-label={`${item.title}. ${installed ? 'Installed' : 'Not installed'}.`}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
-        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+        const offsets: Partial<Record<string, number>> =
+          layout === 'cover_grid'
+            ? {
+                ArrowRight: 1,
+                ArrowLeft: -1,
+                ArrowDown: columns,
+                ArrowUp: -columns,
+              }
+            : { ArrowDown: 1, ArrowUp: -1 }
+        const offset = offsets[event.key]
+        if (offset === undefined) return
+        event.preventDefault()
         const cards = Array.from(
           document.querySelectorAll<HTMLElement>('[data-game-card]'),
         )
         const index = cards.indexOf(event.currentTarget)
-        const next = event.key === 'ArrowRight' ? index + 1 : index - 1
+        const next = index + offset
         cards[next]?.focus()
       }}
     >
