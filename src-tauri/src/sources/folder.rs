@@ -196,6 +196,7 @@ impl LibrarySource for FolderSource {
         Ok(crate::domain::LaunchTarget::Executable {
             program,
             arguments: vec![],
+            working_directory: None,
         })
     }
     async fn availability(&self) -> Result<Availability, SourceError> {

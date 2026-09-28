@@ -273,7 +273,14 @@ impl ScanCoordinator {
             sender,
             cancellation: cancellation.clone(),
         };
-        let context = ScanContext::new(self.inner.config.batch_size);
+        let cancellation_flag = Arc::new(AtomicBool::new(false));
+        let mut flag_receiver = cancellation.clone();
+        let observed_flag = cancellation_flag.clone();
+        let flag_task = tokio::spawn(async move {
+            wait_for_cancellation(&mut flag_receiver).await;
+            observed_flag.store(true, Ordering::Release);
+        });
+        let context = ScanContext::cancellable(self.inner.config.batch_size, cancellation_flag);
         let producer = tokio::spawn(async move { source.scan(&context, &mut sink).await });
         let mut ingestion_failure = None;
         let mut cancelled = false;
@@ -305,6 +312,7 @@ impl ScanCoordinator {
         }
         drop(receiver);
         let producer_result = producer.await;
+        flag_task.abort();
         drop(permit);
 
         if cancelled || is_cancelled(&cancellation) {

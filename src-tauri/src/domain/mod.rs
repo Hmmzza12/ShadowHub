@@ -1,5 +1,14 @@
 pub mod metadata;
-use std::{ffi::OsString, fmt, num::NonZeroUsize, path::PathBuf};
+use std::{
+    ffi::OsString,
+    fmt,
+    num::NonZeroUsize,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use thiserror::Error;
 
@@ -94,6 +103,7 @@ pub enum LaunchTarget {
     Executable {
         program: PathBuf,
         arguments: Vec<OsString>,
+        working_directory: Option<PathBuf>,
     },
 }
 
@@ -143,18 +153,33 @@ pub struct ScanObservation {
     pub installations: Vec<InstallationObservation>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ScanContext {
     max_batch_size: NonZeroUsize,
+    cancellation: Arc<AtomicBool>,
 }
 
 impl ScanContext {
     pub fn new(max_batch_size: NonZeroUsize) -> Self {
-        Self { max_batch_size }
+        Self {
+            max_batch_size,
+            cancellation: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn cancellable(max_batch_size: NonZeroUsize, cancellation: Arc<AtomicBool>) -> Self {
+        Self {
+            max_batch_size,
+            cancellation,
+        }
     }
 
     pub fn max_batch_size(&self) -> NonZeroUsize {
         self.max_batch_size
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.load(Ordering::Acquire)
     }
 
     pub fn batch(&self, observations: Vec<ScanObservation>) -> Result<ScanBatch, ScanBatchError> {

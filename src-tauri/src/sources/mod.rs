@@ -1,5 +1,6 @@
 pub mod battle_net;
 pub mod ea;
+pub mod emulation;
 pub mod epic;
 pub mod folder;
 pub mod gog;

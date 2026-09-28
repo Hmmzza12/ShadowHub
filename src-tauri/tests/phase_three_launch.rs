@@ -5,7 +5,9 @@ use shadow_hub_lib::{
     },
     domain::*,
     infrastructure::{
-        launch::{candidates, Launcher, ProcessEnumerator, ProcessSnapshot},
+        launch::{
+            candidates, DispatchEvidence, Launcher, ProcessEnumerator, ProcessInfo, ProcessSnapshot,
+        },
         storage::StoragePaths,
     },
     persistence::{playtime::PlaytimeStore, Database, LibraryStore},
@@ -49,6 +51,7 @@ impl LibrarySource for Source {
         Ok(LaunchTarget::Executable {
             program: self.program.clone(),
             arguments: vec!["literal argument & not shell".into()],
+            working_directory: None,
         })
     }
 }
@@ -68,12 +71,18 @@ impl Launcher for Dispatch {
     fn validate(&self, _: &LaunchTarget) -> Result<(), String> {
         Ok(())
     }
-    fn dispatch(&self, _: &LaunchTarget) -> Result<(), String> {
-        self.calls.fetch_add(1, Ordering::Relaxed);
+    fn dispatch(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String> {
+        let call = self.calls.fetch_add(1, Ordering::Relaxed);
         if self.fail {
             Err("Synthetic dispatch failure".into())
         } else {
-            Ok(())
+            let LaunchTarget::Executable { program, .. } = target else {
+                return Ok(DispatchEvidence::default());
+            };
+            Ok(DispatchEvidence {
+                process_id: Some(42 + u32::try_from(call).unwrap()),
+                image_path: Some(program.clone()),
+            })
         }
     }
 }
@@ -174,10 +183,20 @@ impl Fixture {
         }
     }
     fn present(&self) {
-        self.processes.0.lock().unwrap().paths = vec![self.program.clone(), self.program.clone()];
+        self.present_pid(42);
+    }
+    fn present_pid(&self, process_id: u32) {
+        let mut snapshot = self.processes.0.lock().unwrap();
+        snapshot.paths = vec![self.program.clone(), self.program.clone()];
+        snapshot.processes = vec![ProcessInfo {
+            process_id,
+            path: self.program.clone(),
+        }];
     }
     fn absent(&self) {
-        self.processes.0.lock().unwrap().paths.clear();
+        let mut snapshot = self.processes.0.lock().unwrap();
+        snapshot.paths.clear();
+        snapshot.processes.clear();
     }
 }
 
@@ -225,10 +244,13 @@ async fn dispatch_waits_for_match_duplicate_requests_rejected_and_two_absences_f
     );
 }
 #[tokio::test]
-async fn preexisting_wrong_association_uninstalled_and_failed_dispatch_do_not_create_sessions() {
+async fn preexisting_direct_process_is_not_claimed_and_invalid_requests_create_no_sessions() {
     let f = Fixture::new(false).await;
-    f.present();
-    assert!(f.service.launch(&f.game, None).await.is_err());
+    f.present_pid(41);
+    let status = f.service.launch(&f.game, None).await.unwrap();
+    f.service.poll().await.unwrap();
+    assert_eq!(f.service.statuses().await[0].state, "waiting");
+    f.service.cancel(&status.id).await.unwrap();
     f.absent();
     assert!(f.service.launch(&f.game, Some("foreign")).await.is_err());
     sqlx::query("UPDATE installations SET state='not_installed'")
@@ -252,7 +274,7 @@ async fn cancellation_and_shutdown_never_terminate_game_and_recover_conservative
     f.service.cancel(&status.id).await.unwrap();
     assert_eq!(f.service.statuses().await[0].state, "cancelled");
     f.service.launch(&f.game, None).await.unwrap();
-    f.present();
+    f.present_pid(43);
     f.service.poll().await.unwrap();
     f.service.shutdown().await.unwrap();
     assert_eq!(f.processes.0.lock().unwrap().paths.len(), 2);
@@ -429,7 +451,7 @@ fn candidate_scan_is_bounded_cancellable_unicode_and_filters_junk() {
 }
 
 #[tokio::test]
-async fn overlapping_games_and_unavailable_saved_preference_do_not_silently_fall_back() {
+async fn separate_direct_processes_can_share_an_executable_and_preferences_do_not_fall_back() {
     let f = Fixture::new(false).await;
     sqlx::query("INSERT INTO games VALUES('other','Other','other',1,1)")
         .execute(f.db.pool())
@@ -438,12 +460,9 @@ async fn overlapping_games_and_unavailable_saved_preference_do_not_silently_fall
     sqlx::query("INSERT INTO game_sources(id,game_id,source_instance_id,external_id,first_seen_at,last_seen_at) VALUES('overlap','other','test','2',1,1)").execute(f.db.pool()).await.unwrap();
     sqlx::query("INSERT INTO installations SELECT 'overlap-install','overlap',location_key,state,install_path,discovered_at,updated_at FROM installations LIMIT 1").execute(f.db.pool()).await.unwrap();
     let first = f.service.launch(&f.game, None).await.unwrap();
-    assert!(f
-        .service
-        .launch("other", None)
-        .await
-        .unwrap_err()
-        .contains("overlapping"));
+    let second = f.service.launch("other", None).await.unwrap();
+    assert_ne!(first.id, second.id);
+    f.service.cancel(&second.id).await.unwrap();
     f.service.cancel(&first.id).await.unwrap();
     sqlx::query("INSERT INTO game_sources(id,game_id,source_instance_id,external_id,first_seen_at,last_seen_at) VALUES('uninstalled',?,'test','3',1,1)").bind(&f.game).execute(f.db.pool()).await.unwrap();
     sqlx::query("INSERT INTO preferred_game_sources VALUES(?,'uninstalled')")

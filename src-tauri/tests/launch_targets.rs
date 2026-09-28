@@ -101,7 +101,11 @@ fn folder_launch_is_structured_and_unsafe_windows_schemes_are_rejected() {
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("Harmless.exe"), b"not executed").unwrap();
     let source = FolderSource::new(vec![temp.path().into()]);
-    let LaunchTarget::Executable { program, arguments } = source
+    let LaunchTarget::Executable {
+        program,
+        arguments,
+        working_directory,
+    } = source
         .launch_target(&game(&source, root.to_str().unwrap()))
         .unwrap()
     else {
@@ -109,6 +113,7 @@ fn folder_launch_is_structured_and_unsafe_windows_schemes_are_rejected() {
     };
     assert_eq!(program, root.join("Harmless.exe"));
     assert!(arguments.is_empty());
+    assert!(working_directory.is_none());
     for uri in [
         "file://C:/Windows/notepad.exe",
         "https://example.com",

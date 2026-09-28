@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     domain::{Availability, LaunchTarget, SourceGameRef},
-    infrastructure::launch::{candidates, path_key, Launcher, ProcessEnumerator},
+    infrastructure::launch::{candidates, Launcher, ProcessEnumerator},
     persistence::playtime::{now_ms, PlaytimeStore},
     plugins::LibrarySourceRegistry,
 };
@@ -206,19 +206,24 @@ impl LaunchService {
             _ => return Err("Choose a source explicitly; no usable preference is saved.".into()),
         };
         let (target, roots) = self.target(a).await?;
-        let cancelled = self.stopping.clone();
-        let paths = tokio::task::spawn_blocking(move || candidates(&roots, &cancelled))
-            .await
-            .map_err(|_| "Candidate discovery failed.")??;
-        if let LaunchTarget::Executable { program, .. } = &target {
-            let program = program
-                .canonicalize()
-                .map_err(|_| "Direct executable is unavailable.")?;
-            if !paths.iter().any(|p| path_key(p) == path_key(&program)) {
-                return Err("Direct executable is outside verified candidates.".into());
-            }
-        }
-        let mut watcher = Watcher::new(paths.clone());
+        let direct_program = match &target {
+            LaunchTarget::Executable { program, .. } => Some(
+                program
+                    .canonicalize()
+                    .map_err(|_| "Direct executable is unavailable.")?,
+            ),
+            LaunchTarget::Uri(_) => None,
+        };
+        let (paths, mut watcher) = if let Some(program) = &direct_program {
+            (vec![program.clone()], Watcher::direct(program.clone()))
+        } else {
+            let cancelled = self.stopping.clone();
+            let paths = tokio::task::spawn_blocking(move || candidates(&roots, &cancelled))
+                .await
+                .map_err(|_| "Candidate discovery failed.")??;
+            let watcher = Watcher::new(paths.clone());
+            (paths, watcher)
+        };
         let mut state = self.state.lock().await;
         if self.stopping.load(Ordering::Acquire) {
             return Err("Launch cancelled during shutdown.".into());
@@ -231,12 +236,14 @@ impl LaunchService {
         {
             return Err("A duplicate or overlapping game is already being tracked, or the four-watch limit was reached.".into());
         }
-        let processes = self.processes.clone();
-        let before = tokio::task::spawn_blocking(move || processes.snapshot())
-            .await
-            .map_err(|_| "Process inspection failed.")??;
-        if watcher.step(&before, Duration::ZERO) != WatchAction::Wait {
-            return Err("Candidate process already running or inaccessible; launch attribution is ambiguous.".into());
+        if direct_program.is_none() {
+            let processes = self.processes.clone();
+            let before = tokio::task::spawn_blocking(move || processes.snapshot())
+                .await
+                .map_err(|_| "Process inspection failed.")??;
+            if watcher.step(&before, Duration::ZERO) != WatchAction::Wait {
+                return Err("Candidate process already running or inaccessible; launch attribution is ambiguous.".into());
+            }
         }
         let status = LaunchStatus {
             id: uuid::Uuid::new_v4().to_string(),
@@ -265,19 +272,31 @@ impl LaunchService {
             .map_err(|_| "Launch dispatcher failed.".to_string())
             .and_then(|r| r);
         let mut state = self.state.lock().await;
-        if let Err(error) = result {
-            if let Some(mut active) = state.active.remove(&status.id) {
-                active.status.state = "dispatch_failed".into();
-                active.status.message = error.clone();
-                state.recent.insert(0, active.status);
-                state.recent.truncate(100);
+        let evidence = match result {
+            Ok(evidence) => evidence,
+            Err(error) => {
+                if let Some(mut active) = state.active.remove(&status.id) {
+                    active.status.state = "dispatch_failed".into();
+                    active.status.message = error.clone();
+                    state.recent.insert(0, active.status);
+                    state.recent.truncate(100);
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
+        };
         let active = state
             .active
             .get_mut(&status.id)
             .ok_or("Tracking stopped while Windows was dispatching; the game may still open.")?;
+        if direct_program.is_some() {
+            let process_id = evidence
+                .process_id
+                .ok_or("Direct launch returned no process identity; tracking is ambiguous.")?;
+            let image_path = evidence
+                .image_path
+                .ok_or("Direct launch returned no executable identity; tracking is ambiguous.")?;
+            active.watcher.claim_spawned(process_id, image_path)?;
+        }
         active.requested = Instant::now();
         active.status.state = "waiting".into();
         active.status.message =

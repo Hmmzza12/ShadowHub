@@ -11,6 +11,7 @@ mod appearance_commands;
 pub mod application;
 mod commands;
 pub mod domain;
+mod emulation_commands;
 pub mod infrastructure;
 mod metadata_commands;
 pub mod persistence;
@@ -75,6 +76,12 @@ pub fn run() -> Result<(), StartupError> {
     let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
         Arc::new(steam_settings.clone()),
     ));
+    let emulation_source = Arc::new(
+        tauri::async_runtime::block_on(sources::emulation::EmulationSource::load(
+            database.pool().clone(),
+        ))
+        .map_err(StartupError::Metadata)?,
+    );
     let source_list: Vec<Arc<dyn plugins::LibrarySource>> = vec![
         steam_source,
         Arc::new(sources::gog::GogSource::native()),
@@ -87,6 +94,7 @@ pub fn run() -> Result<(), StartupError> {
         Arc::new(sources::folder::FolderSource::with_database(
             database.pool().clone(),
         )),
+        emulation_source.clone(),
     ];
     let sources = Arc::new(LibrarySourceRegistry::new(source_list)?);
     let source_paths =
@@ -142,6 +150,8 @@ pub fn run() -> Result<(), StartupError> {
         &storage.paths().root,
     )
     .map_err(StartupError::Metadata)?;
+    let emulation =
+        sources::emulation::EmulationService::new(database.pool().clone(), emulation_source);
 
     tracing::info!(
         event = "application_starting",
@@ -166,12 +176,22 @@ pub fn run() -> Result<(), StartupError> {
         .manage(metadata)
         .manage(metadata_settings)
         .manage(appearance)
+        .manage(emulation)
         .invoke_handler(tauri::generate_handler![
             appearance_commands::appearance_state,
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
+            emulation_commands::emulator_presets,
+            emulation_commands::emulator_profiles,
+            emulation_commands::save_emulator_profile,
+            emulation_commands::delete_emulator_profile,
+            emulation_commands::rom_sources,
+            emulation_commands::save_rom_source,
+            emulation_commands::delete_rom_source,
+            emulation_commands::emulation_game_details,
+            emulation_commands::set_emulation_launch_preference,
             metadata_commands::metadata_details,
             metadata_commands::open_completion_time_lookup,
             metadata_commands::add_collection_game,

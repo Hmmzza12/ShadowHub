@@ -8,10 +8,21 @@ use std::{
 
 pub trait Launcher: Send + Sync {
     fn validate(&self, target: &LaunchTarget) -> Result<(), String>;
-    fn dispatch(&self, target: &LaunchTarget) -> Result<(), String>;
+    fn dispatch(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String>;
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DispatchEvidence {
+    pub process_id: Option<u32>,
+    pub image_path: Option<PathBuf>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProcessInfo {
+    pub process_id: u32,
+    pub path: PathBuf,
 }
 #[derive(Clone, Debug, Default)]
 pub struct ProcessSnapshot {
+    pub processes: Vec<ProcessInfo>,
     pub paths: Vec<PathBuf>,
     /// Names whose full path could not be queried. Never infer absence from these.
     pub unresolved_names: Vec<String>,
@@ -206,7 +217,11 @@ mod windows {
     impl Launcher for NativeLauncher {
         fn validate(&self, target: &LaunchTarget) -> Result<(), String> {
             match target {
-                LaunchTarget::Executable { program, arguments } => {
+                LaunchTarget::Executable {
+                    program,
+                    arguments,
+                    working_directory,
+                } => {
                     if !program.is_absolute()
                         || !program.is_file()
                         || program.ancestors().any(reparse)
@@ -215,6 +230,11 @@ mod windows {
                             .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
                         || arguments.len() > 64
                         || arguments.iter().any(|a| a.encode_wide().any(|c| c == 0))
+                        || working_directory.as_deref().is_some_and(|directory| {
+                            !directory.is_absolute()
+                                || !directory.is_dir()
+                                || directory.ancestors().any(reparse)
+                        })
                     {
                         return Err("Invalid executable target or arguments.".into());
                     }
@@ -265,15 +285,31 @@ mod windows {
                 }
             }
         }
-        fn dispatch(&self, target: &LaunchTarget) -> Result<(), String> {
+        fn dispatch(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String> {
             self.validate(target)?;
             match target {
-                LaunchTarget::Executable { program, arguments } => {
-                    std::process::Command::new(program)
+                LaunchTarget::Executable {
+                    program,
+                    arguments,
+                    working_directory,
+                } => {
+                    let image_path = program
+                        .canonicalize()
+                        .map_err(|_| "Executable path could not be verified.")?;
+                    let child = std::process::Command::new(&image_path)
                         .args(arguments)
-                        .current_dir(program.parent().ok_or("Missing executable parent.")?)
+                        .current_dir(
+                            working_directory
+                                .as_deref()
+                                .or_else(|| image_path.parent())
+                                .ok_or("Missing executable parent.")?,
+                        )
                         .spawn()
                         .map_err(|_| "Executable could not be started.")?;
+                    Ok(DispatchEvidence {
+                        process_id: Some(child.id()),
+                        image_path: Some(image_path),
+                    })
                 }
                 LaunchTarget::Uri(uri) => {
                     let uri = wide(uri.as_ref());
@@ -291,9 +327,9 @@ mod windows {
                     if result as isize <= 32 {
                         return Err("Windows could not dispatch the launch request.".into());
                     }
+                    Ok(DispatchEvidence::default())
                 }
             }
-            Ok(())
         }
     }
     impl ProcessEnumerator for NativeProcesses {
@@ -333,9 +369,13 @@ mod windows {
                     } != 0
                 {
                     use std::os::windows::ffi::OsStringExt;
-                    output
-                        .paths
-                        .push(std::ffi::OsString::from_wide(&path[..size as usize]).into());
+                    let path: PathBuf =
+                        std::ffi::OsString::from_wide(&path[..size as usize]).into();
+                    output.paths.push(path.clone());
+                    output.processes.push(ProcessInfo {
+                        process_id: entry.th32ProcessID,
+                        path,
+                    });
                 } else {
                     output.unresolved_names.push(name);
                 }
@@ -363,8 +403,9 @@ impl Launcher for NativeLauncher {
     fn validate(&self, _: &LaunchTarget) -> Result<(), String> {
         Err("Launching is supported on Windows only.".into())
     }
-    fn dispatch(&self, t: &LaunchTarget) -> Result<(), String> {
-        self.validate(t)
+    fn dispatch(&self, t: &LaunchTarget) -> Result<DispatchEvidence, String> {
+        self.validate(t)?;
+        Ok(DispatchEvidence::default())
     }
 }
 #[cfg(not(windows))]
