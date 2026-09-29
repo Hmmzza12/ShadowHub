@@ -48,6 +48,9 @@ impl Watcher {
         self.spawned_process = Some((process_id, image_path));
         Ok(())
     }
+    pub fn claimed_process_id(&self) -> Option<u32> {
+        self.spawned_process.as_ref().map(|claim| claim.0)
+    }
     pub fn overlaps(&self, other: &Self) -> bool {
         if self.direct_attribution || other.direct_attribution {
             return self.spawned_process.as_ref().is_some_and(|left| {
@@ -228,6 +231,7 @@ mod tests {
         watcher
             .claim_spawned(42, r"c:\emulator\EMU.exe".into())
             .unwrap();
+        assert_eq!(watcher.claimed_process_id(), Some(42));
         let wrong_pid = ProcessSnapshot {
             processes: vec![ProcessInfo {
                 process_id: 41,

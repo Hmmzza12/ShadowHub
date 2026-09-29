@@ -66,6 +66,7 @@ impl ProcessEnumerator for Processes {
 struct Dispatch {
     calls: AtomicUsize,
     fail: bool,
+    reuse_pid: bool,
 }
 impl Launcher for Dispatch {
     fn validate(&self, _: &LaunchTarget) -> Result<(), String> {
@@ -80,7 +81,11 @@ impl Launcher for Dispatch {
                 return Ok(DispatchEvidence::default());
             };
             Ok(DispatchEvidence {
-                process_id: Some(42 + u32::try_from(call).unwrap()),
+                process_id: Some(if self.reuse_pid {
+                    42
+                } else {
+                    42 + u32::try_from(call).unwrap()
+                }),
                 image_path: Some(program.clone()),
             })
         }
@@ -99,6 +104,9 @@ struct Fixture {
 }
 impl Fixture {
     async fn new(fail: bool) -> Self {
+        Self::new_with_dispatch(fail, false).await
+    }
+    async fn new_with_dispatch(fail: bool, reuse_pid: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("data");
         std::fs::create_dir_all(root.join("backups")).unwrap();
@@ -159,6 +167,7 @@ impl Fixture {
         let processes = Arc::new(Processes::default());
         let dispatch = Arc::new(Dispatch {
             fail,
+            reuse_pid,
             ..Default::default()
         });
         let service = LaunchService::new(
@@ -481,6 +490,30 @@ async fn separate_direct_processes_can_share_an_executable_and_preferences_do_no
         .launch(&f.game, Some(&f.association))
         .await
         .is_ok());
+}
+
+#[tokio::test]
+async fn one_direct_process_cannot_be_attributed_to_two_games() {
+    let f = Fixture::new_with_dispatch(false, true).await;
+    sqlx::query("INSERT INTO games VALUES('other','Other','other',1,1)")
+        .execute(f.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO game_sources(id,game_id,source_instance_id,external_id,first_seen_at,last_seen_at) VALUES('same-process','other','test','2',1,1)").execute(f.db.pool()).await.unwrap();
+    sqlx::query("INSERT INTO installations SELECT 'same-process-install','same-process',location_key,state,install_path,discovered_at,updated_at FROM installations LIMIT 1").execute(f.db.pool()).await.unwrap();
+    let first = f.service.launch(&f.game, None).await.unwrap();
+    let error = f.service.launch("other", None).await.unwrap_err();
+    assert!(error.contains("already attributed"));
+    assert_eq!(
+        f.service
+            .statuses()
+            .await
+            .iter()
+            .filter(|status| matches!(status.state.as_str(), "waiting" | "running"))
+            .count(),
+        1
+    );
+    f.service.cancel(&first.id).await.unwrap();
 }
 
 #[tokio::test]

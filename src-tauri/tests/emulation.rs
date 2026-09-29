@@ -218,3 +218,139 @@ async fn missing_scope_is_partial_and_cancellation_stops_discovery() {
     let context = ScanContext::cancellable(std::num::NonZeroUsize::new(10).unwrap(), cancelled);
     assert!(source.scan(&context, &mut capture).await.is_err());
 }
+
+#[tokio::test]
+async fn archives_are_opaque_and_multiple_platform_sources_remain_separate() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = temporary.path().join("data");
+    std::fs::create_dir_all(storage.join("backups")).unwrap();
+    let database = Database::initialize(&paths(&storage)).await.unwrap();
+    let source = Arc::new(
+        EmulationSource::load(database.pool().clone())
+            .await
+            .unwrap(),
+    );
+    let service = EmulationService::new(database.pool().clone(), source.clone());
+    let executable = temporary.path().join("emulator.exe");
+    std::fs::write(&executable, b"fixture; never executed").unwrap();
+
+    for (platform, extension, bytes) in [
+        ("portable-a", "zip", b"opaque archive bytes".as_slice()),
+        ("portable-b", "rom", b"plain fixture bytes".as_slice()),
+    ] {
+        let profile = service
+            .save_profile(EmulatorProfileInput {
+                id: None,
+                name: format!("{platform} emulator"),
+                preset_kind: None,
+                platform: platform.into(),
+                executable_path: executable.to_string_lossy().into_owned(),
+                argument_template: "\"{rom}\"".into(),
+                working_directory: None,
+                supported_extensions: vec![extension.into()],
+            })
+            .await
+            .unwrap();
+        let directory = temporary.path().join(format!("ROMs {platform}"));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join(format!("Same Title.{extension}")), bytes).unwrap();
+        service
+            .save_rom_source(RomSourceInput {
+                id: None,
+                label: platform.into(),
+                directory_path: directory.to_string_lossy().into_owned(),
+                platform: platform.into(),
+                emulator_profile_id: profile.id,
+                supported_extensions: vec![extension.into()],
+                recursive: true,
+                enabled: true,
+            })
+            .await
+            .unwrap();
+    }
+
+    let archive = temporary
+        .path()
+        .join("ROMs portable-a")
+        .join("Same Title.zip");
+    let before = std::fs::read(&archive).unwrap();
+    let mut capture = Capture::default();
+    let summary = source
+        .scan(&ScanContext::default(), &mut capture)
+        .await
+        .unwrap();
+    assert_eq!(summary.observations, 2);
+    assert_eq!(std::fs::read(&archive).unwrap(), before);
+    let platforms: Vec<String> = sqlx::query_scalar(
+        "SELECT rs.platform FROM rom_groups g JOIN rom_sources rs ON rs.id=g.rom_source_id ORDER BY rs.platform",
+    )
+    .fetch_all(database.pool())
+    .await
+    .unwrap();
+    assert_eq!(platforms, ["portable-a", "portable-b"]);
+}
+
+#[tokio::test]
+async fn five_thousand_file_scan_is_bounded_and_batched() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = temporary.path().join("data");
+    std::fs::create_dir_all(storage.join("backups")).unwrap();
+    let database = Database::initialize(&paths(&storage)).await.unwrap();
+    let source = Arc::new(
+        EmulationSource::load(database.pool().clone())
+            .await
+            .unwrap(),
+    );
+    let service = EmulationService::new(database.pool().clone(), source.clone());
+    let executable = temporary.path().join("emulator.exe");
+    std::fs::write(&executable, b"fixture; never executed").unwrap();
+    let profile = service
+        .save_profile(EmulatorProfileInput {
+            id: None,
+            name: "Scale fixture".into(),
+            preset_kind: None,
+            platform: "scale-console".into(),
+            executable_path: executable.to_string_lossy().into_owned(),
+            argument_template: "\"{rom}\"".into(),
+            working_directory: None,
+            supported_extensions: vec!["rom".into()],
+        })
+        .await
+        .unwrap();
+    let roms = temporary.path().join("5000 ROMs");
+    std::fs::create_dir(&roms).unwrap();
+    for number in 0..5_000 {
+        std::fs::write(roms.join(format!("Game {number:04}.rom")), []).unwrap();
+    }
+    service
+        .save_rom_source(RomSourceInput {
+            id: None,
+            label: "Scale fixture".into(),
+            directory_path: roms.to_string_lossy().into_owned(),
+            platform: "scale-console".into(),
+            emulator_profile_id: profile.id,
+            supported_extensions: vec!["rom".into()],
+            recursive: true,
+            enabled: true,
+        })
+        .await
+        .unwrap();
+    let context = ScanContext::cancellable(
+        std::num::NonZeroUsize::new(100).unwrap(),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let started = std::time::Instant::now();
+    let mut capture = Capture::default();
+    let summary = source.scan(&context, &mut capture).await.unwrap();
+    assert_eq!(summary.observations, 5_000);
+    assert_eq!(summary.batches, 50);
+    assert_eq!(capture.0.len(), 50);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM rom_files")
+            .fetch_one(database.pool())
+            .await
+            .unwrap(),
+        5_000
+    );
+    println!("phase6_5000_scan_ms={}", started.elapsed().as_millis());
+}

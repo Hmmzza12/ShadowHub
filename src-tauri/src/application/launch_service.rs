@@ -284,10 +284,6 @@ impl LaunchService {
                 return Err(error);
             }
         };
-        let active = state
-            .active
-            .get_mut(&status.id)
-            .ok_or("Tracking stopped while Windows was dispatching; the game may still open.")?;
         if direct_program.is_some() {
             let process_id = evidence
                 .process_id
@@ -295,8 +291,30 @@ impl LaunchService {
             let image_path = evidence
                 .image_path
                 .ok_or("Direct launch returned no executable identity; tracking is ambiguous.")?;
+            if state.active.iter().any(|(id, active)| {
+                id != &status.id && active.watcher.claimed_process_id() == Some(process_id)
+            }) {
+                if let Some(mut active) = state.active.remove(&status.id) {
+                    active.status.state = "dispatch_failed".into();
+                    active.status.message =
+                        "The launched process is already attributed to another game.".into();
+                    state.recent.insert(0, active.status);
+                    state.recent.truncate(100);
+                }
+                return Err(
+                    "The launched process is already attributed to another game; tracking is ambiguous."
+                        .into(),
+                );
+            }
+            let active = state.active.get_mut(&status.id).ok_or(
+                "Tracking stopped while Windows was dispatching; the game may still open.",
+            )?;
             active.watcher.claim_spawned(process_id, image_path)?;
         }
+        let active = state
+            .active
+            .get_mut(&status.id)
+            .ok_or("Tracking stopped while Windows was dispatching; the game may still open.")?;
         active.requested = Instant::now();
         active.status.state = "waiting".into();
         active.status.message =
