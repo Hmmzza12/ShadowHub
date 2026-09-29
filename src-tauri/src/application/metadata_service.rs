@@ -64,7 +64,17 @@ impl MetadataService {
     pub async fn status(&self) -> RefreshProgress {
         self.progress.lock().await.clone()
     }
-    pub async fn search(&self, provider: &str, query: &str) -> Result<Vec<MetadataMatch>, String> {
+    pub async fn search(
+        &self,
+        provider: &str,
+        query: &str,
+        platform: Option<&str>,
+    ) -> Result<Vec<MetadataMatch>, String> {
+        if platform.is_some_and(|value| {
+            value.trim().is_empty() || value.len() > 128 || value.chars().any(char::is_control)
+        }) {
+            return Err("Invalid platform context.".into());
+        }
         let _slot = self
             .search_slots
             .try_acquire()
@@ -73,10 +83,14 @@ impl MetadataService {
             .registry
             .get(&ProviderId::new(provider))
             .ok_or("Unknown provider.")?;
-        tokio::time::timeout(Duration::from_secs(90), provider.search(query))
+        let mut matches = tokio::time::timeout(Duration::from_secs(90), provider.search(query))
             .await
             .map_err(|_| "Provider search timed out.")?
-            .map_err(|e| safe_error(&e).into())
+            .map_err(|e| String::from(safe_error(&e)))?;
+        if let Some(platform) = platform {
+            rank_platform_matches(&mut matches, platform);
+        }
+        Ok(matches)
     }
     pub async fn choose(
         &self,
@@ -410,6 +424,23 @@ pub fn safe_error(error: &ProviderError) -> &'static str {
         ProviderError::RequestFailed { .. } => "request_failed",
     }
 }
+fn rank_platform_matches(matches: &mut [MetadataMatch], platform: &str) {
+    let expected = platform_key(platform);
+    matches.sort_by_key(|candidate| {
+        !candidate
+            .platforms
+            .iter()
+            .any(|candidate| platform_key(candidate) == expected)
+    });
+}
+
+fn platform_key(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
 pub fn automatic_match<'a>(
     title: &str,
     ids: &[ExternalIdentifier],
@@ -461,5 +492,25 @@ mod tests {
             automatic_match("Game", std::slice::from_ref(&id), &[c.clone(), c.clone()]).is_none()
         );
         assert!(automatic_match("Game", &[id], &[c]).is_some());
+    }
+    #[test]
+    fn manual_search_ranks_platform_context_without_hiding_other_candidates() {
+        let mut candidates = vec![
+            MetadataMatch {
+                provider_match_id: "windows".into(),
+                display_name: "Game".into(),
+                platforms: vec!["Windows".into()],
+                ..Default::default()
+            },
+            MetadataMatch {
+                provider_match_id: "ps2".into(),
+                display_name: "Game".into(),
+                platforms: vec!["PlayStation 2".into()],
+                ..Default::default()
+            },
+        ];
+        rank_platform_matches(&mut candidates, "playstation-2");
+        assert_eq!(candidates[0].provider_match_id, "ps2");
+        assert_eq!(candidates.len(), 2);
     }
 }

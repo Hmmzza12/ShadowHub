@@ -26,9 +26,11 @@ const fieldOrder = [
 export function MetadataPanel({
   gameId,
   children,
+  platformHint,
 }: {
   gameId: string
   children?: ReactNode
+  platformHint?: string
 }) {
   const client = useQueryClient()
   const details = useQuery({
@@ -260,7 +262,7 @@ export function MetadataPanel({
           </div>
         </section>
       )}
-      <MatchEditor details={d} onSaved={update} />
+      <MatchEditor details={d} onSaved={update} platformHint={platformHint} />
       <MetadataEditor details={d} onSaved={update} />
       {d.audit.length > 0 && (
         <details>
@@ -396,16 +398,18 @@ function StructuredValue({ value }: { value: unknown }) {
 function MatchEditor({
   details,
   onSaved,
+  platformHint,
 }: {
   details: GameDetails
   onSaved: () => Promise<void>
+  platformHint?: string
 }) {
   const [provider, setProvider] = useState('igdb')
   const [query, setQuery] = useState(details.title)
   const [candidate, setCandidate] = useState<CatalogueMatch | null>(null)
   const [removing, setRemoving] = useState(false)
   const search = useMutation({
-    mutationFn: () => metadataIpc.search(provider, query),
+    mutationFn: () => metadataIpc.search(provider, query, platformHint),
   })
   const save = useMutation({
     mutationFn: () =>
@@ -429,6 +433,12 @@ function MatchEditor({
         automatic matching for that provider; it does not erase cached or
         user-authored data.
       </p>
+      {platformHint ? (
+        <p className="field-help">
+          Results matching {platformHint} are shown first; other platforms
+          remain available for manual correction.
+        </p>
+      ) : null}
       <ul>
         {details.matches.map((m) => (
           <li key={m.providerId}>

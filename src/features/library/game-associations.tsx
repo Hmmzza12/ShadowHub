@@ -5,6 +5,7 @@ import { PlayPanel } from './play-panel'
 import { MetadataPanel } from './metadata-panel'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { EmulationPanel } from './emulation-panel'
+import { emulationIpc } from '@/lib/emulation-ipc'
 
 export function GameAssociations({
   game,
@@ -21,6 +22,15 @@ export function GameAssociations({
   const details = useQuery({
     queryKey: ['metadata', 'details', game.id],
     queryFn: () => metadataIpc.details(game.id),
+    retry: false,
+  })
+  const emulationAssociation = game.sources.find(
+    (source) => source.sourceTypeId === 'emulation',
+  )?.gameSourceId
+  const emulationContext = useQuery({
+    queryKey: ['emulation', 'details', emulationAssociation],
+    queryFn: () => emulationIpc.details(emulationAssociation!),
+    enabled: !!emulationAssociation,
     retry: false,
   })
   const currentRevision = details.data?.revision ?? revision
@@ -67,7 +77,10 @@ export function GameAssociations({
       <button type="button" className="detail-close" onClick={onClose}>
         Close details
       </button>
-      <MetadataPanel gameId={game.id}>
+      <MetadataPanel
+        gameId={game.id}
+        platformHint={emulationContext.data?.platform}
+      >
         {game.sources.length ? (
           <PlayPanel game={game} />
         ) : (

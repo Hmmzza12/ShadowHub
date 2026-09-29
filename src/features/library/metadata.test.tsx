@@ -99,6 +99,17 @@ it('retains independent launch controls while metadata loads or fails', async ()
     screen.getByRole('button', { name: 'Play existing source' }),
   ).toBeVisible()
 })
+it('uses an emulated platform hint for manual catalogue matching', async () => {
+  vi.spyOn(metadataIpc, 'details').mockResolvedValue(fixture)
+  const search = vi.spyOn(metadataIpc, 'search').mockResolvedValue([])
+  wrap(<MetadataPanel gameId="g" platformHint="playstation-2" />)
+  fireEvent.click(await screen.findByText('Fix match / link catalogue'))
+  expect(screen.getByText(/playstation-2.*shown first/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() =>
+    expect(search).toHaveBeenCalledWith('igdb', 'Fixture', 'playstation-2'),
+  )
+})
 it('requires confirmation for explicit clear and preserves its null semantics', async () => {
   const save = vi.spyOn(metadataIpc, 'correct').mockResolvedValue()
   wrap(<MetadataEditor details={fixture} onSaved={async () => {}} />)

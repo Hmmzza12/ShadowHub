@@ -82,8 +82,12 @@ export const metadataIpc = {
       expectedRevision,
       confirmed: true,
     }),
-  search: (providerId: string, query: string) =>
-    invoke<CatalogueMatch[]>('search_metadata', { providerId, query }),
+  search: (providerId: string, query: string, platform?: string) =>
+    invoke<CatalogueMatch[]>('search_metadata', {
+      providerId,
+      query,
+      platform,
+    }),
   match: (
     gameId: string,
     providerId: string,

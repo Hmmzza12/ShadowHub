@@ -72,9 +72,12 @@ pub async fn correct_metadata(
 pub async fn search_metadata(
     provider_id: String,
     query: String,
+    platform: Option<String>,
     metadata: State<'_, MetadataService>,
 ) -> Result<Vec<MetadataMatch>, String> {
-    metadata.search(&provider_id, &query).await
+    metadata
+        .search(&provider_id, &query, platform.as_deref())
+        .await
 }
 #[tauri::command]
 pub async fn choose_metadata_match(
