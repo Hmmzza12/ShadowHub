@@ -4,6 +4,7 @@ import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import { PlayPanel } from './play-panel'
 import { MetadataPanel } from './metadata-panel'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { EmulationPanel } from './emulation-panel'
 
 export function GameAssociations({
   game,
@@ -76,6 +77,7 @@ export function GameAssociations({
           </details>
         )}
       </MetadataPanel>
+      <EmulationPanel sources={game.sources} />
       <details className="source-management">
         <summary>Sources and identity management</summary>
         <p>{game.sources.length} source associations</p>

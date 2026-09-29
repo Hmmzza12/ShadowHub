@@ -395,6 +395,53 @@
   .source-control textarea {
     @apply mt-2 block w-full rounded-md border bg-background p-2 text-sm text-foreground;
   }
+
+  .emulation-settings-grid {
+    display: grid;
+    gap: var(--sh-space-5);
+  }
+
+  .emulation-form,
+  .emulation-preference {
+    margin-block: var(--sh-space-4);
+    padding: var(--sh-space-4);
+    border: 1px solid var(--sh-border);
+    border-radius: var(--sh-radius-medium);
+    background: var(--sh-surface);
+  }
+
+  .path-value {
+    overflow-wrap: anywhere;
+    font-family: ui-monospace, 'Cascadia Mono', monospace;
+    font-size: 0.75rem;
+  }
+
+  .emulation-details {
+    display: grid;
+    gap: var(--sh-space-3);
+    margin-block: var(--sh-space-4);
+    padding-block: var(--sh-space-4);
+    border-block: 1px solid var(--sh-border);
+  }
+
+  .emulation-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sh-space-2);
+    align-items: baseline;
+    margin-bottom: var(--sh-space-3);
+  }
+
+  .emulation-summary span {
+    color: var(--sh-muted-foreground);
+    font-size: 0.875rem;
+  }
+
+  @media (min-width: 900px) {
+    .emulation-settings-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   .merge-controls,
   .game-associations {
     @apply shrink-0 overflow-auto rounded-xl border bg-card p-4 text-sm leading-6;

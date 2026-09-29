@@ -1,0 +1,86 @@
+import { invoke } from '@tauri-apps/api/core'
+
+export interface EmulatorPreset {
+  id: string
+  name: string
+  platform: string
+  argumentTemplate: string
+  supportedExtensions: string[]
+  documentationUrl: string
+  note: string
+}
+
+export interface EmulatorProfileInput {
+  id: string | null
+  name: string
+  presetKind: string | null
+  platform: string
+  executablePath: string
+  argumentTemplate: string
+  workingDirectory: string | null
+  supportedExtensions: string[]
+}
+
+export interface EmulatorProfile extends EmulatorProfileInput {
+  id: string
+  status: 'available' | 'unavailable' | 'invalid'
+  statusMessage: string | null
+}
+
+export interface RomSourceInput {
+  id: string | null
+  label: string
+  directoryPath: string
+  platform: string
+  emulatorProfileId: string
+  supportedExtensions: string[]
+  recursive: boolean
+  enabled: boolean
+}
+
+export interface RomSource extends RomSourceInput {
+  id: string
+  status: 'available' | 'unavailable' | 'disabled'
+  statusMessage: string | null
+}
+
+export interface EmulationGameDetails {
+  associationId: string
+  groupId: string
+  sourceLabel: string
+  platform: string
+  importedTitle: string
+  userTitleOverride: string | null
+  defaultProfileId: string
+  selectedProfileId: string
+  selectedRomFileId: string | null
+  files: Array<{
+    id: string
+    relativePath: string
+    discNumber: number | null
+    isPlaylist: boolean
+    available: boolean
+  }>
+  compatibleProfiles: EmulatorProfile[]
+}
+
+export const emulationIpc = {
+  presets: () => invoke<EmulatorPreset[]>('emulator_presets'),
+  profiles: () => invoke<EmulatorProfile[]>('emulator_profiles'),
+  saveProfile: (profile: EmulatorProfileInput) =>
+    invoke<EmulatorProfile>('save_emulator_profile', { profile }),
+  deleteProfile: (id: string) =>
+    invoke<void>('delete_emulator_profile', { id }),
+  sources: () => invoke<RomSource[]>('rom_sources'),
+  saveSource: (source: RomSourceInput) =>
+    invoke<RomSource>('save_rom_source', { source }),
+  deleteSource: (id: string) => invoke<void>('delete_rom_source', { id }),
+  details: (associationId: string) =>
+    invoke<EmulationGameDetails>('emulation_game_details', { associationId }),
+  prefer: (associationId: string, profileId: string, romFileId: string) =>
+    invoke<void>('set_emulation_launch_preference', {
+      associationId,
+      profileId,
+      romFileId,
+    }),
+}
