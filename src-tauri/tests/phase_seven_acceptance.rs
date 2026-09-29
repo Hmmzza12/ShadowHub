@@ -172,6 +172,30 @@ async fn prepare_portable_achievement_library() {
         .unwrap();
 
     database.pool().close().await;
+    let reopened = Database::initialize(&paths).await.unwrap();
+    let reopened_store = AchievementStore::new(reopened.pool().clone());
+    let official = reopened_store
+        .items("steam-fixture", "steam-achievements")
+        .await
+        .unwrap();
+    assert_eq!(official.len(), 4);
+    assert_eq!(
+        official
+            .iter()
+            .filter(|item| item.state == "unlocked")
+            .count(),
+        1
+    );
+    assert!(official.iter().all(|item| item.icon_path.is_some()));
+    assert_eq!(
+        reopened_store
+            .items("local-fixture", "local-achievements")
+            .await
+            .unwrap()[0]
+            .state,
+        "unlocked"
+    );
+    reopened.pool().close().await;
     std::fs::write(
         root.join("portable.txt"),
         "Isolated Phase 7 achievement acceptance",
