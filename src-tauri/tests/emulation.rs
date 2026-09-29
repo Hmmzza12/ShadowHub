@@ -354,3 +354,83 @@ async fn five_thousand_file_scan_is_bounded_and_batched() {
     );
     println!("phase6_5000_scan_ms={}", started.elapsed().as_millis());
 }
+
+#[tokio::test]
+async fn profile_crud_validates_templates_and_reports_missing_executables() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = temporary.path().join("data");
+    std::fs::create_dir_all(storage.join("backups")).unwrap();
+    let database = Database::initialize(&paths(&storage)).await.unwrap();
+    let source = Arc::new(
+        EmulationSource::load(database.pool().clone())
+            .await
+            .unwrap(),
+    );
+    let service = EmulationService::new(database.pool().clone(), source);
+    let executable = temporary.path().join("emulator.exe");
+    std::fs::write(&executable, b"fixture; never executed").unwrap();
+    let created = service
+        .save_profile(EmulatorProfileInput {
+            id: None,
+            name: "Original".into(),
+            preset_kind: None,
+            platform: "fixture".into(),
+            executable_path: executable.to_string_lossy().into_owned(),
+            argument_template: "--load \"{rom}\"".into(),
+            working_directory: None,
+            supported_extensions: vec!["rom".into()],
+        })
+        .await
+        .unwrap();
+    let updated = service
+        .save_profile(EmulatorProfileInput {
+            id: Some(created.id.clone()),
+            name: "Updated".into(),
+            preset_kind: None,
+            platform: "fixture".into(),
+            executable_path: executable.to_string_lossy().into_owned(),
+            argument_template: "--load \"{rom}\" --title \"{game_title}\"".into(),
+            working_directory: None,
+            supported_extensions: vec!["rom".into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(updated.name, "Updated");
+    assert_eq!(service.profiles().await.unwrap().len(), 1);
+    for invalid in ["--load", "\"{rom}\" \"{rom}\"", "\"{unknown}\""] {
+        assert!(service
+            .save_profile(EmulatorProfileInput {
+                id: None,
+                name: "Invalid".into(),
+                preset_kind: None,
+                platform: "fixture".into(),
+                executable_path: executable.to_string_lossy().into_owned(),
+                argument_template: invalid.into(),
+                working_directory: None,
+                supported_extensions: vec!["rom".into()],
+            })
+            .await
+            .is_err());
+    }
+    service.delete_profile(&created.id).await.unwrap();
+    assert!(service.profiles().await.unwrap().is_empty());
+
+    let missing = service
+        .save_profile(EmulatorProfileInput {
+            id: None,
+            name: "Missing".into(),
+            preset_kind: None,
+            platform: "fixture".into(),
+            executable_path: temporary
+                .path()
+                .join("missing.exe")
+                .to_string_lossy()
+                .into_owned(),
+            argument_template: "\"{rom}\"".into(),
+            working_directory: None,
+            supported_extensions: vec!["rom".into()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(missing.status, "unavailable");
+}
