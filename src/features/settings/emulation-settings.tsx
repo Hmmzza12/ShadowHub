@@ -93,7 +93,7 @@ export function EmulationSettings() {
         <span className="configuration-state">
           {sources.data?.length
             ? `${sources.data.length} ${sources.data.length === 1 ? 'directory' : 'directories'}`
-            : 'Not configured'}
+            : 'No ROM directories'}
         </span>
       </div>
       <p>
