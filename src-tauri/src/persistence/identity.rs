@@ -498,6 +498,7 @@ pub(crate) async fn merge_records(
             ));
         }
         super::metadata_identity::merge(tx, winner, loser, now).await?;
+        super::achievement_identity::merge(tx, winner, loser).await?;
         sqlx::query("DELETE FROM field_provenance WHERE game_id=?")
             .bind(loser)
             .execute(&mut **tx)

@@ -416,7 +416,14 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
         || url.fragment().is_some()
         || !matches!(
             url.host_str(),
-            Some("images.igdb.com" | "cdn2.steamgriddb.com" | "cdn.steamgriddb.com")
+            Some(
+                "images.igdb.com"
+                    | "cdn2.steamgriddb.com"
+                    | "cdn.steamgriddb.com"
+                    | "cdn.akamai.steamstatic.com"
+                    | "shared.akamai.steamstatic.com"
+                    | "shared.cloudflare.steamstatic.com"
+            )
         )
     {
         return Err("artwork URL host or scheme");

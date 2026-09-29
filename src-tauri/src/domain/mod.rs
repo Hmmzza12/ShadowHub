@@ -1,3 +1,4 @@
+pub mod achievement;
 pub mod metadata;
 use std::{
     ffi::OsString,
@@ -335,3 +336,9 @@ pub enum AchievementFetchResult {
     },
     Unsupported,
 }
+
+pub use achievement::{
+    AchievementDefinition, AchievementObservation, AchievementProviderKind,
+    AchievementRefreshContext, AchievementRefreshResult, AchievementSnapshot,
+    AchievementUnlockState,
+};

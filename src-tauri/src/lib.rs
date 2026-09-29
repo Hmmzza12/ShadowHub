@@ -7,6 +7,7 @@ use plugins::LibrarySourceRegistry;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
+mod achievement_commands;
 mod appearance_commands;
 pub mod application;
 mod commands;
@@ -144,6 +145,42 @@ pub fn run() -> Result<(), StartupError> {
             scans.clone(),
         ))
         .map_err(StartupError::Metadata)?;
+    let achievement_providers: Vec<Arc<dyn plugins::AchievementProvider>> = vec![
+        Arc::new(
+            providers::steam_achievements::SteamAchievementProvider::new(steam_settings.clone())
+                .map_err(|error| StartupError::Metadata(error.to_string()))?,
+        ),
+        Arc::new(
+            tauri::async_runtime::block_on(
+                providers::local_achievements::LocalAchievementProvider::load(
+                    database.pool().clone(),
+                ),
+            )
+            .map_err(|error| StartupError::Metadata(error.to_string()))?,
+        ),
+    ];
+    let achievement_registry = Arc::new(plugins::AchievementProviderRegistry::new(
+        achievement_providers,
+    )?);
+    let achievements =
+        tauri::async_runtime::block_on(application::achievement_service::AchievementService::new(
+            persistence::achievements::AchievementStore::new(database.pool().clone()),
+            metadata.cache.clone(),
+            achievement_registry,
+        ))
+        .map_err(StartupError::Metadata)?;
+    let mut completed_sessions = launches.subscribe_completed_sessions();
+    let exit_achievements = achievements.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match completed_sessions.recv().await {
+                Ok(game_id) => exit_achievements.schedule_refresh(game_id),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+    let shutdown_achievements = achievements.clone();
     let shutdown_metadata = metadata.clone();
     let appearance = application::appearance_service::AppearanceService::new(
         database.pool().clone(),
@@ -174,10 +211,16 @@ pub fn run() -> Result<(), StartupError> {
         .manage(playtime)
         .manage(launches)
         .manage(metadata)
+        .manage(achievements)
         .manage(metadata_settings)
         .manage(appearance)
         .manage(emulation)
         .invoke_handler(tauri::generate_handler![
+            achievement_commands::achievement_details,
+            achievement_commands::set_achievement_provider,
+            achievement_commands::refresh_achievements,
+            achievement_commands::cancel_achievement_refresh,
+            achievement_commands::correct_local_achievement,
             appearance_commands::appearance_state,
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,
@@ -256,6 +299,7 @@ pub fn run() -> Result<(), StartupError> {
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
             if tauri::async_runtime::block_on(shutdown_metadata.cancel()).is_err(){tracing::warn!(event="metadata_shutdown_interrupted","Metadata refresh will recover conservatively on restart");}
+            tauri::async_runtime::block_on(shutdown_achievements.cancel_all());
             if let Err(error)=tauri::async_runtime::block_on(shutdown_launches.shutdown()) {
                 tracing::error!(event="playtime_shutdown_failed",message=%error,"Sessions will require conservative restart recovery");
             }

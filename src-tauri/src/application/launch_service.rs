@@ -19,7 +19,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{broadcast, Mutex, OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +71,7 @@ pub struct LaunchService {
     state: Arc<Mutex<Watches>>,
     preparation: Arc<Semaphore>,
     stopping: Arc<AtomicBool>,
+    completed_sessions: broadcast::Sender<String>,
 }
 impl LaunchService {
     pub async fn new(
@@ -82,6 +83,7 @@ impl LaunchService {
     ) -> Result<Self, String> {
         let store = PlaytimeStore(pool.clone());
         store.recover().await?;
+        let (completed_sessions, _) = broadcast::channel(32);
         Ok(Self {
             pool,
             registry,
@@ -92,7 +94,11 @@ impl LaunchService {
             state: Arc::new(Mutex::new(Watches::default())),
             preparation: Arc::new(Semaphore::new(1)),
             stopping: Arc::new(AtomicBool::new(false)),
+            completed_sessions,
         })
+    }
+    pub fn subscribe_completed_sessions(&self) -> broadcast::Receiver<String> {
+        self.completed_sessions.subscribe()
     }
     pub fn supervise(&self) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
@@ -410,6 +416,9 @@ impl LaunchService {
             self.store
                 .finish(session, status != "completed", message)
                 .await?;
+            if status == "completed" {
+                let _ = self.completed_sessions.send(active.status.game_id.clone());
+            }
         }
         active.status.state = status.into();
         active.status.message = message.into();

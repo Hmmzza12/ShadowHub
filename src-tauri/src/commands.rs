@@ -436,9 +436,11 @@ pub async fn restore_library_snapshot(
     restore: State<'_, LibraryRestoreService>,
     launches: State<'_, crate::application::launch_service::LaunchService>,
     metadata: State<'_, crate::application::metadata_service::MetadataService>,
+    achievements: State<'_, crate::application::achievement_service::AchievementService>,
 ) -> Result<RestoreSchedule, String> {
     let _guard = launches.maintenance_guard().await?;
     metadata.cancel().await?;
+    achievements.cancel_all().await;
     restore
         .schedule_restore(&json, confirmed)
         .await

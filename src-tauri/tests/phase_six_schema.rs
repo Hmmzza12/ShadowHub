@@ -96,7 +96,7 @@ async fn migration_007_is_additive_and_enforces_emulation_relationships() {
 }
 
 #[tokio::test]
-async fn database_initializes_through_migration_007() {
+async fn database_initializes_through_current_migrations() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     let paths = StoragePaths {
@@ -116,7 +116,7 @@ async fn database_initializes_through_migration_007() {
         .fetch_one(database.pool())
         .await
         .unwrap(),
-        7
+        8
     );
 }
 

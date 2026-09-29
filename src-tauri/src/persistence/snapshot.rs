@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 6;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 7;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -114,6 +114,8 @@ impl SnapshotStore {
         .fetch_all(&mut *transaction)
         .await?;
         let metadata = super::metadata_snapshot::MetadataSnapshot::export(&mut transaction).await?;
+        let achievements =
+            super::achievement_snapshot::AchievementSnapshot::export(&mut transaction).await?;
         let emulation =
             super::emulation_snapshot::EmulationSnapshot::export(&mut transaction).await?;
         let presentation = sqlx::query_as::<_, PresentationSettingsSnapshot>(
@@ -125,6 +127,7 @@ impl SnapshotStore {
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
+            achievements,
             metadata,
             emulation,
             presentation,
@@ -160,6 +163,7 @@ impl SnapshotStore {
         snapshot: &LibrarySnapshot,
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
+        super::achievement_snapshot::AchievementSnapshot::clear(&mut transaction).await?;
         super::metadata_snapshot::MetadataSnapshot::clear(&mut transaction).await?;
         super::emulation_snapshot::EmulationSnapshot::clear(&mut transaction).await?;
         for statement in [
@@ -376,6 +380,7 @@ impl SnapshotStore {
                 .await?;
         }
         snapshot.metadata.insert(&mut transaction).await?;
+        snapshot.achievements.insert(&mut transaction).await?;
         sqlx::query(
             "INSERT INTO presentation_settings \
              (singleton, theme_id, library_layout, tile_size, reduce_motion, updated_at) \
@@ -397,9 +402,11 @@ impl SnapshotStore {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrarySnapshot {
+    #[serde(default)]
+    pub achievements: super::achievement_snapshot::AchievementSnapshot,
     #[serde(default)]
     pub metadata: super::metadata_snapshot::MetadataSnapshot,
     #[serde(default)]

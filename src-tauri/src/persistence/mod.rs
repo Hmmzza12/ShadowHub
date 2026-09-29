@@ -1,3 +1,6 @@
+mod achievement_identity;
+pub mod achievement_snapshot;
+pub mod achievements;
 mod backup;
 mod database;
 pub mod emulation_snapshot;

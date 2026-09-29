@@ -212,6 +212,7 @@ impl Fixture {
 #[tokio::test]
 async fn dispatch_waits_for_match_duplicate_requests_rejected_and_two_absences_finish() {
     let f = Fixture::new(false).await;
+    let mut completed_sessions = f.service.subscribe_completed_sessions();
     let status = f.service.launch(&f.game, None).await.unwrap();
     assert_eq!(status.state, "waiting");
     assert_eq!(
@@ -232,8 +233,10 @@ async fn dispatch_waits_for_match_duplicate_requests_rejected_and_two_absences_f
     f.absent();
     f.service.poll().await.unwrap();
     assert_eq!(f.service.statuses().await[0].state, "running");
+    assert!(completed_sessions.try_recv().is_err());
     f.service.poll().await.unwrap();
     assert_eq!(f.service.statuses().await[0].state, "completed");
+    assert_eq!(completed_sessions.try_recv().unwrap(), f.game);
     let view = PlaytimeStore(f.db.pool().clone())
         .view(&f.game)
         .await

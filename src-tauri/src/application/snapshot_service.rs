@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 6;
-const MAX_SCHEMA_VERSION: i64 = 7;
+const FORMAT_VERSION: u32 = 7;
+const MAX_SCHEMA_VERSION: i64 = 8;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -119,6 +119,7 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         .metadata
         .validate(snapshot)
         .map_err(SnapshotError::Invalid)?;
+    validate_achievements(snapshot)?;
     if snapshot.presentation.theme_id.trim().is_empty()
         || snapshot.presentation.theme_id.chars().count() > 64
         || !matches!(
@@ -441,6 +442,7 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         snapshot.corrections.len(),
         snapshot.metadata.record_count(),
         snapshot.emulation.record_count(),
+        snapshot.achievements.record_count(),
     ];
     if counts
         .iter()
@@ -448,6 +450,191 @@ fn validate_counts(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         || counts.iter().sum::<usize>() > MAX_TOTAL_RECORDS
     {
         return Err(SnapshotError::TooManyRecords);
+    }
+    Ok(())
+}
+
+fn validate_achievements(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
+    use std::path::Path;
+
+    let achievements = &snapshot.achievements;
+    let games: HashSet<_> = snapshot.games.iter().map(|game| game.id.as_str()).collect();
+    let mut providers = HashMap::new();
+    for provider in &achievements.providers {
+        required(&provider.id, 128, "achievement provider ID")?;
+        required(&provider.display_name, 128, "achievement provider label")?;
+        if !matches!(provider.provider_kind.as_str(), "official" | "local")
+            || provider.updated_at < 0
+            || providers
+                .insert(provider.id.as_str(), provider.provider_kind.as_str())
+                .is_some()
+        {
+            return Err(SnapshotError::Invalid("achievement provider"));
+        }
+    }
+    let mut preferences = HashSet::new();
+    for preference in &achievements.preferences {
+        if !games.contains(preference.game_id.as_str())
+            || !preferences.insert(preference.game_id.as_str())
+            || preference.updated_at < 0
+            || preference
+                .provider_id
+                .as_deref()
+                .is_some_and(|id| !providers.contains_key(id))
+        {
+            return Err(SnapshotError::Invalid("achievement preference"));
+        }
+    }
+    let mut definitions = HashSet::new();
+    for definition in &achievements.definitions {
+        required(&definition.achievement_id, 512, "achievement ID")?;
+        required(&definition.display_name, 512, "achievement name")?;
+        if !games.contains(definition.game_id.as_str())
+            || !providers.contains_key(definition.provider_id.as_str())
+            || definition
+                .description
+                .as_ref()
+                .is_some_and(|value| value.len() > 4096)
+            || definition
+                .global_percent
+                .is_some_and(|value| !value.is_finite() || !(0.0..=100.0).contains(&value))
+            || definition.observed_at < 0
+            || !definitions.insert((
+                definition.game_id.as_str(),
+                definition.provider_id.as_str(),
+                definition.achievement_id.as_str(),
+            ))
+        {
+            return Err(SnapshotError::Invalid("achievement definition"));
+        }
+        for url in [
+            definition.icon_url.as_deref(),
+            definition.icon_locked_url.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            crate::persistence::metadata_snapshot::validate_artwork_url(url)
+                .map_err(SnapshotError::Invalid)?;
+        }
+        for path in [
+            definition.icon_path.as_deref(),
+            definition.icon_locked_path.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !crate::persistence::metadata_snapshot::valid_image_path(path) {
+                return Err(SnapshotError::Invalid("achievement icon path"));
+            }
+        }
+    }
+    let mut observations = HashSet::new();
+    for observation in &achievements.observations {
+        let key = (
+            observation.game_id.as_str(),
+            observation.provider_id.as_str(),
+            observation.achievement_id.as_str(),
+        );
+        if !definitions.contains(&key)
+            || !matches!(observation.evidence_kind.as_str(), "official" | "local")
+            || providers.get(observation.provider_id.as_str()).copied()
+                != Some(observation.evidence_kind.as_str())
+            || !matches!(
+                observation.unlock_state.as_str(),
+                "unknown" | "locked" | "unlocked"
+            )
+            || observation.unlocked_at.is_some_and(|value| value < 0)
+            || (observation.unlocked_at.is_some() && observation.unlock_state != "unlocked")
+            || observation
+                .progress_current
+                .is_some_and(|value| !value.is_finite() || value < 0.0)
+            || observation
+                .progress_target
+                .is_some_and(|value| !value.is_finite() || value <= 0.0)
+            || observation
+                .progress_current
+                .zip(observation.progress_target)
+                .is_some_and(|(current, target)| current > target)
+            || observation.progress_current.is_some() != observation.progress_target.is_some()
+            || observation.observed_at < 0
+            || !observations.insert((key, observation.evidence_kind.as_str()))
+        {
+            return Err(SnapshotError::Invalid("achievement observation"));
+        }
+    }
+    let mut sync = HashSet::new();
+    for state in &achievements.sync_states {
+        if !games.contains(state.game_id.as_str())
+            || !providers.contains_key(state.provider_id.as_str())
+            || !sync.insert((state.game_id.as_str(), state.provider_id.as_str()))
+            || !matches!(
+                state.state.as_str(),
+                "idle"
+                    | "running"
+                    | "completed"
+                    | "incomplete"
+                    | "unavailable"
+                    | "failed"
+                    | "cancelled"
+            )
+            || !matches!(state.completeness.as_str(), "none" | "partial" | "complete")
+            || state.last_attempt_at.is_some_and(|value| value < 0)
+            || state.last_success_at.is_some_and(|value| value < 0)
+            || state.updated_at < 0
+        {
+            return Err(SnapshotError::Invalid("achievement sync state"));
+        }
+    }
+    let mut correction_ids = HashSet::new();
+    for correction in &achievements.corrections {
+        let key = (
+            correction.game_id.as_str(),
+            correction.provider_id.as_str(),
+            correction.achievement_id.as_str(),
+        );
+        required(&correction.id, 128, "achievement correction ID")?;
+        required(&correction.reason, 512, "achievement correction reason")?;
+        if !definitions.contains(&key)
+            || providers.get(correction.provider_id.as_str()).copied() != Some("local")
+            || !matches!(correction.unlock_state.as_str(), "locked" | "unlocked")
+            || correction.created_at < 0
+            || !correction_ids.insert(correction.id.as_str())
+        {
+            return Err(SnapshotError::Invalid("achievement correction"));
+        }
+    }
+    if achievements.corrections.iter().any(|correction| {
+        correction
+            .reverses_id
+            .as_deref()
+            .is_some_and(|id| id == correction.id || !correction_ids.contains(id))
+    }) {
+        return Err(SnapshotError::Invalid("achievement correction reversal"));
+    }
+    let mut rules = HashSet::new();
+    for rule in &achievements.local_rules {
+        let key = (
+            rule.game_id.as_str(),
+            rule.provider_id.as_str(),
+            rule.achievement_id.as_str(),
+        );
+        required(&rule.id, 128, "local achievement rule ID")?;
+        if !definitions.contains(&key)
+            || providers.get(rule.provider_id.as_str()).copied() != Some("local")
+            || rule.rule_kind != "json_scalar"
+            || !crate::sources::local_support::safe_absolute(Path::new(&rule.evidence_path))
+            || serde_json::from_str::<serde_json::Value>(&rule.configuration_json)
+                .ok()
+                .and_then(|value| value.as_object().cloned())
+                .is_none()
+            || rule.approved_at < 0
+            || rule.created_at < 0
+            || rule.updated_at < rule.created_at
+            || !rules.insert(rule.id.as_str())
+        {
+            return Err(SnapshotError::Invalid("local achievement rule"));
+        }
     }
     Ok(())
 }

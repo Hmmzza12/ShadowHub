@@ -1,6 +1,8 @@
 pub mod http;
 pub mod igdb;
+pub mod local_achievements;
 pub mod settings;
+pub mod steam_achievements;
 pub mod steamgriddb;
 
 pub fn failure(code: &'static str) -> crate::domain::ProviderError {
