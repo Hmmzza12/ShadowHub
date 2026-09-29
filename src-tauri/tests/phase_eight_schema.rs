@@ -17,6 +17,26 @@ async fn preferences_round_trip_and_legacy_restore_default() {
     };
     std::fs::create_dir_all(&paths.backups).unwrap();
     let database = Database::initialize(&paths).await.unwrap();
+    sqlx::raw_sql("INSERT INTO games VALUES('older','A older','a older',1,1),('newer','Z newer','z newer',1,1),('unplayed','Unplayed','unplayed',1,1); INSERT INTO play_sessions VALUES('session1','older',10,20,10),('session2','newer',30,40,30);")
+        .execute(database.pool()).await.unwrap();
+    let recent = shadow_hub_lib::persistence::LibraryStore::new(database.pool().clone())
+        .page(
+            shadow_hub_lib::persistence::LibraryPageRequest::new(0, 10)
+                .unwrap()
+                .filtered("recent", "")
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recent.total, 2);
+    assert_eq!(
+        recent
+            .items
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Z newer", "A older"]
+    );
     assert_eq!(
         CouchSettings::load(database.pool()).await.unwrap(),
         CouchSettings::default()

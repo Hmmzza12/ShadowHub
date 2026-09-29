@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState } from 'react'
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { couchIpc } from '@/lib/couch-ipc'
+import { ACTION_EVENT, type Action } from '@/features/controller/input'
+
+import { MODE_EVENT } from './navigation'
+export function ModeRoot() {
+  const navigate = useNavigate()
+  const couch = useRouterState({
+    select: (s) => s.location.pathname.startsWith('/couch'),
+  })
+  const state = useQuery({
+    queryKey: ['couch-settings'],
+    queryFn: couchIpc.state,
+    staleTime: Infinity,
+  })
+  const initialized = useRef(false)
+  const changing = useRef(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!state.data || initialized.current) return
+    initialized.current = true
+    if (state.data.fullscreen) void navigate({ to: '/couch' })
+  }, [state.data, navigate])
+  useEffect(() => {
+    const change = async (enabled: boolean) => {
+      if (changing.current) return
+      changing.current = true
+      try {
+        await couchIpc.fullscreen(enabled)
+        setError('')
+        await navigate({ to: enabled ? '/couch' : '/library' })
+      } catch (cause) {
+        setError(
+          typeof cause === 'string'
+            ? cause
+            : 'Window mode could not be changed. Use F11 to retry or Alt+F4 to close.',
+        )
+      } finally {
+        changing.current = false
+      }
+    }
+    const mode = (event: Event) => {
+      void change((event as CustomEvent<boolean>).detail)
+    }
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'F11') {
+        event.preventDefault()
+        if (!event.repeat) void change(!couch)
+      }
+    }
+    const controller = (event: Event) => {
+      if (!couch && (event as CustomEvent<Action>).detail === 'menu')
+        void change(true)
+    }
+    window.addEventListener(MODE_EVENT, mode)
+    window.addEventListener('keydown', keyboard)
+    window.addEventListener(ACTION_EVENT, controller)
+    return () => {
+      window.removeEventListener(MODE_EVENT, mode)
+      window.removeEventListener('keydown', keyboard)
+      window.removeEventListener(ACTION_EVENT, controller)
+    }
+  }, [navigate, couch])
+  return (
+    <>
+      {error && (
+        <aside role="alert" className="couch-mode-error">
+          {error} <button onClick={() => setError('')}>Dismiss</button>
+        </aside>
+      )}
+      <Outlet />
+    </>
+  )
+}

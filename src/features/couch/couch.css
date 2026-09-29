@@ -1,0 +1,227 @@
+.couch-shell {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sh-background);
+  color: var(--sh-foreground);
+  font-size: clamp(18px, 1.3vw, 25px);
+}
+.couch-header,
+.couch-hints {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 3vw;
+  border-bottom: 1px solid var(--sh-border);
+}
+.couch-header nav,
+.couch-actions,
+.couch-filters {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.couch-shell button,
+.couch-shell a,
+.couch-shell summary,
+.couch-keyboard button {
+  min-height: 48px;
+  padding: 0.6rem 1rem;
+  border-radius: var(--sh-radius-medium);
+}
+.couch-shell button,
+.couch-keyboard button {
+  background: var(--sh-surface-raised);
+  border: 1px solid var(--sh-border);
+}
+.couch-shell button:disabled {
+  opacity: 0.5;
+}
+.couch-shell [aria-pressed='true'] {
+  border-color: var(--sh-accent);
+  background: var(--sh-muted);
+}
+.couch-shell :focus,
+.couch-keyboard :focus {
+  outline: 3px solid var(--sh-ring);
+  outline-offset: 3px;
+}
+.couch-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.2rem 3vw;
+}
+.couch-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.couch-shell h1 {
+  font-size: clamp(28px, 2.7vw, 48px);
+  font-family: var(--sh-font-display);
+  font-weight: 650;
+  margin: 0 0 0.5rem;
+}
+.couch-shell h2 {
+  font-size: 1.3em;
+  font-weight: 600;
+  margin: 1.5rem 0 0.8rem;
+}
+.couch-shell p {
+  margin: 0.5rem 0 1rem;
+}
+.couch-library {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  height: 100%;
+  min-height: 440px;
+}
+.couch-grid {
+  overflow: auto;
+  flex: 1;
+  min-height: 200px;
+  padding: 6px;
+  scroll-behavior: auto;
+}
+.couch-grid-row {
+  display: grid;
+  gap: 20px;
+  position: absolute;
+  width: 100%;
+}
+.couch-tile {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+}
+.couch-tile strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 0.5rem;
+  line-height: 1.2;
+}
+.couch-tile > span:last-child {
+  font-size: 0.72em;
+  color: var(--sh-muted-foreground);
+  margin-top: 0.4rem;
+}
+.couch-cover {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--sh-muted);
+  overflow: hidden;
+  border-radius: var(--sh-radius-small);
+}
+.couch-cover img,
+.couch-detail-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.couch-details {
+  display: grid;
+  grid-template-columns: minmax(180px, 26%) 1fr;
+  gap: 3vw;
+  max-width: 1500px;
+  margin: auto;
+}
+.couch-detail-cover {
+  aspect-ratio: 2 / 3;
+  background: var(--sh-muted);
+  position: sticky;
+  top: 0;
+}
+.couch-source-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+.couch-source-list button {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 0.3rem;
+}
+.couch-source-list span,
+.couch-muted {
+  color: var(--sh-muted-foreground);
+}
+.couch-settings {
+  max-width: 1300px;
+  margin: auto;
+}
+.couch-bindings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.7rem;
+  margin: 1rem 0;
+}
+.couch-hints {
+  font-size: 0.7em;
+  color: var(--sh-muted-foreground);
+  border-top: 1px solid var(--sh-border);
+  border-bottom: 0;
+  flex-wrap: wrap;
+}
+.couch-keyboard {
+  margin: auto;
+  width: min(900px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 1.5rem;
+  color: var(--sh-foreground);
+  background: var(--sh-surface);
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-large);
+  font-size: 22px;
+}
+.couch-keyboard::backdrop {
+  background: var(--sh-scrim);
+}
+.couch-keyboard input {
+  width: 100%;
+  padding: 0.8rem;
+  margin: 1rem 0;
+  background: var(--sh-input);
+  color: var(--sh-foreground);
+}
+.couch-keys {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+.couch-mode-error {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  padding: 1rem;
+  background: var(--sh-surface);
+  border: 2px solid var(--sh-danger);
+}
+@media (max-width: 700px) {
+  .couch-header {
+    flex-wrap: wrap;
+  }
+  .couch-details {
+    grid-template-columns: 1fr;
+  }
+  .couch-detail-cover {
+    display: none;
+  }
+  .couch-keys {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

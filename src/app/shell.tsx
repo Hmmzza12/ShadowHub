@@ -1,4 +1,5 @@
 import { Link, Outlet } from '@tanstack/react-router'
+import { requestCouchMode } from '@/features/couch/navigation'
 
 export function Shell() {
   return (
@@ -8,6 +9,9 @@ export function Shell() {
           SHADOW HUB
         </Link>
         <nav aria-label="Primary navigation">
+          <button onClick={() => requestCouchMode(true)}>
+            Couch mode · F11
+          </button>
           <Link activeProps={{ 'aria-current': 'page' }} to="/library">
             Library
           </Link>

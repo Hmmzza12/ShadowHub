@@ -204,6 +204,7 @@ impl LibraryStore {
             "backlog"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
             "playing"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
             "completed"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
+            "recent"=>"EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id)",
             _=>"1=1",
         };
         let visibility = if request.filter == "hidden" {
@@ -225,9 +226,14 @@ impl LibraryStore {
             .fetch_one(&mut *transaction)
             .await?;
         let mut page = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "WITH requested_games AS (SELECT id, title, title_sort FROM games WHERE ",
+            "WITH requested_games AS (SELECT id, title, title_sort, (SELECT MAX(started_at) FROM play_sessions p WHERE p.game_id=games.id) AS last_played FROM games WHERE ",
         );
-        page.push(condition).push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY title_sort,id LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
+        let ordering = if request.filter == "recent" {
+            "last_played DESC,title_sort,id"
+        } else {
+            "title_sort,id"
+        };
+        page.push(condition).push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY ").push(ordering).push(" LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
              ), achievement_selection AS ( \
                SELECT rg.id AS game_id, COALESCE(pref.provider_id, ( \
                  SELECT d.provider_id FROM achievement_definitions d \
@@ -270,7 +276,11 @@ impl LibraryStore {
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
              LEFT JOIN installations i ON i.game_source_id = gs.id \
-             ORDER BY g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key");
+             ORDER BY ");
+        if request.filter == "recent" {
+            page.push("g.last_played DESC,");
+        }
+        page.push("g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key");
         let rows = page.build().fetch_all(&mut *transaction).await?;
         transaction.commit().await?;
 
@@ -772,6 +782,7 @@ impl LibraryPageRequest {
                 | "backlog"
                 | "playing"
                 | "completed"
+                | "recent"
         ) || search.len() > 256
         {
             return Err(PageRequestError::InvalidFilter);

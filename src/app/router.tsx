@@ -11,9 +11,14 @@ import { Shell } from './shell'
 import { NotFound } from './not-found'
 import { LibraryPage } from '@/features/library/library-page'
 import { SettingsPage } from '@/features/settings/settings-page'
+import { ModeRoot } from '@/features/couch/mode-root'
+import { CouchLayout } from '@/features/couch/couch-layout'
+import { CouchLibrary } from '@/features/couch/couch-library'
+import { CouchDetails } from '@/features/couch/couch-details'
+import { CouchSettingsPage } from '@/features/couch/couch-settings'
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Shell,
+  component: ModeRoot,
   notFoundComponent: NotFound,
 })
 const indexRoute = createRoute({
@@ -22,19 +27,44 @@ const indexRoute = createRoute({
   component: () => <Navigate to="/library" replace />,
 })
 const libraryRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => desktopRoute,
   path: '/library',
   component: LibraryPage,
 })
 const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => desktopRoute,
   path: '/settings',
   component: SettingsPage,
 })
+const desktopRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'desktop',
+  component: Shell,
+})
+const couchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/couch',
+  component: CouchLayout,
+})
+const couchLibrary = createRoute({
+  getParentRoute: () => couchRoute,
+  path: '/',
+  component: CouchLibrary,
+})
+const couchGame = createRoute({
+  getParentRoute: () => couchRoute,
+  path: '/game/$gameId',
+  component: CouchDetails,
+})
+const couchSettings = createRoute({
+  getParentRoute: () => couchRoute,
+  path: '/settings',
+  component: CouchSettingsPage,
+})
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  libraryRoute,
-  settingsRoute,
+  desktopRoute.addChildren([libraryRoute, settingsRoute]),
+  couchRoute.addChildren([couchLibrary, couchGame, couchSettings]),
 ])
 
 export function createAppRouter(
