@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 7;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 8;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -124,9 +124,13 @@ impl SnapshotStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
+        let couch = sqlx::query_as::<_, crate::application::couch_settings::CouchSettings>(
+            "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped FROM couch_settings WHERE singleton=1"
+        ).fetch_one(&mut *transaction).await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
+            couch,
             achievements,
             metadata,
             emulation,
@@ -397,6 +401,10 @@ impl SnapshotStore {
         .bind(snapshot.presentation.updated_at)
         .execute(&mut *transaction)
         .await?;
+        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=? WHERE singleton=1")
+            .bind(snapshot.couch.startup_fullscreen).bind(snapshot.couch.deadzone)
+            .bind(&snapshot.couch.bindings_json).bind(snapshot.couch.allow_unmapped)
+            .execute(&mut *transaction).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -405,6 +413,8 @@ impl SnapshotStore {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrarySnapshot {
+    #[serde(default)]
+    pub couch: crate::application::couch_settings::CouchSettings,
     #[serde(default)]
     pub achievements: super::achievement_snapshot::AchievementSnapshot,
     #[serde(default)]

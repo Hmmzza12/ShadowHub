@@ -11,6 +11,7 @@ mod achievement_commands;
 mod appearance_commands;
 pub mod application;
 mod commands;
+mod display_commands;
 pub mod domain;
 mod emulation_commands;
 pub mod infrastructure;
@@ -109,6 +110,13 @@ pub fn run() -> Result<(), StartupError> {
     let restore =
         application::LibraryRestoreService::new(&database, storage.paths().clone(), scans.clone());
     let webview_data = storage.paths().webview.clone();
+    let display_preferences = tauri::async_runtime::block_on(
+        application::couch_settings::CouchSettings::load(database.pool()),
+    )
+    .map_err(|_| StartupError::Metadata("Display preferences unavailable.".into()))?;
+    let fullscreen = !std::env::args_os().any(|arg| arg == "--desktop")
+        && (display_preferences.startup_fullscreen
+            || std::env::args_os().any(|arg| arg == "--fullscreen"));
     let playtime = persistence::playtime::PlaytimeStore(database.pool().clone());
     let launches = tauri::async_runtime::block_on(application::launch_service::LaunchService::new(
         database.pool().clone(),
@@ -198,6 +206,7 @@ pub fn run() -> Result<(), StartupError> {
     );
 
     let app = tauri::Builder::default()
+        .manage(display_commands::DisplayRuntime::default())
         .manage(database)
         .manage(library)
         .manage(snapshots)
@@ -216,6 +225,9 @@ pub fn run() -> Result<(), StartupError> {
         .manage(appearance)
         .manage(emulation)
         .invoke_handler(tauri::generate_handler![
+            display_commands::display_state,
+            display_commands::save_couch_settings,
+            display_commands::set_couch_fullscreen,
             achievement_commands::achievement_details,
             achievement_commands::set_achievement_provider,
             achievement_commands::refresh_achievements,
@@ -278,7 +290,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::remove_steam_settings
         ])
         .setup(move |app| {
-            create_main_window(app, webview_data)?;
+            create_main_window(app, webview_data, fullscreen)?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -312,12 +324,21 @@ pub fn run() -> Result<(), StartupError> {
     Ok(())
 }
 
-fn create_main_window(app: &mut tauri::App, webview_data: PathBuf) -> tauri::Result<()> {
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+fn create_main_window(
+    app: &mut tauri::App,
+    webview_data: PathBuf,
+    fullscreen: bool,
+) -> tauri::Result<()> {
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("SHADOW HUB")
         .inner_size(1000.0, 700.0)
         .min_inner_size(480.0, 360.0)
         .data_directory(webview_data)
         .build()?;
+    if fullscreen {
+        if let Err(error) = window.set_fullscreen(true) {
+            tracing::warn!(event="fullscreen_start_failed",error=%error,"Starting in desktop mode");
+        }
+    }
     Ok(())
 }
