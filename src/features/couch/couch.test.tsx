@@ -7,6 +7,7 @@ import { metadataIpc } from '@/lib/metadata-ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { couchIpc, defaultCouchSettings } from '@/lib/couch-ipc'
 import { emitAction } from '@/features/controller/input'
+import { onlineManager } from '@tanstack/react-query'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -140,4 +141,147 @@ it('uses existing launch command once and does not label URI dispatch Running', 
   expect(
     screen.queryByText('Running · game process confirmed'),
   ).not.toBeInTheDocument()
+})
+
+it('filters through the existing library service and keeps a usable empty state', async () => {
+  vi.mocked(libraryIpc.page).mockResolvedValue({
+    revision: 1,
+    total: 0,
+    items: [],
+  })
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: 'Favorites' }))
+  await waitFor(() =>
+    expect(libraryIpc.page).toHaveBeenCalledWith(0, 100, 'favorites', ''),
+  )
+  expect(screen.getByText(/No games in this view/)).toBeVisible()
+  act(() => emitAction('next'))
+  await waitFor(() =>
+    expect(libraryIpc.page).toHaveBeenCalledWith(0, 100, 'installed', ''),
+  )
+})
+
+it('loads local IPC data even when WebView reports offline', async () => {
+  onlineManager.setOnline(false)
+  try {
+    open()
+    expect(await screen.findByRole('button', { name: 'Game 0' })).toBeVisible()
+    expect(libraryIpc.page).toHaveBeenCalled()
+  } finally {
+    onlineManager.setOnline(true)
+  }
+})
+
+it('persists startup preference without a connected controller and reports save failure', async () => {
+  vi.spyOn(couchIpc, 'save').mockImplementation(async (settings) => settings)
+  open('/couch/settings')
+  const startup = await screen.findByRole('button', {
+    name: 'Start in fullscreen: Off',
+  })
+  fireEvent.click(startup)
+  expect(
+    await screen.findByRole('button', { name: 'Start in fullscreen: On' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(couchIpc.save).toHaveBeenCalledWith({
+    ...defaultCouchSettings,
+    startupFullscreen: true,
+  })
+  vi.mocked(couchIpc.save).mockRejectedValueOnce('Storage is unavailable')
+  fireEvent.click(screen.getByRole('button', { name: 'Increase deadzone' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Storage is unavailable',
+  )
+  expect(
+    screen.getByRole('button', { name: 'Return to desktop' }),
+  ).toBeEnabled()
+})
+
+it('restores a fullscreen startup to the couch route with keyboard escape', async () => {
+  vi.mocked(couchIpc.state).mockResolvedValue({
+    preferences: { ...defaultCouchSettings, startupFullscreen: true },
+    fullscreen: true,
+  })
+  open('/library')
+  expect(
+    await screen.findByRole('heading', { name: 'Your collection' }),
+  ).toBeVisible()
+  act(() => emitAction('back'))
+  await waitFor(() => expect(couchIpc.fullscreen).toHaveBeenCalledWith(false))
+})
+
+it('requires explicit selection when the preferred source is unavailable and follows watcher completion', async () => {
+  vi.spyOn(metadataIpc, 'details').mockResolvedValue({
+    gameId: 'g',
+    title: 'Fixture',
+    revision: 1,
+    collection: null,
+    fields: [],
+    artwork: [],
+    matches: [],
+    refresh: [],
+    audit: [],
+  })
+  vi.spyOn(playIpc, 'choices').mockResolvedValue([
+    {
+      associationId: 'missing',
+      label: 'Missing installation',
+      preferred: true,
+      available: false,
+      message: 'Not installed',
+    },
+    {
+      associationId: 'ready',
+      label: 'Local fixture',
+      preferred: false,
+      available: true,
+      message: 'Ready',
+    },
+  ])
+  const statuses = vi.spyOn(playIpc, 'statuses').mockResolvedValue([])
+  vi.spyOn(playIpc, 'time').mockResolvedValue({
+    localMs: 60000,
+    correctionsMs: 10000,
+    sessions: [],
+    reported: [],
+    corrections: [],
+  })
+  vi.spyOn(achievementIpc, 'details').mockRejectedValue('Unavailable')
+  const status = {
+    id: 'new',
+    gameId: 'g',
+    associationId: 'ready',
+    state: 'running',
+    message: 'Verified',
+    candidates: [],
+    sessionId: 'session',
+  }
+  vi.spyOn(playIpc, 'launch').mockResolvedValue(status)
+  open('/couch/game/g')
+  const play = await screen.findByRole('button', { name: 'Play' })
+  expect(play).toBeDisabled()
+  fireEvent.click(await screen.findByRole('button', { name: /Local fixture/ }))
+  await waitFor(() => expect(play).toBeEnabled())
+  fireEvent.click(play)
+  expect(
+    await screen.findByText('Running · game process confirmed'),
+  ).toBeVisible()
+  expect(screen.getByText('Local: 1 minutes')).toBeVisible()
+  statuses.mockResolvedValue([
+    { ...status, state: 'completed', message: 'Two absent polls' },
+  ])
+  expect(
+    await screen.findByText(
+      'completed · Two absent polls',
+      {},
+      { timeout: 3000 },
+    ),
+  ).toBeVisible()
+  expect(playIpc.launch).toHaveBeenCalledWith('g', 'ready')
+  expect(play).toBeEnabled()
+  const favorite = screen.getByRole('button', { name: 'Favorite' })
+  favorite.focus()
+  fireEvent(window, new Event('blur'))
+  document.body.focus()
+  fireEvent(window, new Event('focus'))
+  expect(favorite).toHaveFocus()
 })

@@ -111,6 +111,28 @@ fn snapshot(state: AchievementUnlockState) -> AchievementSnapshot {
 }
 
 #[tokio::test]
+async fn unsupported_game_details_return_a_serializable_empty_summary() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = open_database(temp.path()).await;
+    let service = AchievementService::new(
+        AchievementStore::new(database.pool().clone()),
+        ArtworkCache::new(temp.path()).unwrap(),
+        Arc::new(AchievementProviderRegistry::new(Vec::new()).unwrap()),
+    )
+    .await
+    .unwrap();
+    let details = tokio::time::timeout(std::time::Duration::from_secs(1), service.details("game"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(details.total, 0);
+    assert!(details.provider_id.is_none());
+    assert!(details.completion_percent.is_none());
+    let json = serde_json::to_value(details).unwrap();
+    assert_eq!(json["items"], serde_json::json!([]));
+}
+
+#[tokio::test]
 async fn provider_failure_is_isolated_and_explicit_local_selection_uses_offline_cache() {
     let temp = tempfile::tempdir().unwrap();
     let database = open_database(temp.path()).await;

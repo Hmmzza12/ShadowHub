@@ -36,6 +36,15 @@ export function CouchLibrary() {
       },
   )
   const [keyboard, setKeyboard] = useState(false)
+  useEffect(() => {
+    if (navigation.focusedId) return
+    const frame = requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.couch-library [data-focus-default]')
+        ?.focus(),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [navigation.focusedId])
   const query = useInfiniteQuery({
     queryKey: ['library', 'couch', navigation.filter, navigation.search],
     initialPageParam: 0,

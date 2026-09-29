@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useController } from '@/features/controller/controller-context'
 import { buttonActions, buttonHint } from '@/features/controller/input'
 import { defaultCouchSettings } from '@/lib/couch-ipc'
@@ -8,6 +8,13 @@ import { metadataError } from '@/lib/metadata-ipc'
 import { requestCouchMode } from './navigation'
 
 export function CouchSettingsPage() {
+  const page = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      page.current?.querySelector<HTMLElement>('[data-focus-default]')?.focus(),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [])
   const { settings, pads, active, select, save, available } = useController()
   const { appearance, replace } = useAppearance()
   const [error, setError] = useState('')
@@ -35,7 +42,7 @@ export function CouchSettingsPage() {
     void update(() => save({ ...settings, bindingsJson: JSON.stringify(next) }))
   }
   return (
-    <section className="couch-settings">
+    <section ref={page} className="couch-settings">
       <h1>Couch settings</h1>
       {error && <p role="alert">{error}</p>}
       <h2>Display</h2>

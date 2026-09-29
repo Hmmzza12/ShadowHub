@@ -9,7 +9,11 @@ export function App({ history }: { history?: RouterHistory }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { retry: false } },
+        // IPC targets the local Rust backend, not the browser's network stack.
+        defaultOptions: {
+          queries: { retry: false, networkMode: 'always' },
+          mutations: { networkMode: 'always' },
+        },
       }),
   )
   const [router] = useState(() => createAppRouter(queryClient, history))

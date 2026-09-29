@@ -55,6 +55,15 @@ describe('controller normalization and release gating', () => {
     gate.reset()
     expect(gate.sample(new Set(['confirm']), 6000)).toEqual([])
   })
+  it('debounces rapid confirm edges even when the button is released', () => {
+    const gate = new InputGate()
+    gate.sample(new Set(), 0)
+    expect(gate.sample(new Set(['confirm']), 10)).toEqual(['confirm'])
+    gate.sample(new Set(), 20)
+    expect(gate.sample(new Set(['confirm']), 30)).toEqual([])
+    gate.sample(new Set(), 200)
+    expect(gate.sample(new Set(['confirm']), 210)).toEqual(['confirm'])
+  })
   it('repeats directions with bounded acceleration but prioritizes back over confirm', () => {
     const gate = new InputGate()
     gate.sample(new Set(), 0)
