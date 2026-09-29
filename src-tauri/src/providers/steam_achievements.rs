@@ -182,7 +182,10 @@ impl SteamAchievementProvider {
             .filter(|source| source.source_instance_id.as_str() == STEAM_SOURCE_ID)
             .filter_map(|source| source.source_game_id.parse::<u32>().ok())
             .collect();
-        (matches.len() == 1 && matches[0] > 0).then_some(matches[0])
+        match matches.as_slice() {
+            [app_id] if *app_id > 0 => Some(*app_id),
+            _ => None,
+        }
     }
 }
 
@@ -529,6 +532,25 @@ mod tests {
         assert!(snapshot.definitions[0].hidden);
         assert_eq!(snapshot.definitions[0].global_percent, Some(2.5));
         assert_eq!(snapshot.observations[0].unlocked_at, Some(123_000));
+    }
+
+    #[test]
+    fn unsupported_or_ambiguous_sources_never_index_an_empty_match() {
+        let mut identity = game();
+        assert_eq!(SteamAchievementProvider::app_id(&identity), Some(440));
+        identity.sources.clear();
+        assert_eq!(SteamAchievementProvider::app_id(&identity), None);
+        identity.sources = game().sources;
+        identity.sources[0].source_instance_id = "folder-local".into();
+        assert_eq!(SteamAchievementProvider::app_id(&identity), None);
+        identity.sources = game().sources;
+        identity.sources[0].source_game_id = "not-an-app-id".into();
+        assert_eq!(SteamAchievementProvider::app_id(&identity), None);
+        identity.sources[0].source_game_id = "0".into();
+        assert_eq!(SteamAchievementProvider::app_id(&identity), None);
+        identity.sources = game().sources;
+        identity.sources.extend(game().sources);
+        assert_eq!(SteamAchievementProvider::app_id(&identity), None);
     }
 
     #[test]
