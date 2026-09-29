@@ -235,17 +235,60 @@ impl AchievementService {
                 .await?;
             return Err("The selected provider is unavailable or requires configuration.".into());
         }
-        let _permit = self
-            .slots
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| "Achievement refresh is shutting down.")?;
+        let permit = self.slots.clone().acquire_owned();
+        tokio::pin!(permit);
+        let _permit = tokio::select! {
+            permit = &mut permit => permit.map_err(|_| "Achievement refresh is shutting down.")?,
+            () = wait_for_cancellation(cancellation.clone()) => {
+                self.store
+                    .finish_without_snapshot(
+                        game_id,
+                        provider_id,
+                        "cancelled",
+                        None,
+                        Some("Achievement refresh cancelled."),
+                        now_ms()?,
+                    )
+                    .await?;
+                return Err("Achievement refresh cancelled.".into());
+            }
+        };
+        if cancellation.load(Ordering::Acquire) {
+            self.store
+                .finish_without_snapshot(
+                    game_id,
+                    provider_id,
+                    "cancelled",
+                    None,
+                    Some("Achievement refresh cancelled."),
+                    now_ms()?,
+                )
+                .await?;
+            return Err("Achievement refresh cancelled.".into());
+        }
         self.store
             .begin_sync(game_id, provider_id, now_ms()?)
             .await?;
         let context = AchievementRefreshContext::new(cancellation.clone());
-        let result = provider.refresh(&identity, &context).await;
+        let refresh = provider.refresh(&identity, &context);
+        tokio::pin!(refresh);
+        let result = tokio::select! {
+            result = &mut refresh => Some(result),
+            () = wait_for_cancellation(cancellation.clone()) => None,
+        };
+        let Some(result) = result else {
+            self.store
+                .finish_without_snapshot(
+                    game_id,
+                    provider_id,
+                    "cancelled",
+                    None,
+                    Some("Achievement refresh cancelled."),
+                    now_ms()?,
+                )
+                .await?;
+            return Err("Achievement refresh cancelled.".into());
+        };
         if cancellation.load(Ordering::Acquire) {
             self.store
                 .finish_without_snapshot(
@@ -509,4 +552,10 @@ fn now_ms() -> Result<i64, String> {
         .ok()
         .and_then(|value| i64::try_from(value.as_millis()).ok())
         .ok_or_else(|| "The system clock is invalid.".into())
+}
+
+async fn wait_for_cancellation(cancellation: Arc<AtomicBool>) {
+    while !cancellation.load(Ordering::Acquire) {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
 }

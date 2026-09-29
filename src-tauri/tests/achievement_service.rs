@@ -24,6 +24,7 @@ struct FakeProvider {
     id: ProviderId,
     kind: AchievementProviderKind,
     results: Mutex<VecDeque<Result<AchievementRefreshResult, ProviderError>>>,
+    delay_ms: u64,
 }
 
 #[async_trait]
@@ -51,6 +52,9 @@ impl AchievementProvider for FakeProvider {
         _: &GameIdentity,
         _: &AchievementRefreshContext,
     ) -> Result<AchievementRefreshResult, ProviderError> {
+        if self.delay_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+        }
         self.results
             .lock()
             .unwrap()
@@ -116,6 +120,7 @@ async fn provider_failure_is_isolated_and_explicit_local_selection_uses_offline_
         results: Mutex::new(VecDeque::from([Err(ProviderError::Safe {
             code: "network_unavailable",
         })])),
+        delay_ms: 0,
     });
     let local: Arc<dyn AchievementProvider> = Arc::new(FakeProvider {
         id: "local-fixture".into(),
@@ -123,6 +128,7 @@ async fn provider_failure_is_isolated_and_explicit_local_selection_uses_offline_
         results: Mutex::new(VecDeque::from([Ok(AchievementRefreshResult::Complete(
             snapshot(AchievementUnlockState::Unlocked),
         ))])),
+        delay_ms: 0,
     });
     let service = AchievementService::new(
         AchievementStore::new(database.pool().clone()),
@@ -160,6 +166,54 @@ async fn provider_failure_is_isolated_and_explicit_local_selection_uses_offline_
     let reopened = service.details("game").await.unwrap();
     assert_eq!(reopened.items[0].state, "unlocked");
     assert!(reopened.message.to_lowercase().contains("cached"));
+}
+
+#[tokio::test]
+async fn cancellation_drops_an_in_flight_provider_future_promptly() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = open_database(temp.path()).await;
+    let slow: Arc<dyn AchievementProvider> = Arc::new(FakeProvider {
+        id: "slow-fixture".into(),
+        kind: AchievementProviderKind::Local,
+        results: Mutex::new(VecDeque::from([Ok(AchievementRefreshResult::Complete(
+            snapshot(AchievementUnlockState::Unlocked),
+        ))])),
+        delay_ms: 30_000,
+    });
+    let service = AchievementService::new(
+        AchievementStore::new(database.pool().clone()),
+        ArtworkCache::new(temp.path()).unwrap(),
+        Arc::new(AchievementProviderRegistry::new([slow]).unwrap()),
+    )
+    .await
+    .unwrap();
+    let running = service.clone();
+    let task = tokio::spawn(async move { running.refresh("game", None).await });
+    let mut cancelled = false;
+    for _ in 0..100 {
+        if service.cancel("game", "slow-fixture").await.is_ok() {
+            cancelled = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(cancelled);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(
+        AchievementStore::new(database.pool().clone())
+            .sync_view("game", "slow-fixture")
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "cancelled"
+    );
 }
 
 #[tokio::test]
