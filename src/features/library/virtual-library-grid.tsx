@@ -259,6 +259,16 @@ function GameCard({
             ? ` · ${item.collectionStatus === 'wanted' ? 'Wishlist' : item.collectionStatus}`
             : ''}
         </p>
+        {(item.achievementTotal ?? 0) > 0 ? (
+          <p className="game-achievement-progress">
+            Achievements {item.achievementUnlocked ?? 0} /{' '}
+            {item.achievementTotal} ·{' '}
+            {Math.round(
+              ((item.achievementUnlocked ?? 0) / item.achievementTotal!) * 100,
+            )}
+            %
+          </p>
+        ) : null}
         {onInspect ? (
           <button
             type="button"

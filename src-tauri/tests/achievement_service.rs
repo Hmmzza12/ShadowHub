@@ -14,7 +14,8 @@ use shadow_hub_lib::{
     },
     infrastructure::{artwork::ArtworkCache, storage::StoragePaths},
     persistence::{
-        achievements::AchievementStore, identity::IdentityStore, Database, SnapshotStore,
+        achievements::AchievementStore, identity::IdentityStore, Database, LibraryPageRequest,
+        LibraryStore, SnapshotStore,
     },
     plugins::{AchievementProvider, AchievementProviderRegistry},
 };
@@ -149,6 +150,12 @@ async fn provider_failure_is_isolated_and_explicit_local_selection_uses_offline_
     assert_eq!(details.completion_percent, Some(100.0));
     assert_eq!(details.items[0].evidence_kind, "local");
     assert_eq!(details.providers.len(), 2);
+    let page = LibraryStore::new(database.pool().clone())
+        .page(LibraryPageRequest::new(0, 10).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].achievement_total, 1);
+    assert_eq!(page.items[0].achievement_unlocked, 1);
 
     let reopened = service.details("game").await.unwrap();
     assert_eq!(reopened.items[0].state, "unlocked");

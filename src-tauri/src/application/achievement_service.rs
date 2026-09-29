@@ -388,6 +388,10 @@ impl AchievementService {
         self.details(game_id).await
     }
 
+    pub fn icon_bytes(&self, relative_path: &str) -> Result<Vec<u8>, String> {
+        self.cache.read(relative_path)
+    }
+
     pub fn schedule_refresh(&self, game_id: String) {
         let service = self.clone();
         tokio::spawn(async move {

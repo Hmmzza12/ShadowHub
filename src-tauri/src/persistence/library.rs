@@ -228,9 +228,36 @@ impl LibraryStore {
             "WITH requested_games AS (SELECT id, title, title_sort FROM games WHERE ",
         );
         page.push(condition).push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY title_sort,id LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
+             ), achievement_selection AS ( \
+               SELECT rg.id AS game_id, COALESCE(pref.provider_id, ( \
+                 SELECT d.provider_id FROM achievement_definitions d \
+                 JOIN achievement_providers p ON p.id=d.provider_id \
+                 WHERE d.game_id=rg.id \
+                 GROUP BY d.provider_id,p.provider_kind \
+                 ORDER BY CASE p.provider_kind WHEN 'official' THEN 0 ELSE 1 END,d.provider_id LIMIT 1 \
+               )) AS provider_id \
+               FROM requested_games rg \
+               LEFT JOIN achievement_provider_preferences pref ON pref.game_id=rg.id \
+             ), achievement_totals AS ( \
+               SELECT selected.game_id,COUNT(definition.achievement_id) AS achievement_total, \
+                 SUM(CASE WHEN COALESCE(( \
+                   SELECT correction.unlock_state FROM achievement_user_corrections correction \
+                   WHERE correction.game_id=definition.game_id AND correction.provider_id=definition.provider_id \
+                     AND correction.achievement_id=definition.achievement_id \
+                     AND NOT EXISTS(SELECT 1 FROM achievement_user_corrections reversal WHERE reversal.reverses_id=correction.id) \
+                   ORDER BY correction.created_at DESC,correction.id DESC LIMIT 1 \
+                 ),observation.unlock_state)='unlocked' THEN 1 ELSE 0 END) AS achievement_unlocked \
+               FROM achievement_selection selected \
+               JOIN achievement_definitions definition ON definition.game_id=selected.game_id AND definition.provider_id=selected.provider_id \
+               JOIN achievement_providers provider ON provider.id=definition.provider_id \
+               LEFT JOIN achievement_observations observation ON observation.game_id=definition.game_id \
+                 AND observation.provider_id=definition.provider_id AND observation.achievement_id=definition.achievement_id \
+                 AND observation.evidence_kind=provider.provider_kind \
+               GROUP BY selected.game_id \
              ) \
              SELECT g.id AS game_id, g.title, g.title_sort, \
                     COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, \
+                    COALESCE(achievement_totals.achievement_total,0) AS achievement_total, COALESCE(achievement_totals.achievement_unlocked,0) AS achievement_unlocked, \
                     preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
                     si.id AS source_instance_id, si.source_type_id, si.display_name, \
@@ -238,6 +265,7 @@ impl LibraryStore {
              FROM requested_games g \
              LEFT JOIN collection_entries collection ON collection.game_id=g.id \
              LEFT JOIN artwork_assets art ON art.game_id=g.id AND art.kind='cover' AND art.selected=1 AND art.relative_path IS NOT NULL \
+             LEFT JOIN achievement_totals ON achievement_totals.game_id=g.id \
              LEFT JOIN preferred_game_sources preference ON preference.game_id=g.id \
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
@@ -262,6 +290,14 @@ impl LibraryStore {
                     collection_status: row.try_get("collection_status")?,
                     hidden: row.try_get("hidden")?,
                     cover_id: row.try_get("cover_id")?,
+                    achievement_total: to_u64(
+                        "achievement total",
+                        row.try_get("achievement_total")?,
+                    )?,
+                    achievement_unlocked: to_u64(
+                        "achievement unlocked count",
+                        row.try_get("achievement_unlocked")?,
+                    )?,
                     id: CanonicalGameId::new(game_id.clone()),
                     title: row.try_get("title")?,
                     preferred_source_id: row.try_get("preferred_source_id")?,
@@ -759,6 +795,8 @@ pub struct LibraryItem {
     pub collection_status: Option<String>,
     pub hidden: bool,
     pub cover_id: Option<String>,
+    pub achievement_total: u64,
+    pub achievement_unlocked: u64,
     pub preferred_source_id: Option<String>,
     pub id: CanonicalGameId,
     pub title: String,

@@ -221,6 +221,7 @@ pub fn run() -> Result<(), StartupError> {
             achievement_commands::refresh_achievements,
             achievement_commands::cancel_achievement_refresh,
             achievement_commands::correct_local_achievement,
+            achievement_commands::achievement_icon_bytes,
             appearance_commands::appearance_state,
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,

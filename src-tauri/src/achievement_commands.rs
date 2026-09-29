@@ -56,3 +56,13 @@ pub async fn correct_local_achievement(
         .correct(&game_id, &provider_id, &achievement_id, unlocked, &reason)
         .await
 }
+
+#[tauri::command]
+pub fn achievement_icon_bytes(
+    relative_path: String,
+    achievements: State<'_, AchievementService>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        achievements.icon_bytes(&relative_path)?,
+    ))
+}

@@ -89,6 +89,8 @@ export interface LibraryItem {
   collectionStatus?: string | null
   hidden?: boolean
   coverId?: string | null
+  achievementTotal?: number
+  achievementUnlocked?: number
   preferredSourceId?: string | null
   id: string
   title: string

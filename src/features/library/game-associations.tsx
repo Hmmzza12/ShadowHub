@@ -6,6 +6,7 @@ import { MetadataPanel } from './metadata-panel'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { EmulationPanel } from './emulation-panel'
 import { emulationIpc } from '@/lib/emulation-ipc'
+import { AchievementPanel } from './achievement-panel'
 
 export function GameAssociations({
   game,
@@ -90,6 +91,7 @@ export function GameAssociations({
           </details>
         )}
       </MetadataPanel>
+      <AchievementPanel gameId={game.id} />
       <EmulationPanel sources={game.sources} />
       <details className="source-management">
         <summary>Sources and identity management</summary>
