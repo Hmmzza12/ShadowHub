@@ -63,6 +63,7 @@ export interface RefreshProgress {
   errorCode: string | null
 }
 export const metadataIpc = {
+  providers: () => invoke<Array<[string, string]>>('metadata_providers'),
   lookup: () => invoke<void>('open_completion_time_lookup'),
   details: (gameId: string) =>
     invoke<GameDetails>('metadata_details', { gameId }),

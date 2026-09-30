@@ -7,6 +7,7 @@ import { RecoveryPanel } from './recovery-panel'
 import { MetadataSettings } from './metadata-settings'
 import { AppearanceSettings } from '@/features/appearance/appearance-settings'
 import { EmulationSettings } from './emulation-settings'
+import { ExtensionSettings } from './extension-settings'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -60,6 +61,7 @@ export function SettingsPage() {
       </header>
 
       <AppearanceSettings />
+      <ExtensionSettings />
 
       <section
         className="settings-panel"

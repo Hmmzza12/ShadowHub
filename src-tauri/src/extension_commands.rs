@@ -1,4 +1,9 @@
 use crate::extensions::{
+    adapters::Adapter,
+    api::{Output, Request},
+    manifest::Capability,
+};
+use crate::extensions::{
     manifest::{Manifest, Permission},
     service::ExtensionService,
 };
@@ -8,6 +13,84 @@ use std::{
     path::PathBuf,
 };
 use tauri::State;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameAction {
+    extension_id: String,
+    action_id: String,
+    label: String,
+    provider: String,
+}
+#[tauri::command]
+pub async fn extension_game_actions(
+    service: State<'_, ExtensionService>,
+    database: State<'_, crate::persistence::Database>,
+    game_id: String,
+) -> Result<Vec<GameAction>, String> {
+    let game = crate::persistence::achievements::AchievementStore::new(database.pool().clone())
+        .game_identity(&game_id)
+        .await?;
+    let mut result = Vec::new();
+    for record in service.list().await? {
+        if !record.enabled {
+            continue;
+        }
+        let Ok(adapter) = Adapter::new(service.inner().clone(), &record) else {
+            continue;
+        };
+        if !adapter
+            .manifest
+            .capabilities
+            .contains(&Capability::ContextActions)
+            || adapter.selected(&game).is_none()
+            || service.availability(&record.id).await.is_err()
+        {
+            continue;
+        }
+        for (action_id, label) in adapter.manifest.actions {
+            result.push(GameAction {
+                extension_id: record.id.clone(),
+                action_id,
+                label,
+                provider: adapter.manifest.name.clone(),
+            });
+        }
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn extension_game_action(
+    service: State<'_, ExtensionService>,
+    database: State<'_, crate::persistence::Database>,
+    game_id: String,
+    extension_id: String,
+    action_id: String,
+) -> Result<String, String> {
+    let record = service.record(&extension_id).await?;
+    let adapter = Adapter::new(service.inner().clone(), &record)?;
+    if !adapter.manifest.actions.contains_key(&action_id) {
+        return Err("unknown_extension_action".into());
+    }
+    let game = crate::persistence::achievements::AchievementStore::new(database.pool().clone())
+        .game_identity(&game_id)
+        .await?;
+    let selected = adapter.selected(&game).ok_or("incompatible_game")?;
+    match service
+        .execute(
+            &extension_id,
+            &record.package_hash,
+            Request::ContextAction {
+                action_id,
+                game: selected,
+            },
+        )
+        .await?
+    {
+        Output::ActionResult { message } => Ok(message),
+        _ => Err("invalid_provider_output".into()),
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

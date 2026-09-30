@@ -32,9 +32,19 @@ pub fn packages() -> Vec<(&'static str, Vec<u8>)> {
     let achievements = package(
         "ext-example-achievements",
         "Example local evidence",
-        &["achievement_provider", "events"],
-        &["achievement_evidence", "selected_game", "events", "storage"],
+        &["achievement_provider", "events", "context_actions"],
         &[
+            "achievement_evidence",
+            "selected_game",
+            "events",
+            "storage",
+            "context_actions",
+        ],
+        &[
+            (
+                "context_action",
+                json!({"result":{"kind":"action_result","message":"Synthetic extension action succeeded. No game files were read."}}),
+            ),
             (
                 "achievements",
                 json!({"result":{"kind":"achievements","complete":true,"items":[{"id":"synthetic-evidence","name":"Synthetic evidence received","description":"A fixture, not a real game unlock.","unlocked":true}]}}),
@@ -62,7 +72,8 @@ fn package(
     serde_json::to_vec_pretty(&json!({"formatVersion":1,"manifest":{
         "id":id,"name":name,"version":"1.0.0","author":"SHADOW HUB examples","description":"Synthetic fixture data only. No credentials or real game files.",
         "apiVersion":1,"runtime":"wasm32-v1","entrypoint":"extension.wasm","capabilities":capabilities,"permissions":permissions,"platforms":["windows"],
-        "compatibleGames":[{"sourceInstanceId":"ext-example-source-source","externalId":"demo"}],"configuration":if permissions.contains(&"storage") { json!({"last-event":"Last synthetic event"}) } else {json!({})},"icon":"puzzle"
+        "compatibleGames":[{"sourceInstanceId":"ext-example-source-source","externalId":"demo"}],"configuration":if permissions.contains(&"storage") { json!({"last-event":"Last synthetic event"}) } else {json!({})},"icon":"puzzle",
+        "actions":if capabilities.contains(&"context_actions") {json!({"inspect-fixture":"Inspect synthetic evidence"})} else {json!({})}
     },"wasmBase64":STANDARD.encode(wasm)})).unwrap()
 }
 fn encoded(bytes: &[u8]) -> String {
@@ -83,8 +94,9 @@ pub fn module(routes: &[(&str, Value)]) -> Vec<u8> {
         ));
         dispatch.push_str(&format!("local.get 0 i32.const {token_offset} i32.const {} call $contains if i64.const {} return end ",token.len(),((output_offset as u64)<<32)|output.len() as u64));
     }
+    let pages = (65536 + routes.len() * 8000).div_ceil(65536).max(2);
     wat::parse_str(format!(r#"(module
-        (memory (export "memory") 2 128) {data}
+        (memory (export "memory") {pages} 128) {data}
         (func $contains (param $length i32) (param $token i32) (param $size i32) (result i32) (local $i i32) (local $j i32)
           (block $done (loop $outer
             local.get $i local.get $size i32.add local.get $length i32.gt_u br_if $done

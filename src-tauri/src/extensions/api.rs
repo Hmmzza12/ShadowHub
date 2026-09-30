@@ -33,6 +33,10 @@ pub enum Request {
         name: String,
         game: Option<SelectedGame>,
     },
+    ContextAction {
+        action_id: String,
+        game: SelectedGame,
+    },
 }
 impl Request {
     pub fn permission(&self) -> Permission {
@@ -41,6 +45,7 @@ impl Request {
             Self::MetadataSearch { .. } | Self::MetadataFetch { .. } => Permission::MetadataPatches,
             Self::Achievements { .. } => Permission::AchievementEvidence,
             Self::Event { .. } => Permission::Events,
+            Self::ContextAction { .. } => Permission::ContextActions,
         }
     }
     pub fn reveals_selection(&self) -> bool {
@@ -50,6 +55,7 @@ impl Request {
                 | Self::MetadataFetch { .. }
                 | Self::Achievements { .. }
                 | Self::Event { game: Some(_), .. }
+                | Self::ContextAction { .. }
         )
     }
 }
@@ -90,6 +96,9 @@ pub enum Output {
         items: Vec<Evidence>,
     },
     EventAck,
+    ActionResult {
+        message: String,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +157,9 @@ impl Response {
                     })
             }
             (Request::Event { .. }, Output::EventAck) => true,
+            (Request::ContextAction { action_id, .. }, Output::ActionResult { message }) => {
+                manifest.actions.contains_key(action_id) && text(message, 512)
+            }
             _ => false,
         };
         if valid {

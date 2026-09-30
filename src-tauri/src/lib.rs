@@ -303,6 +303,8 @@ pub fn run() -> Result<(), StartupError> {
             extension_commands::extension_configure,
             extension_commands::extension_remove,
             extension_commands::extension_cancel,
+            extension_commands::extension_game_actions,
+            extension_commands::extension_game_action,
             metadata_commands::metadata_providers,
             display_commands::display_state,
             display_commands::save_couch_settings,

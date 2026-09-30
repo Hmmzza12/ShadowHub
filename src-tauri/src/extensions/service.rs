@@ -232,7 +232,12 @@ impl ExtensionService {
         if self.inner.stopping.load(Ordering::Acquire) {
             return Err("shutting_down".into());
         }
-        std::fs::create_dir_all(&self.inner.root).map_err(|_| "extension_directory")?;
+        reject_links(self.inner.root.parent().ok_or("extension_directory")?)?;
+        match std::fs::create_dir(&self.inner.root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("extension_directory".into()),
+        }
         reject_links(&self.inner.root)?;
         let stage = self
             .inner
@@ -371,6 +376,7 @@ impl ExtensionService {
             record = self.record(id).await?;
             let grants = record.grants()?;
             if !record.enabled
+                || !record.manifest()?.permissions.is_subset(&grants)
                 || record.failures >= 3
                 || !grants.contains(&request.permission())
                 || (request.reveals_selection() && !grants.contains(&Permission::SelectedGame))

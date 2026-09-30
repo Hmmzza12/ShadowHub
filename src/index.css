@@ -1217,3 +1217,26 @@ figcaption {
     transition: none;
   }
 }
+/* Extension controls inherit the active theme and existing settings typography. */
+.extension-list {
+  display: grid;
+  gap: 1.5rem;
+}
+.extension-row {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+  overflow-wrap: anywhere;
+}
+.extension-row p {
+  margin-block: 0.65rem;
+}
+.extension-row .form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.extension-row fieldset {
+  min-width: 0;
+}

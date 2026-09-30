@@ -405,6 +405,11 @@ function MatchEditor({
   platformHint?: string
 }) {
   const [provider, setProvider] = useState('igdb')
+  const providers = useQuery({
+    queryKey: ['metadata-providers'],
+    queryFn: metadataIpc.providers,
+    retry: false,
+  })
   const [query, setQuery] = useState(details.title)
   const [candidate, setCandidate] = useState<CatalogueMatch | null>(null)
   const [removing, setRemoving] = useState(false)
@@ -470,6 +475,13 @@ function MatchEditor({
           >
             <option value="igdb">IGDB</option>
             <option value="steamgriddb">SteamGridDB</option>
+            {providers.data
+              ?.filter(([id]) => id !== 'igdb' && id !== 'steamgriddb')
+              .map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
         <label>

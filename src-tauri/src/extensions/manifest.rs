@@ -14,6 +14,7 @@ pub enum Capability {
     MetadataProvider,
     AchievementProvider,
     Events,
+    ContextActions,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +25,7 @@ pub enum Permission {
     SelectedGame,
     Storage,
     Events,
+    ContextActions,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -56,6 +58,9 @@ pub struct Manifest {
     /// Neutral built-in icon identifiers only, never a guest path or URL.
     #[serde(default)]
     pub icon: Option<String>,
+    /// Bounded plain-text game-menu actions; never arbitrary frontend code.
+    #[serde(default)]
+    pub actions: BTreeMap<String, String>,
 }
 
 pub fn safe_id(value: &str) -> bool {
@@ -75,6 +80,7 @@ impl Capability {
             Self::MetadataProvider => Permission::MetadataPatches,
             Self::AchievementProvider => Permission::AchievementEvidence,
             Self::Events => Permission::Events,
+            Self::ContextActions => Permission::ContextActions,
         }
     }
 }
@@ -112,12 +118,22 @@ impl Manifest {
                     && !self.capabilities.iter().any(|c| c.permission() == *p)
             })
             || ((self.capabilities.contains(&Capability::AchievementProvider)
-                || self.capabilities.contains(&Capability::MetadataProvider))
+                || self.capabilities.contains(&Capability::MetadataProvider)
+                || self.capabilities.contains(&Capability::ContextActions))
                 && !self.permissions.contains(&Permission::SelectedGame))
         {
             return Err("Capabilities and requested permissions do not agree.".into());
         }
         if self.compatible_games.len() > 128
+            || self.actions.len() > 4
+            || self
+                .actions
+                .iter()
+                .any(|(id, label)| !safe_id(id) || !text(label, 80))
+            || (self.capabilities.contains(&Capability::ContextActions)
+                && (self.actions.is_empty() || self.compatible_games.is_empty()))
+            || (!self.capabilities.contains(&Capability::ContextActions)
+                && !self.actions.is_empty())
             || self
                 .compatible_games
                 .iter()
