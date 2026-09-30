@@ -14,6 +14,8 @@ mod commands;
 mod display_commands;
 pub mod domain;
 mod emulation_commands;
+mod extension_commands;
+pub mod extensions;
 pub mod infrastructure;
 mod metadata_commands;
 pub mod persistence;
@@ -84,7 +86,33 @@ pub fn run() -> Result<(), StartupError> {
         ))
         .map_err(StartupError::Metadata)?,
     );
-    let source_list: Vec<Arc<dyn plugins::LibrarySource>> = vec![
+    let extensions = extensions::service::ExtensionService::new(
+        database.pool().clone(),
+        &storage.paths().root,
+        std::env::current_exe()
+            .map_err(infrastructure::storage::StorageError::CurrentExecutable)?,
+    );
+    let extension_adapters: Vec<_> = tauri::async_runtime::block_on(extensions.list())
+        .unwrap_or_else(|_| {
+            tracing::warn!(
+                event = "extensions_unavailable",
+                "Continuing without extensions"
+            );
+            vec![]
+        })
+        .iter()
+        .filter_map(|record| {
+            extensions::adapters::Adapter::new(extensions.clone(), record)
+                .map_err(|_| {
+                    tracing::warn!(
+                        event = "extension_invalid",
+                        "Invalid extension skipped during composition"
+                    );
+                })
+                .ok()
+        })
+        .collect();
+    let mut source_list: Vec<Arc<dyn plugins::LibrarySource>> = vec![
         steam_source,
         Arc::new(sources::gog::GogSource::native()),
         Arc::new(sources::epic::EpicSource::native()),
@@ -98,6 +126,16 @@ pub fn run() -> Result<(), StartupError> {
         )),
         emulation_source.clone(),
     ];
+    source_list.extend(
+        extension_adapters
+            .iter()
+            .filter(|a| {
+                a.manifest
+                    .capabilities
+                    .contains(&extensions::manifest::Capability::LibrarySource)
+            })
+            .map(|a| Arc::new(a.clone()) as Arc<dyn plugins::LibrarySource>),
+    );
     let sources = Arc::new(LibrarySourceRegistry::new(source_list)?);
     let source_paths =
         application::SourcePathSettings::new(database.pool().clone(), sources.clone());
@@ -132,7 +170,7 @@ pub fn run() -> Result<(), StartupError> {
     let shutdown_launches = launches.clone();
     let metadata_settings =
         providers::settings::ProviderSettings::new(Arc::new(NativeCredentialStore), &dataset_id);
-    let metadata_providers: Vec<Arc<dyn plugins::MetadataProvider>> = vec![
+    let mut metadata_providers: Vec<Arc<dyn plugins::MetadataProvider>> = vec![
         Arc::new(
             providers::igdb::Igdb::new(metadata_settings.clone())
                 .map_err(|e| StartupError::Metadata(e.to_string()))?,
@@ -142,6 +180,16 @@ pub fn run() -> Result<(), StartupError> {
                 .map_err(|e| StartupError::Metadata(e.to_string()))?,
         ),
     ];
+    metadata_providers.extend(
+        extension_adapters
+            .iter()
+            .filter(|a| {
+                a.manifest
+                    .capabilities
+                    .contains(&extensions::manifest::Capability::MetadataProvider)
+            })
+            .map(|a| Arc::new(a.clone()) as Arc<dyn plugins::MetadataProvider>),
+    );
     let metadata_registry = Arc::new(plugins::MetadataProviderRegistry::new(metadata_providers)?);
     let cache = infrastructure::artwork::ArtworkCache::new(&storage.paths().root)
         .map_err(StartupError::Metadata)?;
@@ -153,7 +201,7 @@ pub fn run() -> Result<(), StartupError> {
             scans.clone(),
         ))
         .map_err(StartupError::Metadata)?;
-    let achievement_providers: Vec<Arc<dyn plugins::AchievementProvider>> = vec![
+    let mut achievement_providers: Vec<Arc<dyn plugins::AchievementProvider>> = vec![
         Arc::new(
             providers::steam_achievements::SteamAchievementProvider::new(steam_settings.clone())
                 .map_err(|error| StartupError::Metadata(error.to_string()))?,
@@ -167,6 +215,16 @@ pub fn run() -> Result<(), StartupError> {
             .map_err(|error| StartupError::Metadata(error.to_string()))?,
         ),
     ];
+    achievement_providers.extend(
+        extension_adapters
+            .iter()
+            .filter(|a| {
+                a.manifest
+                    .capabilities
+                    .contains(&extensions::manifest::Capability::AchievementProvider)
+            })
+            .map(|a| Arc::new(a.clone()) as Arc<dyn plugins::AchievementProvider>),
+    );
     let achievement_registry = Arc::new(plugins::AchievementProviderRegistry::new(
         achievement_providers,
     )?);
@@ -178,11 +236,24 @@ pub fn run() -> Result<(), StartupError> {
         ))
         .map_err(StartupError::Metadata)?;
     let mut completed_sessions = launches.subscribe_completed_sessions();
+    let extension_events = tauri::async_runtime::block_on(async {
+        extensions::events::ExtensionEvents::start(
+            extensions.clone(),
+            persistence::achievements::AchievementStore::new(database.pool().clone()),
+            extension_adapters,
+        )
+    });
+    extension_events.publish(extensions::events::Event::ApplicationStarted);
+    let session_events = extension_events.clone();
     let exit_achievements = achievements.clone();
     tauri::async_runtime::spawn(async move {
         loop {
             match completed_sessions.recv().await {
-                Ok(game_id) => exit_achievements.schedule_refresh(game_id),
+                Ok(game_id) => {
+                    session_events
+                        .publish(extensions::events::Event::SessionCompleted(game_id.clone()));
+                    exit_achievements.schedule_refresh(game_id);
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
@@ -190,6 +261,7 @@ pub fn run() -> Result<(), StartupError> {
     });
     let shutdown_achievements = achievements.clone();
     let shutdown_metadata = metadata.clone();
+    let shutdown_extensions = extensions.clone();
     let appearance = application::appearance_service::AppearanceService::new(
         database.pool().clone(),
         &storage.paths().root,
@@ -224,7 +296,14 @@ pub fn run() -> Result<(), StartupError> {
         .manage(metadata_settings)
         .manage(appearance)
         .manage(emulation)
+        .manage(extensions)
         .invoke_handler(tauri::generate_handler![
+            extension_commands::extension_list,
+            extension_commands::extension_install,
+            extension_commands::extension_configure,
+            extension_commands::extension_remove,
+            extension_commands::extension_cancel,
+            metadata_commands::metadata_providers,
             display_commands::display_state,
             display_commands::save_couch_settings,
             display_commands::set_couch_fullscreen,
@@ -311,6 +390,8 @@ pub fn run() -> Result<(), StartupError> {
             ..
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
+            tauri::async_runtime::block_on(extension_events.shutdown());
+            tauri::async_runtime::block_on(shutdown_extensions.shutdown());
             if tauri::async_runtime::block_on(shutdown_metadata.cancel()).is_err(){tracing::warn!(event="metadata_shutdown_interrupted","Metadata refresh will recover conservatively on restart");}
             tauri::async_runtime::block_on(shutdown_achievements.cancel_all());
             if let Err(error)=tauri::async_runtime::block_on(shutdown_launches.shutdown()) {

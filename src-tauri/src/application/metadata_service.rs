@@ -44,6 +44,12 @@ pub struct RefreshProgress {
     pub error_code: Option<String>,
 }
 impl MetadataService {
+    pub fn provider_choices(&self) -> Vec<(String, String)> {
+        self.registry
+            .list()
+            .map(|p| (p.id().as_str().to_owned(), p.display_name().to_owned()))
+            .collect()
+    }
     pub async fn new(
         store: MetadataStore,
         cache: ArtworkCache,

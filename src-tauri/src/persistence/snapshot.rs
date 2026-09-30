@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 8;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 9;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -127,9 +127,15 @@ impl SnapshotStore {
         let couch = sqlx::query_as::<_, crate::application::couch_settings::CouchSettings>(
             "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped FROM couch_settings WHERE singleton=1"
         ).fetch_one(&mut *transaction).await?;
+        let extensions = sqlx::query_as::<_, crate::extensions::service::ExtensionRecord>(
+            "SELECT * FROM extension_settings ORDER BY id",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
+            extensions,
             couch,
             achievements,
             metadata,
@@ -167,6 +173,15 @@ impl SnapshotStore {
         snapshot: &LibrarySnapshot,
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
+        sqlx::query("DELETE FROM extension_settings")
+            .execute(&mut *transaction)
+            .await?;
+        for extension in &snapshot.extensions {
+            // Executable bytes and permissions never become trusted by restore.
+            sqlx::query("INSERT INTO extension_settings(id,manifest_json,package_hash,enabled,grants_json,settings_json,generation,failures,status,error_code,updated_at) VALUES(?,?,?,0,'[]',?,1,0,'restored',NULL,?)")
+                .bind(&extension.id).bind(&extension.manifest_json).bind(&extension.package_hash)
+                .bind(&extension.settings_json).bind(extension.updated_at).execute(&mut *transaction).await?;
+        }
         super::achievement_snapshot::AchievementSnapshot::clear(&mut transaction).await?;
         super::metadata_snapshot::MetadataSnapshot::clear(&mut transaction).await?;
         super::emulation_snapshot::EmulationSnapshot::clear(&mut transaction).await?;
@@ -413,6 +428,8 @@ impl SnapshotStore {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrarySnapshot {
+    #[serde(default)]
+    pub extensions: Vec<crate::extensions::service::ExtensionRecord>,
     #[serde(default)]
     pub couch: crate::application::couch_settings::CouchSettings,
     #[serde(default)]

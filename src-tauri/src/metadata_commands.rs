@@ -169,3 +169,9 @@ pub async fn remove_metadata_settings(
         .remove(&provider_id)
         .map_err(|e| crate::application::metadata_service::safe_error(&e).into())
 }
+#[tauri::command]
+pub fn metadata_providers(
+    service: tauri::State<'_, crate::application::metadata_service::MetadataService>,
+) -> Vec<(String, String)> {
+    service.provider_choices()
+}
