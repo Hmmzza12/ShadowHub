@@ -279,6 +279,33 @@ async fn metadata_and_achievement_contracts_keep_provenance_and_identity_boundar
     assert_eq!(patch.fields["summary"], FieldUpdate::Clear);
     assert!(!patch.fields.contains_key("developers"));
     assert!(patch.identifiers.is_empty());
+    let store = shadow_hub_lib::persistence::metadata::MetadataStore(f.db.pool().clone());
+    let game_id = store.add_manual("User collection title").await.unwrap();
+    let selected = store
+        .choose_match(&game_id, "ext-metadata", Some("fixture"), true, None)
+        .await
+        .unwrap();
+    let revision = store.details(&game_id).await.unwrap().revision;
+    store
+        .correct(
+            &game_id,
+            "summary",
+            Some(r#""User-owned summary""#),
+            revision,
+        )
+        .await
+        .unwrap();
+    store.apply(&selected, patch).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM metadata_values WHERE game_id=? AND field_name='summary'"
+        )
+        .bind(&game_id)
+        .fetch_one(f.db.pool())
+        .await
+        .unwrap(),
+        r#""User-owned summary""#
+    );
     let a=f.install("ext-achievements","achievement_provider",&["achievement_evidence","selected_game"],json!({"result":{"kind":"achievements","complete":true,"items":[{"id":"sample","name":"Synthetic success","unlocked":true}]}}),false).await;
     let game = GameIdentity {
         canonical_id: CanonicalGameId::new("canonical"),
@@ -456,6 +483,35 @@ async fn published_examples_run_through_real_workers_and_bounded_event_queue() {
     );
     let patch = MetadataProvider::fetch(meta, "demo").await.unwrap();
     assert!(patch.fields.contains_key("summary"));
+    let game_id = sqlx::query_scalar::<_, String>("SELECT id FROM games LIMIT 1")
+        .fetch_one(f.db.pool())
+        .await
+        .unwrap();
+    let identity = AchievementStore::new(f.db.pool().clone())
+        .game_identity(&game_id)
+        .await
+        .unwrap();
+    let local = adapters
+        .iter()
+        .find(|a| {
+            a.manifest
+                .capabilities
+                .contains(&Capability::ContextActions)
+        })
+        .unwrap();
+    let result = f
+        .service
+        .execute(
+            &local.manifest.id,
+            &local.hash,
+            Request::ContextAction {
+                action_id: "inspect-fixture".into(),
+                game: local.selected(&identity).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(result, Output::ActionResult { .. }));
     let events = ExtensionEvents::start(
         f.service.clone(),
         AchievementStore::new(f.db.pool().clone()),
@@ -484,4 +540,121 @@ async fn published_examples_run_through_real_workers_and_bounded_event_queue() {
     assert!(rejected > 900);
     events.shutdown().await;
     f.service.shutdown().await;
+}
+
+#[tokio::test]
+async fn extension_scan_has_a_real_five_thousand_observation_bound() {
+    let f = Fixture::new().await;
+    let mut routes: Vec<(String, serde_json::Value)> = Vec::new();
+    for page_index in 1..50 {
+        routes.push((format!("p{page_index:02}"),json!({"result":{"kind":"source_page","items":(page_index*100..page_index*100+100).map(|n|json!({"id":format!("g{n}"),"title":format!("Fixture {n}")})).collect::<Vec<_>>(),"nextCursor":format!("p{:02}",page_index+1)}})));
+    }
+    routes.push(("source_page".into(),json!({"result":{"kind":"source_page","items":(0..100).map(|n|json!({"id":format!("g{n}"),"title":format!("Fixture {n}")})).collect::<Vec<_>>(),"nextCursor":"p01"}})));
+    let refs: Vec<_> = routes
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.clone()))
+        .collect();
+    let path = f.package(
+        "ext-large",
+        "library_source",
+        &["source_observations"],
+        page(),
+        false,
+    );
+    let mut package: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    package["wasmBase64"] = STANDARD.encode(examples::module(&refs)).into();
+    std::fs::write(&path, serde_json::to_vec(&package).unwrap()).unwrap();
+    let record = f.service.install(path, None).await.unwrap();
+    f.service
+        .configure(
+            &record.id,
+            record.manifest().unwrap().permissions,
+            BTreeMap::new(),
+            true,
+            true,
+        )
+        .await
+        .unwrap();
+    let adapter = Adapter::new(f.service.clone(), &record).unwrap();
+    let library = LibraryService::new(&f.db);
+    library.register_source(&adapter).await.unwrap();
+    let start = std::time::Instant::now();
+    let result = LibrarySource::scan(&adapter, &ScanContext::default(), &mut Sink(library))
+        .await
+        .unwrap();
+    assert_eq!(result.observations, 5000);
+    assert_eq!(result.batches, 50);
+    assert!(matches!(result.completion, ScanCompletion::Partial { .. }));
+    println!(
+        "5000 extension observations / 50 real workers: {:?}",
+        start.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn manual_merge_split_remain_stable_after_extension_rescan() {
+    use shadow_hub_lib::persistence::identity::IdentityStore;
+    let f = Fixture::new().await;
+    let library = LibraryService::new(&f.db);
+    let a = f
+        .install(
+            "ext-first",
+            "library_source",
+            &["source_observations"],
+            page(),
+            false,
+        )
+        .await;
+    let b = f
+        .install(
+            "ext-second",
+            "library_source",
+            &["source_observations"],
+            page(),
+            false,
+        )
+        .await;
+    for source in [&a, &b] {
+        library.register_source(source).await.unwrap();
+        LibrarySource::scan(source, &ScanContext::default(), &mut Sink(library.clone()))
+            .await
+            .unwrap();
+    }
+    let games = sqlx::query_scalar::<_, String>("SELECT id FROM games ORDER BY id")
+        .fetch_all(f.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(games.len(), 2);
+    let identity = IdentityStore::new(f.db.pool().clone());
+    let merged = identity
+        .merge(games, library.revision().await.unwrap())
+        .await
+        .unwrap();
+    let association = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM game_sources WHERE source_instance_id='ext-first-source'",
+    )
+    .fetch_one(f.db.pool())
+    .await
+    .unwrap();
+    identity
+        .split(
+            &merged,
+            vec![association],
+            library.revision().await.unwrap(),
+        )
+        .await
+        .unwrap();
+    for source in [&a, &b] {
+        LibrarySource::scan(source, &ScanContext::default(), &mut Sink(library.clone()))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM games")
+            .fetch_one(f.db.pool())
+            .await
+            .unwrap(),
+        2
+    );
 }
