@@ -7,6 +7,7 @@ import { metadataIpc } from '@/lib/metadata-ipc'
 import { EmulationPanel } from './emulation-panel'
 import { emulationIpc } from '@/lib/emulation-ipc'
 import { AchievementPanel } from './achievement-panel'
+import { LocalAchievements } from './local-achievements'
 import { ExtensionActions } from './extension-actions'
 
 export function GameAssociations({
@@ -93,6 +94,10 @@ export function GameAssociations({
         )}
       </MetadataPanel>
       <AchievementPanel gameId={game.id} />
+      <LocalAchievements
+        gameId={game.id}
+        gameTitle={details.data?.title ?? game.title}
+      />
       <ExtensionActions gameId={game.id} />
       <EmulationPanel sources={game.sources} />
       <details className="source-management">

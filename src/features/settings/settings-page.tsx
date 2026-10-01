@@ -8,6 +8,7 @@ import { MetadataSettings } from './metadata-settings'
 import { AppearanceSettings } from '@/features/appearance/appearance-settings'
 import { EmulationSettings } from './emulation-settings'
 import { ExtensionSettings } from './extension-settings'
+import { LocalAchievements } from '@/features/library/local-achievements'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -62,6 +63,7 @@ export function SettingsPage() {
 
       <AppearanceSettings />
       <ExtensionSettings />
+      <LocalAchievements />
 
       <section
         className="settings-panel"
