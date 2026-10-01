@@ -272,6 +272,12 @@ function BindingCard({
   const [confirmed, setConfirmed] = useState(false)
   const [manual, setManual] = useState<string | null>(null)
   const [page, setPage] = useState(0)
+  const [historyPage, setHistoryPage] = useState(0)
+  const historical = items.filter(
+    (item) =>
+      item.state === 'unlocked' &&
+      !pack.rules.some((rule) => rule.id === item.id),
+  )
   const action = useMutation({
     mutationFn: async (op: 'approve' | 'revoke' | 'refresh' | 'manual') => {
       if (op === 'approve') await ipc.configure(b.id, paths, true, confirmed)
@@ -383,15 +389,12 @@ function BindingCard({
                 {hidden ? 'Details are revealed after unlock.' : r.description}{' '}
                 · rule v{r.version}
               </p>
-              {a ? (
-                <details>
-                  <summary>Why did this unlock?</summary>
-                  <p>{a.summary}</p>
-                  <p>
-                    Observed locally {new Date(a.observedAt).toLocaleString()} ·
-                    pack v{a.packVersion}, rule v{a.ruleVersion}
-                  </p>
-                </details>
+              {a || item?.state === 'unlocked' ? (
+                <UnlockExplanation
+                  bindingId={b.id}
+                  achievementId={r.id}
+                  cached={a}
+                />
               ) : (
                 <p>
                   No local unlock audit. Check the provider’s achievement list
@@ -418,14 +421,38 @@ function BindingCard({
             Next rules
           </button>
         </div>
-        {audit
-          .filter((a) => !pack.rules.some((r) => r.id === a.achievementId))
-          .map((a) => (
-            <p key={a.id}>
-              Historical unlock: {a.achievementId}. Rule unavailable in the
-              current pack; evidence retained from pack v{a.packVersion}.
-            </p>
+        {historical
+          .slice(historyPage * 20, historyPage * 20 + 20)
+          .map((item) => (
+            <article key={item.id}>
+              <p>
+                Historical unlock: {item.id}. Rule unavailable in the current
+                pack; prior evidence retained.
+              </p>
+              <UnlockExplanation
+                bindingId={b.id}
+                achievementId={item.id}
+                cached={audit.find((a) => a.achievementId === item.id)}
+              />
+            </article>
           ))}
+        {historical.length > 20 && (
+          <div className="form-actions">
+            <button
+              disabled={historyPage === 0}
+              onClick={() => setHistoryPage(historyPage - 1)}
+            >
+              Previous history
+            </button>
+            <span>History page {historyPage + 1}</span>
+            <button
+              disabled={(historyPage + 1) * 20 >= historical.length}
+              onClick={() => setHistoryPage(historyPage + 1)}
+            >
+              Next history
+            </button>
+          </div>
+        )}
       </details>
       {manual && (
         <div role="group" aria-label="Confirm custom unlock">
@@ -473,6 +500,49 @@ function LocalIcon({ name }: { name: string }) {
     >
       <path d={paths[name] ?? paths.check} />
     </svg>
+  )
+}
+function UnlockExplanation({
+  bindingId,
+  achievementId,
+  cached,
+}: {
+  bindingId: string
+  achievementId: string
+  cached?: LocalAudit
+}) {
+  const [open, setOpen] = useState(false)
+  const query = useQuery({
+    queryKey: ['local-achievements', 'explanation', bindingId, achievementId],
+    queryFn: () => ipc.explanation(bindingId, achievementId),
+    enabled: open && !cached,
+    retry: false,
+  })
+  const evidence = cached ?? query.data
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Why did this unlock?</summary>
+      {evidence ? (
+        <>
+          <p>{evidence.summary}</p>
+          <p>
+            Observed locally {new Date(evidence.observedAt).toLocaleString()} ·
+            pack v{evidence.packVersion}, rule v{evidence.ruleVersion}
+          </p>
+        </>
+      ) : query.isError ? (
+        <p role="alert">
+          Evidence could not be loaded.{' '}
+          <button onClick={() => void query.refetch()}>
+            Retry explanation
+          </button>
+        </p>
+      ) : query.isPending ? (
+        <p role="status">Loading evidence…</p>
+      ) : (
+        <p>No automatic evidence audit; check user corrections.</p>
+      )}
+    </details>
   )
 }
 function CustomEditor({

@@ -43,7 +43,9 @@ export function LibraryGrid({
       : availableWidth
   const rowHeight =
     layout === 'cover_grid'
-      ? Math.round(cardWidth * 1.5) + 168
+      ? // Include the optional achievement row and the 44px details action.
+        // A shorter fixed footer clipped the action once achievements were cached.
+        Math.round(cardWidth * 1.5) + 232
       : layout === 'detailed_list'
         ? 144
         : 76

@@ -161,6 +161,18 @@ impl LocalEngine {
             })
             .collect())
     }
+    pub async fn explanation(
+        &self,
+        binding_id: &str,
+        achievement_id: &str,
+    ) -> Result<Option<Audit>, String> {
+        sqlx::query_as("SELECT * FROM local_unlock_audit WHERE binding_id=? AND achievement_id=?")
+            .bind(binding_id)
+            .bind(achievement_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db)
+    }
     pub async fn refresh_game(&self, game_id: &str) {
         let ids = sqlx::query_scalar::<_, String>(
             "SELECT id FROM local_bindings WHERE game_id=? AND enabled=1 ORDER BY id LIMIT 256",

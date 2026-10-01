@@ -13,6 +13,31 @@ const items: LibraryItem[] = Array.from({ length: 100 }, (_, index) => ({
 }))
 
 describe('library presentation regressions', () => {
+  it('reserves footer space for achievement progress and details controls', () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LibraryGrid
+          items={[
+            { ...items[0]!, achievementTotal: 10, achievementUnlocked: 7 },
+          ]}
+          total={1}
+          hasNextPage={false}
+          isFetchingNextPage={false}
+          fetchNextPage={vi.fn()}
+          onSelect={vi.fn()}
+          onInspect={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+    const row = container.querySelector<HTMLElement>('.virtual-row')!
+    expect(Number.parseFloat(row.style.height)).toBeGreaterThan(450)
+    expect(
+      container.querySelector('.game-achievement-progress'),
+    ).toHaveTextContent('7 / 10')
+    expect(
+      container.querySelector('button[aria-label="Sources for Game 0"]'),
+    ).toBeInTheDocument()
+  })
   it.each<LibraryLayout>(['cover_grid', 'detailed_list', 'compact_list'])(
     'keeps %s virtualized for a large collection',
     (layout) => {

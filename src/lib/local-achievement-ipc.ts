@@ -67,6 +67,11 @@ export interface LocalView {
   audit: LocalAudit[]
 }
 export const localAchievementIpc = {
+  explanation: (bindingId: string, achievementId: string) =>
+    invoke<LocalAudit | null>('local_unlock_explanation', {
+      bindingId,
+      achievementId,
+    }),
   view: (gameId: string | null) =>
     invoke<LocalView>('local_achievement_view', { gameId }),
   install: (path: string, update: boolean) =>

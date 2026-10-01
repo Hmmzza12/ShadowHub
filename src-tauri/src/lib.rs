@@ -326,6 +326,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(local_engine)
         .invoke_handler(tauri::generate_handler![
             local_achievement_commands::local_achievement_view,
+            local_achievement_commands::local_unlock_explanation,
             local_achievement_commands::local_custom_create,
             local_achievement_commands::local_pack_install,
             local_achievement_commands::local_pack_bind,

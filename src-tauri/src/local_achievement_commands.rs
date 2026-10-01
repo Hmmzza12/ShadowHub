@@ -2,6 +2,14 @@ use crate::local_achievements::service::{LocalEngine, LocalView};
 use std::{collections::BTreeMap, io::Read, path::PathBuf};
 use tauri::State;
 #[tauri::command]
+pub async fn local_unlock_explanation(
+    engine: State<'_, LocalEngine>,
+    binding_id: String,
+    achievement_id: String,
+) -> Result<Option<crate::local_achievements::store::Audit>, String> {
+    engine.explanation(&binding_id, &achievement_id).await
+}
+#[tauri::command]
 pub async fn local_custom_create(
     engine: State<'_, LocalEngine>,
     game_id: String,

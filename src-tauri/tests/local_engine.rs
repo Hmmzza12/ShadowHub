@@ -61,6 +61,18 @@ async fn exact_consent_stability_progress_unlock_audit_and_revoke() {
     engine.evaluate(&id).await.unwrap();
     let audit = engine.view(Some("game")).await.unwrap().audit;
     assert_eq!(audit.len(), 1);
+    assert_eq!(
+        engine
+            .explanation(&id, &audit[0].achievement_id)
+            .await
+            .unwrap(),
+        Some(audit[0].clone())
+    );
+    assert!(engine
+        .explanation(&id, "not-an-achievement")
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(store.items("game", &id).await.unwrap()[0].state, "unlocked");
     pause().await;
     engine.evaluate(&id).await.unwrap();

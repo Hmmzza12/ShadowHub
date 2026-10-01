@@ -181,3 +181,44 @@ it('keeps revocation available for a corrupt pack', async () => {
     expect(revoke).toHaveBeenCalledWith('local-binding-test', {}, false, false),
   )
 })
+
+it('loads an older explanation on demand instead of treating a bounded recent list as complete', async () => {
+  const copy = structuredClone(fixture)
+  copy.items['local-binding-test'] = [
+    {
+      id: 'win',
+      name: 'Win',
+      description: 'Synthetic',
+      hidden: false,
+      state: 'unlocked',
+      evidenceKind: 'local',
+      userCorrected: false,
+      unlockedAt: 1,
+      globalPercent: null,
+      progressCurrent: 10,
+      progressTarget: 10,
+      iconPath: null,
+      iconLockedPath: null,
+    },
+  ]
+  vi.spyOn(ipc, 'view').mockResolvedValue(copy)
+  const explanation = vi.spyOn(ipc, 'explanation').mockResolvedValue({
+    id: 'audit',
+    bindingId: 'local-binding-test',
+    achievementId: 'win',
+    packVersion: 1,
+    ruleVersion: 1,
+    summary: 'Two stable fixture observations.',
+    evidenceHash: 'a'.repeat(64),
+    observedAt: 1,
+  })
+  show('game')
+  fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
+  fireEvent.click(screen.getByText('Rules and unlock explanations'))
+  expect(explanation).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Why did this unlock?'))
+  expect(
+    await screen.findByText('Two stable fixture observations.'),
+  ).toBeInTheDocument()
+  expect(explanation).toHaveBeenCalledWith('local-binding-test', 'win')
+})
