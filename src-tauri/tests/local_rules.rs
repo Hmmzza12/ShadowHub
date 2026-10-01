@@ -74,6 +74,8 @@ fn decoder_rejects_garbage_depth_duplicate_keys_and_oversize() {
     assert!(decode(b"\0bad", &Format::Log).is_err());
     assert!(decode(&vec![b'x'; MAX_FILE_BYTES + 1], &Format::Text).is_err());
     assert!(decode(b"{\"x\":", &Format::Json).is_err());
+    assert!(decode(br#"{"profile":"alpha","wins":0,"wins":100}"#, &Format::Json).is_err());
+    assert!(decode(br#"{"nested":{"wins":0,"wins":100}}"#, &Format::Json).is_err());
     assert!(decode(
         format!("{}0{}", "[".repeat(20), "]".repeat(20)).as_bytes(),
         &Format::Json
@@ -135,4 +137,53 @@ fn log_profile_is_exact_and_duplicate_lines_are_not_numeric_events() {
         ),
         None
     );
+}
+
+#[test]
+fn pack_cannot_request_arbitrary_paths_scripts_or_excessive_rules() {
+    let bytes = include_bytes!("fixtures/local-achievements/example.shadowpack");
+    let mut json: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    json["observations"][0]["path"] = json!("C:\\Users\\secrets");
+    assert!(Pack::parse(&serde_json::to_vec(&json).unwrap()).is_err());
+    let mut p = Pack::parse(bytes).unwrap();
+    p.api_version = 1;
+    assert!(p.validate().is_err());
+    p.api_version = 2;
+    p.rules = vec![p.rules[0].clone(); 1001];
+    assert!(p.validate().is_err());
+    let mut p = Pack::parse(bytes).unwrap();
+    p.rules[0].condition = Condition::All {
+        conditions: vec![condition(); 9],
+    };
+    assert!(p.validate().is_err());
+    let mut json: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    json["rules"][0]["condition"] = json!({"kind":"javascript","code":"eval()"});
+    assert!(Pack::parse(&serde_json::to_vec(&json).unwrap()).is_err());
+    json["observations"][0]["format"] = json!("binary_guess");
+    assert!(Pack::parse(&serde_json::to_vec(&json).unwrap()).is_err());
+}
+
+#[test]
+fn large_numbers_and_wrong_scalar_types_do_not_unlock() {
+    let c = condition();
+    for value in [
+        json!("3"),
+        json!(true),
+        json!(null),
+        json!(9007199254740993_u64),
+    ] {
+        let values = BTreeMap::from([("stats".into(), json!({"wins":value}))]);
+        assert_eq!(evaluate(&c, &values), None);
+    }
+}
+
+#[test]
+#[cfg(windows)]
+#[ignore = "requires an explicitly created junction pointing only to synthetic package fixtures"]
+fn junction_exact_file_is_rejected_without_reading() {
+    let path = std::path::PathBuf::from(
+        std::env::var_os("SHADOW_LOCAL_REPARSE_TEST").expect("explicit synthetic junction path"),
+    );
+    assert!(path.exists());
+    assert!(approve(&path).is_err());
 }

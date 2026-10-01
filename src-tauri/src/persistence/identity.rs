@@ -184,7 +184,19 @@ impl IdentityStore {
         }
         let mut tx = self.transaction(expected).await?;
         let mut count = 0;
+        let mut local_profiles = BTreeSet::new();
         for game in &games {
+            let scopes = sqlx::query_as::<_, (String, String)>(
+                "SELECT pack_id,profile FROM local_bindings WHERE game_id=?",
+            )
+            .bind(game)
+            .fetch_all(&mut *tx)
+            .await?;
+            for scope in scopes {
+                if !local_profiles.insert(scope) {
+                    return Err(IdentityError::Rejected("These games have separate local achievement histories for the same pack/profile. Merge is blocked to preserve both histories; disabling a pack does not erase its history."));
+                }
+            }
             let source_count = associations(&mut tx, game).await?.len();
             let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM games WHERE id=?")
                 .bind(game)

@@ -33,6 +33,16 @@ pub struct LocalEngine {
     epoch: Arc<AtomicU64>,
     stopping: Arc<AtomicBool>,
 }
+// A cancelled caller must not leave a detached worker able to commit evidence.
+// The owned worker still holds the gate until its bounded read has finished.
+struct CancelFence(Option<Arc<AtomicU64>>);
+impl Drop for CancelFence {
+    fn drop(&mut self) {
+        if let Some(epoch) = &self.0 {
+            epoch.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackView {
@@ -45,6 +55,8 @@ pub struct LocalView {
     pub packs: Vec<PackView>,
     pub bindings: Vec<Binding>,
     pub audit: Vec<Audit>,
+    pub items: BTreeMap<String, Vec<crate::persistence::achievements::AchievementItemView>>,
+    pub game_titles: BTreeMap<String, String>,
 }
 impl LocalEngine {
     pub async fn create_custom(
@@ -111,7 +123,7 @@ impl LocalEngine {
                     .map(|pack| PackView { pack, removed })
             })
             .collect();
-        let bindings = sqlx::query_as(
+        let bindings: Vec<Binding> = sqlx::query_as(
             "SELECT * FROM local_bindings WHERE (? IS NULL OR game_id=?) ORDER BY id LIMIT 256",
         )
         .bind(game)
@@ -120,10 +132,19 @@ impl LocalEngine {
         .await
         .map_err(db)?;
         let audit=sqlx::query_as("SELECT a.* FROM local_unlock_audit a JOIN local_bindings b ON b.id=a.binding_id WHERE (? IS NULL OR b.game_id=?) ORDER BY a.observed_at DESC,a.id LIMIT 1000").bind(game).bind(game).fetch_all(&self.pool).await.map_err(db)?;
+        let mut items = BTreeMap::new();
+        if let Some(game) = game {
+            let store = AchievementStore::new(self.pool.clone());
+            for b in &bindings {
+                items.insert(b.id.clone(), store.items(game, &b.id).await?);
+            }
+        }
         Ok(LocalView {
+            game_titles: sqlx::query_as::<_, (String, String)>("SELECT DISTINCT g.id,g.title FROM games g JOIN local_bindings b ON b.game_id=g.id WHERE (? IS NULL OR g.id=?) ORDER BY g.id LIMIT 256").bind(game).bind(game).fetch_all(&self.pool).await.map_err(db)?.into_iter().collect(),
             packs,
             bindings,
             audit,
+            items,
         })
     }
     pub async fn providers(&self) -> Result<Vec<Arc<dyn AchievementProvider>>, String> {
@@ -291,16 +312,29 @@ impl LocalEngine {
         self.epoch.fetch_add(1, Ordering::SeqCst);
         let _guard = self.gate.lock().await;
         let binding = self.binding(id).await?;
+        // Revocation must remain possible even when the installed pack is corrupt.
+        if !enabled {
+            let mut tx = self.pool.begin().await.map_err(db)?;
+            sqlx::query("UPDATE local_bindings SET enabled=0,grants_json='{}',generation=generation+1,status='revoked' WHERE id=?").bind(id).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query("DELETE FROM local_evaluation_state WHERE binding_id=?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            return tx.commit().await.map_err(db);
+        }
         let pack = self.pack(&binding.pack_id).await?;
         if enabled && !confirmed {
             return Err("file_approval_confirmation_required".into());
         }
-        if !compatible(
-            &pack,
-            &AchievementStore::new(self.pool.clone())
-                .game_identity(&binding.game_id)
-                .await?,
-        ) {
+        if !binding.custom
+            && !compatible(
+                &pack,
+                &AchievementStore::new(self.pool.clone())
+                    .game_identity(&binding.game_id)
+                    .await?,
+            )
+        {
             return Err("incompatible_game".into());
         }
         let grants = if enabled {
@@ -344,13 +378,19 @@ impl LocalEngine {
     pub async fn evaluate(&self, id: &str) -> Result<AchievementSnapshot, String> {
         let service = self.clone();
         let id = id.to_owned();
-        tokio::spawn(async move { service.evaluate_owned(&id).await })
-            .await
-            .map_err(|_| "local_worker_failed".to_owned())?
-    }
-    async fn evaluate_owned(&self, id: &str) -> Result<AchievementSnapshot, String> {
-        let _guard = self.gate.try_lock().map_err(|_| "local_engine_busy")?;
         let epoch = self.epoch.load(Ordering::SeqCst);
+        let mut cancellation = CancelFence(Some(self.epoch.clone()));
+        let result = tokio::spawn(async move { service.evaluate_owned(&id, epoch).await })
+            .await
+            .map_err(|_| "local_worker_failed".to_owned())?;
+        cancellation.0 = None;
+        result
+    }
+    async fn evaluate_owned(&self, id: &str, epoch: u64) -> Result<AchievementSnapshot, String> {
+        let _guard = self.gate.try_lock().map_err(|_| "local_engine_busy")?;
+        if self.epoch.load(Ordering::SeqCst) != epoch {
+            return Err("evaluation_revoked".into());
+        }
         if self.stopping.load(Ordering::SeqCst) {
             return Err("shutting_down".into());
         }
@@ -362,7 +402,7 @@ impl LocalEngine {
         let identity = AchievementStore::new(self.pool.clone())
             .game_identity(&binding.game_id)
             .await?;
-        if !compatible(&pack, &identity) {
+        if !binding.custom && !compatible(&pack, &identity) {
             return Err("incompatible_game".into());
         }
         let at = now();
@@ -434,7 +474,7 @@ impl LocalEngine {
                 .and_then(|p| rules::progress(p, &values));
             let unlocked = stable && result == Some(true);
             if unlocked {
-                audit.push((rule.id.clone(), rule.version));
+                audit.push((rule.id.clone(), rule.version, progress));
             }
             snapshot.observations.push(AchievementObservation {
                 id: rule.id.clone(),
@@ -459,12 +499,29 @@ impl LocalEngine {
         ));
         let unchanged = prior.as_ref().is_some_and(|(_, _, _, h)| h == &result_hash);
         let mut tx = self.pool.begin().await.map_err(db)?;
+        // Restore and canonical identity changes do not use the engine gate.
+        // Check consent again inside the same transaction as all evidence writes.
+        let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_bindings b JOIN local_packs p ON p.id=b.pack_id WHERE b.id=? AND b.game_id=? AND b.enabled=1 AND b.generation=? AND b.grants_json=? AND p.current_version=? AND p.removed=0)")
+            .bind(id).bind(&binding.game_id).bind(binding.generation).bind(&binding.grants_json).bind(pack.version)
+            .fetch_one(&mut *tx).await.map_err(db)?;
+        if !current {
+            return Err("evaluation_consent_changed".into());
+        }
         // Own gate excludes configuration writes; epoch cancels pending revocation reads.
         if self.epoch.load(Ordering::SeqCst) != epoch {
             return Err("evaluation_revoked".into());
         }
-        for (achievement, version) in audit {
-            let summary=format!("Rule v{version} satisfied twice for selected profile; {} approved observation(s). Content fingerprint {fingerprint}. No raw save contents retained.",pack.observations.len());
+        for (achievement, version, progress) in audit {
+            let sources = pack
+                .observations
+                .iter()
+                .map(|o| o.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let progress = progress
+                .map(|(v, t)| format!(" Numeric progress {v}/{t}."))
+                .unwrap_or_default();
+            let summary=format!("Rule v{version} condition matched twice for the selected profile. Sources: {sources}.{progress} Fingerprint {fingerprint}. Raw text is not retained.");
             sqlx::query("INSERT INTO local_unlock_audit VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(binding_id,achievement_id) DO NOTHING").bind(uuid::Uuid::new_v4().to_string()).bind(id).bind(achievement).bind(pack.version).bind(version).bind(&fingerprint).bind(summary).bind(at).execute(&mut *tx).await.map_err(db)?;
         }
         if !unchanged {
@@ -496,6 +553,9 @@ impl LocalEngine {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if self.epoch.load(Ordering::SeqCst) != epoch {
+            return Err("evaluation_revoked".into());
+        }
         tx.commit().await.map_err(db)?;
         Ok(snapshot)
     }

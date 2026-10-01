@@ -67,6 +67,15 @@ pub fn read(
     profile: &str,
     now: i64,
 ) -> Result<Evidence, String> {
+    read_inner(grant, observation, profile, now, || {})
+}
+fn read_inner(
+    grant: &ApprovedFile,
+    observation: &Observation,
+    profile: &str,
+    now: i64,
+    after_open: impl FnOnce(),
+) -> Result<Evidence, String> {
     validate_path(&grant.path)?;
     let mut file = open(&grant.path)?;
     let (path, id) = identity(&file)?;
@@ -91,6 +100,7 @@ pub fn read(
         return Err("stale_or_future_evidence".into());
     }
     let mut bytes = Vec::new();
+    after_open();
     (&mut file)
         .take((MAX_FILE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
@@ -139,6 +149,40 @@ pub fn read(
     })
 }
 
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    #[test]
+    fn path_replacement_during_shared_read_never_becomes_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.json");
+        std::fs::write(&path, br#"{"profile":"a","win":true}"#).unwrap();
+        let grant = approve(&path).unwrap();
+        let observation = Observation {
+            id: "save".into(),
+            label: "Save".into(),
+            reason: "Fixture".into(),
+            format: Format::Json,
+            profile_selector: "/profile".into(),
+            max_age_seconds: 60,
+        };
+        let result = read_inner(
+            &grant,
+            &observation,
+            "a",
+            crate::extensions::service::now(),
+            || {
+                std::fs::rename(&path, dir.path().join("previous.json")).unwrap();
+                std::fs::write(&path, br#"{"profile":"a","win":true}"#).unwrap();
+            },
+        );
+        assert!(matches!(
+            result.err().as_deref(),
+            Some("file_replaced_reapprove" | "unstable_file")
+        ));
+    }
+}
+
 pub fn decode(bytes: &[u8], format: &Format) -> Result<Value, String> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err("file_size_limit".into());
@@ -179,7 +223,9 @@ pub fn decode(bytes: &[u8], format: &Format) -> Result<Value, String> {
                     }
                 }
             }
-            let value: Value = serde_json::from_str(text).map_err(|_| "malformed_json")?;
+            let value = serde_json::from_str::<UniqueJson>(text)
+                .map_err(|_| "malformed_or_ambiguous_json")?
+                .0;
             if !value.is_object() {
                 return Err("json_object_required".into());
             }
@@ -219,5 +265,63 @@ pub fn decode(bytes: &[u8], format: &Format) -> Result<Value, String> {
             }
             Ok(Value::Object(values))
         }
+    }
+}
+
+// serde_json::Value normally keeps the last duplicate key. Evidence must not
+// depend on an ambiguous producer/parser disagreement, including nested objects.
+struct UniqueJson(Value);
+impl<'de> Deserialize<'de> for UniqueJson {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = UniqueJson;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("unambiguous JSON")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(UniqueJson(v.into()))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(UniqueJson(v.into()))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(UniqueJson(v.into()))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                serde_json::Number::from_f64(v)
+                    .map(|n| UniqueJson(Value::Number(n)))
+                    .ok_or_else(|| E::custom("nonfinite"))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(UniqueJson(v.into()))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(UniqueJson(Value::Null))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(v) = a.next_element::<UniqueJson>()? {
+                    out.push(v.0);
+                }
+                Ok(UniqueJson(Value::Array(out)))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut out = serde_json::Map::new();
+                while let Some((k, v)) = a.next_entry::<String, UniqueJson>()? {
+                    if out.insert(k, v.0).is_some() {
+                        return Err(serde::de::Error::custom("duplicate key"));
+                    }
+                }
+                Ok(UniqueJson(Value::Object(out)))
+            }
+        }
+        d.deserialize_any(Visitor)
     }
 }

@@ -131,6 +131,17 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         .validate(snapshot)
         .map_err(SnapshotError::Invalid)?;
     validate_achievements(snapshot)?;
+    if snapshot.local_achievements.bindings.iter().any(|b| {
+        snapshot
+            .achievements
+            .providers
+            .iter()
+            .any(|p| p.id == b.id && p.provider_kind != "local")
+    }) {
+        return Err(SnapshotError::Invalid(
+            "local binding cannot impersonate official provider",
+        ));
+    }
     snapshot
         .local_achievements
         .validate(

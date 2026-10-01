@@ -256,7 +256,18 @@ pub fn run() -> Result<(), StartupError> {
     let (local_sender, mut local_receiver) = tokio::sync::mpsc::channel::<String>(16);
     tauri::async_runtime::spawn(async move {
         while let Some(game) = local_receiver.recv().await {
-            local_events.refresh_game(&game).await;
+            // Coalesce an already queued burst without growing another queue.
+            let mut games = std::collections::BTreeSet::from([game]);
+            for _ in 0..15 {
+                if let Ok(game) = local_receiver.try_recv() {
+                    games.insert(game);
+                } else {
+                    break;
+                }
+            }
+            for game in games {
+                local_events.refresh_game(&game).await;
+            }
         }
     });
     tauri::async_runtime::spawn(async move {

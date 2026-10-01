@@ -275,7 +275,12 @@ fn evaluate_bounded(
                 Comparison::Contains => Some(actual.as_str()?.contains(value.as_str()?)),
                 _ => {
                     let (a, b) = (actual.as_f64()?, value.as_f64()?);
-                    if !a.is_finite() || !b.is_finite() {
+                    // Avoid lossy integer-to-float comparisons awarding a near threshold.
+                    if !a.is_finite()
+                        || !b.is_finite()
+                        || a.abs() > 9_007_199_254_740_991.0
+                        || b.abs() > 9_007_199_254_740_991.0
+                    {
                         return None;
                     }
                     Some(match operator {

@@ -102,27 +102,50 @@ impl Snapshot {
                 return Err("invalid_current_pack".into());
             }
         }
+        if self
+            .versions
+            .iter()
+            .any(|v| !packs.contains_key(v.pack_id.as_str()))
+        {
+            return Err("orphan_pack_version".into());
+        }
         let mut bindings = BTreeSet::new();
+        let mut scopes = BTreeSet::new();
         for row in &self.bindings {
             if !row.id.starts_with("local-binding-")
                 || !providers.contains(row.id.as_str())
                 || !games.contains(row.game_id.as_str())
                 || !packs.contains_key(row.pack_id.as_str())
                 || !bindings.insert(row.id.as_str())
-                || row.profile.is_empty()
-                || row.profile.len() > 80
+                || !scopes.insert((&row.pack_id, &row.game_id, &row.profile))
+                || !crate::extensions::manifest::text(&row.profile, 80)
                 || row.generation < 1
                 || row.grants_json.len() > 140000
+                || !crate::extensions::manifest::text(&row.status, 80)
+                || (row.custom && !row.pack_id.starts_with("local-pack-custom-"))
+                || row.last_evaluated_at.is_some_and(|t| t < 0)
             {
                 return Err("invalid_local_binding".into());
             }
             let _: BTreeMap<String, ApprovedFile> =
                 serde_json::from_str(&row.grants_json).map_err(|_| "invalid_local_grants")?;
         }
+        let mut audit_ids = BTreeSet::new();
+        let mut audit_keys = BTreeSet::new();
         for row in &self.audit {
+            let rule = self
+                .bindings
+                .iter()
+                .find(|b| b.id == row.binding_id)
+                .and_then(|b| versions.get(&(b.pack_id.as_str(), row.pack_version)))
+                .and_then(|p| p.rules.iter().find(|r| r.id == row.achievement_id));
             if !bindings.contains(row.binding_id.as_str())
-                || row.summary.len() > 1024
+                || !audit_ids.insert(&row.id)
+                || !audit_keys.insert((&row.binding_id, &row.achievement_id))
+                || rule.is_none_or(|r| i64::from(r.version) != row.rule_version)
+                || !crate::extensions::manifest::text(&row.summary, 1024)
                 || row.evidence_hash.len() != 64
+                || !row.evidence_hash.bytes().all(|c| c.is_ascii_hexdigit())
                 || row.observed_at < 0
             {
                 return Err("invalid_local_audit".into());
