@@ -67,7 +67,7 @@ async fn snapshot_v3_preserves_tracking_reports_and_reversal_audit() {
     let before = store.export().await.unwrap();
     let service = shadow_hub_lib::application::LibrarySnapshotService::new(&db);
     let json = service.export_json().await.unwrap();
-    assert_eq!(service.preview_json(&json).unwrap().format_version, 9);
+    assert_eq!(service.preview_json(&json).unwrap().format_version, 10);
     store.replace_with(&before).await.unwrap();
     let after = store.export().await.unwrap();
     assert_eq!(before.tracking, after.tracking);

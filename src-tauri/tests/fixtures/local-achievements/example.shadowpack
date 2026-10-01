@@ -1,0 +1,15 @@
+{
+  "apiVersion": 2,
+  "id": "local-pack-example",
+  "name": "Synthetic local achievements",
+  "version": 1,
+  "author": "SHADOW HUB examples",
+  "compatibleGames": [{ "sourceInstanceId": "fixture-source", "externalId": "fixture-game" }],
+  "observations": [{ "id": "stats", "label": "Synthetic stats JSON", "reason": "Read profile and collectible count only for this synthetic test", "format": "json", "profileSelector": "/profile", "maxAgeSeconds": 3600 }],
+  "rules": [{
+    "id": "collect-ten", "name": "Ten collectibles", "description": "Collect ten synthetic items",
+    "hidden": false, "icon": "trophy", "version": 1,
+    "condition": {"kind":"compare","field":{"observation":"stats","selector":"/collectibles"},"operator":"at_least","value":10},
+    "progress": {"field":{"observation":"stats","selector":"/collectibles"},"target":10}
+  }]
+}

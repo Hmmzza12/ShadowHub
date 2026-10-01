@@ -8,6 +8,10 @@ pub(crate) async fn merge(
     winner: &str,
     loser: &str,
 ) -> Result<(), sqlx::Error> {
+    // Profile identities remain distinct. Consent is revoked after identity changes.
+    // A conflicting same-pack/profile binding requires user resolution, not silent merging.
+    sqlx::query("UPDATE local_bindings SET game_id=?,enabled=0,grants_json='{}',generation=generation+1,status='identity_changed' WHERE game_id=?")
+        .bind(winner).bind(loser).execute(&mut **transaction).await?;
     sqlx::query(
         "INSERT INTO achievement_provider_preferences(game_id,provider_id,updated_at) \
          SELECT ?,provider_id,updated_at FROM achievement_provider_preferences WHERE game_id=? \

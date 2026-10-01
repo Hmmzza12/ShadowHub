@@ -205,8 +205,31 @@ impl AchievementStore {
         complete: bool,
         message: Option<&str>,
     ) -> Result<(), String> {
-        validate_snapshot(snapshot)?;
         let mut tx = self.pool.begin().await.map_err(db_error)?;
+        Self::apply_in_transaction(
+            &mut tx,
+            game_id,
+            provider_id,
+            kind,
+            snapshot,
+            complete,
+            message,
+        )
+        .await?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(())
+    }
+
+    pub async fn apply_in_transaction(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        game_id: &str,
+        provider_id: &str,
+        kind: AchievementProviderKind,
+        snapshot: &AchievementSnapshot,
+        complete: bool,
+        message: Option<&str>,
+    ) -> Result<(), String> {
+        validate_snapshot(snapshot)?;
         for definition in &snapshot.definitions {
             sqlx::query(
                 "INSERT INTO achievement_definitions(game_id,provider_id,achievement_id,display_name,description,hidden,icon_url,icon_locked_url,icon_path,icon_locked_path,global_percent,observed_at) \
@@ -228,7 +251,7 @@ impl AchievementStore {
             .bind(&definition.icon_locked_url)
             .bind(definition.global_percent)
             .bind(snapshot.observed_at)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(db_error)?;
         }
@@ -258,7 +281,7 @@ impl AchievementStore {
             .bind(progress_current)
             .bind(progress_target)
             .bind(snapshot.observed_at)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(db_error)?;
         }
@@ -277,10 +300,9 @@ impl AchievementStore {
         .bind(snapshot.observed_at)
         .bind(complete.then_some(snapshot.observed_at))
         .bind(snapshot.observed_at)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
-        tx.commit().await.map_err(db_error)?;
         Ok(())
     }
 

@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 9;
-const MAX_SCHEMA_VERSION: i64 = 10;
+const FORMAT_VERSION: u32 = 10;
+const MAX_SCHEMA_VERSION: i64 = 11;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -131,6 +131,18 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         .validate(snapshot)
         .map_err(SnapshotError::Invalid)?;
     validate_achievements(snapshot)?;
+    snapshot
+        .local_achievements
+        .validate(
+            &snapshot.games.iter().map(|g| g.id.as_str()).collect(),
+            &snapshot
+                .achievements
+                .providers
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect(),
+        )
+        .map_err(|_| SnapshotError::Invalid("local achievement configuration"))?;
     if snapshot.presentation.theme_id.trim().is_empty()
         || snapshot.presentation.theme_id.chars().count() > 64
         || !matches!(

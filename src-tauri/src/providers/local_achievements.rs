@@ -29,6 +29,7 @@ pub struct LocalAchievementProvider {
     id: ProviderId,
     pool: SqlitePool,
     supported_games: BTreeSet<String>,
+    read_only: bool,
 }
 
 impl LocalAchievementProvider {
@@ -46,6 +47,7 @@ impl LocalAchievementProvider {
             id: PROVIDER_ID.into(),
             pool,
             supported_games: supported_games.into_iter().collect(),
+            read_only: true,
         })
     }
 }
@@ -84,6 +86,9 @@ impl AchievementProvider for LocalAchievementProvider {
     }
 
     async fn availability(&self) -> Result<Availability, ProviderError> {
+        if self.read_only {
+            return Ok(Availability::Unavailable {reason:"Legacy local evidence is cached only. Create a Phase 10 pack binding and approve exact files to evaluate again.".into()});
+        }
         Ok(Availability::Available)
     }
 
@@ -115,6 +120,11 @@ impl AchievementProvider for LocalAchievementProvider {
         game: &GameIdentity,
         context: &AchievementRefreshContext,
     ) -> Result<AchievementRefreshResult, ProviderError> {
+        if self.read_only {
+            return Ok(AchievementRefreshResult::Unavailable {
+                reason: "Legacy rules require new exact-file consent.".into(),
+            });
+        }
         if !self.supports(game) {
             return Ok(AchievementRefreshResult::Unsupported);
         }
@@ -281,13 +291,22 @@ mod tests {
             .execute(database.pool()).await.unwrap();
         sqlx::query("INSERT INTO local_achievement_rules VALUES('r','g','local-achievements','WIN','json_scalar',?,'{\"key\":\"wins\",\"operator\":\"gte\",\"value\":2}',1,1,1,1)")
             .bind(evidence.to_string_lossy().into_owned()).execute(database.pool()).await.unwrap();
-        let provider = LocalAchievementProvider::load(database.pool().clone())
+        let mut provider = LocalAchievementProvider::load(database.pool().clone())
             .await
             .unwrap();
         let game = GameIdentity {
             canonical_id: "g".into(),
             sources: vec![],
         };
+        assert!(matches!(
+            provider
+                .refresh(&game, &AchievementRefreshContext::new(Default::default()))
+                .await
+                .unwrap(),
+            AchievementRefreshResult::Unavailable { .. }
+        ));
+        // Retained decoder regression only. Production load is always read-only.
+        provider.read_only = false;
         assert!(
             matches!(provider.refresh(&game, &AchievementRefreshContext::new(Default::default())).await.unwrap(), AchievementRefreshResult::Complete(snapshot) if snapshot.observations[0].state == AchievementUnlockState::Unlocked)
         );

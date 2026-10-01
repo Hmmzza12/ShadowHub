@@ -116,7 +116,7 @@ async fn database_initializes_through_current_migrations() {
         .fetch_one(database.pool())
         .await
         .unwrap(),
-        10
+        11
     );
 }
 

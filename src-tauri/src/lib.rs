@@ -17,6 +17,8 @@ mod emulation_commands;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
+mod local_achievement_commands;
+pub mod local_achievements;
 mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
@@ -201,6 +203,7 @@ pub fn run() -> Result<(), StartupError> {
             scans.clone(),
         ))
         .map_err(StartupError::Metadata)?;
+    let local_engine = local_achievements::service::LocalEngine::new(database.pool().clone());
     let mut achievement_providers: Vec<Arc<dyn plugins::AchievementProvider>> = vec![
         Arc::new(
             providers::steam_achievements::SteamAchievementProvider::new(steam_settings.clone())
@@ -215,6 +218,9 @@ pub fn run() -> Result<(), StartupError> {
             .map_err(|error| StartupError::Metadata(error.to_string()))?,
         ),
     ];
+    achievement_providers.extend(
+        tauri::async_runtime::block_on(local_engine.providers()).unwrap_or_else(|_| vec![]),
+    );
     achievement_providers.extend(
         extension_adapters
             .iter()
@@ -246,10 +252,18 @@ pub fn run() -> Result<(), StartupError> {
     extension_events.publish(extensions::events::Event::ApplicationStarted);
     let session_events = extension_events.clone();
     let exit_achievements = achievements.clone();
+    let local_events = local_engine.clone();
+    let (local_sender, mut local_receiver) = tokio::sync::mpsc::channel::<String>(16);
+    tauri::async_runtime::spawn(async move {
+        while let Some(game) = local_receiver.recv().await {
+            local_events.refresh_game(&game).await;
+        }
+    });
     tauri::async_runtime::spawn(async move {
         loop {
             match completed_sessions.recv().await {
                 Ok(game_id) => {
+                    let _ = local_sender.try_send(game_id.clone());
                     session_events
                         .publish(extensions::events::Event::SessionCompleted(game_id.clone()));
                     exit_achievements.schedule_refresh(game_id);
@@ -262,6 +276,7 @@ pub fn run() -> Result<(), StartupError> {
     let shutdown_achievements = achievements.clone();
     let shutdown_metadata = metadata.clone();
     let shutdown_extensions = extensions.clone();
+    let shutdown_local = local_engine.clone();
     let appearance = application::appearance_service::AppearanceService::new(
         database.pool().clone(),
         &storage.paths().root,
@@ -297,7 +312,16 @@ pub fn run() -> Result<(), StartupError> {
         .manage(appearance)
         .manage(emulation)
         .manage(extensions)
+        .manage(local_engine)
         .invoke_handler(tauri::generate_handler![
+            local_achievement_commands::local_achievement_view,
+            local_achievement_commands::local_custom_create,
+            local_achievement_commands::local_pack_install,
+            local_achievement_commands::local_pack_bind,
+            local_achievement_commands::local_file_configure,
+            local_achievement_commands::local_pack_remove,
+            local_achievement_commands::local_evaluate,
+            local_achievement_commands::local_manual_unlock,
             extension_commands::extension_list,
             extension_commands::extension_install,
             extension_commands::extension_configure,
@@ -392,6 +416,7 @@ pub fn run() -> Result<(), StartupError> {
             ..
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
+            tauri::async_runtime::block_on(shutdown_local.shutdown());
             tauri::async_runtime::block_on(extension_events.shutdown());
             tauri::async_runtime::block_on(shutdown_extensions.shutdown());
             if tauri::async_runtime::block_on(shutdown_metadata.cancel()).is_err(){tracing::warn!(event="metadata_shutdown_interrupted","Metadata refresh will recover conservatively on restart");}
