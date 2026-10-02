@@ -9,6 +9,7 @@ import { emulationIpc } from '@/lib/emulation-ipc'
 import { AchievementPanel } from './achievement-panel'
 import { LocalAchievements } from './local-achievements'
 import { ExtensionActions } from './extension-actions'
+import { SaveManagement } from '@/features/saves/save-management'
 
 export function GameAssociations({
   game,
@@ -99,6 +100,11 @@ export function GameAssociations({
         gameTitle={details.data?.title ?? game.title}
       />
       <ExtensionActions gameId={game.id} />
+      <SaveManagement
+        gameId={game.id}
+        gameTitle={details.data?.title ?? game.title}
+        sources={game.sources}
+      />
       <EmulationPanel sources={game.sources} />
       <details className="source-management">
         <summary>Sources and identity management</summary>

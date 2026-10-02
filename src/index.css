@@ -1228,6 +1228,29 @@ figcaption {
   padding-top: 1rem;
   overflow-wrap: anywhere;
 }
+
+.save-management textarea {
+  width: 100%;
+  min-height: 5rem;
+}
+.save-management p,
+.save-management label {
+  overflow-wrap: anywhere;
+}
+.save-management details {
+  margin-block: var(--sh-space-3);
+}
+.save-management summary {
+  cursor: pointer;
+  padding-block: var(--sh-space-2);
+}
+.save-confirm,
+.save-history-row {
+  padding: var(--sh-space-3);
+  margin-block: var(--sh-space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--sh-radius-medium);
+}
 .extension-row p {
   margin-block: 0.65rem;
 }

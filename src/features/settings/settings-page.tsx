@@ -9,6 +9,7 @@ import { AppearanceSettings } from '@/features/appearance/appearance-settings'
 import { EmulationSettings } from './emulation-settings'
 import { ExtensionSettings } from './extension-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
+import { SaveManagement } from '@/features/saves/save-management'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
 
@@ -62,6 +63,7 @@ export function SettingsPage() {
       </header>
 
       <AppearanceSettings />
+      <SaveManagement />
       <ExtensionSettings />
       <LocalAchievements />
 
