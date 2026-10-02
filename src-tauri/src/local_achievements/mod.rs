@@ -4,4 +4,4 @@ pub mod rules;
 pub mod service;
 pub mod store;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;

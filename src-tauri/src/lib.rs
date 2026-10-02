@@ -23,6 +23,7 @@ mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
 pub mod providers;
+pub mod saves;
 pub mod sources;
 
 #[derive(Debug, Error)]

@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, SnapshotStore};
 
 const FORMAT: &str = "shadow-hub-library";
-const FORMAT_VERSION: u32 = 10;
-const MAX_SCHEMA_VERSION: i64 = 11;
+const FORMAT_VERSION: u32 = 11;
+const MAX_SCHEMA_VERSION: i64 = 12;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -115,6 +115,10 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         return Err(SnapshotError::Invalid("dataset metadata"));
     }
     validate_counts(snapshot)?;
+    snapshot
+        .saves
+        .validate(snapshot)
+        .map_err(|_| SnapshotError::Invalid("save metadata"))?;
     snapshot.couch.validate().map_err(SnapshotError::Invalid)?;
     if snapshot.extensions.len() > crate::extensions::manifest::MAX_EXTENSIONS {
         return Err(SnapshotError::Invalid("extension count"));

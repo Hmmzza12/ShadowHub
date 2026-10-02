@@ -156,7 +156,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(

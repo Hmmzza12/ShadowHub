@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::Database;
 
 pub const SNAPSHOT_FORMAT: &str = "shadow-hub-library";
-pub const SNAPSHOT_FORMAT_VERSION: u32 = 10;
+pub const SNAPSHOT_FORMAT_VERSION: u32 = 11;
 
 #[derive(Clone)]
 pub struct SnapshotStore {
@@ -134,9 +134,11 @@ impl SnapshotStore {
         .await?;
         let local_achievements =
             crate::local_achievements::store::Snapshot::export(&mut transaction).await?;
+        let saves = crate::saves::store::Export::export(&mut transaction).await?;
         transaction.commit().await?;
 
         Ok(LibrarySnapshot {
+            saves,
             local_achievements,
             extensions,
             couch,
@@ -177,6 +179,7 @@ impl SnapshotStore {
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
         crate::local_achievements::store::Snapshot::clear(&mut transaction).await?;
+        crate::saves::store::Export::clear(&mut transaction).await?;
         sqlx::query("DELETE FROM extension_settings")
             .execute(&mut *transaction)
             .await?;
@@ -405,6 +408,7 @@ impl SnapshotStore {
         snapshot.metadata.insert(&mut transaction).await?;
         snapshot.achievements.insert(&mut transaction).await?;
         snapshot.local_achievements.insert(&mut transaction).await?;
+        snapshot.saves.insert(&mut transaction).await?;
         sqlx::query(
             "INSERT INTO presentation_settings \
              (singleton, theme_id, library_layout, tile_size, reduce_motion, updated_at) \
@@ -433,6 +437,8 @@ impl SnapshotStore {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LibrarySnapshot {
+    #[serde(default)]
+    pub saves: crate::saves::store::Export,
     #[serde(default)]
     pub local_achievements: crate::local_achievements::store::Snapshot,
     #[serde(default)]

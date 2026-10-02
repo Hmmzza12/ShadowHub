@@ -126,6 +126,11 @@ impl IdentityStore {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+            sqlx::query("UPDATE save_profiles SET game_id=?,active=0 WHERE game_source_id=?")
+                .bind(&new_game)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
         }
         if provenance_source
             .as_ref()
@@ -511,6 +516,11 @@ pub(crate) async fn merge_records(
         }
         super::metadata_identity::merge(tx, winner, loser, now).await?;
         super::achievement_identity::merge(tx, winner, loser).await?;
+        sqlx::query("UPDATE save_profiles SET game_id=?,active=0 WHERE game_id=?")
+            .bind(winner)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("DELETE FROM field_provenance WHERE game_id=?")
             .bind(loser)
             .execute(&mut **tx)
