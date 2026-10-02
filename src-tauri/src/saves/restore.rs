@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
@@ -174,8 +174,7 @@ pub fn prepare(
             held.new = Some(fs::movable(&held.new_path, true)?);
             let output = held.new.as_mut().ok_or("restore_stage_missing")?;
             // Keep stage handle in the rollback owner even if copying/flush fails.
-            let copy = std::io::copy(&mut source.take(entry.size + 1), output)
-                .map_err(|_| "restore_stage_write_failed".to_string())
+            let copy = fs::copy_checked(&mut source, output, entry.size, cancel)
                 .and_then(|_| {
                     output
                         .flush()

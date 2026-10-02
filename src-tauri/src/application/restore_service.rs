@@ -178,6 +178,21 @@ fn revalidate_installations(snapshot: &mut LibrarySnapshot) -> usize {
 }
 
 fn same_library_payload(expected: &LibrarySnapshot, actual: &LibrarySnapshot) -> bool {
+    // JSON carries history, not permission to write external roots or backup bytes.
+    let mut saves = expected.saves.clone();
+    for profile in &mut saves.profiles {
+        profile.active = false;
+    }
+    for snapshot in &mut saves.snapshots {
+        if snapshot.state != "pruned" {
+            snapshot.state = "missing".into();
+        }
+    }
+    for job in &mut saves.jobs {
+        if matches!(job.state.as_str(), "prepared" | "applying") {
+            job.state = "needs_recovery".into();
+        }
+    }
     expected.dataset.id == actual.dataset.id
         && expected.dataset.library_revision == actual.dataset.library_revision
         && expected.dataset.created_at == actual.dataset.created_at
@@ -198,6 +213,7 @@ fn same_library_payload(expected: &LibrarySnapshot, actual: &LibrarySnapshot) ->
         && expected.corrections == actual.corrections
         && expected.metadata == actual.metadata
         && expected.emulation == actual.emulation
+        && saves == actual.saves
 }
 
 async fn create_recovery_backup(pool: &SqlitePool, path: &Path) -> Result<(), RestoreError> {

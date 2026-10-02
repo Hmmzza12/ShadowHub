@@ -110,3 +110,109 @@ fn hostile_manifest_paths_and_unsupported_patterns_are_rejected() {
     .validate()
     .is_err());
 }
+
+#[test]
+fn interrupted_restore_recovers_originals_without_clobbering_external_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"one").unwrap();
+    let root = root(&saves, &data);
+    let roots = vec![root.clone()];
+    let cancel = AtomicBool::new(false);
+    let mut captured = fs::capture(&roots, &data, &cancel).unwrap();
+    let one = manifest(&root, captured.entries.clone());
+    captured.publish(&data, &one, &cancel).unwrap();
+    drop(captured);
+    std::fs::write(&file, b"two").unwrap();
+    let captured = fs::capture(&roots, &data, &cancel).unwrap();
+    let two = manifest(&root, captured.entries.clone());
+    drop(captured);
+    let journal = restore::Journal::new(id(), &two, &one);
+    let mut job = restore::prepare(&journal, &roots, &data, &data, &one, &cancel).unwrap();
+    job.apply(&cancel, None).unwrap();
+    drop(job);
+    std::fs::write(&file, b"external").unwrap();
+    assert!(restore::recover(&journal, &roots, &data, false).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"external");
+    std::fs::write(&file, b"one").unwrap();
+    restore::recover(&journal, &roots, &data, false).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"two");
+    restore::recover(&journal, &roots, &data, false).unwrap();
+}
+
+#[test]
+fn directory_guards_prevent_replacement_and_file_guards_prevent_writes() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"one").unwrap();
+    let root = root(&saves, &data);
+    let captured = fs::capture(&[root], &data, &AtomicBool::new(false)).unwrap();
+    assert!(std::fs::rename(&saves, temp.path().join("moved")).is_err());
+    assert!(std::fs::write(&file, b"two").is_err());
+    drop(captured);
+    assert_eq!(std::fs::read(&file).unwrap(), b"one");
+}
+
+#[test]
+fn cancelled_capture_hardlinks_and_oversized_files_fail_closed() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"original").unwrap();
+    let roots = vec![root(&saves, &data)];
+    assert!(fs::capture(&roots, &data, &AtomicBool::new(true)).is_err());
+    let alias = temp.path().join("outside-alias.sav");
+    std::fs::hard_link(&file, &alias).unwrap();
+    assert!(fs::capture(&roots, &data, &AtomicBool::new(false)).is_err());
+    std::fs::remove_file(&alias).unwrap();
+    std::fs::File::create(saves.join("oversized.sav"))
+        .unwrap()
+        .set_len(MAX_FILE_BYTES + 1)
+        .unwrap();
+    assert!(fs::capture(&roots, &data, &AtomicBool::new(false)).is_err());
+    assert_eq!(std::fs::read(file).unwrap(), b"original");
+}
+
+#[test]
+fn copy_reports_disk_full_truncation_growth_and_cancellation() {
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from_raw_os_error(112))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        fs::copy_checked(&mut &b"save"[..], &mut Full, 4, &cancel).unwrap_err(),
+        "save_storage_write_failed"
+    );
+    assert!(fs::copy_checked(&mut &b"save"[..], &mut Vec::new(), 5, &cancel).is_err());
+    assert!(fs::copy_checked(&mut &b"save"[..], &mut Vec::new(), 3, &cancel).is_err());
+    let mut output = Vec::new();
+    assert!(fs::copy_checked(&mut &b"save"[..], &mut output, 4, &AtomicBool::new(true)).is_err());
+    assert!(output.is_empty());
+}
+
+#[test]
+#[ignore = "requires an explicitly prepared junction pointing only to synthetic fixtures"]
+fn junction_save_root_is_rejected() {
+    let path = std::path::PathBuf::from(
+        std::env::var_os("SHADOW_SAVE_REPARSE_TEST").expect("synthetic junction path"),
+    );
+    assert!(path.exists());
+    assert!(fs::validate(&path).is_err());
+}

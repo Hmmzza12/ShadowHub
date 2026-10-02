@@ -10,6 +10,48 @@ use shadow_hub_lib::{
 };
 use tempfile::TempDir;
 
+#[cfg(windows)]
+#[tokio::test]
+async fn library_replacement_verifies_save_history_but_revokes_external_scope() {
+    use shadow_hub_lib::saves::{
+        model::Filters,
+        service::{RootInput, SaveEngine},
+    };
+    let fixture = Fixture::new().await;
+    fixture.seed("Synthetic saved game").await;
+    let external = TempDir::new().unwrap();
+    let path = external.path().join("slot.sav");
+    std::fs::write(&path, b"synthetic only").unwrap();
+    let engine = SaveEngine::new(fixture.database.pool().clone(), &fixture.paths.root);
+    let profile = engine
+        .create_profile(
+            "game-1".into(),
+            Some("association-1".into()),
+            "Fixture".into(),
+            vec![RootInput {
+                path: path.clone(),
+                filters: Filters::default(),
+            }],
+            true,
+        )
+        .await
+        .unwrap();
+    engine.backup(profile.clone(), "manual").await.unwrap();
+    let json = fixture.export().await;
+    fixture.restore.schedule_restore(&json, true).await.unwrap();
+    // The old process must not acknowledge any new save writes after scheduling.
+    assert!(engine.backup(profile.clone(), "manual").await.is_err());
+    fixture.database.pool().close().await;
+    recovery::apply_pending(&fixture.paths).unwrap();
+    let database = Database::initialize(&fixture.paths).await.unwrap();
+    let engine = SaveEngine::new(database.pool().clone(), &fixture.paths.root);
+    let view = engine.view(None).await.unwrap();
+    assert!(!view.profiles[0].profile.active);
+    assert_eq!(view.profiles[0].history[0].state, "missing");
+    assert_eq!(std::fs::read(path).unwrap(), b"synthetic only");
+    database.pool().close().await;
+}
+
 struct Fixture {
     _temporary: TempDir,
     paths: StoragePaths,

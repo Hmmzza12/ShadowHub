@@ -1,0 +1,572 @@
+#![cfg(windows)]
+use shadow_hub_lib::{
+    application::LibrarySnapshotService,
+    infrastructure::storage::StoragePaths,
+    persistence::{Database, SnapshotStore},
+    saves::{
+        discovery::{Definition, KnownRoots, SaveDiscovery},
+        model::*,
+        service::{RootInput, SaveEngine},
+    },
+};
+use std::{collections::BTreeMap, path::Path};
+async fn fixture(root: &Path) -> Database {
+    std::fs::create_dir_all(root.join("backups")).unwrap();
+    let p = StoragePaths {
+        root: root.into(),
+        database: root.join("shadow-hub.db"),
+        logs: root.join("logs"),
+        backups: root.join("backups"),
+        temp: root.join("temp"),
+        webview: root.join("webview"),
+    };
+    let db = Database::initialize(&p).await.unwrap();
+    sqlx::raw_sql("INSERT INTO games VALUES('game','Synthetic Save Game','synthetic',1,1);INSERT INTO source_instances VALUES('source','fixture','Fixture',1,1,1);INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('association','game','source','fixture','owned',1,1)").execute(db.pool()).await.unwrap();
+    db
+}
+async fn profile(engine: &SaveEngine, path: &Path) -> String {
+    engine
+        .create_profile(
+            "game".into(),
+            Some("association".into()),
+            "Character Ω".into(),
+            vec![RootInput {
+                path: path.into(),
+                filters: Filters::default(),
+            }],
+            true,
+        )
+        .await
+        .unwrap()
+}
+#[tokio::test]
+async fn snapshot_history_restore_safety_restart_and_json_without_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("Synthetic saves");
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"first private save bytes").unwrap();
+    let db = fixture(&data).await;
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let profile = profile(&engine, &saves).await;
+    let first = engine
+        .backup(profile.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    assert!(engine
+        .backup(profile.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .is_none());
+    std::fs::write(&file, b"second").unwrap();
+    std::fs::write(saves.join("added.sav"), b"added").unwrap();
+    let second = engine
+        .backup(profile.clone(), "post_session")
+        .await
+        .unwrap();
+    assert_eq!(second.changed_files, 2);
+    let job = engine.restore(first.clone(), true).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"first private save bytes");
+    assert!(!saves.join("added.sav").exists());
+    let view = engine.view(Some("game")).await.unwrap();
+    assert_eq!(view.profiles[0].history.len(), 3);
+    assert_eq!(view.jobs[0].state, "completed");
+    assert_eq!(view.jobs[0].id, job);
+    let reopened = SaveEngine::new(db.pool().clone(), &data);
+    let m = reopened.manifest(&first).await.unwrap();
+    let mut content = reopened
+        .verified_content(&first, &m.files[0].hash)
+        .await
+        .unwrap();
+    let mut read = Vec::new();
+    std::io::Read::read_to_end(&mut content, &mut read).unwrap();
+    assert_eq!(read, b"first private save bytes");
+    drop(content);
+    assert!(reopened
+        .verified_content(&first, "../../outside")
+        .await
+        .is_err());
+    assert!(reopened.view(None).await.unwrap().stored_bytes.unwrap() > 0);
+    reopened.verify(first).await.unwrap();
+    assert_eq!(
+        reopened.view(None).await.unwrap().profiles[0].history.len(),
+        3
+    );
+    let json = LibrarySnapshotService::new(&db)
+        .export_json()
+        .await
+        .unwrap();
+    assert!(!json.contains("first private save bytes"));
+    LibrarySnapshotService::new(&db)
+        .preview_json(&json)
+        .unwrap();
+    let snapshot = SnapshotStore::new(&db).export().await.unwrap();
+    SnapshotStore::new(&db)
+        .replace_with(&snapshot)
+        .await
+        .unwrap();
+    assert!(!engine.view(None).await.unwrap().profiles[0].profile.active);
+    assert!(engine.backup(profile, "manual").await.is_err());
+}
+#[tokio::test]
+async fn retention_preserves_pins_manual_safety_and_last_valid_snapshot() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"a").unwrap();
+    let db = fixture(&data).await;
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let profile = profile(&engine, &saves).await;
+    engine
+        .configure(Settings {
+            keep_latest: 2,
+            daily_days: 0,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let manual = engine
+        .backup(profile.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    let mut pin = String::new();
+    for i in 0..6 {
+        std::fs::write(&file, format!("version {i}")).unwrap();
+        let id = engine
+            .backup(profile.clone(), "post_session")
+            .await
+            .unwrap()
+            .snapshot_id
+            .unwrap();
+        if i == 0 {
+            engine.pin(&id, true).await.unwrap();
+            pin = id;
+        }
+    }
+    let history = engine.store.history(&profile).await.unwrap();
+    assert!(history.iter().any(|s| s.state == "pruned"));
+    assert_eq!(
+        engine.store.snapshot(&manual).await.unwrap().state,
+        "available"
+    );
+    assert_eq!(
+        engine.store.snapshot(&pin).await.unwrap().state,
+        "available"
+    );
+    engine.verify(pin).await.unwrap();
+}
+#[tokio::test]
+async fn named_multiple_roots_quota_and_corruption_are_isolated() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"a").unwrap();
+    let other = saves.join("other.sav");
+    std::fs::write(&other, b"b").unwrap();
+    let db = fixture(&data).await;
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let p = engine
+        .create_profile(
+            "game".into(),
+            None,
+            "Multiple".into(),
+            vec![
+                RootInput {
+                    path: file.clone(),
+                    filters: Filters::default(),
+                },
+                RootInput {
+                    path: other,
+                    filters: Filters::default(),
+                },
+            ],
+            true,
+        )
+        .await
+        .unwrap();
+    let id = engine
+        .backup(p.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    let m = engine.manifest(&id).await.unwrap();
+    assert_eq!(m.files.len(), 2);
+    std::fs::write(
+        data.join("saves/snapshots")
+            .join(&id)
+            .join(&m.files[0].hash),
+        b"corrupt",
+    )
+    .unwrap();
+    assert!(engine.verify(id.clone()).await.is_err());
+    assert!(engine.restore(id, true).await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"a");
+    engine
+        .configure(Settings {
+            cap_bytes: Some(1048576),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    std::fs::write(&file, vec![1; 1048576]).unwrap();
+    assert!(engine
+        .backup(p, "manual")
+        .await
+        .unwrap_err()
+        .contains("cap_reached"));
+}
+#[test]
+fn declarative_discovery_is_scoped_bounded_and_requires_exact_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("Documents");
+    let data = temp.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::create_dir_all(base.join("Synthetic/alpha")).unwrap();
+    std::fs::create_dir_all(base.join("Synthetic/beta")).unwrap();
+    let d=Definition::parse(r#"{"version":1,"id":"synthetic","gameId":"game","source":null,"roots":[{"base":"documents","relative":"Synthetic/*","profile":"default","filters":{"extensions":[".sav"],"include":[],"exclude":[]}}]}"#).unwrap();
+    let provider = KnownRoots(BTreeMap::from([("documents".into(), vec![base])]));
+    let found = provider.discover(&d, &data).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].profile, "alpha");
+    assert!(found.iter().all(|c| c.available));
+    let mut bad = d;
+    bad.roots[0].relative = "../escape".into();
+    assert!(bad.validate().is_err());
+    bad.roots[0].relative = "*".into();
+    assert!(bad.validate().is_err());
+}
+
+#[tokio::test]
+async fn deletion_rename_profiles_and_identity_changes_preserve_history() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"one").unwrap();
+    let db = fixture(&data).await;
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let p = profile(&engine, &saves).await;
+    let first = engine
+        .backup(p.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    std::fs::rename(&file, saves.join("renamed.sav")).unwrap();
+    assert_eq!(
+        engine
+            .backup(p.clone(), "manual")
+            .await
+            .unwrap()
+            .changed_files,
+        2
+    );
+    std::fs::remove_file(saves.join("renamed.sav")).unwrap();
+    assert_eq!(
+        engine
+            .backup(p.clone(), "manual")
+            .await
+            .unwrap()
+            .changed_files,
+        1
+    );
+    engine.restore(first.clone(), true).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"one");
+    sqlx::raw_sql("INSERT INTO games VALUES('other','Other','other',1,1);INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('other-association','other','source','other','owned',1,1)").execute(db.pool()).await.unwrap();
+    let identities = shadow_hub_lib::persistence::identity::IdentityStore::new(db.pool().clone());
+    let merged = identities
+        .merge(vec!["other".into(), "game".into()], 0)
+        .await
+        .unwrap();
+    assert_eq!(engine.store.profile(&p).await.unwrap().game_id, merged);
+    assert_eq!(engine.manifest(&first).await.unwrap().game_id, "game");
+    let split = identities
+        .split(&merged, vec!["association".into()], 1)
+        .await
+        .unwrap();
+    assert_eq!(engine.store.profile(&p).await.unwrap().game_id, split);
+    assert!(!engine.store.profile(&p).await.unwrap().active);
+    assert!(engine.manifest(&first).await.is_ok());
+}
+
+#[tokio::test]
+async fn single_missing_file_is_a_deletion_not_a_missing_drive_and_can_be_restored() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let saves = temp.path().join("saves");
+    std::fs::create_dir(&saves).unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"one").unwrap();
+    let db = fixture(&data).await;
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let p = profile(&engine, &file).await;
+    let first = engine
+        .backup(p.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(engine.backup(p, "manual").await.unwrap().changed_files, 1);
+    engine.restore(first, true).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"one");
+}
+
+#[test]
+fn steam_convention_inspects_only_exact_app_remote_paths_in_synthetic_userdata() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let root = temp.path().join("userdata");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::create_dir_all(root.join("100/42/remote")).unwrap();
+    std::fs::create_dir_all(root.join("200/42/remote")).unwrap();
+    std::fs::create_dir_all(root.join("100/999/remote")).unwrap();
+    let result = shadow_hub_lib::sources::steam::save_locations::discover_userdata(
+        &root,
+        &["42".into()],
+        &data,
+    )
+    .unwrap();
+    assert_eq!(result.len(), 2);
+    assert!(result.iter().all(|c| c.path.ends_with("42/remote")));
+    assert_ne!(result[0].profile, result[1].profile);
+}
+
+#[tokio::test]
+#[ignore = "build release and harmless probe first; creates only an isolated synthetic portable dataset"]
+async fn portable_real_process_save_acceptance() {
+    use shadow_hub_lib::{
+        application::{
+            launch_service::LaunchService, LibraryService, ScanCoordinator, ScanCoordinatorConfig,
+        },
+        domain::*,
+        infrastructure::launch::{NativeLauncher, NativeProcesses},
+        persistence::LibraryStore,
+        plugins::LibrarySourceRegistry,
+        sources::folder::FolderSource,
+    };
+    use std::{sync::Arc, time::Duration};
+    let crate_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate_root
+        .join("target")
+        .join(format!("phase-eleven-smoke-Ω {}", id()));
+    let data = root.join("data");
+    let install = root.join("Synthetic helper");
+    let saves = root.join("Synthetic saves");
+    std::fs::create_dir_all(&install).unwrap();
+    std::fs::create_dir(&saves).unwrap();
+    std::fs::copy(
+        crate_root.join("target/debug/examples/shadow_hub_probe.exe"),
+        install.join("Harmless probe.exe"),
+    )
+    .unwrap();
+    std::fs::copy(
+        crate_root.join("target/release/shadow-hub.exe"),
+        root.join("shadow-hub.exe"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("portable.txt"),
+        "Isolated Phase 11 synthetic acceptance",
+    )
+    .unwrap();
+    let file = saves.join("slot.sav");
+    std::fs::write(&file, b"first").unwrap();
+    let db = fixture(&data).await;
+    let registry = Arc::new(
+        LibrarySourceRegistry::new([Arc::new(FolderSource::with_database(db.pool().clone()))
+            as Arc<dyn shadow_hub_lib::plugins::LibrarySource>])
+        .unwrap(),
+    );
+    let scans = ScanCoordinator::initialize(
+        &db,
+        registry.clone(),
+        LibraryService::new(&db),
+        ScanCoordinatorConfig::default(),
+    )
+    .await
+    .unwrap();
+    LibraryStore::new(db.pool().clone())
+        .ingest_batch(
+            ScanContext::default()
+                .batch(vec![ScanObservation {
+                    game: SourceGameRef {
+                        source_instance_id: "folder-local".into(),
+                        source_game_id: install.to_str().unwrap().into(),
+                    },
+                    title: Some("Synthetic Save Acceptance".into()),
+                    identifiers: vec![],
+                    reported_playtime_ms: None,
+                    ownership: OwnershipState::Owned,
+                    installations: vec![InstallationObservation {
+                        location_key: "local".into(),
+                        state: InstallationState::Installed,
+                        install_path: Some(install.clone()),
+                    }],
+                }])
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (game, association): (String, String) = sqlx::query_as(
+        "SELECT game_id,id FROM game_sources WHERE source_instance_id='folder-local'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO source_scan_paths VALUES('folder-local',?)")
+        .bind(install.to_str().unwrap())
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let launches = LaunchService::new(
+        db.pool().clone(),
+        registry,
+        Arc::new(NativeLauncher),
+        Arc::new(NativeProcesses),
+        scans.clone(),
+    )
+    .await
+    .unwrap();
+    let mut completion = launches.subscribe_completed_sessions();
+    let engine = SaveEngine::new(db.pool().clone(), &data).with_runtime(launches.clone(), scans);
+    let p = engine
+        .create_profile(
+            game.clone(),
+            Some(association),
+            "Synthetic character".into(),
+            vec![RootInput {
+                path: saves.clone(),
+                filters: Filters::default(),
+            }],
+            true,
+        )
+        .await
+        .unwrap();
+    let one = engine
+        .backup(p.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    std::fs::write(&file, b"second").unwrap();
+    engine.backup(p.clone(), "manual").await.unwrap();
+    engine.restore(one, true).await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"first");
+    assert!(engine
+        .store
+        .history(&p)
+        .await
+        .unwrap()
+        .iter()
+        .any(|s| s.reason == "pre_restore"));
+    std::fs::write(&file, b"post-session version").unwrap();
+    let mut count = 0;
+    for pass in 0..2 {
+        launches.launch(&game, None).await.unwrap();
+        assert!(engine.backup(p.clone(), "manual").await.is_err());
+        let mut saw_running = false;
+        for _ in 0..10 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            launches.poll().await.unwrap();
+            let state = launches.statuses().await[0].state.clone();
+            saw_running |= state == "running";
+            if state == "completed" {
+                break;
+            }
+        }
+        assert!(saw_running);
+        assert_eq!(launches.statuses().await[0].state, "completed");
+        let completed = tokio::time::timeout(Duration::from_secs(1), completion.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(completed, game);
+        engine.post_session(&completed).await.unwrap();
+        let current = engine.store.history(&p).await.unwrap().len();
+        if pass == 0 {
+            count = current;
+        } else {
+            assert_eq!(
+                current, count,
+                "unchanged session must not duplicate snapshots"
+            );
+        }
+    }
+    engine
+        .configure(Settings {
+            keep_latest: 2,
+            daily_days: 0,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut latest = String::new();
+    for i in 0..5 {
+        std::fs::write(&file, format!("retention version {i}")).unwrap();
+        latest = engine
+            .backup(p.clone(), "external")
+            .await
+            .unwrap()
+            .snapshot_id
+            .unwrap();
+        if i == 0 {
+            engine.pin(&latest, true).await.unwrap();
+        }
+    }
+    assert!(engine
+        .store
+        .history(&p)
+        .await
+        .unwrap()
+        .iter()
+        .any(|s| s.state == "pruned"));
+    let old = engine
+        .store
+        .history(&p)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.reason == "manual")
+        .unwrap();
+    let manifest = engine.manifest(&old.id).await.unwrap();
+    std::fs::write(
+        data.join("saves/snapshots")
+            .join(&old.id)
+            .join(&manifest.files[0].hash),
+        b"synthetic corruption",
+    )
+    .unwrap();
+    assert!(engine.verify(old.id).await.is_err());
+    engine.verify(latest).await.unwrap();
+    engine.shutdown().await;
+    launches.shutdown().await.unwrap();
+    let expected = engine.store.history(&p).await.unwrap().len();
+    db.pool().close().await;
+    let paths = StoragePaths {
+        root: data.clone(),
+        database: data.join("shadow-hub.db"),
+        logs: data.join("logs"),
+        backups: data.join("backups"),
+        temp: data.join("temp"),
+        webview: data.join("webview"),
+    };
+    let reopened = Database::initialize(&paths).await.unwrap();
+    let after = SaveEngine::new(reopened.pool().clone(), &data);
+    assert_eq!(after.store.history(&p).await.unwrap().len(), expected);
+    assert_eq!(std::fs::read(&file).unwrap(), b"retention version 4");
+    reopened.pool().close().await;
+    println!("PHASE_ELEVEN_PORTABLE_ROOT={} snapshots={} helper_sessions=2 unchanged_suppression=true restore_bytes=true retention=true corruption_isolated=true",root.display(),expected);
+}

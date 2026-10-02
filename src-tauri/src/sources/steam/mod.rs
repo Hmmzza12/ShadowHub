@@ -1,5 +1,6 @@
 mod api;
 mod local;
+pub mod save_locations;
 mod source;
 mod vdf;
 

@@ -23,6 +23,7 @@ mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
 pub mod providers;
+mod save_commands;
 pub mod saves;
 pub mod sources;
 
@@ -243,6 +244,31 @@ pub fn run() -> Result<(), StartupError> {
         ))
         .map_err(StartupError::Metadata)?;
     let mut completed_sessions = launches.subscribe_completed_sessions();
+    let saves = saves::service::SaveEngine::new(database.pool().clone(), &storage.paths().root)
+        .with_runtime(launches.clone(), scans.clone())
+        .with_discoveries(vec![Arc::new(
+            sources::steam::save_locations::SteamSaveDiscovery,
+        )]);
+    let shutdown_saves = saves.clone();
+    let save_events = saves.clone();
+    let (save_sender, mut save_receiver) = tokio::sync::mpsc::channel::<String>(16);
+    tauri::async_runtime::spawn(async move {
+        while let Some(game) = save_receiver.recv().await {
+            let mut games = std::collections::BTreeSet::from([game]);
+            for _ in 0..15 {
+                if let Ok(game) = save_receiver.try_recv() {
+                    games.insert(game);
+                } else {
+                    break;
+                }
+            }
+            for game in games {
+                if save_events.post_session(&game).await.is_err() {
+                    tracing::warn!(event="save_post_session_failed",game_id=%game,"Automatic save backup unavailable; review local save status");
+                }
+            }
+        }
+    });
     let extension_events = tauri::async_runtime::block_on(async {
         extensions::events::ExtensionEvents::start(
             extensions.clone(),
@@ -275,6 +301,12 @@ pub fn run() -> Result<(), StartupError> {
         loop {
             match completed_sessions.recv().await {
                 Ok(game_id) => {
+                    if save_sender.try_send(game_id.clone()).is_err() {
+                        tracing::warn!(
+                            event = "save_queue_full",
+                            "Automatic save backup queue full; manual backup remains available"
+                        );
+                    }
                     let _ = local_sender.try_send(game_id.clone());
                     session_events
                         .publish(extensions::events::Event::SessionCompleted(game_id.clone()));
@@ -325,7 +357,20 @@ pub fn run() -> Result<(), StartupError> {
         .manage(emulation)
         .manage(extensions)
         .manage(local_engine)
+        .manage(saves)
         .invoke_handler(tauri::generate_handler![
+            save_commands::save_view,
+            save_commands::save_profile_create,
+            save_commands::save_profile_configure,
+            save_commands::save_settings,
+            save_commands::save_inspect,
+            save_commands::save_backup,
+            save_commands::save_restore,
+            save_commands::save_recover,
+            save_commands::save_manifest,
+            save_commands::save_verify,
+            save_commands::save_pin,
+            save_commands::save_discover,
             local_achievement_commands::local_achievement_view,
             local_achievement_commands::local_unlock_explanation,
             local_achievement_commands::local_custom_create,
@@ -430,6 +475,7 @@ pub fn run() -> Result<(), StartupError> {
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
             tauri::async_runtime::block_on(shutdown_local.shutdown());
+            tauri::async_runtime::block_on(shutdown_saves.shutdown());
             tauri::async_runtime::block_on(extension_events.shutdown());
             tauri::async_runtime::block_on(shutdown_extensions.shutdown());
             if tauri::async_runtime::block_on(shutdown_metadata.cancel()).is_err(){tracing::warn!(event="metadata_shutdown_interrupted","Metadata refresh will recover conservatively on restart");}

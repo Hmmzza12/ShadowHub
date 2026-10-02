@@ -84,8 +84,27 @@ pub fn guard(path: &Path) -> Result<Guards> {
     })
 }
 pub fn safe_root(path: &Path, data: &Path) -> Result<()> {
-    validate(path)?;
-    let canonical = fs::canonicalize(path).map_err(|_| "save_root_unavailable")?;
+    let canonical = match fs::symlink_metadata(path) {
+        Ok(_) => {
+            validate(path)?;
+            fs::canonicalize(path).map_err(|_| "save_root_unavailable")?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or("save_root_unavailable")?;
+            validate(parent)?;
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or("save_filename")?;
+            if !valid_relative(name) {
+                return Err("save_unsafe_filename".into());
+            }
+            fs::canonicalize(parent)
+                .map_err(|_| "save_root_unavailable")?
+                .join(name)
+        }
+        Err(_) => return Err("save_root_unavailable".into()),
+    };
     let raw = canonical
         .to_string_lossy()
         .replace(r"\\?\", "")
@@ -203,6 +222,10 @@ pub fn open_read(path: &Path) -> Result<File> {
 pub fn open_read(_: &Path) -> Result<File> {
     Err("save_unsupported_os".into())
 }
+struct WalkBudget<'a> {
+    visited: usize,
+    cancel: &'a AtomicBool,
+}
 fn walk(
     path: &Path,
     relative: &str,
@@ -210,12 +233,11 @@ fn walk(
     files: &mut Vec<(String, PathBuf)>,
     guards: &mut Vec<Guards>,
     filters: &Filters,
-    cancel: &AtomicBool,
-    visited: &mut usize,
+    budget: &mut WalkBudget<'_>,
 ) -> Result<()> {
-    check_cancel(cancel)?;
-    *visited += 1;
-    if *visited > 8192 || depth > 16 {
+    check_cancel(budget.cancel)?;
+    budget.visited += 1;
+    if budget.visited > 8192 || depth > 16 {
         return Err("save_traversal_limit".into());
     }
     validate(path)?;
@@ -245,8 +267,7 @@ fn walk(
                 files,
                 guards,
                 filters,
-                cancel,
-                visited,
+                budget,
             )?;
         }
     } else if filters.accepts(relative) {
@@ -274,13 +295,15 @@ pub fn capture(roots: &[Root], data: &Path, cancel: &AtomicBool) -> Result<Captu
         let path = Path::new(&root.path);
         let mut paths = Vec::new();
         if root.kind == "file" {
-            paths.push((
-                path.file_name()
-                    .and_then(|s| s.to_str())
-                    .ok_or("save_filename")?
-                    .into(),
-                path.to_owned(),
-            ));
+            if path.try_exists().map_err(|_| "save_root_unavailable")? {
+                paths.push((
+                    path.file_name()
+                        .and_then(|s| s.to_str())
+                        .ok_or("save_filename")?
+                        .into(),
+                    path.to_owned(),
+                ));
+            }
         } else {
             walk(
                 path,
@@ -289,8 +312,7 @@ pub fn capture(roots: &[Root], data: &Path, cancel: &AtomicBool) -> Result<Captu
                 &mut paths,
                 &mut guards,
                 &filters,
-                cancel,
-                &mut 0,
+                &mut WalkBudget { visited: 0, cancel },
             )?;
         }
         for (relative, path) in paths {
@@ -351,6 +373,7 @@ impl Captured {
         let _guard = guard(base)?;
         let stage = base.join(format!("staging-{}", manifest.id));
         fs::create_dir(&stage).map_err(|_| "save_stage_create_failed")?;
+        let stage_guard = guard(&stage)?;
         for (entry, file) in self.entries.iter().zip(&mut self.files) {
             check_cancel(cancel)?;
             let dest = stage.join(&entry.hash);
@@ -363,8 +386,7 @@ impl Captured {
                 .open(dest)
                 .map_err(|_| "save_storage_write_failed")?;
             file.rewind().map_err(|_| "save_read_failed")?;
-            std::io::copy(&mut file.take(entry.size + 1), &mut output)
-                .map_err(|_| "save_storage_write_failed")?;
+            copy_checked(file, &mut output, entry.size, cancel)?;
             output.sync_all().map_err(|_| "save_storage_flush_failed")?;
         }
         let mut file = OpenOptions::new()
@@ -377,8 +399,40 @@ impl Captured {
         file.sync_all().map_err(|_| "save_storage_flush_failed")?;
         drop(file);
         check_cancel(cancel)?;
+        drop(stage_guard);
         move_new(&stage, &base.join(&manifest.id))
     }
+}
+/// Bounded copy shared by publication and restore; cancellation never publishes a prefix.
+pub fn copy_checked(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    expected: u64,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    if expected > MAX_FILE_BYTES {
+        return Err("save_size_limit".into());
+    }
+    let mut total = 0u64;
+    let mut buffer = [0; 65536];
+    loop {
+        check_cancel(cancel)?;
+        let n = input.read(&mut buffer).map_err(|_| "save_read_failed")?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > expected {
+            return Err("save_unstable_file".into());
+        }
+        output
+            .write_all(&buffer[..n])
+            .map_err(|_| "save_storage_write_failed")?;
+    }
+    if total != expected {
+        return Err("save_unstable_file".into());
+    }
+    Ok(())
 }
 /// Unlike std::fs::rename, NEVER replaces an existing destination.
 #[cfg(windows)]
@@ -416,6 +470,42 @@ pub fn verify(base: &Path, manifest: &Manifest, cancel: &AtomicBool) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Allocated-file lengths (not filesystem cluster overhead), including staging/orphans.
+/// Only the app-owned, flat snapshot directory is visited; never follows links.
+pub fn storage_bytes(base: &Path, cancel: &AtomicBool) -> Result<u64> {
+    if !base.try_exists().map_err(|_| "save_storage_unavailable")? {
+        return Ok(0);
+    }
+    let _guard = guard(base)?;
+    let mut total = 0u64;
+    let mut visited = 0usize;
+    for directory in fs::read_dir(base).map_err(|_| "save_storage_unavailable")? {
+        check_cancel(cancel)?;
+        visited += 1;
+        if visited > 250_000 {
+            return Err("save_storage_inventory_limit".into());
+        }
+        let path = directory.map_err(|_| "save_storage_unavailable")?.path();
+        let _directory = guard(&path)?;
+        for file in fs::read_dir(path).map_err(|_| "save_storage_unavailable")? {
+            check_cancel(cancel)?;
+            visited += 1;
+            if visited > 250_000 {
+                return Err("save_storage_inventory_limit".into());
+            }
+            let file = open_read(&file.map_err(|_| "save_storage_unavailable")?.path())?;
+            total = total
+                .checked_add(
+                    file.metadata()
+                        .map_err(|_| "save_storage_unavailable")?
+                        .len(),
+                )
+                .ok_or("save_size_limit")?;
+        }
+    }
+    Ok(total)
 }
 
 /// DELETE access is kept by this handle, while denying other writers/deleters.

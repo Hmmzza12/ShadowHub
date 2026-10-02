@@ -456,6 +456,64 @@ impl LaunchService {
         }
         Ok(permit)
     }
+    /// Save writes share launch admission. Check known full paths even for games
+    /// started outside SHADOW HUB; unknown manual titles still require user confirmation.
+    pub async fn save_guard(&self, game: &str) -> Result<OwnedSemaphorePermit, String> {
+        let permit = self.maintenance_guard().await?;
+        let roots:Vec<String>=sqlx::query_scalar("SELECT DISTINCT i.install_path FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL LIMIT 17").bind(game).fetch_all(&self.pool).await.map_err(|_|"save_activity_check_failed")?;
+        if roots.len() > 16 {
+            return Err("save_activity_scope_limit".into());
+        }
+        let mut direct = Vec::new();
+        for a in self.associations(game).await? {
+            if let Some(source) = self.registry.get(&a.source_instance_id.as_str().into()) {
+                if let Ok(LaunchTarget::Executable { program, .. }) =
+                    source.launch_target(&SourceGameRef {
+                        source_instance_id: a.source_instance_id.as_str().into(),
+                        source_game_id: a.external_id,
+                    })
+                {
+                    direct.push(program);
+                }
+            }
+        }
+        let processes = self.processes.clone();
+        tokio::task::spawn_blocking(move || {
+            use crate::infrastructure::launch::path_key;
+            let snapshot = processes
+                .snapshot()
+                .map_err(|_| "save_activity_check_failed")?;
+            let keys: Vec<_> = roots
+                .iter()
+                .map(|r| path_key(std::path::Path::new(r)))
+                .collect();
+            let running = snapshot
+                .paths
+                .iter()
+                .chain(snapshot.processes.iter().map(|p| &p.path))
+                .any(|p| {
+                    p.ancestors().any(|a| keys.contains(&path_key(a)))
+                        || direct.iter().any(|d| path_key(d) == path_key(p))
+                });
+            if running {
+                return Err("save_game_still_running".to_string());
+            }
+            for p in direct {
+                if p.file_name().is_some_and(|n| {
+                    snapshot
+                        .unresolved_names
+                        .iter()
+                        .any(|u| n.eq_ignore_ascii_case(u))
+                }) {
+                    return Err("save_process_identity_unavailable".into());
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| "save_activity_worker_failed")??;
+        Ok(permit)
+    }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.stopping.store(true, Ordering::Release);
         let mut state = self.state.lock().await;

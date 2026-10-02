@@ -232,6 +232,20 @@ pub struct Snapshot {
     pub pinned: bool,
     pub state: String,
 }
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotHeader {
+    pub id: String,
+    pub profile_id: String,
+    pub created_at: i64,
+    pub reason: String,
+    pub parent_id: Option<String>,
+    pub content_hash: String,
+    pub total_bytes: i64,
+    pub changed_files: i64,
+    pub pinned: bool,
+    pub state: String,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromRow)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RestoreJob {

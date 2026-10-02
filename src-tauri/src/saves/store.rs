@@ -33,6 +33,12 @@ impl Store {
     pub async fn history(&self, profile: &str) -> Result<Vec<Snapshot>> {
         sqlx::query_as("SELECT * FROM save_snapshots WHERE profile_id=? ORDER BY created_at DESC,id DESC LIMIT 2000").bind(profile).fetch_all(&self.0).await.map_err(db)
     }
+    pub async fn headers(&self, profile: &str) -> Result<Vec<SnapshotHeader>> {
+        sqlx::query_as("SELECT id,profile_id,created_at,reason,parent_id,content_hash,total_bytes,changed_files,pinned,state FROM save_snapshots WHERE profile_id=? ORDER BY created_at DESC,id DESC LIMIT 2000").bind(profile).fetch_all(&self.0).await.map_err(db)
+    }
+    pub async fn latest(&self, profile: &str) -> Result<Option<Snapshot>> {
+        sqlx::query_as("SELECT * FROM save_snapshots WHERE profile_id=? AND state!='pruned' ORDER BY created_at DESC,id DESC LIMIT 1").bind(profile).fetch_optional(&self.0).await.map_err(db)
+    }
     pub async fn snapshot(&self, id: &str) -> Result<Snapshot> {
         sqlx::query_as("SELECT * FROM save_snapshots WHERE id=?")
             .bind(id)
@@ -105,10 +111,29 @@ impl Store {
         tx.commit().await.map_err(db)
     }
     pub async fn jobs(&self) -> Result<Vec<RestoreJob>> {
-        sqlx::query_as("SELECT * FROM save_restore_jobs ORDER BY created_at DESC LIMIT 2000")
+        // Outstanding recovery must never disappear behind historical completed jobs.
+        sqlx::query_as("SELECT * FROM save_restore_jobs ORDER BY (state IN ('prepared','applying','needs_recovery') OR error_code IS NOT NULL) DESC,created_at DESC,id LIMIT 2000")
             .fetch_all(&self.0)
             .await
             .map_err(db)
+    }
+    pub async fn find_job(&self, id: &str) -> Result<RestoreJob> {
+        sqlx::query_as("SELECT * FROM save_restore_jobs WHERE id=?")
+            .bind(id)
+            .fetch_optional(&self.0)
+            .await
+            .map_err(db)?
+            .ok_or("save_job_missing".into())
+    }
+    pub async fn referenced(&self, id: &str) -> Result<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM save_restore_jobs WHERE snapshot_id=? OR safety_id=?)",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_one(&self.0)
+        .await
+        .map_err(db)
     }
     pub async fn pending(&self, profile: &str) -> Result<bool> {
         Ok(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM save_restore_jobs WHERE profile_id=? AND state IN ('prepared','applying','needs_recovery')").bind(profile).fetch_one(&self.0).await.map_err(db)?>0)
