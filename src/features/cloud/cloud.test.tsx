@@ -1,0 +1,290 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { CloudSettings } from './cloud-settings'
+import { CloudSaves } from './cloud-saves'
+import { cloudIpc as ipc, type CloudView } from '@/lib/cloud-ipc'
+import { saveIpc, type SaveView } from '@/lib/save-ipc'
+const disconnected: CloudView = {
+  account: null,
+  bindings: [],
+  busy: false,
+  productionReady: false,
+  localHeads: {},
+}
+const connected: CloudView = {
+  ...disconnected,
+  account: {
+    accountId: 'account',
+    deviceId: 'device',
+    endpoint: 'http://127.0.0.1:8787',
+    recoveryConfirmed: false,
+  },
+}
+const local: SaveView = {
+  profiles: [],
+  jobs: [],
+  settings: { autoBackup: true, keepLatest: 10, dailyDays: 30, capBytes: null },
+  totalBytes: 0,
+  busy: false,
+  gameTitles: {},
+}
+afterEach(() => vi.restoreAllMocks())
+function show(view = disconnected, game = false, saves = local) {
+  vi.spyOn(ipc, 'view').mockResolvedValue(view)
+  vi.spyOn(ipc, 'status').mockResolvedValue({
+    access_state: 'active',
+    status: 'active',
+    entitlement: 'active',
+    period_end: 9999999999999,
+    grace_days: 30,
+    used_bytes: 0,
+    quota_bytes: 1048576,
+    keep_versions: 30,
+  })
+  vi.spyOn(ipc, 'devices').mockResolvedValue([
+    {
+      id: 'other',
+      name: 'Other PC',
+      platform: 'windows',
+      created_at: 1,
+      last_seen: 2,
+      revoked: 0,
+    },
+  ])
+  vi.spyOn(ipc, 'profiles').mockResolvedValue([])
+  vi.spyOn(saveIpc, 'view').mockResolvedValue(saves)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      {game ? <CloudSaves gameId="game" /> : <CloudSettings />}
+    </QueryClientProvider>,
+  )
+  return client
+}
+it('does not request network account status for a disconnected free local user', async () => {
+  show()
+  expect(await screen.findByText(/Local backup is free/)).toBeInTheDocument()
+  expect(ipc.status).not.toHaveBeenCalled()
+  expect(
+    screen.getByText(/Production sign-in and billing are not configured/),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', {
+      name: 'Sign in to test service',
+      hidden: true,
+    }),
+  ).toBeDisabled()
+})
+it('requires synthetic-data consent before fixture sign-in', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  show()
+  fireEvent.click(screen.getByText('Connect to local test service'))
+  const button = screen.getByRole('button', { name: 'Sign in to test service' })
+  expect(button).toBeDisabled()
+  fireEvent.click(screen.getByLabelText(/I will use synthetic saves only/))
+  fireEvent.click(button)
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'sign_in', confirmed: true }),
+    ),
+  )
+})
+it('recovery confirmation is gated and the displayed secret is cleared afterwards', async () => {
+  vi.spyOn(ipc, 'setupRecovery').mockResolvedValue(
+    'synthetic-recovery-material',
+  )
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  const client = show(connected)
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Create or resume recovery setup',
+    }),
+  )
+  expect(await screen.findByLabelText('Private recovery key')).toHaveValue(
+    'synthetic-recovery-material',
+  )
+  expect(
+    screen.getByRole('button', { name: 'Confirm recovery backup' }),
+  ).toBeDisabled()
+  fireEvent.click(screen.getByLabelText('I saved this recovery key securely.'))
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Confirm recovery backup' }),
+  )
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      type: 'confirm_recovery',
+      saved: true,
+    }),
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByLabelText('Private recovery key'),
+    ).not.toBeInTheDocument(),
+  )
+  expect(
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    ),
+  ).not.toContain('synthetic-recovery-material')
+})
+it('device revocation requires a second explicit confirmation and cancel does not dispatch', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  show(connected)
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke device' }))
+  expect(action).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(action).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke device' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      type: 'revoke_device',
+      device: 'other',
+      confirmed: true,
+    }),
+  )
+})
+it('Cloud account deletion explains local preservation and does not run on the first click', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  show(connected)
+  fireEvent.click(await screen.findByText('Retention and account controls'))
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Delete Cloud account data' }),
+  )
+  expect(action).not.toHaveBeenCalled()
+  expect(
+    screen.getByText(/Permanently delete this Cloud account/),
+  ).toHaveTextContent('Local saves and snapshots remain intact')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(action).not.toHaveBeenCalled()
+})
+it('game details explain that Cloud is optional without a purchase dialog', async () => {
+  show(disconnected, true)
+  expect(
+    await screen.findByText(/Cloud backup is not enabled/),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText(/Local backup: free, no account required/),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+it('requires confirmation with reviewed heads before a cloud restore and supports older history', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  const history = vi.spyOn(ipc, 'history').mockResolvedValue({
+    head: 'remote-head',
+    next: 'older-cursor',
+    snapshots: [],
+    head_snapshot: {
+      id: 'remote-head',
+      device_id: 'other-device',
+      parent_id: null,
+      manifest_object: 'object',
+      content_id: 'hash',
+      captured_at: 1000,
+      created_at: 1000,
+      preserved: 0,
+      state: 'ready',
+    },
+  })
+  vi.spyOn(ipc, 'inspect').mockResolvedValue({
+    roots: ['remote-root'],
+    manifest: {
+      id: 'remote-head',
+      profileId: 'remote-profile',
+      createdAt: 1000,
+      files: [
+        { rootId: 'remote-root', path: 'slot.sav', size: 12, hash: 'hash' },
+      ],
+    },
+  })
+  show(
+    {
+      ...connected,
+      account: { ...connected.account!, recoveryConfirmed: true },
+      localHeads: { profile: 'local-head' },
+      bindings: [
+        {
+          profileId: 'profile',
+          remoteProfileId: 'remote-profile',
+          rootMapJson: '{}',
+          enabled: false,
+          baselineLocalId: null,
+          baselineRemoteId: null,
+          remoteHead: 'remote-head',
+          lastSync: null,
+          state: 'conflict',
+          errorCode: null,
+        },
+      ],
+    },
+    true,
+    {
+      ...local,
+      profiles: [
+        {
+          profile: {
+            id: 'profile',
+            gameId: 'game',
+            gameSourceId: null,
+            name: 'Synthetic saves',
+            active: true,
+            autoBackup: true,
+            createdAt: 1,
+          },
+          roots: [],
+          bytes: 10,
+          history: [
+            {
+              id: 'local-head',
+              profileId: 'profile',
+              createdAt: 1,
+              reason: 'manual',
+              parentId: null,
+              totalBytes: 10,
+              changedFiles: 1,
+              pinned: false,
+              state: 'available',
+              contentHash: 'local-hash',
+            },
+          ],
+        },
+      ],
+    },
+  )
+  fireEvent.click(await screen.findByText('Synthetic saves · conflict'))
+  expect(
+    await screen.findByText(/Cloud file summary: 1 files/),
+  ).toHaveTextContent('12 bytes')
+  fireEvent.click(screen.getByRole('button', { name: 'Use cloud version' }))
+  expect(action).not.toHaveBeenCalled()
+  expect(screen.getByText(/Import and restore the reviewed/)).toHaveTextContent(
+    'Close the game first',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm save action' }))
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      type: 'enqueue',
+      profile: 'profile',
+      action: 'use_cloud',
+      confirmed: true,
+      review_local: 'local-head',
+      review_remote: 'remote-head',
+    }),
+  )
+  expect(action.mock.calls[0]?.[0]).toEqual({
+    type: 'discard',
+    profile: 'profile',
+    confirmed: true,
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Load older history' }))
+  await waitFor(() =>
+    expect(history).toHaveBeenCalledWith('profile', 'older-cursor'),
+  )
+})

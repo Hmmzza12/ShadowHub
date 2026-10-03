@@ -1,0 +1,160 @@
+import { invoke } from '@tauri-apps/api/core'
+export interface CloudAccount {
+  endpoint: string
+  accountId: string
+  deviceId: string
+  recoveryConfirmed: boolean
+}
+export interface CloudBinding {
+  profileId: string
+  remoteProfileId: string
+  rootMapJson: string
+  enabled: boolean
+  baselineLocalId: string | null
+  baselineRemoteId: string | null
+  remoteHead: string | null
+  lastSync: number | null
+  state: string
+  errorCode: string | null
+}
+export interface CloudView {
+  account: CloudAccount | null
+  bindings: CloudBinding[]
+  busy: boolean
+  productionReady: boolean
+  localHeads: Record<string, string | null>
+}
+export interface CloudStatus {
+  access_state: 'active' | 'grace' | 'inactive'
+  status: string
+  entitlement: string
+  period_end: number
+  grace_days: number
+  used_bytes: number
+  quota_bytes: number
+  keep_versions: number
+}
+export interface CloudDevice {
+  id: string
+  name: string
+  platform: string
+  created_at: number
+  last_seen: number
+  revoked: number
+}
+export interface CloudSnapshot {
+  id: string
+  device_id: string
+  parent_id: string | null
+  manifest_object: string
+  content_id: string
+  captured_at: number
+  created_at: number
+  preserved: number
+  state: string
+}
+export interface CloudHistory {
+  head: string | null
+  snapshots: CloudSnapshot[]
+  next: string | null
+  head_snapshot: CloudSnapshot | null
+}
+export interface CloudManifest {
+  id: string
+  profileId: string
+  createdAt: number
+  files: { rootId: string; path: string; size: number; hash: string }[]
+}
+export type CloudAction =
+  | {
+      type: 'import_version'
+      profile: string
+      snapshot: string
+      confirmed: boolean
+    }
+  | {
+      type: 'sign_in'
+      endpoint: string
+      fixture: string
+      device_name: string
+      confirmed: boolean
+    }
+  | {
+      type: 'sign_out' | 'fixture_entitlement' | 'delete_account'
+      confirmed: boolean
+    }
+  | { type: 'confirm_recovery'; saved: boolean }
+  | {
+      type: 'bind_profile'
+      profile: string
+      remote: string | null
+      mapping: Record<string, string>
+      enabled: boolean
+      confirmed: boolean
+    }
+  | { type: 'toggle'; profile: string; enabled: boolean }
+  | {
+      type: 'enqueue'
+      profile: string
+      action: 'sync' | 'keep_local' | 'use_cloud' | 'keep_both'
+      confirmed: boolean
+      review_local: string | null
+      review_remote: string | null
+    }
+  | { type: 'discard'; profile: string; confirmed: boolean }
+  | { type: 'cancel' }
+  | { type: 'revoke_device'; device: string; confirmed: boolean }
+  | { type: 'retention'; keep: number; confirmed: boolean }
+export const cloudIpc = {
+  view: () => invoke<CloudView>('cloud_view'),
+  status: () => invoke<CloudStatus>('cloud_status'),
+  devices: () => invoke<CloudDevice[]>('cloud_devices'),
+  profiles: () =>
+    invoke<{ id: string; head: string | null }[]>('cloud_profiles'),
+  history: (profileId: string, before: string | null = null) =>
+    invoke<CloudHistory>('cloud_history', { profileId, before }),
+  inspect: (profileId: string) =>
+    invoke<{ manifest: CloudManifest; roots: string[] }>('cloud_inspect', {
+      profileId,
+    }),
+  setupRecovery: () => invoke<string>('cloud_setup_recovery'),
+  unlock: (recovery: string) => invoke<void>('cloud_unlock', { recovery }),
+  action: (action: CloudAction) => invoke<void>('cloud_action', { action }),
+}
+export function cloudError(error: unknown): string {
+  const code = typeof error === 'string' ? error : ''
+  const messages: Record<string, string> = {
+    cloud_offline_or_timeout:
+      'Cloud is offline or timed out. Local saves remain available; queued transfers retry with backoff.',
+    cloud_authentication_required:
+      'Your session expired or this device was revoked. Sign in again; a revoked device needs a new identity.',
+    cloud_entitlement_inactive:
+      'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
+    cloud_quota_or_entitlement:
+      'Cloud quota or entitlement prevents upload. Your local snapshot is unchanged.',
+    cloud_conflict:
+      'Both histories changed. Review the two versions and choose what to keep.',
+    cloud_conflict_review_required:
+      'The reviewed version changed. Refresh history and review again before restoring.',
+    cloud_recovery_confirmation_required:
+      'Save your recovery key and confirm before enabling Cloud transfers.',
+    cloud_use_existing_recovery_key:
+      'Cloud encryption is already initialized. Enter the existing recovery key on this PC.',
+    cloud_authentication_failed:
+      'The recovery key or encrypted data could not be authenticated. Check the key; no live save was changed.',
+    cloud_busy:
+      'A Cloud operation is running. Wait for it to finish or cancel the transfer.',
+    cloud_cache_limit_review_required:
+      'Cloud staging reached its 4 GiB safety limit. Cancel and discard paused transfers before retrying.',
+    cloud_stale_transfer_review_required:
+      'This prepared transfer no longer matches current history. Discard it, then compare again.',
+    cloud_cancelled:
+      'Transfer cancelled. Local history is unchanged. Sync Now can resume it.',
+    save_operation_busy:
+      'A local save operation is busy. Try again after it finishes.',
+  }
+  return (
+    messages[code] ??
+    'Cloud operation could not complete. Refresh status, check the local test connection, and retry. Local backups remain available.'
+  )
+}

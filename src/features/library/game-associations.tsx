@@ -10,6 +10,7 @@ import { AchievementPanel } from './achievement-panel'
 import { LocalAchievements } from './local-achievements'
 import { ExtensionActions } from './extension-actions'
 import { SaveManagement } from '@/features/saves/save-management'
+import { CloudSaves } from '@/features/cloud/cloud-saves'
 
 export function GameAssociations({
   game,
@@ -106,6 +107,7 @@ export function GameAssociations({
         sources={game.sources}
       />
       <EmulationPanel sources={game.sources} />
+      <CloudSaves gameId={game.id} />
       <details className="source-management">
         <summary>Sources and identity management</summary>
         <p>{game.sources.length} source associations</p>
