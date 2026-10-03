@@ -1,6 +1,18 @@
 export interface Env {
   DB: D1Database
   OBJECTS: R2Bucket
+  CLOUD_ENVIRONMENT?: string
+  PADDLE_ENVIRONMENT?: string
+  PADDLE_API_BASE?: string
+  PADDLE_API_KEY?: string
+  PADDLE_CLIENT_TOKEN?: string
+  PADDLE_WEBHOOK_SECRET?: string
+  PADDLE_MONTHLY_PRICE_ID?: string
+  PADDLE_YEARLY_PRICE_ID?: string
+  PADDLE_PRODUCT_ID?: string
+  PADDLE_CHECKOUT_URL?: string
+  PADDLE_CLOUD_QUOTA_BYTES?: string
+  PADDLE_GRACE_DAYS?: string
 }
 
 export interface Account {
@@ -37,6 +49,6 @@ export interface EntitlementEvent {
   graceDays: number
 }
 
-export interface BillingProvider {
-  verify(request: Request): Promise<EntitlementEvent>
+export interface BillingProvider<T = EntitlementEvent> {
+  verify(request: Request): Promise<T>
 }

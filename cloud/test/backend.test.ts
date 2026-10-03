@@ -153,6 +153,11 @@ before(async () => {
   )
   // D1 exec accepts SQL statements on lines; keep trigger bodies on one line.
   await env.DB.exec(sql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const billingSql = await readFile(
+    new URL('../migrations/0002_paddle.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(billingSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')

@@ -10,7 +10,7 @@ export async function maintain(env: Env): Promise<void> {
     .bind(now)
     .run()
   await env.DB.prepare(
-    "UPDATE accounts SET status='deleting',delete_after=? WHERE status='active' AND entitlement NOT IN ('free','suspended') AND period_end+grace_days*86400000<=?",
+    "UPDATE accounts SET status='deleting',delete_after=? WHERE status='active' AND entitlement NOT IN ('free','suspended') AND period_end+grace_days*86400000<=? AND NOT EXISTS(SELECT 1 FROM billing_accounts b JOIN billing_subscriptions s ON s.id=b.current_subscription_id WHERE b.account_id=accounts.id AND (s.status NOT IN ('canceled','past_due','paused') OR s.updated_at<unixepoch()*1000-900000)) AND NOT EXISTS(SELECT 1 FROM billing_checkouts c WHERE c.account_id=accounts.id AND c.state IN ('creating','open','uncertain'))",
   )
     .bind(now, now)
     .run()

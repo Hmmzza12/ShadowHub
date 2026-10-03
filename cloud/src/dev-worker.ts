@@ -4,6 +4,12 @@ import { applyEntitlement, authenticate, login } from './auth.ts'
 import { Fault, integer, json, reply, requireValue, safe } from './http.ts'
 import { maintain } from './maintenance.ts'
 import type { Account, Env, IdentityProvider } from './types.ts'
+import {
+  BillingService,
+  billingRoute,
+  scheduledBilling,
+} from './billing/service.ts'
+import { checkoutPage } from './billing/checkout-page.ts'
 
 const identity: IdentityProvider = {
   async verify(proof) {
@@ -21,14 +27,26 @@ export default {
     return safe(async () => {
       const url = new URL(request.url)
       requireValue(
+        env.PADDLE_ENVIRONMENT !== 'live',
+        'local_development_only',
+        403,
+      )
+      requireValue(
         ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
           !request.headers.has('origin'),
         'local_development_only',
         403,
       )
+      if (url.pathname === '/checkout' && request.method === 'GET')
+        return checkoutPage(env)
       if (url.pathname === '/dev/login' && request.method === 'POST')
         return login(request, env, identity)
       if (url.pathname === '/dev/entitlement' && request.method === 'POST') {
+        requireValue(
+          !env.PADDLE_ENVIRONMENT,
+          'fixture_entitlement_disabled',
+          403,
+        )
         const actor = await authenticate(request, env)
         const body = await json(request)
         requireValue(typeof body.state === 'string')
@@ -48,10 +66,18 @@ export default {
       }
       if (url.pathname === '/dev/maintain' && request.method === 'POST') {
         await authenticate(request, env)
+        await scheduledBilling(env)
         await maintain(env)
         return reply({ swept: true })
       }
       if (url.pathname.startsWith('/dev/')) throw new Fault('not_found', 404)
+      if (
+        url.pathname === '/v1/billing/paddle/webhook' &&
+        request.method === 'POST'
+      )
+        return new BillingService(env).receive(request)
+      if (url.pathname.startsWith('/v1/billing/'))
+        return billingRoute(request, env)
       return api(request, env)
     })
   },

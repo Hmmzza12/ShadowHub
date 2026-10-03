@@ -13,6 +13,7 @@ import {
   secret,
 } from './http.ts'
 import type { Actor, Env } from './types.ts'
+import { ensureBillingDeletionSafe } from './billing/service.ts'
 
 interface CloudObject {
   id: string
@@ -160,6 +161,7 @@ export async function api(request: Request, env: Env): Promise<Response> {
       (await json(request)).confirm === true,
       'confirmation_required',
     )
+    await ensureBillingDeletionSafe(env, account)
     await env.DB.prepare(
       "UPDATE accounts SET status='deleting',delete_after=? WHERE id=? AND status='active'",
     )
