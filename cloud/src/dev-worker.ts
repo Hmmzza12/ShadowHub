@@ -8,7 +8,7 @@ import type { Account, Env, IdentityProvider } from './types.ts'
 const identity: IdentityProvider = {
   async verify(proof) {
     requireValue(
-      ['fixture-alice', 'fixture-bob'].includes(proof),
+      /^fixture-[a-z0-9-]{1,40}$/.test(proof),
       'unknown_fixture',
       401,
     )

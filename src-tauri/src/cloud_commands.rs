@@ -1,0 +1,147 @@
+use crate::cloud::{
+    model::{History, RemoteAccount, View},
+    service::CloudService,
+};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use tauri::State;
+type Result<T> = std::result::Result<T, String>;
+
+#[tauri::command]
+pub async fn cloud_view(cloud: State<'_, CloudService>) -> Result<View> {
+    cloud.view().await
+}
+#[tauri::command]
+pub async fn cloud_status(cloud: State<'_, CloudService>) -> Result<RemoteAccount> {
+    cloud.status().await
+}
+#[tauri::command]
+pub async fn cloud_devices(cloud: State<'_, CloudService>) -> Result<serde_json::Value> {
+    cloud.devices().await
+}
+#[tauri::command]
+pub async fn cloud_profiles(cloud: State<'_, CloudService>) -> Result<serde_json::Value> {
+    cloud.remote_profiles().await
+}
+#[tauri::command]
+pub async fn cloud_history(cloud: State<'_, CloudService>, profile_id: String) -> Result<History> {
+    cloud.history(&profile_id).await
+}
+#[tauri::command]
+pub async fn cloud_inspect(
+    cloud: State<'_, CloudService>,
+    profile_id: String,
+) -> Result<crate::saves::model::Manifest> {
+    cloud.inspect_remote_profile(&profile_id).await
+}
+#[tauri::command]
+pub async fn cloud_setup_recovery(cloud: State<'_, CloudService>) -> Result<String> {
+    cloud.setup_recovery().await
+}
+#[tauri::command]
+pub async fn cloud_unlock(cloud: State<'_, CloudService>, recovery: String) -> Result<()> {
+    let recovery = zeroize::Zeroizing::new(recovery);
+    cloud.recover_key(&recovery).await
+}
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    SignIn {
+        endpoint: String,
+        fixture: String,
+        device_name: String,
+        confirmed: bool,
+    },
+    SignOut {
+        confirmed: bool,
+    },
+    ConfirmRecovery {
+        saved: bool,
+    },
+    FixtureEntitlement {
+        confirmed: bool,
+    },
+    BindProfile {
+        profile: String,
+        remote: Option<String>,
+        mapping: BTreeMap<String, String>,
+        enabled: bool,
+        confirmed: bool,
+    },
+    Toggle {
+        profile: String,
+        enabled: bool,
+    },
+    Enqueue {
+        profile: String,
+        action: String,
+        confirmed: bool,
+        review_local: Option<String>,
+        review_remote: Option<String>,
+    },
+    Discard {
+        profile: String,
+        confirmed: bool,
+    },
+    Cancel,
+    RevokeDevice {
+        device: String,
+        confirmed: bool,
+    },
+    DeleteAccount {
+        confirmed: bool,
+    },
+    Retention {
+        keep: i64,
+        confirmed: bool,
+    },
+}
+#[tauri::command]
+pub async fn cloud_action(cloud: State<'_, CloudService>, action: Action) -> Result<()> {
+    match action {
+        Action::SignIn {
+            endpoint,
+            fixture,
+            device_name,
+            confirmed,
+        } => {
+            cloud
+                .sign_in_fixture(&endpoint, &fixture, &device_name, confirmed)
+                .await
+        }
+        Action::SignOut { confirmed } => cloud.sign_out(confirmed).await,
+        Action::ConfirmRecovery { saved } => cloud.confirm_recovery(saved).await,
+        Action::FixtureEntitlement { confirmed } => cloud.fixture_entitlement(confirmed).await,
+        Action::BindProfile {
+            profile,
+            remote,
+            mapping,
+            enabled,
+            confirmed,
+        } => {
+            cloud
+                .bind_profile(&profile, remote.as_deref(), mapping, enabled, confirmed)
+                .await
+        }
+        Action::Toggle { profile, enabled } => cloud.toggle(&profile, enabled).await,
+        Action::Enqueue {
+            profile,
+            action,
+            confirmed,
+            review_local,
+            review_remote,
+        } => {
+            cloud
+                .enqueue(&profile, &action, confirmed, review_local, review_remote)
+                .await
+        }
+        Action::Discard { profile, confirmed } => cloud.discard_job(&profile, confirmed).await,
+        Action::Cancel => {
+            cloud.cancel();
+            Ok(())
+        }
+        Action::RevokeDevice { device, confirmed } => cloud.revoke_device(&device, confirmed).await,
+        Action::DeleteAccount { confirmed } => cloud.delete_account(confirmed).await,
+        Action::Retention { keep, confirmed } => cloud.retention(keep, confirmed).await,
+    }
+}

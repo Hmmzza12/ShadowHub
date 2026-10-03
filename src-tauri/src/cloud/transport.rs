@@ -1,0 +1,172 @@
+use reqwest::{Client, Method, Url};
+use serde::{de::DeserializeOwned, Serialize};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone)]
+pub struct Remote {
+    client: Client,
+    endpoint: Url,
+    cancel: Arc<AtomicBool>,
+}
+impl Remote {
+    pub fn new(endpoint: &str, cancel: Arc<AtomicBool>) -> Result<Self> {
+        let url = Url::parse(endpoint).map_err(|_| "cloud_invalid_endpoint")?;
+        let loopback = matches!(url.host_str(), Some("127.0.0.1" | "[::1]"));
+        if !(url.scheme() == "https" || (url.scheme() == "http" && loopback))
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+        {
+            return Err("cloud_invalid_endpoint".into());
+        }
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(30))
+            .no_proxy()
+            .build()
+            .map_err(|_| "cloud_http_unavailable")?;
+        Ok(Self {
+            client,
+            endpoint: url,
+            cancel,
+        })
+    }
+    pub fn loopback(&self) -> bool {
+        self.endpoint.scheme() == "http"
+    }
+    pub fn check(&self) -> Result<()> {
+        if self.cancel.load(Ordering::Acquire) {
+            Err("cloud_cancelled".into())
+        } else {
+            Ok(())
+        }
+    }
+    pub async fn json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&impl Serialize>,
+    ) -> Result<T> {
+        let payload = body
+            .map(serde_json::to_vec)
+            .transpose()
+            .map_err(|_| "cloud_encoding_failed")?;
+        let bytes = self
+            .request(method, path, token, None, payload, 4_198_400)
+            .await?;
+        serde_json::from_slice(&bytes).map_err(|_| "cloud_invalid_response".into())
+    }
+    pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        grant: Option<&str>,
+        payload: Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<Vec<u8>> {
+        self.check()?;
+        // Paths are built internally; never allow URL authority replacement.
+        if !path.starts_with('/') || path.starts_with("//") || path.contains(['\\', '#']) {
+            return Err("cloud_invalid_request".into());
+        }
+        let url = self
+            .endpoint
+            .join(path)
+            .map_err(|_| "cloud_invalid_request")?;
+        if url.origin() != self.endpoint.origin() {
+            return Err("cloud_invalid_request".into());
+        }
+        let mut request = self.client.request(method, url);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        if let Some(grant) = grant {
+            request = request.header("x-transfer-grant", grant);
+        }
+        if let Some(payload) = payload {
+            request = request.body(payload);
+        }
+        let mut response = request
+            .send()
+            .await
+            .map_err(|_| "cloud_offline_or_timeout")?;
+        let status = response.status();
+        if response
+            .content_length()
+            .is_some_and(|size| size > limit as u64)
+        {
+            return Err("cloud_response_limit".into());
+        }
+        let mut bytes = vec![];
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "cloud_offline_or_timeout")?
+        {
+            self.check()?;
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err("cloud_response_limit".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            let code = serde_json::from_slice::<serde_json::Value>(&bytes)
+                .ok()
+                .and_then(|v| v.get("error")?.as_str().map(str::to_owned));
+            return Err(match code.as_deref() {
+                Some("head_changed") => "cloud_conflict",
+                Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
+                Some("entitlement_inactive") => "cloud_entitlement_inactive",
+                Some("key_already_initialized") => "cloud_key_already_initialized",
+                Some("identity_not_configured" | "billing_not_configured") => {
+                    "cloud_provider_not_configured"
+                }
+                _ if status.as_u16() == 401 || status.as_u16() == 403 => {
+                    "cloud_authentication_required"
+                }
+                _ if status.as_u16() == 404 => "cloud_remote_unavailable",
+                _ if status.as_u16() == 409 => "cloud_remote_conflict",
+                _ if status.is_server_error() => "cloud_service_unavailable",
+                _ => "cloud_request_rejected",
+            }
+            .into());
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn endpoints_disallow_plaintext_remote_credentials_and_hidden_authority() {
+        for bad in [
+            "file:///save",
+            "http://example.com",
+            "https://user:pass@example.com",
+            "https://example.com/api",
+            "https://example.com/?key=secret",
+        ] {
+            assert!(Remote::new(bad, Arc::new(AtomicBool::new(false))).is_err());
+        }
+        assert!(
+            Remote::new("http://127.0.0.1:8787", Arc::new(AtomicBool::new(false)))
+                .unwrap()
+                .loopback()
+        );
+        assert!(Remote::new("https://cloud.example", Arc::new(AtomicBool::new(false))).is_ok());
+    }
+}

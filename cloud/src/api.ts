@@ -257,8 +257,14 @@ export async function api(request: Request, env: Env): Promise<Response> {
         )
         .all()
     ).results
+    const headSnapshot = await env.DB.prepare(
+      'SELECT s.id,s.device_id,s.parent_id,s.manifest_object,s.content_id,s.captured_at,s.created_at,s.preserved,s.state FROM snapshots s JOIN profiles p ON p.account_id=s.account_id AND p.id=s.profile_id AND p.head=s.id WHERE p.account_id=? AND p.id=?',
+    )
+      .bind(account, profile)
+      .first()
     return reply({
       ...head,
+      head_snapshot: headSnapshot,
       snapshots: results,
       next: results.length === 100 ? results.at(-1)?.id : null,
     })
@@ -395,7 +401,6 @@ async function commitSnapshot(
         existing.content_id === content &&
         existing.captured_at === captured &&
         existing.advance === Number(body.advance) &&
-        existing.preserved === Number(body.preserved) &&
         JSON.stringify(refs) === JSON.stringify(objects),
       'snapshot_collision',
       409,
@@ -425,6 +430,9 @@ async function commitSnapshot(
     env.DB.prepare(
       'INSERT INTO snapshot_objects(account_id,snapshot_id,object_id) SELECT ?,?,value FROM json_each(?)',
     ).bind(account, snapshot, JSON.stringify(objects)),
+    env.DB.prepare(
+      'UPDATE snapshots SET preserved=1 WHERE account_id=? AND id=? AND ?=1',
+    ).bind(account, expected, Number(body.preserved)),
     env.DB.prepare(
       'UPDATE profiles SET head=? WHERE account_id=? AND id=? AND ?=1',
     ).bind(snapshot, account, profile, Number(body.advance)),

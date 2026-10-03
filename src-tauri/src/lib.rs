@@ -10,6 +10,8 @@ use thiserror::Error;
 mod achievement_commands;
 mod appearance_commands;
 pub mod application;
+pub mod cloud;
+mod cloud_commands;
 mod commands;
 mod display_commands;
 pub mod domain;
@@ -250,6 +252,33 @@ pub fn run() -> Result<(), StartupError> {
             sources::steam::save_locations::SteamSaveDiscovery,
         )]);
     let shutdown_saves = saves.clone();
+    let cloud = cloud::service::CloudService::new(
+        database.pool().clone(),
+        saves.clone(),
+        &storage.paths().root,
+        Arc::new(NativeCredentialStore),
+    );
+    let shutdown_cloud = cloud.clone();
+    let cloud_worker = cloud.clone();
+    tauri::async_runtime::spawn(async move {
+        if cloud_worker.recover_jobs().await.is_err() {
+            tracing::warn!(
+                event = "cloud_queue_recovery_failed",
+                "Cloud queue unavailable; local saves remain available"
+            );
+            return;
+        }
+        loop {
+            if cloud_worker.run_one().await.is_err() {
+                tracing::warn!(
+                    event = "cloud_queue_failed",
+                    "Cloud queue needs attention; local saves remain available"
+                );
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        }
+    });
+    let cloud_events = cloud.clone();
     let save_events = saves.clone();
     let (save_sender, mut save_receiver) = tokio::sync::mpsc::channel::<String>(16);
     tauri::async_runtime::spawn(async move {
@@ -265,6 +294,13 @@ pub fn run() -> Result<(), StartupError> {
             for game in games {
                 if save_events.post_session(&game).await.is_err() {
                     tracing::warn!(event="save_post_session_failed",game_id=%game,"Automatic save backup unavailable; review local save status");
+                }
+                // Network work is performed independently by the bounded Cloud queue.
+                if cloud_events.queue_game(&game).await.is_err() {
+                    tracing::warn!(
+                        event = "cloud_auto_queue_failed",
+                        "Cloud backup unavailable; local backup result is unchanged"
+                    );
                 }
             }
         }
@@ -358,7 +394,17 @@ pub fn run() -> Result<(), StartupError> {
         .manage(extensions)
         .manage(local_engine)
         .manage(saves)
+        .manage(cloud)
         .invoke_handler(tauri::generate_handler![
+            cloud_commands::cloud_view,
+            cloud_commands::cloud_status,
+            cloud_commands::cloud_devices,
+            cloud_commands::cloud_profiles,
+            cloud_commands::cloud_history,
+            cloud_commands::cloud_inspect,
+            cloud_commands::cloud_setup_recovery,
+            cloud_commands::cloud_unlock,
+            cloud_commands::cloud_action,
             save_commands::save_view,
             save_commands::save_profile_create,
             save_commands::save_profile_configure,
@@ -474,6 +520,7 @@ pub fn run() -> Result<(), StartupError> {
             ..
         } if label == "main" => app.exit(0),
         tauri::RunEvent::Exit => {
+            tauri::async_runtime::block_on(shutdown_cloud.shutdown());
             tauri::async_runtime::block_on(shutdown_local.shutdown());
             tauri::async_runtime::block_on(shutdown_saves.shutdown());
             tauri::async_runtime::block_on(extension_events.shutdown());
