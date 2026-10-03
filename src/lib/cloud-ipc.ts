@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { billingError } from './billing-ipc'
 export interface CloudAccount {
   endpoint: string
   accountId: string
@@ -123,6 +124,7 @@ export const cloudIpc = {
 }
 export function cloudError(error: unknown): string {
   const code = typeof error === 'string' ? error : ''
+  if (code.startsWith('billing_')) return billingError(code)
   const messages: Record<string, string> = {
     cloud_offline_or_timeout:
       'Cloud is offline or timed out. Local saves remain available; queued transfers retry with backoff.',

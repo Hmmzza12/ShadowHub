@@ -1,5 +1,6 @@
 //! Optional encrypted transport over immutable Phase 11 snapshots.
 //! Local saves never depend on this module or on Cloud entitlement.
+pub mod billing;
 pub mod crypto;
 pub mod model;
 mod queue;

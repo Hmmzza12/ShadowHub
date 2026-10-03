@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cloudIpc as ipc, cloudError, type CloudAction } from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
+import { CloudBilling } from './cloud-billing'
 const size = (n: number) =>
   `${(n / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`
 
@@ -70,8 +71,9 @@ export function CloudSettings() {
         synchronization are paid.
       </p>
       <p className="field-help">
-        Production sign-in and billing are not configured. The local development
-        service below accepts synthetic saves only. No payment is taken.
+        Production sign-in is not configured. The local development service
+        below accepts synthetic saves only. Optional Paddle Sandbox
+        configuration uses test payments, never live charges.
       </p>
       {view.isPending && <p role="status">Loading local Cloud settings…</p>}
       {view.error && <p role="alert">{cloudError(view.error)}</p>}
@@ -152,6 +154,7 @@ export function CloudSettings() {
       {connected && (
         <>
           {status.error && <p role="alert">{cloudError(status.error)}</p>}
+          <CloudBilling key={account?.accountId} />
           {status.data && (
             <div>
               <p>
@@ -342,7 +345,7 @@ export function CloudSettings() {
                 disabled={busy}
                 onClick={() =>
                   setConfirm({
-                    text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact.',
+                    text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Manage subscription. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
                     action: { type: 'delete_account', confirmed: true },
                   })
                 }

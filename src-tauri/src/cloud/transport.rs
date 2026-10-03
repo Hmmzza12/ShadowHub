@@ -127,6 +127,19 @@ impl Remote {
                 .ok()
                 .and_then(|v| v.get("error")?.as_str().map(str::to_owned));
             return Err(match code.as_deref() {
+                Some(
+                    value @ ("billing_checkout_uncertain"
+                    | "billing_activation_pending"
+                    | "billing_checkout_already_pending"
+                    | "billing_cancel_before_deletion"
+                    | "billing_reconcile_throttled"
+                    | "billing_preview_stale"
+                    | "billing_resume_unavailable"
+                    | "billing_switch_unavailable"
+                    | "billing_busy"
+                    | "billing_subscription_exists"
+                    | "billing_cancel_requires_portal"),
+                ) => value,
                 Some("head_changed") => "cloud_conflict",
                 Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
                 Some("entitlement_inactive") => "cloud_entitlement_inactive",

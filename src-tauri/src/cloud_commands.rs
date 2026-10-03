@@ -8,6 +8,24 @@ use tauri::State;
 type Result<T> = std::result::Result<T, String>;
 
 #[tauri::command]
+pub async fn cloud_billing_read(
+    cloud: State<'_, CloudService>,
+    plans: bool,
+) -> Result<serde_json::Value> {
+    cloud.billing_read(plans).await
+}
+#[tauri::command]
+pub async fn cloud_billing_action(
+    cloud: State<'_, CloudService>,
+    action: crate::cloud::billing::BillingAction,
+    plan: Option<String>,
+    version: Option<String>,
+    confirmed: bool,
+) -> Result<serde_json::Value> {
+    cloud.billing_action(action, plan, version, confirmed).await
+}
+
+#[tauri::command]
 pub async fn cloud_view(cloud: State<'_, CloudService>) -> Result<View> {
     cloud.view().await
 }

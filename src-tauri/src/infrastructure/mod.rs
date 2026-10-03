@@ -1,4 +1,5 @@
 pub mod artwork;
+pub mod billing_browser;
 pub mod credentials;
 pub mod diagnostics;
 pub mod external_lookup;
