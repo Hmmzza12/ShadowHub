@@ -24,14 +24,18 @@ pub async fn cloud_profiles(cloud: State<'_, CloudService>) -> Result<serde_json
     cloud.remote_profiles().await
 }
 #[tauri::command]
-pub async fn cloud_history(cloud: State<'_, CloudService>, profile_id: String) -> Result<History> {
-    cloud.history(&profile_id).await
+pub async fn cloud_history(
+    cloud: State<'_, CloudService>,
+    profile_id: String,
+    before: Option<String>,
+) -> Result<History> {
+    cloud.history_page(&profile_id, before.as_deref()).await
 }
 #[tauri::command]
 pub async fn cloud_inspect(
     cloud: State<'_, CloudService>,
     profile_id: String,
-) -> Result<crate::saves::model::Manifest> {
+) -> Result<crate::cloud::model::Inspection> {
     cloud.inspect_remote_profile(&profile_id).await
 }
 #[tauri::command]
@@ -46,6 +50,11 @@ pub async fn cloud_unlock(cloud: State<'_, CloudService>, recovery: String) -> R
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
+    ImportVersion {
+        profile: String,
+        snapshot: String,
+        confirmed: bool,
+    },
     SignIn {
         endpoint: String,
         fixture: String,
@@ -99,6 +108,11 @@ pub enum Action {
 #[tauri::command]
 pub async fn cloud_action(cloud: State<'_, CloudService>, action: Action) -> Result<()> {
     match action {
+        Action::ImportVersion {
+            profile,
+            snapshot,
+            confirmed,
+        } => cloud.import_history(profile, snapshot, confirmed).await,
         Action::SignIn {
             endpoint,
             fixture,

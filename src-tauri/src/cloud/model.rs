@@ -63,6 +63,7 @@ pub struct Login {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RemoteAccount {
+    pub access_state: String,
     pub id: String,
     pub status: String,
     pub entitlement: String,
@@ -106,8 +107,14 @@ pub struct ObjectRef {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Descriptor {
     pub version: u32,
+    pub roots: Vec<String>,
     pub manifest: crate::saves::model::Manifest,
     pub chunks: BTreeMap<String, Vec<ObjectRef>>,
+}
+#[derive(Serialize)]
+pub struct Inspection {
+    pub manifest: crate::saves::model::Manifest,
+    pub roots: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

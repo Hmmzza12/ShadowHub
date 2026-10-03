@@ -1,4 +1,4 @@
-import { authenticate, entitled } from './auth.ts'
+import { access, authenticate, entitled } from './auth.ts'
 import {
   bytes,
   digest,
@@ -125,7 +125,8 @@ export async function api(request: Request, env: Env): Promise<Response> {
   const account = actor.account.id
   const path = new URL(request.url).pathname
   const method = request.method
-  if (method === 'GET' && path === '/v1/account') return reply(actor.account)
+  if (method === 'GET' && path === '/v1/account')
+    return reply({ ...actor.account, access_state: access(actor.account) })
   if (method === 'POST' && path === '/v1/session/revoke') {
     await env.DB.prepare('UPDATE sessions SET revoked=1 WHERE token_hash=?')
       .bind(actor.tokenHash)
@@ -225,6 +226,23 @@ export async function api(request: Request, env: Env): Promise<Response> {
     return reply({ id: profile })
   }
   const historyRoute = path.match(/^\/v1\/profiles\/([^/]+)\/history$/)
+  const versionRoute = path.match(
+    /^\/v1\/profiles\/([^/]+)\/snapshots\/([^/]+)$/,
+  )
+  if (method === 'GET' && versionRoute) {
+    entitled(actor, 'download')
+    const snapshot = await env.DB.prepare(
+      'SELECT id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,preserved,state FROM snapshots WHERE account_id=? AND profile_id=? AND id=?',
+    )
+      .bind(account, id(versionRoute[1]), id(versionRoute[2]))
+      .first()
+    requireValue(
+      snapshot && snapshot.state === 'ready',
+      'snapshot_unavailable',
+      404,
+    )
+    return reply(snapshot)
+  }
   if (method === 'GET' && historyRoute) {
     entitled(actor, 'download')
     const profile = id(historyRoute[1])

@@ -37,7 +37,8 @@ impl CloudService {
         {
             return Err("cloud_conflict_review_required".into());
         }
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM cloud_jobs")
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM cloud_jobs WHERE profile_id!=?")
+            .bind(profile)
             .fetch_one(&self.pool)
             .await
             .map_err(db)?;
@@ -46,7 +47,10 @@ impl CloudService {
         }
         // An explicit retry reuses the same ciphertext/identity. Changing a
         // reviewed decision requires cancelling the old job first.
-        sqlx::query("INSERT INTO cloud_jobs(profile_id,id,action,review_local_id,review_remote_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET state='queued',attempts=0,next_attempt=0,error_code=NULL WHERE cloud_jobs.action=excluded.action AND cloud_jobs.review_local_id IS excluded.review_local_id AND cloud_jobs.review_remote_id IS excluded.review_remote_id").bind(profile).bind(id()).bind(action).bind(review_local).bind(review_remote).bind(now()).bind(now()).execute(&self.pool).await.map_err(db)?;
+        let changed = sqlx::query("INSERT INTO cloud_jobs(profile_id,id,action,review_local_id,review_remote_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET state='queued',attempts=0,next_attempt=0,error_code=NULL WHERE cloud_jobs.action=excluded.action AND cloud_jobs.review_local_id IS excluded.review_local_id AND cloud_jobs.review_remote_id IS excluded.review_remote_id").bind(profile).bind(id()).bind(action).bind(review_local).bind(review_remote).bind(now()).bind(now()).execute(&self.pool).await.map_err(db)?;
+        if changed.rows_affected() != 1 {
+            return Err("cloud_stale_transfer_review_required".into());
+        }
         sqlx::query("UPDATE cloud_bindings SET state='queued',error_code=NULL WHERE profile_id=?")
             .bind(profile)
             .execute(&self.pool)
@@ -187,7 +191,16 @@ impl CloudService {
     }
     async fn process(&self, job: &Job) -> Result<()> {
         let binding = self.binding(&job.profile_id).await?;
-        let (account, credentials, remote) = self.connection().await?;
+        let (account, credentials, _) = self.connection().await?;
+        let remote = super::transport::Remote::new(&account.endpoint, self.cancel.clone())?;
+        if self
+            .data
+            .join("pending-restore.json")
+            .try_exists()
+            .map_err(|_| "cloud_storage_unavailable")?
+        {
+            return Err("save_library_restore_pending".into());
+        }
         if !account.recovery_confirmed {
             return Err("cloud_recovery_confirmation_required".into());
         }
@@ -200,9 +213,7 @@ impl CloudService {
                 None::<&Value>,
             )
             .await?;
-        let active = matches!(status.entitlement.as_str(), "active" | "cancelled")
-            && status.status == "active"
-            && status.period_end > now();
+        let active = status.access_state == "active";
         let history: History = remote
             .json(
                 Method::GET,

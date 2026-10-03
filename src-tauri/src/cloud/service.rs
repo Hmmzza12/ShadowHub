@@ -78,7 +78,7 @@ impl CloudService {
     pub(crate) async fn connection(&self) -> Result<(AccountBinding, Credentials, Remote)> {
         let account = self.account().await?.ok_or("cloud_not_connected")?;
         let credentials = self.load(&account)?;
-        let remote = Remote::new(&account.endpoint, self.cancel.clone())?;
+        let remote = Remote::new(&account.endpoint, Arc::new(AtomicBool::new(false)))?;
         Ok((account, credentials, remote))
     }
     pub async fn view(&self) -> Result<View> {
@@ -96,8 +96,12 @@ impl CloudService {
                     .map(|s| s.id),
             );
         }
+        let mut account = self.account().await?;
+        if let Some(account) = &mut account {
+            account.recovery_confirmed &= self.load(account).is_ok_and(|c| c.key.is_some());
+        }
         Ok(View {
-            account: self.account().await?,
+            account,
             bindings,
             local_heads,
             busy: self.gate.try_lock().is_err(),
@@ -115,7 +119,7 @@ impl CloudService {
         if !confirmed_synthetic {
             return Err("cloud_synthetic_confirmation_required".into());
         }
-        let remote = Remote::new(endpoint, self.cancel.clone())?;
+        let remote = Remote::new(endpoint, Arc::new(AtomicBool::new(false)))?;
         if !remote.loopback() {
             return Err("cloud_production_identity_not_configured".into());
         }
@@ -378,10 +382,7 @@ impl CloudService {
             )
             .await
     }
-    pub async fn inspect_remote_profile(
-        &self,
-        profile: &str,
-    ) -> Result<crate::saves::model::Manifest> {
+    pub async fn inspect_remote_profile(&self, profile: &str) -> Result<Inspection> {
         if !valid_id(profile) {
             return Err("cloud_invalid_profile".into());
         }
@@ -402,7 +403,10 @@ impl CloudService {
         if descriptor.manifest.profile_id != profile {
             return Err("cloud_profile_mismatch".into());
         }
-        Ok(descriptor.manifest)
+        Ok(Inspection {
+            manifest: descriptor.manifest,
+            roots: descriptor.roots,
+        })
     }
     pub async fn retention(&self, keep: i64, confirmed: bool) -> Result<()> {
         if !confirmed {
@@ -418,6 +422,72 @@ impl CloudService {
             )
             .await?;
         Ok(())
+    }
+    pub async fn import_history(
+        &self,
+        profile: String,
+        snapshot: String,
+        confirmed: bool,
+    ) -> Result<()> {
+        if !confirmed || !valid_id(&snapshot) {
+            return Err("cloud_confirmation_required".into());
+        }
+        let guard = self
+            .gate
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| "cloud_busy")?;
+        self.cancel.store(false, Ordering::Release);
+        let service = self.clone();
+        tokio::spawn(async move {
+            let _guard = guard;
+            let binding = service.binding(&profile).await?;
+            let (account, credentials, _) = service.connection().await?;
+            if !account.recovery_confirmed {
+                return Err("cloud_recovery_confirmation_required".into());
+            }
+            let remote = Remote::new(&account.endpoint, service.cancel.clone())?;
+            let key = Key::decode(credentials.key.as_deref().ok_or("cloud_key_locked")?)?;
+            let version: RemoteSnapshot = remote
+                .json(
+                    Method::GET,
+                    &format!(
+                        "/v1/profiles/{}/snapshots/{snapshot}",
+                        binding.remote_profile_id
+                    ),
+                    Some(&credentials.token),
+                    None::<&Value>,
+                )
+                .await?;
+            let job = Job {
+                profile_id: profile,
+                id: id(),
+                action: "sync".into(),
+                review_local_id: None,
+                review_remote_id: None,
+                attempts: 0,
+                transfer_json: None,
+            };
+            let result = service
+                .download(
+                    &version,
+                    &binding,
+                    &job,
+                    &account,
+                    &credentials,
+                    &remote,
+                    &key,
+                )
+                .await;
+            let path = super::transfer::stage(&service.data, &job.id)?;
+            // History imports never apply live files or acknowledge sync heads.
+            let cleanup = super::transfer::cleanup(&path);
+            result?;
+            cleanup?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| "cloud_worker_failed")?
     }
     pub async fn fixture_entitlement(&self, confirmed: bool) -> Result<()> {
         if !confirmed {
@@ -513,12 +583,19 @@ impl CloudService {
         Ok(())
     }
     pub async fn history(&self, profile: &str) -> Result<History> {
+        self.history_page(profile, None).await
+    }
+    pub async fn history_page(&self, profile: &str, before: Option<&str>) -> Result<History> {
+        if before.is_some_and(|id| !valid_id(id)) {
+            return Err("cloud_invalid_history_cursor".into());
+        }
         let binding = self.binding(profile).await?;
         let (_, credentials, remote) = self.connection().await?;
+        let cursor = before.map(|id| format!("?before={id}")).unwrap_or_default();
         remote
             .json(
                 Method::GET,
-                &format!("/v1/profiles/{}/history", binding.remote_profile_id),
+                &format!("/v1/profiles/{}/history{cursor}", binding.remote_profile_id),
                 Some(&credentials.token),
                 None::<&Value>,
             )

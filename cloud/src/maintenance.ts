@@ -61,11 +61,23 @@ export async function maintain(env: Env): Promise<void> {
         )
           .bind(account.id)
           .run()
-        await env.DB.prepare(
-          "UPDATE accounts SET status='deleted',wrapped_key=NULL WHERE id=? AND status='deleting'",
-        )
-          .bind(account.id)
-          .run()
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM snapshots WHERE account_id=?').bind(
+            account.id,
+          ),
+          env.DB.prepare('DELETE FROM profiles WHERE account_id=?').bind(
+            account.id,
+          ),
+          env.DB.prepare('DELETE FROM sessions WHERE account_id=?').bind(
+            account.id,
+          ),
+          env.DB.prepare('DELETE FROM devices WHERE account_id=?').bind(
+            account.id,
+          ),
+          env.DB.prepare(
+            "UPDATE accounts SET status='deleted',wrapped_key=NULL WHERE id=? AND status='deleting'",
+          ).bind(account.id),
+        ])
       }
     } else if (account.status === 'active') {
       await env.DB.batch([

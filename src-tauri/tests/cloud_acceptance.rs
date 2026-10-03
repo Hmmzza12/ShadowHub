@@ -294,6 +294,82 @@ async fn two_portable_pcs_encrypt_restore_diverge_and_preserve_free_local_backup
         .unwrap();
     assert!(a.cloud.run_one().await.unwrap());
     good(&a).await;
+    // Historical import is separate from applying a version or advancing sync heads.
+    let before = a.cloud.view().await.unwrap().local_heads;
+    a.cloud
+        .import_history(a.profile.clone(), first.head.clone().unwrap(), true)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(a.root.join("slot.sav")).unwrap(),
+        b"offline local save"
+    );
+    assert_eq!(a.cloud.view().await.unwrap().local_heads, before);
+    a.cloud
+        .import_history(a.profile.clone(), first.head.clone().unwrap(), true)
+        .await
+        .unwrap();
+    // Local retention does not prevent re-import of a retained remote version.
+    let imported: String = sqlx::query_scalar(
+        "SELECT local_snapshot_id FROM cloud_imports WHERE remote_snapshot_id=?",
+    )
+    .bind(first.head.as_ref().unwrap())
+    .fetch_one(a.db.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE save_snapshots SET state='pruned' WHERE id=?")
+        .bind(&imported)
+        .execute(a.db.pool())
+        .await
+        .unwrap();
+    a.cloud
+        .import_history(a.profile.clone(), first.head.clone().unwrap(), true)
+        .await
+        .unwrap();
+    let imported_again: String = sqlx::query_scalar(
+        "SELECT local_snapshot_id FROM cloud_imports WHERE remote_snapshot_id=?",
+    )
+    .bind(first.head.as_ref().unwrap())
+    .fetch_one(a.db.pool())
+    .await
+    .unwrap();
+    assert_ne!(imported, imported_again);
+    a.saves.verify(imported_again).await.unwrap();
+    assert_eq!(a.cloud.view().await.unwrap().local_heads, before);
+    // Empty snapshots still advertise their encrypted root mapping for a new PC.
+    std::fs::remove_file(a.root.join("slot.sav")).unwrap();
+    a.saves.backup(a.profile.clone(), "manual").await.unwrap();
+    run(&a, "sync").await;
+    good(&a).await;
+    let inspection = a
+        .cloud
+        .inspect_remote_profile(&av.bindings[0].remote_profile_id)
+        .await
+        .unwrap();
+    assert!(inspection.manifest.files.is_empty());
+    assert_eq!(inspection.roots.len(), 1);
+    run(&b, "sync").await;
+    good(&b).await;
+    run(&b, "use_cloud").await;
+    good(&b).await;
+    assert!(!b.root.join("slot.sav").exists());
+    // Recover the persisted worker lifecycle without relying on the old task.
+    a.cloud
+        .enqueue(&a.profile, "sync", false, None, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE cloud_jobs SET state='running'")
+        .execute(a.db.pool())
+        .await
+        .unwrap();
+    let reopened = CloudService::new(
+        a.db.pool().clone(),
+        a.saves.clone(),
+        &temp.path().join("PC A Ω/data"),
+        a.keys.clone(),
+    );
+    reopened.recover_jobs().await.unwrap();
+    assert!(reopened.run_one().await.unwrap());
     dev(&a,"/dev/entitlement",json!({"version":2,"state":"cancelled","periodEnd":shadow_hub_lib::extensions::service::now()-1000,"quota":64*1024*1024})).await;
     modify(&a, b"local remains free in grace").await;
     run(&a, "sync").await;

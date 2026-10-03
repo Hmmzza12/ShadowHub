@@ -164,6 +164,9 @@ impl CloudService {
             }
         }
         let manifest = canonical_manifest(original, binding)?;
+        let roots: BTreeMap<String, String> = serde_json::from_str(&binding.root_map_json)
+            .map_err(|_| "cloud_root_mapping_invalid")?;
+        let roots: Vec<String> = roots.into_keys().collect();
         let data = self.data.clone();
         let cancel = self.cancel.clone();
         let account_id = account.account_id.clone();
@@ -188,6 +191,7 @@ impl CloudService {
             let _guard = fs::guard(&path)?;
             let mut descriptor = Descriptor {
                 version: 1,
+                roots,
                 manifest,
                 chunks: BTreeMap::new(),
             };
@@ -369,6 +373,18 @@ impl CloudService {
         {
             return Err("cloud_invalid_descriptor".into());
         }
+        if descriptor.roots.is_empty()
+            || descriptor.roots.len() > crate::saves::model::MAX_ROOTS
+            || descriptor.roots.iter().any(|r| !valid_id(r))
+            || descriptor.roots.iter().collect::<BTreeSet<_>>().len() != descriptor.roots.len()
+            || descriptor
+                .manifest
+                .files
+                .iter()
+                .any(|f| !descriptor.roots.contains(&f.root_id))
+        {
+            return Err("cloud_invalid_descriptor".into());
+        }
         let mut objects = BTreeSet::new();
         let mut total = 0u64;
         let expected: BTreeSet<_> = descriptor.manifest.files.iter().map(|e| &e.hash).collect();
@@ -414,7 +430,7 @@ impl CloudService {
         remote: &Remote,
         key: &Key,
     ) -> Result<String> {
-        let existing:Option<String>=sqlx::query_scalar("SELECT local_snapshot_id FROM cloud_imports WHERE remote_snapshot_id=? AND profile_id=?").bind(&snapshot.id).bind(&binding.profile_id).fetch_optional(&self.pool).await.map_err(db)?;
+        let existing:Option<String>=sqlx::query_scalar("SELECT c.local_snapshot_id FROM cloud_imports c JOIN save_snapshots s ON s.id=c.local_snapshot_id WHERE c.remote_snapshot_id=? AND c.profile_id=? AND s.state!='pruned'").bind(&snapshot.id).bind(&binding.profile_id).fetch_optional(&self.pool).await.map_err(db)?;
         if let Some(existing) = existing {
             self.saves.verify(existing.clone()).await?;
             return Ok(existing);
@@ -481,7 +497,7 @@ impl CloudService {
                 files,
             )
             .await?;
-        sqlx::query("INSERT INTO cloud_imports(remote_snapshot_id,local_snapshot_id,profile_id) VALUES(?,?,?)").bind(&snapshot.id).bind(&imported).bind(&binding.profile_id).execute(&self.pool).await.map_err(db)?;
+        sqlx::query("INSERT INTO cloud_imports(remote_snapshot_id,local_snapshot_id,profile_id) VALUES(?,?,?) ON CONFLICT(remote_snapshot_id) DO UPDATE SET local_snapshot_id=excluded.local_snapshot_id WHERE cloud_imports.profile_id=excluded.profile_id").bind(&snapshot.id).bind(&imported).bind(&binding.profile_id).execute(&self.pool).await.map_err(db)?;
         Ok(imported)
     }
 }

@@ -553,5 +553,25 @@ test('grace is download-only and expired accounts have encrypted objects actuall
       .length,
     0,
   )
-  await result(await call('/v1/account', 'GET', undefined, alice), 403)
+  await result(await call('/v1/account', 'GET', undefined, alice), 401)
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT count(*) AS n FROM snapshots WHERE account_id=?',
+      )
+        .bind(alice.accountId)
+        .first<{ n: number }>()
+    )?.n,
+    0,
+  )
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT count(*) AS n FROM devices WHERE account_id=?',
+      )
+        .bind(alice.accountId)
+        .first<{ n: number }>()
+    )?.n,
+    0,
+  )
 })

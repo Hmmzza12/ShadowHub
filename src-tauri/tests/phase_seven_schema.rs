@@ -122,6 +122,6 @@ async fn database_initializes_through_migration_008() {
         .fetch_one(database.pool())
         .await
         .unwrap(),
-        12
+        13
     );
 }
