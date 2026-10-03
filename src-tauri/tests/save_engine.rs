@@ -40,6 +40,126 @@ async fn profile(engine: &SaveEngine, path: &Path) -> String {
         .unwrap()
 }
 #[tokio::test]
+async fn verified_import_remaps_roots_preserves_live_saves_and_restores_through_existing_engine() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut fixtures = vec![];
+    for pc in ["A", "B"] {
+        let data = temp.path().join(pc).join("data");
+        let root = temp.path().join(pc).join("Synthetic saves Ω");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("slot.sav"), pc.as_bytes()).unwrap();
+        let db = fixture(&data).await;
+        let engine = SaveEngine::new(db.pool().clone(), &data);
+        let profile = profile(&engine, &root).await;
+        fixtures.push((db, engine, profile, root));
+    }
+    let (_, a, pa, _) = &fixtures[0];
+    let (db, b, pb, root) = &fixtures[1];
+    let snapshot = a
+        .backup(pa.clone(), "manual")
+        .await
+        .unwrap()
+        .snapshot_id
+        .unwrap();
+    let manifest = a.manifest(&snapshot).await.unwrap();
+    let roots = b.store.roots(pb).await.unwrap();
+    let mapping = BTreeMap::from([(manifest.files[0].root_id.clone(), roots[0].id.clone())]);
+    let mut bytes = BTreeMap::new();
+    bytes.insert(
+        manifest.files[0].hash.clone(),
+        a.verified_content(&snapshot, &manifest.files[0].hash)
+            .await
+            .unwrap(),
+    );
+    let imported_id = id();
+    let imported = b
+        .import_verified(
+            pb.clone(),
+            imported_id.clone(),
+            manifest.clone(),
+            mapping.clone(),
+            bytes,
+        )
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(root.join("slot.sav")).unwrap(), b"B");
+    assert_eq!(b.manifest(&imported).await.unwrap().profile_id, *pb);
+    assert_eq!(
+        b.import_verified(
+            pb.clone(),
+            imported_id.clone(),
+            manifest.clone(),
+            mapping.clone(),
+            BTreeMap::new()
+        )
+        .await
+        .unwrap(),
+        imported_id
+    );
+    assert!(b
+        .import_verified(
+            pb.clone(),
+            id(),
+            manifest.clone(),
+            mapping.clone(),
+            BTreeMap::new()
+        )
+        .await
+        .is_err());
+    let mut invalid = manifest;
+    invalid.files[0].path = "../escape".into();
+    assert!(b
+        .import_verified(pb.clone(), id(), invalid, mapping, BTreeMap::new())
+        .await
+        .is_err());
+    assert!(b.restore(imported.clone(), false).await.is_err());
+    b.restore(imported, true).await.unwrap();
+    assert_eq!(std::fs::read(root.join("slot.sav")).unwrap(), b"A");
+    // Cloud identity and queue are never exported or cloned by library replacement.
+    sqlx::query("INSERT INTO cloud_account VALUES(1,'http://127.0.0.1:8787','opaque-account','unique-device','keychain-reference',1,1)").execute(db.pool()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO cloud_bindings(profile_id,remote_profile_id,root_map_json) VALUES(?,?,'{}')",
+    )
+    .bind(pb)
+    .bind(id())
+    .execute(db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO cloud_jobs(profile_id,id,action,created_at,updated_at) VALUES(?,?,'sync',1,1)",
+    )
+    .bind(pb)
+    .bind(id())
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let exported = LibrarySnapshotService::new(db).export_json().await.unwrap();
+    assert!(
+        !exported.contains("unique-device")
+            && !exported.contains("keychain-reference")
+            && !exported.contains("opaque-account")
+    );
+    LibrarySnapshotService::new(db)
+        .preview_json(&exported)
+        .unwrap();
+    let portable = SnapshotStore::new(db).export().await.unwrap();
+    SnapshotStore::new(db)
+        .replace_with(&portable)
+        .await
+        .unwrap();
+    for statement in [
+        "SELECT count(*) FROM cloud_account",
+        "SELECT count(*) FROM cloud_bindings",
+        "SELECT count(*) FROM cloud_jobs",
+    ] {
+        let count: i64 = sqlx::query_scalar(statement)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}
+#[tokio::test]
 async fn snapshot_history_restore_safety_restart_and_json_without_bytes() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");

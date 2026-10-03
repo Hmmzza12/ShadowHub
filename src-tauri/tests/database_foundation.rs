@@ -111,6 +111,10 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "artwork_assets",
             "association_decisions",
             "catalogue_identifiers",
+            "cloud_account",
+            "cloud_bindings",
+            "cloud_imports",
+            "cloud_jobs",
             "collection_entries",
             "couch_settings",
             "emulator_profiles",
@@ -162,7 +166,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -170,7 +174,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        12
+        13
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -216,7 +220,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        12
+        13
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -434,6 +438,56 @@ async fn only_one_active_scan_is_allowed_per_source() {
     .unwrap();
 }
 
+#[tokio::test]
+async fn migration_013_preserves_phase_twelve_input_and_is_secret_free() {
+    let temp = TempDir::new().unwrap();
+    let paths = storage_paths(temp.path());
+    let pool = raw_pool(&paths.database).await;
+    let all = sqlx::migrate!("./migrations");
+    let previous = sqlx::migrate::Migrator::with_migrations(
+        all.iter().filter(|m| m.version <= 12).cloned().collect(),
+    );
+    previous.run(&pool).await.unwrap();
+    seed_game(&pool).await;
+    sqlx::query("INSERT INTO save_profiles(id,game_id,name,active,auto_backup,created_at) VALUES('profile','game-1','Preserved',1,1,100)").execute(&pool).await.unwrap();
+    let checksums: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version,checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    pool.close().await;
+    let upgraded = Database::initialize(&paths).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT name FROM save_profiles WHERE id='profile'")
+            .fetch_one(upgraded.pool())
+            .await
+            .unwrap(),
+        "Preserved"
+    );
+    assert_eq!(
+        checksums,
+        sqlx::query_as::<_, (i64, Vec<u8>)>(
+            "SELECT version,checksum FROM _sqlx_migrations WHERE version<=12 ORDER BY version"
+        )
+        .fetch_all(upgraded.pool())
+        .await
+        .unwrap()
+    );
+    assert_eq!(backup_files(&paths.backups).len(), 1);
+    assert!(sqlx::query("INSERT INTO cloud_bindings(profile_id,remote_profile_id,root_map_json,state) VALUES('profile','remote','{}','invented')").execute(upgraded.pool()).await.is_err());
+    let schema: Vec<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_schema WHERE type='table' AND name LIKE 'cloud_%'",
+    )
+    .fetch_all(upgraded.pool())
+    .await
+    .unwrap();
+    for sql in schema {
+        for forbidden in ["auth_token", "recovery_key", "password", "plaintext_key"] {
+            assert!(!sql.contains(forbidden));
+        }
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn migration_002_upgrades_001_and_preserves_existing_scan_runs() {
     let temporary = TempDir::new().unwrap();
@@ -632,7 +686,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 12
+            supported: 13
         }
     ));
     let pool = raw_pool(&paths.database).await;

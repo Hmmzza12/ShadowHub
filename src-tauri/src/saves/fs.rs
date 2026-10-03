@@ -368,6 +368,30 @@ pub fn hash_file(file: &mut File, expected: u64, cancel: &AtomicBool) -> Result<
     Ok(format!("{:x}", hash.finalize()))
 }
 impl Captured {
+    /// Import boundary for verified byte handles, not filesystem paths. This is
+    /// deliberately transport-agnostic and cannot write into a live save folder.
+    pub fn imported(
+        entries: Vec<Entry>,
+        mut content: std::collections::BTreeMap<String, File>,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
+        let mut files = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let file = content
+                .get_mut(&entry.hash)
+                .ok_or("save_import_content_missing")?;
+            file.rewind().map_err(|_| "save_read_failed")?;
+            if hash_file(file, entry.size, cancel)? != entry.hash {
+                return Err("save_import_content_corrupt".into());
+            }
+            files.push(file.try_clone().map_err(|_| "save_read_failed")?);
+        }
+        Ok(Self {
+            entries,
+            files,
+            _guards: vec![],
+        })
+    }
     pub fn publish(&mut self, base: &Path, manifest: &Manifest, cancel: &AtomicBool) -> Result<()> {
         manifest.validate()?;
         let _guard = guard(base)?;

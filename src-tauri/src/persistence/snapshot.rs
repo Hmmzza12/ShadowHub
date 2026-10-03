@@ -179,6 +179,16 @@ impl SnapshotStore {
     ) -> Result<(), SnapshotPersistenceError> {
         let mut transaction = self.pool.begin().await?;
         crate::local_achievements::store::Snapshot::clear(&mut transaction).await?;
+        // Cloud authentication/device identities are not portable library data.
+        // A replacement dataset must explicitly authenticate and bind roots again.
+        for statement in [
+            "DELETE FROM cloud_imports",
+            "DELETE FROM cloud_jobs",
+            "DELETE FROM cloud_bindings",
+            "DELETE FROM cloud_account",
+        ] {
+            sqlx::query(statement).execute(&mut *transaction).await?;
+        }
         crate::saves::store::Export::clear(&mut transaction).await?;
         sqlx::query("DELETE FROM extension_settings")
             .execute(&mut *transaction)

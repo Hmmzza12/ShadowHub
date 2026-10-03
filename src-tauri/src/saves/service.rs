@@ -473,6 +473,114 @@ impl SaveEngine {
         m.validate()?;
         Ok(m)
     }
+    /// Imports into immutable local history only. Root mappings refer to existing
+    /// user-approved roots; a separate confirmed restore is required to apply bytes.
+    pub async fn import_verified(
+        &self,
+        profile: String,
+        local_id: String,
+        original: Manifest,
+        root_map: std::collections::BTreeMap<String, String>,
+        content: std::collections::BTreeMap<String, std::fs::File>,
+    ) -> Result<String> {
+        original.validate()?;
+        if !valid_id(&local_id) || root_map.is_empty() || root_map.len() > MAX_ROOTS {
+            return Err("save_import_mapping_invalid".into());
+        }
+        let guard = self.admission().await?;
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let _guard = guard;
+            let p = engine.store.profile(&profile).await?;
+            let _runtime = engine.runtime_guard(&p.game_id).await?;
+            let roots = engine.checked_roots(&profile).await?;
+            if root_map.values().collect::<BTreeSet<_>>().len() != root_map.len()
+                || root_map
+                    .values()
+                    .any(|id| !roots.iter().any(|r| &r.id == id))
+            {
+                return Err("save_import_mapping_invalid".into());
+            }
+            let mut m = original;
+            for entry in &mut m.files {
+                entry.root_id = root_map
+                    .get(&entry.root_id)
+                    .ok_or("save_import_root_unmapped")?
+                    .clone();
+                let root = roots
+                    .iter()
+                    .find(|r| r.id == entry.root_id)
+                    .ok_or("save_import_root_unmapped")?;
+                if root.kind == "file"
+                    && Path::new(&root.path).file_name().and_then(|n| n.to_str())
+                        != Some(entry.path.as_str())
+                {
+                    return Err("save_import_file_root_mismatch".into());
+                }
+            }
+            m.id = local_id;
+            m.game_id = p.game_id;
+            m.profile_id = p.id;
+            m.reason = "external".into();
+            m.content_hash = Manifest::content_identity(&m.files)?;
+            let existing: Option<String> =
+                sqlx::query_scalar("SELECT manifest_json FROM save_snapshots WHERE id=?")
+                    .bind(&m.id)
+                    .fetch_optional(&engine.store.0)
+                    .await
+                    .map_err(db)?;
+            if let Some(existing) = existing {
+                let existing: Manifest =
+                    serde_json::from_str(&existing).map_err(|_| "save_manifest_corrupt")?;
+                if existing.profile_id != m.profile_id || existing.files != m.files {
+                    return Err("save_import_identity_collision".into());
+                }
+                let base = engine.base.clone();
+                let cancel = engine.cancel.clone();
+                tokio::task::spawn_blocking(move || fs::verify(&base, &existing, &cancel))
+                    .await
+                    .map_err(worker)??;
+                return Ok(m.id);
+            }
+            let previous = engine.store.latest(&profile).await?;
+            m.parent_id = previous.as_ref().map(|s| s.id.clone());
+            m.created_at = crate::extensions::service::now().max(
+                previous
+                    .as_ref()
+                    .map_or(0, |s| s.created_at.saturating_add(1)),
+            );
+            m.validate()?;
+            engine.ensure_storage().await?;
+            let cap = engine.store.settings().await?.cap_bytes;
+            let base = engine.base.clone();
+            let cancel = engine.cancel.clone();
+            let published = m.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut captured =
+                    fs::Captured::imported(published.files.clone(), content, &cancel)?;
+                let required = published
+                    .files
+                    .iter()
+                    .map(|e| e.size)
+                    .sum::<u64>()
+                    .saturating_add(json(&published)?.len() as u64);
+                if cap.is_some_and(|cap| {
+                    fs::storage_bytes(&base, &cancel)
+                        .map_or(true, |bytes| bytes.saturating_add(required) > cap as u64)
+                }) {
+                    return Err("save_local_cap_reached_keep_existing_backups".into());
+                }
+                captured.publish(&base, &published, &cancel)?;
+                fs::verify(&base, &published, &cancel)
+            })
+            .await
+            .map_err(worker)??;
+            engine.store.publish(&m, m.files.len()).await?;
+            Ok(m.id)
+        })
+        .await
+        .map_err(worker)?
+    }
     /// Local reuse boundary: immutable content by snapshot/hash, never a caller-supplied path.
     /// No IPC, network or cloud behavior is implied by returning this guarded read handle.
     pub async fn verified_content(&self, snapshot: &str, hash: &str) -> Result<std::fs::File> {
