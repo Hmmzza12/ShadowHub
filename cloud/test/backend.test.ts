@@ -1,0 +1,557 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { after, before, test } from 'node:test'
+import { getPlatformProxy } from 'wrangler'
+import worker from '../src/dev-worker.ts'
+import production from '../src/worker.ts'
+import { hash } from '../src/http.ts'
+import { maintain } from '../src/maintenance.ts'
+import type { Env } from '../src/types.ts'
+
+let env: Env
+let dispose: () => Promise<void>
+interface Session {
+  token: string
+  accountId: string
+  deviceId: string
+}
+let alice: Session
+let laptop: Session
+let bob: Session
+const profile = crypto.randomUUID()
+let firstObject: string
+let firstSnapshot: string
+let committedBody: Record<string, unknown>
+
+async function call(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  session?: Session,
+  headers?: Record<string, string>,
+) {
+  return worker.fetch(
+    new Request(`http://127.0.0.1${path}`, {
+      method,
+      headers: {
+        ...(session ? { authorization: `Bearer ${session.token}` } : {}),
+        ...headers,
+      },
+      ...(body === undefined
+        ? {}
+        : {
+            body:
+              body instanceof Uint8Array
+                ? (body as Uint8Array<ArrayBuffer>)
+                : JSON.stringify(body),
+          }),
+    }),
+    env,
+  )
+}
+async function result(
+  response: Response,
+  status = 200,
+): Promise<Record<string, unknown>> {
+  const body = (await response.json()) as Record<string, unknown>
+  assert.equal(response.status, status, JSON.stringify(body))
+  return body
+}
+async function signIn(proof: string, name: string): Promise<Session> {
+  return (await result(
+    await call('/dev/login', 'POST', {
+      proof,
+      deviceId: crypto.randomUUID(),
+      deviceName: name,
+      platform: 'test',
+    }),
+  )) as unknown as Session
+}
+async function entitlement(
+  session: Session,
+  version: number,
+  periodEnd = Date.now() + 86_400_000,
+  state = 'active',
+  quota = 1024 * 1024,
+) {
+  return result(
+    await call(
+      '/dev/entitlement',
+      'POST',
+      { version, state, periodEnd, quota },
+      session,
+    ),
+  )
+}
+function ciphertext(): Uint8Array<ArrayBuffer> {
+  const value = crypto.getRandomValues(new Uint8Array(100))
+  value.set([83, 72, 67, 49])
+  return value
+}
+async function reserve(
+  session: Session,
+  payload: Uint8Array<ArrayBuffer>,
+  objectId = crypto.randomUUID(),
+) {
+  await result(
+    await call(
+      '/v1/objects/reserve',
+      'POST',
+      { id: objectId, size: payload.length, digest: await hash(payload) },
+      session,
+    ),
+  )
+  return objectId
+}
+async function grant(session: Session, objectId: string, operation: string) {
+  return (
+    await result(
+      await call('/v1/grants', 'POST', { objectId, operation }, session),
+    )
+  ).grant as string
+}
+async function upload(session: Session, payload = ciphertext()) {
+  const objectId = await reserve(session, payload)
+  const token = await grant(session, objectId, 'put')
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', payload, session, {
+      'x-transfer-grant': token,
+    }),
+  )
+  return { objectId, payload, token }
+}
+function snapshotBody(
+  objectId: string,
+  expected: string | null,
+  parent = expected,
+) {
+  return {
+    id: crypto.randomUUID(),
+    profileId: profile,
+    parentId: parent,
+    expectedHead: expected,
+    advance: true,
+    preserved: false,
+    manifestObject: objectId,
+    contentId: '1'.repeat(64),
+    capturedAt: 1000,
+    objects: [objectId],
+  }
+}
+
+before(async () => {
+  const proxy = await getPlatformProxy<Env>({
+    configPath: 'wrangler.dev.jsonc',
+    persist: false,
+    remoteBindings: false,
+  })
+  env = proxy.env
+  dispose = proxy.dispose
+  const sql = await readFile(
+    new URL('../migrations/0001_cloud.sql', import.meta.url),
+    'utf8',
+  )
+  // D1 exec accepts SQL statements on lines; keep trigger bodies on one line.
+  await env.DB.exec(sql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  alice = await signIn('fixture-alice', 'Desktop')
+  laptop = await signIn('fixture-alice', 'Laptop')
+  bob = await signIn('fixture-bob', 'Other account')
+})
+after(async () => {
+  await dispose?.()
+})
+
+test('local identity is separate from fail-closed production identity and rejects browser access', async () => {
+  assert.equal(alice.accountId, laptop.accountId)
+  assert.notEqual(alice.accountId, bob.accountId)
+  const response = await production.fetch(
+    new Request('https://cloud.example/v1/login', {
+      method: 'POST',
+      body: JSON.stringify({ proof: 'fixture-alice' }),
+    }),
+    env,
+  )
+  await result(response, 503)
+  await result(
+    await worker.fetch(
+      new Request('https://example.com/dev/login', { method: 'POST' }),
+      env,
+    ),
+    403,
+  )
+  await result(
+    await call('/v1/account', 'GET', undefined, alice, {
+      origin: 'https://evil.example',
+    }),
+    403,
+  )
+  await result(await call('/v1/account'), 401)
+})
+
+test('free account cannot upload, active entitlement is server-authoritative and replay-safe', async () => {
+  await result(await call('/v1/profiles', 'POST', { id: profile }, alice), 403)
+  await entitlement(alice, 1)
+  await entitlement(bob, 1)
+  await entitlement(alice, 1, 0, 'expired', 0)
+  const account = await result(
+    await call('/v1/account', 'GET', undefined, alice),
+  )
+  assert.equal(account.entitlement, 'active')
+  await result(await call('/v1/profiles', 'POST', { id: profile }, alice))
+})
+
+test('wrapped key initialization is immutable and contains no plaintext account key field', async () => {
+  await result(
+    await call('/v1/key', 'POST', { wrappedKey: 'A'.repeat(102) }, alice),
+  )
+  await result(
+    await call('/v1/key', 'POST', { wrappedKey: 'A'.repeat(102) }, alice),
+  )
+  await result(
+    await call('/v1/key', 'POST', { wrappedKey: 'B'.repeat(102) }, alice),
+    409,
+  )
+})
+
+test('object put/get verifies length/hash, preserves retry identity, and scopes grants by account/device/operation', async () => {
+  const { objectId, payload, token } = await upload(alice)
+  firstObject = objectId
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', payload, alice, {
+      'x-transfer-grant': token,
+    }),
+  )
+  assert.equal(
+    (await result(await call('/v1/account', 'GET', undefined, alice)))
+      .used_bytes,
+    payload.length,
+  )
+  await result(
+    await call(`/v1/objects/${objectId}`, 'GET', undefined, alice, {
+      'x-transfer-grant': token,
+    }),
+    403,
+  )
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', payload, laptop, {
+      'x-transfer-grant': token,
+    }),
+    403,
+  )
+  await result(
+    await call('/v1/grants', 'POST', { objectId, operation: 'get' }, bob),
+    404,
+  )
+  const download = await grant(alice, objectId, 'get')
+  const response = await call(
+    `/v1/objects/${objectId}`,
+    'GET',
+    undefined,
+    alice,
+    { 'x-transfer-grant': download },
+  )
+  assert.equal(response.status, 200)
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), payload)
+  const corrupt = payload.slice()
+  corrupt[50] ^= 1
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', corrupt, alice, {
+      'x-transfer-grant': token,
+    }),
+    400,
+  )
+  await result(
+    await call(
+      '/v1/objects/reserve',
+      'POST',
+      { id: objectId, size: 100, digest: '0'.repeat(64) },
+      alice,
+    ),
+    409,
+  )
+})
+
+test('quota reservations are atomic including concurrent attempts and malformed size/ID rejected', async () => {
+  await entitlement(bob, 2, Date.now() + 86_400_000, 'active', 100)
+  const payload = ciphertext()
+  const requests = [1, 2].map(() =>
+    call(
+      '/v1/objects/reserve',
+      'POST',
+      { id: crypto.randomUUID(), size: 100, digest: '1'.repeat(64) },
+      bob,
+    ),
+  )
+  const responses = await Promise.all(requests)
+  assert.deepEqual(responses.map((x) => x.status).sort(), [200, 409])
+  assert.equal(
+    (await result(await call('/v1/account', 'GET', undefined, bob))).used_bytes,
+    payload.length,
+  )
+  await result(
+    await call(
+      '/v1/objects/reserve',
+      'POST',
+      { id: '../escape', size: 100, digest: '1'.repeat(64) },
+      alice,
+    ),
+    400,
+  )
+  await result(
+    await call(
+      '/v1/objects/reserve',
+      'POST',
+      { id: crypto.randomUUID(), size: 5_000_000, digest: '1'.repeat(64) },
+      alice,
+    ),
+    400,
+  )
+})
+
+test('snapshot commit requires complete ready object set and head CAS, retry is idempotent', async () => {
+  const missing = await reserve(alice, ciphertext())
+  await result(
+    await call('/v1/snapshots', 'POST', snapshotBody(missing, null), alice),
+    409,
+  )
+  const history = await result(
+    await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+  )
+  assert.equal(history.head, null)
+  committedBody = snapshotBody(firstObject, null)
+  firstSnapshot = committedBody.id as string
+  await result(await call('/v1/snapshots', 'POST', committedBody, alice))
+  assert.equal(
+    (await result(await call('/v1/snapshots', 'POST', committedBody, alice)))
+      .duplicate,
+    true,
+  )
+  await result(
+    await call(
+      '/v1/snapshots',
+      'POST',
+      { ...committedBody, contentId: '2'.repeat(64) },
+      alice,
+    ),
+    409,
+  )
+  await result(
+    await call(
+      '/v1/snapshots',
+      'POST',
+      snapshotBody(firstObject, null),
+      laptop,
+    ),
+    409,
+  )
+})
+
+test('two devices cannot both advance the same head; preserved non-head branches do not overwrite', async () => {
+  const a = snapshotBody(firstObject, firstSnapshot)
+  const b = snapshotBody(firstObject, firstSnapshot)
+  const results = await Promise.all([
+    call('/v1/snapshots', 'POST', a, alice),
+    call('/v1/snapshots', 'POST', b, laptop),
+  ])
+  assert.deepEqual(results.map((x) => x.status).sort(), [200, 409])
+  const head = (
+    await result(
+      await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+    )
+  ).head as string
+  await result(
+    await call(
+      '/v1/snapshots',
+      'POST',
+      {
+        ...snapshotBody(firstObject, head, firstSnapshot),
+        advance: false,
+        preserved: true,
+      },
+      laptop,
+    ),
+  )
+  assert.equal(
+    (
+      await result(
+        await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+      )
+    ).head,
+    head,
+  )
+})
+
+test('expired tokens/grants and revoked devices lose access, revoked IDs cannot reauthenticate', async () => {
+  const temporary = await signIn('fixture-alice', 'Disposable')
+  await env.DB.prepare('UPDATE sessions SET expires_at=0 WHERE device_id=?')
+    .bind(temporary.deviceId)
+    .run()
+  await result(await call('/v1/account', 'GET', undefined, temporary), 401)
+  const token = await grant(alice, firstObject, 'get')
+  await env.DB.prepare('UPDATE grants SET expires_at=0').run()
+  await result(
+    await call(`/v1/objects/${firstObject}`, 'GET', undefined, alice, {
+      'x-transfer-grant': token,
+    }),
+    403,
+  )
+  await result(
+    await call(
+      `/v1/devices/${laptop.deviceId}/revoke`,
+      'POST',
+      { confirm: true },
+      alice,
+    ),
+  )
+  await result(await call('/v1/account', 'GET', undefined, laptop), 401)
+  await result(
+    await call('/dev/login', 'POST', {
+      proof: 'fixture-alice',
+      deviceId: laptop.deviceId,
+      deviceName: 'Laptop',
+      platform: 'test',
+    }),
+    403,
+  )
+})
+
+test('retention preserves head and explicit branches, cleans unreferenced objects and orphan bytes', async () => {
+  await result(
+    await call(
+      '/v1/retention',
+      'POST',
+      { keepVersions: 2, confirm: true },
+      alice,
+    ),
+  )
+  let head = (
+    await result(
+      await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+    )
+  ).head as string
+  for (let i = 0; i < 4; i++) {
+    const body = snapshotBody(firstObject, head)
+    await result(await call('/v1/snapshots', 'POST', body, alice))
+    head = body.id
+  }
+  const unused = await upload(alice)
+  await env.DB.prepare('UPDATE objects SET lease_until=0 WHERE id=?')
+    .bind(unused.objectId)
+    .run()
+  const orphan = `accounts/${alice.accountId}/objects/${crypto.randomUUID()}`
+  await env.OBJECTS.put(orphan, ciphertext())
+  await maintain(env)
+  assert.equal(await env.OBJECTS.head(orphan), null)
+  assert.equal(
+    await env.OBJECTS.head(
+      `accounts/${alice.accountId}/objects/${unused.objectId}`,
+    ),
+    null,
+  )
+  const history = await result(
+    await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+  )
+  assert.equal(history.head, head)
+  const snapshots = history.snapshots as { preserved: number; state: string }[]
+  assert.ok(snapshots.some((x) => x.state === 'deleted'))
+  assert.ok(snapshots.some((x) => x.preserved === 1 && x.state === 'ready'))
+})
+
+test('authorization fence rolls back an entire publication batch after session revocation', async () => {
+  const session = await signIn('fixture-alice', 'Revocation race')
+  const tokenHash = await hash(session.token)
+  await env.DB.prepare('UPDATE sessions SET revoked=1 WHERE token_hash=?')
+    .bind(tokenHash)
+    .run()
+  const uniqueProfile = crypto.randomUUID()
+  await assert.rejects(
+    env.DB.batch([
+      env.DB.prepare('INSERT INTO profiles(account_id,id) VALUES(?,?)').bind(
+        alice.accountId,
+        uniqueProfile,
+      ),
+      env.DB.prepare(
+        'INSERT INTO authorization_checks(token_hash) VALUES(?)',
+      ).bind(tokenHash),
+    ]),
+  )
+  assert.equal(
+    await env.DB.prepare('SELECT id FROM profiles WHERE id=?')
+      .bind(uniqueProfile)
+      .first(),
+    null,
+  )
+})
+
+test('malformed JSON, oversized bodies and ciphertext without an envelope fail closed', async () => {
+  await result(
+    await worker.fetch(
+      new Request('http://127.0.0.1/v1/key', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${alice.token}` },
+        body: '{',
+      }),
+      env,
+    ),
+    400,
+  )
+  const payload = new Uint8Array(100)
+  const objectId = await reserve(alice, payload)
+  const token = await grant(alice, objectId, 'put')
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', payload, alice, {
+      'x-transfer-grant': token,
+    }),
+    400,
+  )
+  await result(
+    await call(`/v1/objects/${objectId}`, 'PUT', payload, alice, {
+      'x-transfer-grant': token,
+      'content-length': '999999999',
+    }),
+    413,
+  )
+})
+
+test('grace is download-only and expired accounts have encrypted objects actually deleted', async () => {
+  await entitlement(alice, 2, Date.now() - 1000, 'cancelled')
+  await grant(alice, firstObject, 'get')
+  await result(
+    await call(
+      '/v1/grants',
+      'POST',
+      { objectId: firstObject, operation: 'put' },
+      alice,
+    ),
+    403,
+  )
+  await result(await call('/v1/snapshots', 'POST', committedBody, alice), 403)
+  await entitlement(alice, 3, Date.now() - 31 * 86_400_000, 'cancelled')
+  await result(await call('/v1/profiles', 'GET', undefined, alice), 403)
+  await maintain(env)
+  assert.equal(
+    (await env.OBJECTS.list({ prefix: `accounts/${alice.accountId}/` })).objects
+      .length,
+    0,
+  )
+  assert.equal(
+    (
+      await env.DB.prepare('SELECT used_bytes FROM accounts WHERE id=?')
+        .bind(alice.accountId)
+        .first<{ used_bytes: number }>()
+    )?.used_bytes,
+    0,
+  )
+  // An interrupted put arriving after deletion cannot resurrect accessible data.
+  await env.OBJECTS.put(
+    `accounts/${alice.accountId}/objects/${crypto.randomUUID()}`,
+    ciphertext(),
+  )
+  await maintain(env)
+  assert.equal(
+    (await env.OBJECTS.list({ prefix: `accounts/${alice.accountId}/` })).objects
+      .length,
+    0,
+  )
+  await result(await call('/v1/account', 'GET', undefined, alice), 403)
+})

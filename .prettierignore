@@ -5,6 +5,8 @@ SHADOW_HUB.md
 SHADOW_HUB_UPDATED.md
 skills-lock.json
 package-lock.json
+cloud/package-lock.json
+cloud/.wrangler/
 node_modules/
 dist/
 src-tauri/target/

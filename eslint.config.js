@@ -13,11 +13,17 @@ export default defineConfig([
     '.codex',
     'graphify-out',
     'coverage',
+    'cloud/.wrangler',
   ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ['cloud/**/*.ts'],
+    languageOptions: { globals: globals.node },
+    rules: { 'no-control-regex': 'off' },
   },
   {
     files: ['src/**/*.{ts,tsx}'],

@@ -1,0 +1,433 @@
+import { authenticate, entitled } from './auth.ts'
+import {
+  bytes,
+  digest,
+  Fault,
+  hash,
+  id,
+  integer,
+  json,
+  MAX_OBJECT,
+  reply,
+  requireValue,
+  secret,
+} from './http.ts'
+import type { Actor, Env } from './types.ts'
+
+interface CloudObject {
+  id: string
+  size: number
+  digest: string
+  state: string
+}
+export function objectKey(account: string, object: string): string {
+  return `accounts/${account}/objects/${object}`
+}
+
+async function object(
+  env: Env,
+  actor: Actor,
+  objectId: string,
+): Promise<CloudObject> {
+  const row = await env.DB.prepare(
+    'SELECT id,size,digest,state FROM objects WHERE account_id=? AND id=?',
+  )
+    .bind(actor.account.id, objectId)
+    .first<CloudObject>()
+  requireValue(row && row.state !== 'deleting', 'object_unavailable', 404)
+  return row
+}
+
+async function transfer(
+  request: Request,
+  env: Env,
+  actor: Actor,
+  objectId: string,
+): Promise<Response> {
+  const upload = request.method === 'PUT'
+  entitled(actor, upload ? 'upload' : 'download')
+  const grant = request.headers.get('x-transfer-grant')
+  requireValue(grant && /^[0-9a-f]{64}$/.test(grant), 'grant_required', 403)
+  const allowed = await env.DB.prepare(
+    'SELECT hash FROM grants WHERE hash=? AND account_id=? AND device_id=? AND object_id=? AND operation=? AND expires_at>?',
+  )
+    .bind(
+      await hash(grant),
+      actor.account.id,
+      actor.device,
+      objectId,
+      upload ? 'put' : 'get',
+      Date.now(),
+    )
+    .first()
+  requireValue(allowed, 'grant_invalid', 403)
+  const row = await object(env, actor, objectId)
+  const key = objectKey(actor.account.id, objectId)
+  if (!upload) {
+    requireValue(row.state === 'ready', 'object_not_ready', 409)
+    const stored = await env.OBJECTS.get(key)
+    requireValue(stored && stored.size === row.size, 'object_unavailable', 503)
+    return new Response(stored.body, {
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-length': String(row.size),
+        'cache-control': 'no-store',
+        'x-content-sha256': row.digest,
+      },
+    })
+  }
+  const payload = await bytes(request, MAX_OBJECT)
+  requireValue(
+    payload.byteLength === row.size && (await hash(payload)) === row.digest,
+    'content_mismatch',
+  )
+  // Opaque versioned encrypted envelopes only; authentication is verified by the client.
+  requireValue(
+    payload[0] === 83 &&
+      payload[1] === 72 &&
+      payload[2] === 67 &&
+      payload[3] === 49,
+    'envelope_required',
+  )
+  const fresh = await authenticate(request, env)
+  entitled(fresh, 'upload')
+  await env.OBJECTS.put(key, payload, {
+    onlyIf: { etagDoesNotMatch: '*' },
+    customMetadata: { digest: row.digest },
+  })
+  const stored = await env.OBJECTS.head(key)
+  requireValue(
+    stored?.size === row.size && stored.customMetadata?.digest === row.digest,
+    'object_collision',
+    409,
+  )
+  // Publish only while the account/device remains authorized. A deletion tombstone
+  // is swept repeatedly, including late objects left by interrupted in-flight puts.
+  const result = await env.DB.prepare(
+    "UPDATE objects SET state='ready' WHERE account_id=? AND id=? AND state IN ('reserved','ready') AND EXISTS(SELECT 1 FROM accounts a JOIN devices d ON d.account_id=a.id JOIN sessions s ON s.account_id=a.id AND s.device_id=d.id WHERE a.id=? AND a.status='active' AND a.entitlement IN ('active','cancelled') AND a.period_end>? AND d.id=? AND d.revoked=0 AND s.token_hash=? AND s.revoked=0 AND s.expires_at>?)",
+  )
+    .bind(
+      actor.account.id,
+      objectId,
+      actor.account.id,
+      Date.now(),
+      actor.device,
+      actor.tokenHash,
+      Date.now(),
+    )
+    .run()
+  requireValue(result.meta.changes === 1, 'transfer_revoked', 403)
+  return reply({ id: objectId, state: 'ready' })
+}
+
+export async function api(request: Request, env: Env): Promise<Response> {
+  const actor = await authenticate(request, env)
+  const account = actor.account.id
+  const path = new URL(request.url).pathname
+  const method = request.method
+  if (method === 'GET' && path === '/v1/account') return reply(actor.account)
+  if (method === 'POST' && path === '/v1/session/revoke') {
+    await env.DB.prepare('UPDATE sessions SET revoked=1 WHERE token_hash=?')
+      .bind(actor.tokenHash)
+      .run()
+    return reply({ revoked: true })
+  }
+  if (method === 'GET' && path === '/v1/devices') {
+    return reply(
+      (
+        await env.DB.prepare(
+          'SELECT id,name,platform,created_at,last_seen,revoked FROM devices WHERE account_id=? ORDER BY created_at,id LIMIT 100',
+        )
+          .bind(account)
+          .all()
+      ).results,
+    )
+  }
+  const deviceRoute = path.match(/^\/v1\/devices\/([^/]+)\/revoke$/)
+  if (method === 'POST' && deviceRoute) {
+    const body = await json(request)
+    requireValue(body.confirm === true, 'confirmation_required')
+    await env.DB.prepare(
+      'UPDATE devices SET revoked=1 WHERE account_id=? AND id=?',
+    )
+      .bind(account, id(deviceRoute[1]))
+      .run()
+    return reply({ revoked: true })
+  }
+  if (method === 'POST' && path === '/v1/account/delete') {
+    requireValue(
+      (await json(request)).confirm === true,
+      'confirmation_required',
+    )
+    await env.DB.prepare(
+      "UPDATE accounts SET status='deleting',delete_after=? WHERE id=? AND status='active'",
+    )
+      .bind(Date.now(), account)
+      .run()
+    return reply({ state: 'deleting' })
+  }
+  requireValue(actor.account.status === 'active', 'account_unavailable', 403)
+  if (method === 'POST' && path === '/v1/key') {
+    const body = await json(request)
+    requireValue(
+      typeof body.wrappedKey === 'string' &&
+        /^[A-Za-z0-9_-]{100,256}$/.test(body.wrappedKey),
+      'invalid_wrapped_key',
+    )
+    const result = await env.DB.prepare(
+      "UPDATE accounts SET wrapped_key=? WHERE id=? AND wrapped_key IS NULL AND status='active'",
+    )
+      .bind(body.wrappedKey, account)
+      .run()
+    if (!result.meta.changes)
+      requireValue(
+        actor.account.wrapped_key === body.wrappedKey,
+        'key_already_initialized',
+        409,
+      )
+    return reply({ initialized: true })
+  }
+  if (method === 'POST' && path === '/v1/retention') {
+    const body = await json(request)
+    const keep = integer(body.keepVersions, 2, 1000)
+    requireValue(body.confirm === true, 'confirmation_required')
+    await env.DB.prepare('UPDATE accounts SET keep_versions=? WHERE id=?')
+      .bind(keep, account)
+      .run()
+    return reply({ keepVersions: keep })
+  }
+  if (method === 'GET' && path === '/v1/profiles') {
+    entitled(actor, 'download')
+    return reply(
+      (
+        await env.DB.prepare(
+          'SELECT id,head FROM profiles WHERE account_id=? ORDER BY id LIMIT 1000',
+        )
+          .bind(account)
+          .all()
+      ).results,
+    )
+  }
+  if (method === 'POST' && path === '/v1/profiles') {
+    entitled(actor, 'upload')
+    const profile = id((await json(request)).id)
+    const count = await env.DB.prepare(
+      'SELECT count(*) AS n FROM profiles WHERE account_id=?',
+    )
+      .bind(account)
+      .first<{ n: number }>()
+    requireValue(count && count.n < 1000, 'profile_limit', 409)
+    await env.DB.prepare(
+      'INSERT INTO profiles(account_id,id) VALUES(?,?) ON CONFLICT DO NOTHING',
+    )
+      .bind(account, profile)
+      .run()
+    return reply({ id: profile })
+  }
+  const historyRoute = path.match(/^\/v1\/profiles\/([^/]+)\/history$/)
+  if (method === 'GET' && historyRoute) {
+    entitled(actor, 'download')
+    const profile = id(historyRoute[1])
+    const head = await env.DB.prepare(
+      'SELECT head FROM profiles WHERE account_id=? AND id=?',
+    )
+      .bind(account, profile)
+      .first()
+    requireValue(head, 'profile_unavailable', 404)
+    const cursor = new URL(request.url).searchParams.get('before')
+    const before =
+      cursor === null
+        ? null
+        : await env.DB.prepare(
+            'SELECT id,created_at FROM snapshots WHERE account_id=? AND profile_id=? AND id=?',
+          )
+            .bind(account, profile, id(cursor))
+            .first<{ id: string; created_at: number }>()
+    requireValue(cursor === null || before, 'invalid_cursor')
+    const results = (
+      await env.DB.prepare(
+        'SELECT id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,preserved,state FROM snapshots WHERE account_id=? AND profile_id=? AND (created_at<? OR (created_at=? AND id>?)) ORDER BY created_at DESC,id LIMIT 100',
+      )
+        .bind(
+          account,
+          profile,
+          before?.created_at ?? Number.MAX_SAFE_INTEGER,
+          before?.created_at ?? Number.MAX_SAFE_INTEGER,
+          before?.id ?? '',
+        )
+        .all()
+    ).results
+    return reply({
+      ...head,
+      snapshots: results,
+      next: results.length === 100 ? results.at(-1)?.id : null,
+    })
+  }
+  if (method === 'POST' && path === '/v1/objects/reserve') {
+    entitled(actor, 'upload')
+    const body = await json(request)
+    const objectId = id(body.id)
+    const size = integer(body.size, 44, MAX_OBJECT)
+    const checksum = digest(body.digest)
+    const existing = await env.DB.prepare(
+      'SELECT size,digest,state FROM objects WHERE account_id=? AND id=?',
+    )
+      .bind(account, objectId)
+      .first<CloudObject>()
+    if (existing) {
+      requireValue(
+        existing.size === size &&
+          existing.digest === checksum &&
+          existing.state !== 'deleting',
+        'object_collision',
+        409,
+      )
+      return reply({ id: objectId, state: existing.state })
+    }
+    const count = await env.DB.prepare(
+      'SELECT count(*) AS n FROM objects WHERE account_id=? AND NOT EXISTS(SELECT 1 FROM snapshot_objects so WHERE so.account_id=objects.account_id AND so.object_id=objects.id)',
+    )
+      .bind(account)
+      .first<{ n: number }>()
+    requireValue(count && count.n < 8192, 'reservation_limit', 409)
+    await env.DB.prepare(
+      "INSERT INTO objects(account_id,id,size,digest,state,created_at,lease_until) VALUES(?,?,?,?,'reserved',?,?)",
+    )
+      .bind(
+        account,
+        objectId,
+        size,
+        checksum,
+        Date.now(),
+        Date.now() + 3_600_000,
+      )
+      .run()
+    return reply({ id: objectId, state: 'reserved' })
+  }
+  if (method === 'POST' && path === '/v1/grants') {
+    const body = await json(request)
+    requireValue(body.operation === 'put' || body.operation === 'get')
+    entitled(actor, body.operation === 'put' ? 'upload' : 'download')
+    const objectId = id(body.objectId)
+    const row = await object(env, actor, objectId)
+    requireValue(
+      body.operation === 'put' || row.state === 'ready',
+      'object_not_ready',
+      409,
+    )
+    const grant = secret()
+    const expires = Date.now() + 300_000
+    await env.DB.batch([
+      env.DB.prepare(
+        'DELETE FROM grants WHERE account_id=? AND device_id=? AND object_id=? AND operation=?',
+      ).bind(account, actor.device, objectId, body.operation),
+      env.DB.prepare(
+        'INSERT INTO grants(hash,account_id,device_id,object_id,operation,expires_at) VALUES(?,?,?,?,?,?)',
+      ).bind(
+        await hash(grant),
+        account,
+        actor.device,
+        objectId,
+        body.operation,
+        expires,
+      ),
+      env.DB.prepare(
+        'UPDATE objects SET lease_until=max(lease_until,?) WHERE account_id=? AND id=?',
+      ).bind(expires, account, objectId),
+    ])
+    return reply({ grant, expiresAt: expires })
+  }
+  const objectRoute = path.match(/^\/v1\/objects\/([^/]+)$/)
+  if (objectRoute && ['GET', 'PUT'].includes(method))
+    return transfer(request, env, actor, id(objectRoute[1]))
+  if (method === 'POST' && path === '/v1/snapshots')
+    return commitSnapshot(request, env, actor)
+  throw new Fault('not_found', 404)
+}
+
+async function commitSnapshot(
+  request: Request,
+  env: Env,
+  actor: Actor,
+): Promise<Response> {
+  entitled(actor, 'upload')
+  const body = await json(request)
+  const snapshot = id(body.id)
+  const profile = id(body.profileId)
+  const parent = body.parentId === null ? null : id(body.parentId)
+  const expected = body.expectedHead === null ? null : id(body.expectedHead)
+  const manifest = id(body.manifestObject)
+  const content = digest(body.contentId)
+  const captured = integer(body.capturedAt, 0, Number.MAX_SAFE_INTEGER)
+  requireValue(
+    typeof body.advance === 'boolean' && typeof body.preserved === 'boolean',
+  )
+  requireValue(
+    Array.isArray(body.objects) &&
+      body.objects.length > 0 &&
+      body.objects.length <= 8192,
+  )
+  const objects = body.objects.map(id).sort()
+  requireValue(
+    new Set(objects).size === objects.length && objects.includes(manifest),
+    'invalid_objects',
+  )
+  const account = actor.account.id
+  const existing = await env.DB.prepare(
+    'SELECT * FROM snapshots WHERE account_id=? AND id=?',
+  )
+    .bind(account, snapshot)
+    .first()
+  if (existing) {
+    const refs = (
+      await env.DB.prepare(
+        'SELECT object_id FROM snapshot_objects WHERE account_id=? AND snapshot_id=? ORDER BY object_id',
+      )
+        .bind(account, snapshot)
+        .all<{ object_id: string }>()
+    ).results.map((x) => x.object_id)
+    requireValue(
+      existing.state === 'ready' &&
+        existing.profile_id === profile &&
+        existing.parent_id === parent &&
+        existing.expected_head === expected &&
+        existing.manifest_object === manifest &&
+        existing.content_id === content &&
+        existing.captured_at === captured &&
+        existing.advance === Number(body.advance) &&
+        existing.preserved === Number(body.preserved) &&
+        JSON.stringify(refs) === JSON.stringify(objects),
+      'snapshot_collision',
+      409,
+    )
+    return reply({ id: snapshot, state: 'ready', duplicate: true })
+  }
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO authorization_checks(token_hash) VALUES(?)',
+    ).bind(actor.tokenHash),
+    env.DB.prepare(
+      'INSERT INTO snapshots(account_id,id,profile_id,device_id,parent_id,expected_head,advance,preserved,manifest_object,content_id,captured_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(
+      account,
+      snapshot,
+      profile,
+      actor.device,
+      parent,
+      expected,
+      Number(body.advance),
+      Number(body.preserved),
+      manifest,
+      content,
+      captured,
+      Date.now(),
+    ),
+    env.DB.prepare(
+      'INSERT INTO snapshot_objects(account_id,snapshot_id,object_id) SELECT ?,?,value FROM json_each(?)',
+    ).bind(account, snapshot, JSON.stringify(objects)),
+    env.DB.prepare(
+      'UPDATE profiles SET head=? WHERE account_id=? AND id=? AND ?=1',
+    ).bind(snapshot, account, profile, Number(body.advance)),
+  ])
+  return reply({ id: snapshot, state: 'ready', duplicate: false })
+}
