@@ -3,10 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { getPlatformProxy } from 'wrangler'
 import type { Actor, Env } from '../src/types.ts'
-import { authenticate, access } from '../src/auth.ts'
+import { authenticate, access, login as identityLogin } from '../src/auth.ts'
 import dev from '../src/dev-worker.ts'
 import production from '../src/worker.ts'
-import { safe } from '../src/http.ts'
+import { safe, hash } from '../src/http.ts'
+import { SupabaseIdentityProvider } from '../src/identity/supabase.ts'
+import { generateKeyPair, exportJWK, SignJWT } from 'jose'
+import { api } from '../src/api.ts'
 import {
   BillingService,
   billingRoute,
@@ -161,6 +164,171 @@ before(async () => {
 })
 after(async () => {
   await dispose?.()
+})
+
+test('cryptographic identity exchange keeps Paddle entitlement and encrypted object access on the same account across PCs and linking', async () => {
+  const issuer = 'https://abcdefghijklmnopqrst.supabase.co/auth/v1',
+    subject = crypto.randomUUID()
+  const key = await generateKeyPair('ES256')
+  const jwk = {
+    ...(await exportJWK(key.publicKey)),
+    alg: 'ES256',
+    kid: 'fixture',
+  }
+  let methods = ['email']
+  const identity = new SupabaseIdentityProvider(
+    {
+      provider: 'supabase',
+      url: issuer.replace('/auth/v1', ''),
+      issuer,
+      audience: 'authenticated',
+      publishableKey: 'sb_publishable_synthetic_only',
+      environment: 'sandbox',
+      manualLinking: false,
+    },
+    async (url) =>
+      url.endsWith('jwks.json')
+        ? Response.json({ keys: [jwk] })
+        : Response.json({
+            id: subject,
+            email: 'same@example.invalid',
+            email_confirmed_at: '2026-01-01T00:00:00Z',
+            identities: methods.map((provider) => ({ provider })),
+            factors: [],
+          }),
+  )
+  const sign = async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const proof = await new SignJWT({
+      sub: subject,
+      iss: issuer,
+      aud: 'authenticated',
+      iat: now,
+      exp: now + 3600,
+      session_id: crypto.randomUUID(),
+      aal: 'aal1',
+      role: 'authenticated',
+      amr: [{ method: 'password', timestamp: now }],
+    })
+      .setProtectedHeader({ alg: 'ES256', kid: 'fixture' })
+      .sign(key.privateKey)
+    const response = await identityLogin(
+      new Request('https://cloud.example/v1/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          proof,
+          deviceId: crypto.randomUUID(),
+          deviceName: 'Synthetic identity PC',
+          platform: 'windows',
+        }),
+      }),
+      env,
+      identity,
+    )
+    return (await response.json()) as {
+      token: string
+      accountId: string
+      deviceId: string
+    }
+  }
+  const call = async (
+    session: { token: string },
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) =>
+    safe(() =>
+      api(
+        new Request(`https://cloud.example${path}`, {
+          method,
+          headers: { authorization: `Bearer ${session.token}`, ...headers },
+          ...(body === undefined
+            ? {}
+            : {
+                body:
+                  body instanceof Uint8Array
+                    ? (body as Uint8Array<ArrayBuffer>)
+                    : JSON.stringify(body),
+              }),
+        }),
+        env,
+        identity,
+      ),
+    )
+  const a = await sign(),
+    objectId = crypto.randomUUID(),
+    payload = new Uint8Array(100)
+  payload.set([83, 72, 67, 49])
+  const reservation = {
+    id: objectId,
+    size: payload.length,
+    digest: await hash(payload),
+  }
+  assert.equal(
+    (await call(a, '/v1/objects/reserve', 'POST', reservation)).status,
+    403,
+  )
+  const actor = await authenticate(
+    new Request('https://cloud.example', {
+      headers: { authorization: `Bearer ${a.token}` },
+    }),
+    env,
+  )
+  const owner = {
+    actor,
+    token: a.token,
+    service: new BillingService(env, fetcher),
+  }
+  const paid = await purchased(owner)
+  await receive(owner, paid)
+  assert.equal(
+    (await call(a, '/v1/objects/reserve', 'POST', reservation)).status,
+    200,
+  )
+  const put = (await (
+    await call(a, '/v1/grants', 'POST', { objectId, operation: 'put' })
+  ).json()) as { grant: string }
+  assert.equal(
+    (
+      await call(a, `/v1/objects/${objectId}`, 'PUT', payload, {
+        'x-transfer-grant': put.grant,
+      })
+    ).status,
+    200,
+  )
+  methods = ['email', 'google']
+  const b = await sign()
+  assert.equal(a.accountId, b.accountId)
+  assert.notEqual(a.deviceId, b.deviceId)
+  const status = (await (await call(b, '/v1/account')).json()) as {
+    entitlement: string
+  }
+  assert.equal(status.entitlement, 'active')
+  const get = (await (
+    await call(b, '/v1/grants', 'POST', { objectId, operation: 'get' })
+  ).json()) as { grant: string }
+  const downloaded = await call(
+    b,
+    `/v1/objects/${objectId}`,
+    'GET',
+    undefined,
+    { 'x-transfer-grant': get.grant },
+  )
+  assert.equal(downloaded.status, 200)
+  assert.deepEqual(new Uint8Array(await downloaded.arrayBuffer()), payload)
+  await call(b, '/v1/session/revoke', 'POST', {})
+  assert.equal((await call(b, '/v1/account')).status, 401)
+  const again = await sign()
+  assert.equal(again.accountId, a.accountId)
+  assert.equal(
+    (
+      (await (await call(again, '/v1/account')).json()) as {
+        entitlement: string
+      }
+    ).entitlement,
+    'active',
+  )
 })
 async function account(): Promise<{
   actor: Actor
@@ -649,7 +817,8 @@ test('checkout page has only public token; no API secrets, account token or desk
     new Request('https://cloud.invalid/v1/billing/status'),
     env,
   )
-  assert.equal(response.status, 401)
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { error: 'identity_not_configured' })
 })
 test('concurrent checkouts serialize, same-version conflicts fail closed, active billing fences deletion', async () => {
   const a = await account()

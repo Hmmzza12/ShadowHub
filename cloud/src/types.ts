@@ -9,6 +9,7 @@ export interface Env {
   SUPABASE_JWT_AUDIENCE?: string
   SUPABASE_PUBLISHABLE_KEY?: string
   SUPABASE_SECRET_KEY?: string
+  SUPABASE_MANUAL_LINKING?: string
   PADDLE_ENVIRONMENT?: string
   PADDLE_API_BASE?: string
   PADDLE_API_KEY?: string

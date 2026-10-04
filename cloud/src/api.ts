@@ -12,7 +12,7 @@ import {
   requireValue,
   secret,
 } from './http.ts'
-import type { Actor, Env } from './types.ts'
+import type { Actor, Env, IdentityProvider } from './types.ts'
 import { ensureBillingDeletionSafe } from './billing/service.ts'
 import {
   requireRecent,
@@ -129,11 +129,19 @@ async function transfer(
   return reply({ id: objectId, state: 'ready' })
 }
 
-export async function api(request: Request, env: Env): Promise<Response> {
+export async function api(
+  request: Request,
+  env: Env,
+  identityProvider?: IdentityProvider,
+): Promise<Response> {
   const actor = await authenticate(request, env)
   const account = actor.account.id
   const path = new URL(request.url).pathname
   const method = request.method
+  if (method === 'POST' && path === '/v1/auth/security/check') {
+    await requireRecent(request, env, actor, identityProvider)
+    return reply({ verified: true })
+  }
   if (method === 'GET' && path === '/v1/account') {
     const identity = await env.DB.prepare(
       'SELECT email,display_name,methods,mfa_required FROM account_identities WHERE account_id=?',
@@ -148,11 +156,11 @@ export async function api(request: Request, env: Env): Promise<Response> {
     })
   }
   if (method === 'GET' && path === '/v1/key') {
-    await requireRecent(request, env, actor)
+    await requireRecent(request, env, actor, identityProvider)
     return reply({ ...actor.account, access_state: access(actor.account) })
   }
   if (method === 'POST' && path === '/v1/auth/security/refresh') {
-    const identity = await requireRecent(request, env, actor)
+    const identity = await requireRecent(request, env, actor, identityProvider)
     requireValue(identity, 'identity_required', 403)
     await env.DB.batch([
       env.DB.prepare(
@@ -178,7 +186,7 @@ export async function api(request: Request, env: Env): Promise<Response> {
       (await json(request)).confirm === true,
       'confirmation_required',
     )
-    await requireRecent(request, env, actor)
+    await requireRecent(request, env, actor, identityProvider)
     await revokeAll(env, actor)
     return reply({ revoked: true })
   }
@@ -197,12 +205,12 @@ export async function api(request: Request, env: Env): Promise<Response> {
   if (method === 'POST' && deviceRoute) {
     const body = await json(request)
     requireValue(body.confirm === true, 'confirmation_required')
-    await requireRecent(request, env, actor)
+    await requireRecent(request, env, actor, identityProvider)
     await revokeDevice(env, actor, id(deviceRoute[1]))
     return reply({ revoked: true })
   }
   if (method === 'POST' && path === '/v1/account/delete') {
-    await requireRecent(request, env, actor)
+    await requireRecent(request, env, actor, identityProvider)
     // Provider deletion is enabled only when the server-side deletion worker is configured.
     const identity = await env.DB.prepare(
       'SELECT account_id FROM account_identities WHERE account_id=?',
@@ -232,7 +240,7 @@ export async function api(request: Request, env: Env): Promise<Response> {
   }
   requireValue(actor.account.status === 'active', 'account_unavailable', 403)
   if (method === 'POST' && path === '/v1/key') {
-    await requireRecent(request, env, actor)
+    await requireRecent(request, env, actor, identityProvider)
     const body = await json(request)
     requireValue(
       typeof body.wrappedKey === 'string' &&

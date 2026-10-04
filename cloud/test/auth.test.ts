@@ -18,6 +18,7 @@ import {
 import { authenticate, login } from '../src/auth.ts'
 import { safe } from '../src/http.ts'
 import { api } from '../src/api.ts'
+import { deleteProviderIdentities } from '../src/identity/deletion.ts'
 import type { Env, IdentitySubject } from '../src/types.ts'
 
 let env: Env, dispose: () => Promise<void>
@@ -118,6 +119,17 @@ before(async () => {
       'utf8',
     )
     await env.DB.exec(sql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+    if (file === '0002_paddle.sql') {
+      await env.DB.prepare(
+        "INSERT INTO accounts(id,subject,created_at) VALUES('legacy-account','development:legacy',1)",
+      ).run()
+      await env.DB.prepare(
+        "INSERT INTO devices(account_id,id,name,platform,created_at,last_seen) VALUES('legacy-account','legacy-device','Legacy','test',1,1)",
+      ).run()
+      await env.DB.prepare(
+        "INSERT INTO sessions(token_hash,account_id,device_id,expires_at) VALUES('legacy-hash','legacy-account','legacy-device',9999999999999)",
+      ).run()
+    }
   }
   user = {
     id: subject,
@@ -130,6 +142,35 @@ before(async () => {
 })
 after(async () => {
   await dispose?.()
+})
+
+test('forward migration preserves legacy account/device/session data and adds identity indexes', async () => {
+  const row = await env.DB.prepare(
+    "SELECT * FROM sessions WHERE token_hash='legacy-hash'",
+  ).first()
+  assert.equal(row?.provider_session, null)
+  assert.equal(row?.revoked, 0)
+  assert.equal(row?.assurance, 'aal1')
+  assert.equal(
+    (
+      await env.DB.prepare(
+        "SELECT subject FROM accounts WHERE id='legacy-account'",
+      ).first()
+    )?.subject,
+    'development:legacy',
+  )
+  const indexes = (
+    await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='index'",
+    ).all()
+  ).results.map((x) => x.name)
+  for (const name of [
+    'sessions_provider',
+    'sessions_device',
+    'identity_limits_expiry',
+    'identity_audit_expiry',
+  ])
+    assert.ok(indexes.includes(name))
 })
 
 test('configuration pins hosted project, asymmetric issuer and public key only', () => {
@@ -303,10 +344,21 @@ test('device revocation is scoped and global logout prevents proof re-exchange',
   await revokeDevice(env, actor, b.deviceId)
   await assert.rejects(authenticate(request(b.token), env))
   assert.ok(await authenticate(request(a.token), env))
+  // Mint before revocation; this session has not yet been exchanged with SHADOW.
+  const futureProof = await proof({
+    session_id: crypto.randomUUID(),
+    aal: 'aal2',
+    amr: [{ method: 'totp', timestamp: Math.floor(Date.now() / 1000) + 30 }],
+  })
   await revokeAll(env, actor)
   await assert.rejects(authenticate(request(a.token), env))
   await assert.rejects(
     enforceIdentity(env, a.accountId, await provider.verify(token)),
+    /identity_session_revoked/,
+  )
+  // An unexchanged provider session can carry a timestamp ahead within allowed skew.
+  await assert.rejects(
+    enforceIdentity(env, a.accountId, await provider.verify(futureProof)),
     /identity_session_revoked/,
   )
 })
@@ -325,4 +377,157 @@ test('exchange is pinned to the configured environment and persists no identity 
   const rows = await env.DB.prepare('SELECT * FROM sessions').all()
   assert.ok(rows.results.length > 0)
   assert.ok(!JSON.stringify(rows).includes('eyJ'))
+})
+
+test('unknown kid refreshes after cooldown and cache expires without accepting a retired key', async (t) => {
+  const start = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now: start })
+  let served = keys,
+    requests = 0
+  const rotating = new SupabaseIdentityProvider(
+    authConfig(env),
+    async (url, init) => {
+      if (url.endsWith('jwks.json')) {
+        requests++
+        return Response.json({ keys: served })
+      }
+      return fetcher(url, init)
+    },
+  )
+  const claims = () => ({
+    aal: 'aal2',
+    amr: [{ method: 'totp', timestamp: Math.floor(Date.now() / 1000) }],
+  })
+  try {
+    await rotating.verify(await proof(claims()))
+    served = [
+      { ...(await exportJWK(next.publicKey)), kid: 'two', alg: 'RS256' },
+    ]
+    t.mock.timers.tick(31_000)
+    await rotating.verify(
+      await proof(claims(), next.privateKey, 'two', 'RS256'),
+    )
+    assert.equal(requests, 2)
+    await assert.rejects(rotating.verify(await proof(claims())))
+    t.mock.timers.tick(601_000)
+    await rotating.verify(
+      await proof(claims(), next.privateKey, 'two', 'RS256'),
+    )
+    assert.equal(requests, 3)
+  } finally {
+    t.mock.timers.reset()
+  }
+})
+test('different subject with same verified email cannot cross account, device or recovery boundaries', async () => {
+  const original = user.id
+  const strong = {
+    aal: 'aal2',
+    amr: [{ method: 'totp', timestamp: Math.floor(Date.now() / 1000) }],
+  }
+  const firstSubject = crypto.randomUUID(),
+    secondSubject = crypto.randomUUID()
+  user.id = firstSubject
+  const firstProof = await proof({
+    ...strong,
+    sub: firstSubject,
+    session_id: crypto.randomUUID(),
+  })
+  const first = await signIn(firstProof)
+  user.id = secondSubject
+  const secondProof = await proof({
+    ...strong,
+    sub: secondSubject,
+    session_id: crypto.randomUUID(),
+  })
+  const second = await signIn(secondProof)
+  assert.notEqual(first.accountId, second.accountId)
+  const actor = await authenticate(request(first.token), env)
+  const foreign = request(first.token, {}, '/v1/auth/security/check')
+  foreign.headers.set('x-identity-proof', secondProof)
+  assert.equal((await safe(() => api(foreign, env, provider))).status, 403)
+  await revokeDevice(env, actor, second.deviceId)
+  assert.ok(await authenticate(request(second.token), env))
+  const devices = await api(
+    request(first.token, undefined, '/v1/devices'),
+    env,
+    provider,
+  )
+  assert.ok(!(await devices.text()).includes(second.deviceId))
+  user.id = firstSubject
+  const deletion = request(first.token, { confirm: true }, '/v1/account/delete')
+  deletion.headers.set('x-identity-proof', firstProof)
+  assert.equal(
+    (await safe(() => api(deletion, env, provider))).status,
+    503,
+    'missing admin secret blocks before destruction',
+  )
+  assert.equal(
+    (await authenticate(request(first.token), env)).account.status,
+    'active',
+  )
+  user.id = original
+})
+test('explicit identity deletion waits for cloud cleanup, retries provider failure and never handles expiry alone', async () => {
+  const account = crypto.randomUUID(),
+    sub = crypto.randomUUID()
+  await env.DB.prepare(
+    "INSERT INTO accounts(id,subject,created_at,status) VALUES(?,?,1,'deleting')",
+  )
+    .bind(account, `delete-fixture:${sub}`)
+    .run()
+  await env.DB.prepare(
+    'INSERT INTO account_identities(account_id,provider,issuer,subject,updated_at) VALUES(?,?,?,?,1)',
+  )
+    .bind(account, 'supabase', issuer, sub)
+    .run()
+  await env.DB.prepare('INSERT INTO identity_deletions(account_id) VALUES(?)')
+    .bind(account)
+    .run()
+  const configured = {
+    ...env,
+    SUPABASE_SECRET_KEY: 'sb_secret_synthetic_not_real',
+  }
+  let calls = 0
+  const admin: Fetcher = async (url, init) => {
+    calls++
+    assert.equal(url, `${issuer}/admin/users/${sub}`)
+    assert.equal(init.method, 'DELETE')
+    return new Response(null, { status: calls === 1 ? 503 : 200 })
+  }
+  await deleteProviderIdentities(configured, admin)
+  assert.equal(calls, 0)
+  await env.DB.prepare("UPDATE accounts SET status='deleted' WHERE id=?")
+    .bind(account)
+    .run()
+  await deleteProviderIdentities(configured, admin)
+  assert.equal(calls, 1)
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT state FROM identity_deletions WHERE account_id=?',
+      )
+        .bind(account)
+        .first()
+    )?.state,
+    'pending',
+  )
+  await env.DB.prepare(
+    'UPDATE identity_deletions SET retry_at=0 WHERE account_id=?',
+  )
+    .bind(account)
+    .run()
+  await deleteProviderIdentities(configured, admin)
+  assert.equal(calls, 2)
+  await deleteProviderIdentities(configured, admin)
+  assert.equal(calls, 2)
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT state FROM identity_deletions WHERE account_id=?',
+      )
+        .bind(account)
+        .first()
+    )?.state,
+    'complete',
+  )
 })

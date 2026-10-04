@@ -64,11 +64,20 @@ export async function authenticate(request: Request, env: Env): Promise<Actor> {
   requireValue(token, 'authentication_required', 401)
   const tokenHash = await hash(token)
   const session = await env.DB.prepare(
-    'SELECT s.account_id,s.device_id FROM sessions s JOIN devices d ON d.account_id=s.account_id AND d.id=s.device_id WHERE s.token_hash=? AND s.revoked=0 AND s.expires_at>? AND d.revoked=0',
+    'SELECT s.account_id,s.device_id,s.provider_session FROM sessions s JOIN devices d ON d.account_id=s.account_id AND d.id=s.device_id WHERE s.token_hash=? AND s.revoked=0 AND s.expires_at>? AND d.revoked=0',
   )
     .bind(tokenHash, Date.now())
-    .first<{ account_id: string; device_id: string }>()
+    .first<{
+      account_id: string
+      device_id: string
+      provider_session: string | null
+    }>()
   requireValue(session, 'session_expired_or_revoked', 401)
+  requireValue(
+    !env.AUTH_PROVIDER || session.provider_session !== null,
+    'production_identity_required',
+    401,
+  )
   const account = await env.DB.prepare(
     'SELECT id,status,wrapped_key,entitlement,period_end,grace_days,quota_bytes,used_bytes,keep_versions FROM accounts WHERE id=?',
   )

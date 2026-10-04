@@ -183,6 +183,15 @@ test('local identity is separate from fail-closed production identity and reject
   )
   await result(response, 503)
   await result(
+    await production.fetch(
+      new Request('https://cloud.example/v1/account', {
+        headers: { authorization: `Bearer ${alice.token}` },
+      }),
+      env,
+    ),
+    503,
+  )
+  await result(
     await worker.fetch(
       new Request('https://example.com/dev/login', { method: 'POST' }),
       env,

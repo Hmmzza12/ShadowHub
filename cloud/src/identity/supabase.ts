@@ -4,6 +4,7 @@ import type { Env, IdentityProvider, IdentitySubject } from '../types.ts'
 
 export type Fetcher = (input: string, init: RequestInit) => Promise<Response>
 export interface AuthConfig {
+  manualLinking: boolean
   provider: 'supabase'
   url: string
   issuer: string
@@ -30,6 +31,7 @@ export function authConfig(env: Env): AuthConfig {
     503,
   )
   return {
+    manualLinking: env.SUPABASE_MANUAL_LINKING === 'true',
     provider: 'supabase',
     url,
     issuer: `${url}/auth/v1`,
@@ -162,7 +164,7 @@ export class SupabaseIdentityProvider implements IdentityProvider {
       const acceptedMethods =
         enrolled && payload.aal === 'aal2'
           ? ['totp']
-          : ['password', 'oauth', 'otp', 'recovery']
+          : ['password', 'oauth', 'otp', 'recovery', 'totp']
       const times = amr
         .filter(
           (x) =>

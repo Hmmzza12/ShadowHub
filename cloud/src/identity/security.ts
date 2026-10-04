@@ -144,7 +144,9 @@ export async function revokeAll(env: Env, actor: Actor): Promise<void> {
     ).bind(Date.now(), actor.account.id),
     env.DB.prepare(
       'UPDATE account_identities SET auth_not_before=? WHERE account_id=?',
-    ).bind(Date.now(), actor.account.id),
+      // Cover allowed provider clock skew, including sessions not yet exchanged.
+      // A fresh sign-in may need to wait up to 30 seconds after global logout.
+    ).bind(Date.now() + 30_000, actor.account.id),
     env.DB.prepare('UPDATE sessions SET revoked=1 WHERE account_id=?').bind(
       actor.account.id,
     ),

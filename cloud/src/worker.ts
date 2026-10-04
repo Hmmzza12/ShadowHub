@@ -29,6 +29,7 @@ export default {
         await applyEntitlement(env, await productionBilling.verify(request))
         return reply({ accepted: true })
       }
+      authConfig(env)
       if (path.startsWith('/v1/billing/')) return billingRoute(request, env)
       return api(request, env)
     })
