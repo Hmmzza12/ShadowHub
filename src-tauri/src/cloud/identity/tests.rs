@@ -181,6 +181,176 @@ async fn provider_outage_retains_credentials_and_bounds_retries_but_revocation_c
 }
 
 #[tokio::test]
+async fn shadow_revocation_signs_out_without_discarding_encryption_keys() {
+    for code in ["identity_session_revoked", "device_revoked"] {
+        let (service, mut account, _keys, _dir) = fixture().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        account.endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let response = json!({"error": code}).to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut bytes = [0; 16384];
+            let read = stream.read(&mut bytes).await.unwrap();
+            assert!(std::str::from_utf8(&bytes[..read])
+                .unwrap()
+                .starts_with("POST /v1/login "));
+            stream.write_all(format!("HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).as_bytes()).await.unwrap();
+        });
+        let mut provider = Provider::new(config()).unwrap();
+        provider.responses = Some(Arc::new(Mutex::new(VecDeque::from([(
+            "/token?grant_type=refresh_token".into(),
+            Ok(
+                json!({"access_token":"fixture-access-not-real","refresh_token":"rotated-fixture","expires_in":3600}),
+            ),
+        )]))));
+        service.identity.lock().await.provider = Some(provider);
+        service
+            .write_identity(
+                &account,
+                &StoredSession {
+                    config: config(),
+                    refresh_token: "fixture".into(),
+                    shadow_token: "0".repeat(64),
+                    expires_at: 0,
+                },
+            )
+            .unwrap();
+        let mut credentials = service.load(&account).unwrap();
+        let error = service
+            .identity_connection(&account, &mut credentials)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error, code);
+        assert!(service.read_identity(&account).unwrap().is_none());
+        assert_eq!(service.auth_state().await.unwrap().status, "signed_out");
+        assert_eq!(
+            service.load(&account).unwrap().key.as_deref(),
+            Some("existing-encryption-key")
+        );
+        assert_eq!(
+            service
+                .identity_connection(&account, &mut credentials)
+                .await
+                .err()
+                .unwrap(),
+            "auth_session_revoked"
+        );
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn password_and_recovery_changes_require_confirmation_and_report_partial_revocation() {
+    for (recovery, backend_fails, provider_fails) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, false, true),
+    ] {
+        let (service, mut account, keys, _dir) = fixture().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        account.endpoint = format!("http://{}", listener.local_addr().unwrap());
+        sqlx::query("INSERT INTO cloud_account VALUES(1,?,?,?,?,1,1)")
+            .bind(&account.endpoint)
+            .bind(&account.account_id)
+            .bind(&account.device_id)
+            .bind(&account.credential_ref)
+            .execute(&service.pool)
+            .await
+            .unwrap();
+        let server = tokio::spawn(async move {
+            for path in ["/v1/auth/security/check", "/v1/session/revoke-all"] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut bytes = [0; 16384];
+                let read = stream.read(&mut bytes).await.unwrap();
+                assert!(std::str::from_utf8(&bytes[..read])
+                    .unwrap()
+                    .starts_with(&format!("POST {path} ")));
+                let status = if backend_fails && path.ends_with("revoke-all") {
+                    "503 Unavailable"
+                } else {
+                    "200 OK"
+                };
+                stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await.unwrap();
+            }
+        });
+        let mut responses = VecDeque::from([("/user".into(), Ok(json!({})))]);
+        if !backend_fails {
+            responses.push_back((
+                "/logout?scope=global".into(),
+                if provider_fails {
+                    Err("auth_provider_unavailable".into())
+                } else {
+                    Ok(json!({}))
+                },
+            ));
+        }
+        let responses = Arc::new(Mutex::new(responses));
+        let mut provider = Provider::new(config()).unwrap();
+        provider.responses = Some(responses.clone());
+        {
+            let mut runtime = service.identity.lock().await;
+            runtime.provider = Some(provider);
+            runtime.tokens = Some(Tokens::parse(json!({"access_token":"fixture-access-not-real","refresh_token":"fixture-refresh","expires_in":3600})).unwrap());
+            runtime.state.recovery = recovery;
+        }
+        service
+            .write_identity(
+                &account,
+                &StoredSession {
+                    config: config(),
+                    refresh_token: "fixture-refresh".into(),
+                    shadow_token: "0".repeat(64),
+                    expires_at: crate::cloud::service::now() + 3_600_000,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            service
+                .auth_action(Action::Password {
+                    password: "synthetic-password-only".into(),
+                    confirmed: false
+                })
+                .await
+                .unwrap_err(),
+            "cloud_confirmation_required"
+        );
+        let result = service
+            .auth_action(Action::Password {
+                password: "synthetic-password-only".into(),
+                confirmed: true,
+            })
+            .await;
+        if backend_fails {
+            assert_eq!(
+                result.unwrap_err(),
+                "auth_password_changed_revocation_pending"
+            );
+            assert!(service.read_identity(&account).unwrap().is_some());
+        } else {
+            if provider_fails {
+                assert_eq!(
+                    result.unwrap_err(),
+                    "auth_password_changed_provider_logout_pending"
+                );
+            } else {
+                assert!(result.is_ok());
+            }
+            assert!(service.read_identity(&account).unwrap().is_none());
+            assert_eq!(
+                service.auth_state().await.unwrap().status,
+                "password_changed_sign_in"
+            );
+        }
+        assert!(service.load(&account).unwrap().key.is_some());
+        assert!(!format!("{:?}", keys.0.lock().unwrap()).contains("synthetic-password-only"));
+        assert!(responses.lock().unwrap().is_empty());
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_exposing_seeds_in_state(
 ) {
     let (service, mut account, _keys, _dir) = fixture().await;

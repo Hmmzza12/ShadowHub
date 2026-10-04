@@ -211,7 +211,35 @@ impl CloudService {
                 }
             }
             let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
-            let login:Login=remote(&account.endpoint)?.json(Method::POST,"/v1/login",None,Some(&json!({"proof":tokens.access_token,"deviceId":account.device_id,"deviceName":"SHADOW HUB PC","platform":"windows"}))).await?;
+            let exchange: Result<Login> = remote(&account.endpoint)?
+                .json(
+                    Method::POST,
+                    "/v1/login",
+                    None,
+                    Some(&json!({
+                        "proof": tokens.access_token, "deviceId": account.device_id,
+                        "deviceName": "SHADOW HUB PC", "platform": "windows"
+                    })),
+                )
+                .await;
+            let login = match exchange {
+                Ok(login) => login,
+                Err(error) => {
+                    runtime.state.error = Some(error.clone());
+                    if matches!(
+                        error.as_str(),
+                        "identity_session_revoked" | "device_revoked"
+                    ) {
+                        self.credentials
+                            .remove(&reference(account))
+                            .map_err(|_| "cloud_keychain_unavailable")?;
+                        runtime.tokens = None;
+                        runtime.exchange_pending = false;
+                        runtime.state.status = "signed_out".into();
+                    }
+                    return Err(error);
+                }
+            };
             if login.account_id != account.account_id || login.device_id != account.device_id {
                 return Err("identity_account_mismatch".into());
             }
@@ -632,8 +660,9 @@ impl CloudService {
                         Some(&stored.shadow_token),
                         Some(&json!({"confirm":true})),
                     )
-                    .await?;
-                let _ = provider
+                    .await
+                    .map_err(|_| "auth_password_changed_revocation_pending")?;
+                let provider_logout = provider
                     .request(
                         Method::POST,
                         "/logout?scope=global",
@@ -647,6 +676,9 @@ impl CloudService {
                 runtime.tokens = None;
                 runtime.state.status = "password_changed_sign_in".into();
                 runtime.state.recovery = false;
+                if provider_logout.is_err() {
+                    return Err("auth_password_changed_provider_logout_pending".into());
+                }
             }
             Action::LogoutAll { confirmed } => {
                 if !confirmed {
