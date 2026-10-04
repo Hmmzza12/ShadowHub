@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cloudIpc as ipc, cloudError, type CloudAction } from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
 import { CloudBilling } from './cloud-billing'
+import { AccountSettings } from './account-settings'
 const size = (n: number) =>
   `${(n / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`
 
@@ -56,331 +57,341 @@ export function CloudSettings() {
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
   return (
-    <section className="settings-panel" aria-labelledby="cloud-settings-title">
-      <div className="settings-panel-heading">
-        <div>
-          <p className="eyebrow">Optional online storage</p>
-          <h2 id="cloud-settings-title">SHADOW HUB Cloud</h2>
+    <>
+      <AccountSettings account={account} />
+      <section
+        className="settings-panel"
+        aria-labelledby="cloud-settings-title"
+      >
+        <div className="settings-panel-heading">
+          <div>
+            <p className="eyebrow">Optional online storage</p>
+            <h2 id="cloud-settings-title">SHADOW HUB Cloud</h2>
+          </div>
+          <span className="configuration-state">
+            {connected ? 'Account connected' : 'Not enabled'}
+          </span>
         </div>
-        <span className="configuration-state">
-          {connected ? 'Test account connected' : 'Not enabled'}
-        </span>
-      </div>
-      <p>
-        Local backup is free. Only optional encrypted Cloud storage and
-        synchronization are paid.
-      </p>
-      <p className="field-help">
-        Production sign-in is not configured. The local development service
-        below accepts synthetic saves only. Optional Paddle Sandbox
-        configuration uses test payments, never live charges.
-      </p>
-      {view.isPending && <p role="status">Loading local Cloud settings…</p>}
-      {view.error && <p role="alert">{cloudError(view.error)}</p>}
-      <details>
-        <summary>About Cloud and recovery</summary>
         <p>
-          Save bytes and manifests are encrypted on this PC. The server can see
-          opaque IDs, device names, sizes, times and subscription state, not
-          plaintext saves. Losing every unlocked device and your recovery key
-          makes encrypted saves unrecoverable.
+          Local backup is free. Only optional encrypted Cloud storage and
+          synchronization are paid.
         </p>
-        <p>
-          After subscription expiry, uploads and automatic synchronization stop.
-          The default 30-day grace period allows recovery. Cloud data is deleted
-          after grace. Your local snapshots are never deleted by Cloud
-          retention.
+        <p className="field-help">
+          Production sign-in requires owner configuration in the Account
+          section. The separate local development service below accepts
+          synthetic saves only. Paddle Sandbox uses test payments, never live
+          charges.
         </p>
-      </details>
-      <details>
-        <summary>
-          {connected
-            ? 'Reauthenticate local test connection'
-            : 'Connect to local test service'}
-        </summary>
-        <form
-          className="settings-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            send({
-              type: 'sign_in',
-              endpoint,
-              fixture,
-              device_name: name,
-              confirmed: synthetic,
-            })
-          }}
-        >
-          <label>
-            Loopback service URL
-            <input
-              value={endpoint}
-              onChange={(e) => setEndpoint(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Fixture account
-            <input
-              value={fixture}
-              onChange={(e) => setFixture(e.target.value)}
-              maxLength={48}
-              required
-            />
-          </label>
-          <label>
-            Device name
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={80}
-              required
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={synthetic}
-              onChange={(e) => setSynthetic(e.target.checked)}
-            />
-            I will use synthetic saves only. This is not production
-            authentication.
-          </label>
-          <button className="settings-button" disabled={busy || !synthetic}>
-            Sign in to test service
-          </button>
-        </form>
-      </details>
-      {connected && (
-        <>
-          {status.error && <p role="alert">{cloudError(status.error)}</p>}
-          <CloudBilling key={account?.accountId} />
-          {status.data && (
-            <div>
-              <p>
-                Entitlement:{' '}
-                {grace ? 'Download-only grace' : status.data.entitlement}. Cloud
-                storage: {size(status.data.used_bytes)} /{' '}
-                {size(status.data.quota_bytes)}.
-              </p>
-              {grace && (
-                <p>
-                  Recovery deadline:{' '}
-                  {new Date(
-                    status.data.period_end + status.data.grace_days * 86400000,
-                  ).toLocaleString()}
-                  . Recover any needed saves before deletion.
-                </p>
-              )}
-            </div>
-          )}
-          <button
-            className="settings-button secondary"
-            disabled={busy}
-            onClick={() =>
-              send({ type: 'fixture_entitlement', confirmed: true })
-            }
-          >
-            Enable 24-hour mock entitlement
-          </button>
-          <h3>Encryption and recovery</h3>
+        {view.isPending && <p role="status">Loading local Cloud settings…</p>}
+        {view.error && <p role="alert">{cloudError(view.error)}</p>}
+        <details>
+          <summary>About Cloud and recovery</summary>
           <p>
-            {account?.recoveryConfirmed
-              ? 'Recovery confirmed on this PC.'
-              : 'Recovery setup is required before Cloud transfers.'}
+            Save bytes and manifests are encrypted on this PC. The server can
+            see opaque IDs, device names, sizes, times and subscription state,
+            not plaintext saves. Losing every unlocked device and your recovery
+            key makes encrypted saves unrecoverable.
           </p>
-          {!account?.recoveryConfirmed && (
-            <>
+          <p>
+            After subscription expiry, uploads and automatic synchronization
+            stop. The default 30-day grace period allows recovery. Cloud data is
+            deleted after grace. Your local snapshots are never deleted by Cloud
+            retention.
+          </p>
+        </details>
+        <details>
+          <summary>
+            {connected
+              ? 'Reauthenticate local test connection'
+              : 'Connect to local test service'}
+          </summary>
+          <form
+            className="settings-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              send({
+                type: 'sign_in',
+                endpoint,
+                fixture,
+                device_name: name,
+                confirmed: synthetic,
+              })
+            }}
+          >
+            <label>
+              Loopback service URL
+              <input
+                value={endpoint}
+                onChange={(e) => setEndpoint(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Fixture account
+              <input
+                value={fixture}
+                onChange={(e) => setFixture(e.target.value)}
+                maxLength={48}
+                required
+              />
+            </label>
+            <label>
+              Device name
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={80}
+                required
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={synthetic}
+                onChange={(e) => setSynthetic(e.target.checked)}
+              />
+              I will use synthetic saves only. This is not production
+              authentication.
+            </label>
+            <button className="settings-button" disabled={busy || !synthetic}>
+              Sign in to test service
+            </button>
+          </form>
+        </details>
+        {connected && (
+          <>
+            {status.error && <p role="alert">{cloudError(status.error)}</p>}
+            <CloudBilling key={account?.accountId} />
+            {status.data && (
+              <div>
+                <p>
+                  Entitlement:{' '}
+                  {grace ? 'Download-only grace' : status.data.entitlement}.
+                  Cloud storage: {size(status.data.used_bytes)} /{' '}
+                  {size(status.data.quota_bytes)}.
+                </p>
+                {grace && (
+                  <p>
+                    Recovery deadline:{' '}
+                    {new Date(
+                      status.data.period_end +
+                        status.data.grace_days * 86400000,
+                    ).toLocaleString()}
+                    . Recover any needed saves before deletion.
+                  </p>
+                )}
+              </div>
+            )}
+            {account?.endpoint.startsWith('http://127.0.0.1:') && (
               <button
-                className="settings-button"
+                className="settings-button secondary"
                 disabled={busy}
                 onClick={() =>
-                  action.mutate(async () => {
-                    setRecovery(await ipc.setupRecovery())
-                    setSaved(false)
-                  })
+                  send({ type: 'fixture_entitlement', confirmed: true })
                 }
               >
-                Create or resume recovery setup
+                Enable 24-hour mock entitlement
               </button>
-              {recovery && (
-                <div className="settings-form">
+            )}
+            <h3>Encryption and recovery</h3>
+            <p>
+              {account?.recoveryConfirmed
+                ? 'Recovery confirmed on this PC.'
+                : 'Recovery setup is required before Cloud transfers.'}
+            </p>
+            {!account?.recoveryConfirmed && (
+              <>
+                <button
+                  className="settings-button"
+                  disabled={busy}
+                  onClick={() =>
+                    action.mutate(async () => {
+                      setRecovery(await ipc.setupRecovery())
+                      setSaved(false)
+                    })
+                  }
+                >
+                  Create or resume recovery setup
+                </button>
+                {recovery && (
+                  <div className="settings-form">
+                    <label>
+                      Private recovery key
+                      <textarea
+                        readOnly
+                        value={recovery}
+                        spellCheck={false}
+                        autoComplete="off"
+                      />
+                    </label>
+                    <p>
+                      Save this somewhere private outside SHADOW HUB. Do not
+                      send it to support or paste it into chats. It is hidden
+                      after confirmation.
+                    </p>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={saved}
+                        onChange={(e) => setSaved(e.target.checked)}
+                      />
+                      I saved this recovery key securely.
+                    </label>
+                    <button
+                      className="settings-button"
+                      disabled={busy || !saved}
+                      onClick={() =>
+                        action.mutate(async () => {
+                          await ipc.action({ type: 'confirm_recovery', saved })
+                          setRecovery('')
+                          setSaved(false)
+                        })
+                      }
+                    >
+                      Confirm recovery backup
+                    </button>
+                  </div>
+                )}
+                <form
+                  className="settings-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    action.mutate(async () => {
+                      try {
+                        await ipc.unlock(unlock)
+                      } finally {
+                        setUnlock('')
+                      }
+                    })
+                  }}
+                >
                   <label>
-                    Private recovery key
-                    <textarea
-                      readOnly
-                      value={recovery}
-                      spellCheck={false}
-                      autoComplete="off"
-                    />
-                  </label>
-                  <p>
-                    Save this somewhere private outside SHADOW HUB. Do not send
-                    it to support or paste it into chats. It is hidden after
-                    confirmation.
-                  </p>
-                  <label>
+                    Existing recovery key
                     <input
-                      type="checkbox"
-                      checked={saved}
-                      onChange={(e) => setSaved(e.target.checked)}
+                      type="password"
+                      value={unlock}
+                      onChange={(e) => setUnlock(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
                     />
-                    I saved this recovery key securely.
                   </label>
                   <button
-                    className="settings-button"
-                    disabled={busy || !saved}
-                    onClick={() =>
-                      action.mutate(async () => {
-                        await ipc.action({ type: 'confirm_recovery', saved })
-                        setRecovery('')
-                        setSaved(false)
-                      })
-                    }
+                    className="settings-button secondary"
+                    disabled={busy || !unlock}
                   >
-                    Confirm recovery backup
+                    Unlock on this PC
                   </button>
-                </div>
-              )}
-              <form
-                className="settings-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  action.mutate(async () => {
-                    try {
-                      await ipc.unlock(unlock)
-                    } finally {
-                      setUnlock('')
-                    }
-                  })
-                }}
-              >
+                </form>
+              </>
+            )}
+            <h3>Devices</h3>
+            {devices.error && <p role="alert">{cloudError(devices.error)}</p>}
+            {devices.data?.map((device) => (
+              <div className="association-row" key={device.id}>
+                <span>
+                  {device.name}
+                  {device.id === account?.deviceId ? ' · This PC' : ''} ·{' '}
+                  {device.revoked
+                    ? 'Revoked'
+                    : `Last authenticated ${new Date(device.last_seen).toLocaleString()}`}
+                </span>
+                <button
+                  className="settings-button secondary"
+                  disabled={busy || !!device.revoked}
+                  onClick={() =>
+                    setConfirm({
+                      text: `Revoke ${device.name}? It will lose Cloud access. Local saves on that PC remain intact.`,
+                      action: {
+                        type: 'revoke_device',
+                        device: device.id,
+                        confirmed: true,
+                      },
+                    })
+                  }
+                >
+                  Revoke device
+                </button>
+              </div>
+            ))}
+            <details>
+              <summary>Retention and account controls</summary>
+              <div className="settings-form">
                 <label>
-                  Existing recovery key
+                  Cloud versions per profile
                   <input
-                    type="password"
-                    value={unlock}
-                    onChange={(e) => setUnlock(e.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
+                    type="number"
+                    min={2}
+                    max={1000}
+                    value={keep}
+                    onChange={(e) => setKeep(Number(e.target.value))}
                   />
                 </label>
                 <button
                   className="settings-button secondary"
-                  disabled={busy || !unlock}
+                  disabled={busy || keep < 2 || keep > 1000}
+                  onClick={() =>
+                    setConfirm({
+                      text: 'Apply Cloud retention? Older unprotected remote versions may be permanently deleted. Local history and preserved conflict branches are unchanged.',
+                      action: { type: 'retention', keep, confirmed: true },
+                    })
+                  }
                 >
-                  Unlock on this PC
+                  Apply Cloud retention
                 </button>
-              </form>
-            </>
-          )}
-          <h3>Devices</h3>
-          {devices.error && <p role="alert">{cloudError(devices.error)}</p>}
-          {devices.data?.map((device) => (
-            <div className="association-row" key={device.id}>
-              <span>
-                {device.name}
-                {device.id === account?.deviceId ? ' · This PC' : ''} ·{' '}
-                {device.revoked
-                  ? 'Revoked'
-                  : `Last authenticated ${new Date(device.last_seen).toLocaleString()}`}
-              </span>
+                <button
+                  className="settings-button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirm({
+                      text: 'Sign out and remove this PC’s Cloud keys and queued transfers? Keep your recovery key first. Local save history is unchanged. Offline sign-out cannot revoke the server token until it expires.',
+                      action: { type: 'sign_out', confirmed: true },
+                    })
+                  }
+                >
+                  Sign out
+                </button>
+                <button
+                  className="settings-button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirm({
+                      text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Manage subscription. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
+                      action: { type: 'delete_account', confirmed: true },
+                    })
+                  }
+                >
+                  Delete Cloud account data
+                </button>
+              </div>
+            </details>
+          </>
+        )}
+        {confirm && (
+          <fieldset className="settings-form">
+            <legend>Confirm Cloud action</legend>
+            <p>{confirm.text}</p>
+            <div className="settings-actions">
+              <button
+                className="settings-button"
+                disabled={busy}
+                onClick={() => send(confirm.action)}
+              >
+                Confirm action
+              </button>
               <button
                 className="settings-button secondary"
-                disabled={busy || !!device.revoked}
-                onClick={() =>
-                  setConfirm({
-                    text: `Revoke ${device.name}? It will lose Cloud access. Local saves on that PC remain intact.`,
-                    action: {
-                      type: 'revoke_device',
-                      device: device.id,
-                      confirmed: true,
-                    },
-                  })
-                }
+                onClick={() => setConfirm(null)}
               >
-                Revoke device
+                Cancel
               </button>
             </div>
-          ))}
-          <details>
-            <summary>Retention and account controls</summary>
-            <div className="settings-form">
-              <label>
-                Cloud versions per profile
-                <input
-                  type="number"
-                  min={2}
-                  max={1000}
-                  value={keep}
-                  onChange={(e) => setKeep(Number(e.target.value))}
-                />
-              </label>
-              <button
-                className="settings-button secondary"
-                disabled={busy || keep < 2 || keep > 1000}
-                onClick={() =>
-                  setConfirm({
-                    text: 'Apply Cloud retention? Older unprotected remote versions may be permanently deleted. Local history and preserved conflict branches are unchanged.',
-                    action: { type: 'retention', keep, confirmed: true },
-                  })
-                }
-              >
-                Apply Cloud retention
-              </button>
-              <button
-                className="settings-button secondary"
-                disabled={busy}
-                onClick={() =>
-                  setConfirm({
-                    text: 'Sign out and remove this PC’s Cloud keys and queued transfers? Keep your recovery key first. Local save history is unchanged. Offline sign-out cannot revoke the server token until it expires.',
-                    action: { type: 'sign_out', confirmed: true },
-                  })
-                }
-              >
-                Sign out
-              </button>
-              <button
-                className="settings-button secondary"
-                disabled={busy}
-                onClick={() =>
-                  setConfirm({
-                    text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Manage subscription. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
-                    action: { type: 'delete_account', confirmed: true },
-                  })
-                }
-              >
-                Delete Cloud account data
-              </button>
-            </div>
-          </details>
-        </>
-      )}
-      {confirm && (
-        <fieldset className="settings-form">
-          <legend>Confirm Cloud action</legend>
-          <p>{confirm.text}</p>
-          <div className="settings-actions">
-            <button
-              className="settings-button"
-              disabled={busy}
-              onClick={() => send(confirm.action)}
-            >
-              Confirm action
-            </button>
-            <button
-              className="settings-button secondary"
-              onClick={() => setConfirm(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </fieldset>
-      )}
-      {action.isPending && <p role="status">Updating Cloud settings…</p>}
-      {action.error && <p role="alert">{cloudError(action.error)}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {connected && account?.recoveryConfirmed && <CloudSaves />}
-    </section>
+          </fieldset>
+        )}
+        {action.isPending && <p role="status">Updating Cloud settings…</p>}
+        {action.error && <p role="alert">{cloudError(action.error)}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {connected && account?.recoveryConfirmed && <CloudSaves />}
+      </section>
+    </>
   )
 }

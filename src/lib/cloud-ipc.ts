@@ -124,6 +124,19 @@ export const cloudIpc = {
 }
 export function cloudError(error: unknown): string {
   const code = typeof error === 'string' ? error : ''
+  if (
+    [
+      'identity_reauthentication_required',
+      'auth_reauthentication_required',
+    ].includes(code)
+  )
+    return 'Sign in again in Account before this sensitive action, and verify a fresh authenticator code if MFA is enabled.'
+  if (code === 'auth_offline_or_timeout')
+    return 'Offline or timed out. Local features remain available; retry account access shortly.'
+  if (code === 'auth_session_revoked' || code === 'identity_session_revoked')
+    return 'Authentication was revoked. Sign in again in Account.'
+  if (code === 'auth_logout_remote_unconfirmed')
+    return 'Signed out locally. Remote logout was not confirmed; revoke this PC from another signed-in device or wait for the session to expire.'
   if (code.startsWith('billing_')) return billingError(code)
   const messages: Record<string, string> = {
     cloud_offline_or_timeout:

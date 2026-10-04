@@ -6,6 +6,7 @@ import { CloudSaves } from './cloud-saves'
 import { cloudIpc as ipc, type CloudView } from '@/lib/cloud-ipc'
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
 import { billingIpc } from '@/lib/billing-ipc'
+import { authIpc } from '@/lib/auth-ipc'
 const disconnected: CloudView = {
   account: null,
   bindings: [],
@@ -32,6 +33,14 @@ const local: SaveView = {
 }
 afterEach(() => vi.restoreAllMocks())
 function show(view = disconnected, game = false, saves = local) {
+  vi.spyOn(authIpc, 'state').mockResolvedValue({
+    status: 'signed_out',
+    error: null,
+    email: null,
+    methods: [],
+    factors: [],
+    recovery: false,
+  })
   vi.spyOn(billingIpc, 'status').mockResolvedValue({
     configured: false,
     environment: null,
@@ -76,7 +85,7 @@ it('does not request network account status for a disconnected free local user',
   expect(await screen.findByText(/Local backup is free/)).toBeInTheDocument()
   expect(ipc.status).not.toHaveBeenCalled()
   expect(
-    screen.getByText(/Production sign-in is not configured/),
+    screen.getByText(/Production sign-in requires owner configuration/),
   ).toBeInTheDocument()
   expect(
     screen.getByRole('button', {

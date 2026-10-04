@@ -27,10 +27,10 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     const instance = new ControllerRuntime(
       {
         read: () => navigator.getGamepads(),
-        frame: requestAnimationFrame,
-        cancelFrame: cancelAnimationFrame,
+        frame: (callback) => window.requestAnimationFrame(callback),
+        cancelFrame: (handle) => window.cancelAnimationFrame(handle),
         delay: (fn, ms) => window.setTimeout(fn, ms),
-        cancelDelay: clearTimeout,
+        cancelDelay: (handle) => window.clearTimeout(handle),
         now: () => performance.now(),
       },
       defaultCouchSettings,
