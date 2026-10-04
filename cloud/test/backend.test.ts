@@ -158,6 +158,11 @@ before(async () => {
     'utf8',
   )
   await env.DB.exec(billingSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const authSql = await readFile(
+    new URL('../migrations/0003_auth.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(authSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')

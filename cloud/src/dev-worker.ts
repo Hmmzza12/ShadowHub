@@ -18,7 +18,20 @@ const identity: IdentityProvider = {
       'unknown_fixture',
       401,
     )
-    return `development:${proof}`
+    return {
+      provider: 'development',
+      issuer: 'loopback-fixture',
+      subject: proof,
+      email: null,
+      emailVerified: true,
+      displayName: null,
+      assurance: 'aal1',
+      sessionId: crypto.randomUUID(),
+      authenticatedAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+      methods: [],
+      mfaEnrolled: false,
+    }
   },
 }
 

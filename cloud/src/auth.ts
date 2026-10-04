@@ -17,12 +17,13 @@ import type {
   Env,
   IdentityProvider,
 } from './types.ts'
-
-export const productionIdentity: IdentityProvider = {
-  async verify() {
-    throw new Fault('identity_not_configured', 503)
-  },
-}
+import {
+  enforceIdentity,
+  identityKey,
+  limitIdentity,
+  pinIdentity,
+  audit,
+} from './identity/security.ts'
 export const productionBilling: BillingProvider = {
   async verify() {
     throw new Fault('billing_not_configured', 503)
@@ -87,7 +88,15 @@ export async function login(
   identity: IdentityProvider,
 ): Promise<Response> {
   const body = await json(request)
-  const subject = await identity.verify(label(body.proof, 4096))
+  await limitIdentity(
+    env,
+    `ip:${request.headers.get('cf-connecting-ip') ?? 'local'}`,
+    120,
+  )
+  const verified = await identity.verify(label(body.proof, 16_384))
+  const subject = identityKey(verified)
+  await pinIdentity(env, verified)
+  await limitIdentity(env, `subject:${subject}`, 30)
   const device = id(body.deviceId)
   const name = label(body.deviceName, 80)
   const platform = label(body.platform, 40)
@@ -103,7 +112,34 @@ export async function login(
     .bind(subject)
     .first<{ id: string; status: string }>()
   requireValue(account?.status === 'active', 'account_unavailable', 403)
+  if (verified.provider !== 'development') {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO account_identities(account_id,provider,issuer,subject,email,display_name,methods,mfa_required,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET email=excluded.email,display_name=excluded.display_name,methods=excluded.methods,mfa_required=MAX(mfa_required,excluded.mfa_required),updated_at=excluded.updated_at',
+      ).bind(
+        account.id,
+        verified.provider,
+        verified.issuer,
+        verified.subject,
+        verified.email,
+        verified.displayName,
+        JSON.stringify(verified.methods),
+        Number(verified.mfaEnrolled),
+        now,
+      ),
+      env.DB.prepare(
+        "UPDATE sessions SET revoked=1 WHERE account_id=? AND assurance='aal1' AND EXISTS(SELECT 1 FROM account_identities WHERE account_id=? AND mfa_required=1)",
+      ).bind(account.id, account.id),
+    ])
+    await enforceIdentity(env, account.id, verified)
+  }
   // A revoked device ID cannot silently re-register. The user must create a new device identity.
+  const count = await env.DB.prepare(
+    'SELECT count(*) AS n FROM devices WHERE account_id=? AND id<>?',
+  )
+    .bind(account.id, device)
+    .first<{ n: number }>()
+  requireValue(count && count.n < 100, 'device_limit', 409)
   await env.DB.prepare(
     'INSERT INTO devices(account_id,id,name,platform,created_at,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,id) DO UPDATE SET last_seen=excluded.last_seen WHERE revoked=0',
   )
@@ -116,16 +152,25 @@ export async function login(
     .first()
   requireValue(allowed, 'device_revoked', 403)
   const token = secret()
-  const expires = now + 3_600_000
+  const expires = Math.min(now + 3_600_000, verified.expiresAt)
   // Reauthentication replaces this device's earlier sessions; no unbounded token growth.
   await env.DB.batch([
     env.DB.prepare(
       'DELETE FROM sessions WHERE account_id=? AND device_id=?',
     ).bind(account.id, device),
     env.DB.prepare(
-      'INSERT INTO sessions(token_hash,account_id,device_id,expires_at) VALUES(?,?,?,?)',
-    ).bind(await hash(token), account.id, device, expires),
+      'INSERT INTO sessions(token_hash,account_id,device_id,expires_at,provider_session,assurance,authenticated_at) VALUES(?,?,?,?,?,?,?)',
+    ).bind(
+      await hash(token),
+      account.id,
+      device,
+      expires,
+      verified.provider === 'development' ? null : verified.sessionId,
+      verified.assurance,
+      verified.authenticatedAt,
+    ),
   ])
+  await audit(env, account.id, 'login')
   return reply({
     accountId: account.id,
     deviceId: device,

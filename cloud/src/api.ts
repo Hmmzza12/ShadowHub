@@ -14,6 +14,14 @@ import {
 } from './http.ts'
 import type { Actor, Env } from './types.ts'
 import { ensureBillingDeletionSafe } from './billing/service.ts'
+import {
+  requireRecent,
+  revokeCurrent,
+  revokeAll,
+  revokeDevice,
+  audit,
+} from './identity/security.ts'
+import { deletionConfigured } from './identity/deletion.ts'
 
 interface CloudObject {
   id: string
@@ -126,12 +134,52 @@ export async function api(request: Request, env: Env): Promise<Response> {
   const account = actor.account.id
   const path = new URL(request.url).pathname
   const method = request.method
-  if (method === 'GET' && path === '/v1/account')
+  if (method === 'GET' && path === '/v1/account') {
+    const identity = await env.DB.prepare(
+      'SELECT email,display_name,methods,mfa_required FROM account_identities WHERE account_id=?',
+    )
+      .bind(account)
+      .first()
+    return reply({
+      ...actor.account,
+      ...(identity ? { wrapped_key: null } : {}),
+      identity,
+      access_state: access(actor.account),
+    })
+  }
+  if (method === 'GET' && path === '/v1/key') {
+    await requireRecent(request, env, actor)
     return reply({ ...actor.account, access_state: access(actor.account) })
+  }
+  if (method === 'POST' && path === '/v1/auth/security/refresh') {
+    const identity = await requireRecent(request, env, actor)
+    requireValue(identity, 'identity_required', 403)
+    await env.DB.batch([
+      env.DB.prepare(
+        'UPDATE account_identities SET mfa_required=?,methods=?,updated_at=? WHERE account_id=?',
+      ).bind(
+        Number(identity.mfaEnrolled),
+        JSON.stringify(identity.methods),
+        Date.now(),
+        account,
+      ),
+      env.DB.prepare(
+        "UPDATE sessions SET revoked=1 WHERE account_id=? AND assurance='aal1' AND ?=1",
+      ).bind(account, Number(identity.mfaEnrolled)),
+    ])
+    return reply({ verified: true })
+  }
   if (method === 'POST' && path === '/v1/session/revoke') {
-    await env.DB.prepare('UPDATE sessions SET revoked=1 WHERE token_hash=?')
-      .bind(actor.tokenHash)
-      .run()
+    await revokeCurrent(env, actor)
+    return reply({ revoked: true })
+  }
+  if (method === 'POST' && path === '/v1/session/revoke-all') {
+    requireValue(
+      (await json(request)).confirm === true,
+      'confirmation_required',
+    )
+    await requireRecent(request, env, actor)
+    await revokeAll(env, actor)
     return reply({ revoked: true })
   }
   if (method === 'GET' && path === '/v1/devices') {
@@ -149,28 +197,42 @@ export async function api(request: Request, env: Env): Promise<Response> {
   if (method === 'POST' && deviceRoute) {
     const body = await json(request)
     requireValue(body.confirm === true, 'confirmation_required')
-    await env.DB.prepare(
-      'UPDATE devices SET revoked=1 WHERE account_id=? AND id=?',
-    )
-      .bind(account, id(deviceRoute[1]))
-      .run()
+    await requireRecent(request, env, actor)
+    await revokeDevice(env, actor, id(deviceRoute[1]))
     return reply({ revoked: true })
   }
   if (method === 'POST' && path === '/v1/account/delete') {
+    await requireRecent(request, env, actor)
+    // Provider deletion is enabled only when the server-side deletion worker is configured.
+    const identity = await env.DB.prepare(
+      'SELECT account_id FROM account_identities WHERE account_id=?',
+    )
+      .bind(account)
+      .first()
+    if (identity) deletionConfigured(env)
     requireValue(
       (await json(request)).confirm === true,
       'confirmation_required',
     )
     await ensureBillingDeletionSafe(env, account)
-    await env.DB.prepare(
-      "UPDATE accounts SET status='deleting',delete_after=? WHERE id=? AND status='active'",
-    )
-      .bind(Date.now(), account)
-      .run()
+    const changes = [
+      env.DB.prepare(
+        "UPDATE accounts SET status='deleting',delete_after=? WHERE id=? AND status='active'",
+      ).bind(Date.now(), account),
+    ]
+    if (identity)
+      changes.push(
+        env.DB.prepare(
+          'INSERT INTO identity_deletions(account_id) VALUES(?) ON CONFLICT DO NOTHING',
+        ).bind(account),
+      )
+    await env.DB.batch(changes)
+    await audit(env, account, 'delete_requested')
     return reply({ state: 'deleting' })
   }
   requireValue(actor.account.status === 'active', 'account_unavailable', 403)
   if (method === 'POST' && path === '/v1/key') {
+    await requireRecent(request, env, actor)
     const body = await json(request)
     requireValue(
       typeof body.wrappedKey === 'string' &&

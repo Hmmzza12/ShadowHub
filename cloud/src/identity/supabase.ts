@@ -1,0 +1,213 @@
+import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
+import { bytes, Fault, requireValue } from '../http.ts'
+import type { Env, IdentityProvider, IdentitySubject } from '../types.ts'
+
+export type Fetcher = (input: string, init: RequestInit) => Promise<Response>
+export interface AuthConfig {
+  provider: 'supabase'
+  url: string
+  issuer: string
+  audience: string
+  publishableKey: string
+  environment: string
+}
+
+export function authConfig(env: Env): AuthConfig {
+  const ref = env.SUPABASE_PROJECT_REF
+  const url = `https://${ref}.supabase.co`
+  requireValue(
+    env.AUTH_PROVIDER === 'supabase' &&
+      ref &&
+      /^[a-z0-9]{20}$/.test(ref) &&
+      env.SUPABASE_URL === url &&
+      env.SUPABASE_JWT_ISSUER === `${url}/auth/v1` &&
+      env.SUPABASE_JWT_AUDIENCE === 'authenticated' &&
+      ['sandbox', 'live'].includes(env.CLOUD_ENVIRONMENT ?? '') &&
+      /^sb_publishable_[A-Za-z0-9_-]{10,200}$/.test(
+        env.SUPABASE_PUBLISHABLE_KEY ?? '',
+      ),
+    'identity_not_configured',
+    503,
+  )
+  return {
+    provider: 'supabase',
+    url,
+    issuer: `${url}/auth/v1`,
+    audience: 'authenticated',
+    publishableKey: env.SUPABASE_PUBLISHABLE_KEY!,
+    environment: env.CLOUD_ENVIRONMENT!,
+  }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  requireValue(
+    value && typeof value === 'object' && !Array.isArray(value),
+    'identity_invalid',
+    401,
+  )
+  return value as Record<string, unknown>
+}
+function uuid(value: unknown): string {
+  requireValue(
+    typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+        value,
+      ),
+    'identity_invalid',
+    401,
+  )
+  return value
+}
+export async function boundedJson(response: Response): Promise<unknown> {
+  // Reuse the streaming bound; do not trust Content-Length from the provider.
+  const request = new Request('https://identity.invalid', {
+    method: 'POST',
+    body: response.body,
+    duplex: 'half',
+  } as RequestInit)
+  return JSON.parse(
+    new TextDecoder('utf-8', { fatal: true }).decode(
+      await bytes(request, 65_536),
+    ),
+  )
+}
+
+export class SupabaseIdentityProvider implements IdentityProvider {
+  readonly config: AuthConfig
+  readonly fetcher: Fetcher
+  private readonly keys: ReturnType<typeof createRemoteJWKSet>
+  constructor(config: AuthConfig, fetcher: Fetcher = fetch) {
+    this.config = config
+    this.fetcher = fetcher
+    this.keys = createRemoteJWKSet(
+      new URL(`${config.issuer}/.well-known/jwks.json`),
+      {
+        timeoutDuration: 5000,
+        cooldownDuration: 30_000,
+        cacheMaxAge: 600_000,
+        [customFetch]: async (url, options) => {
+          const response = await fetcher(url, { ...options, redirect: 'error' })
+          requireValue(response.status === 200, 'identity_unavailable', 503)
+          return Response.json(await boundedJson(response))
+        },
+      },
+    )
+  }
+  async verify(proof: string): Promise<IdentitySubject> {
+    requireValue(proof.length <= 16_384, 'identity_invalid', 401)
+    try {
+      const { payload, protectedHeader } = await jwtVerify(proof, this.keys, {
+        algorithms: ['ES256', 'RS256'],
+        issuer: this.config.issuer,
+        audience: this.config.audience,
+        clockTolerance: 30,
+        requiredClaims: ['sub', 'exp', 'iat', 'session_id', 'aal'],
+      })
+      const now = Math.floor(Date.now() / 1000)
+      requireValue(
+        typeof protectedHeader.kid === 'string' &&
+          protectedHeader.kid.length <= 128 &&
+          typeof payload.iat === 'number' &&
+          payload.iat <= now + 30 &&
+          payload.exp! > now &&
+          payload.exp! <= now + 86_400 &&
+          payload.role === 'authenticated' &&
+          (payload.aal === 'aal1' || payload.aal === 'aal2'),
+        'identity_invalid',
+        401,
+      )
+      const subject = uuid(payload.sub),
+        sessionId = uuid(payload.session_id)
+      const response = await this.fetcher(`${this.config.issuer}/user`, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          apikey: this.config.publishableKey,
+          authorization: `Bearer ${proof}`,
+        },
+      })
+      requireValue(
+        response.ok,
+        response.status >= 500 || response.status === 429
+          ? 'identity_unavailable'
+          : 'identity_invalid',
+        response.status >= 500 || response.status === 429 ? 503 : 401,
+      )
+      const user = record(await boundedJson(response))
+      requireValue(
+        user.id === subject &&
+          typeof user.email === 'string' &&
+          user.email.length <= 320 &&
+          typeof user.email_confirmed_at === 'string' &&
+          Number.isFinite(Date.parse(user.email_confirmed_at)) &&
+          !user.is_anonymous,
+        'identity_email_unverified',
+        403,
+      )
+      const factors = Array.isArray(user.factors)
+        ? user.factors.map(record)
+        : []
+      const methods = Array.isArray(user.identities)
+        ? user.identities
+            .map(record)
+            .map((x) => x.provider)
+            .filter(
+              (x): x is string =>
+                typeof x === 'string' && /^[a-z0-9_-]{1,40}$/.test(x),
+            )
+        : []
+      const amr = Array.isArray(payload.amr) ? payload.amr.map(record) : []
+      const enrolled = factors.some((x) => x.status === 'verified')
+      const acceptedMethods =
+        enrolled && payload.aal === 'aal2'
+          ? ['totp']
+          : ['password', 'oauth', 'otp', 'recovery']
+      const times = amr
+        .filter(
+          (x) =>
+            acceptedMethods.includes(String(x.method)) &&
+            Number.isSafeInteger(x.timestamp) &&
+            Number(x.timestamp) > 0 &&
+            Number(x.timestamp) <= now + 30,
+        )
+        .map((x) => Number(x.timestamp))
+      requireValue(times.length > 0, 'identity_invalid', 401)
+      return {
+        provider: 'supabase',
+        issuer: this.config.issuer,
+        subject,
+        sessionId,
+        email: user.email,
+        emailVerified: true,
+        displayName: null,
+        assurance: payload.aal,
+        authenticatedAt: Math.max(...times) * 1000,
+        expiresAt: payload.exp! * 1000,
+        methods: [...new Set(methods)].sort(),
+        mfaEnrolled: enrolled,
+      }
+    } catch (error) {
+      if (error instanceof Fault) throw error
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' ||
+          error.name === 'AbortError' ||
+          error.name === 'TypeError' ||
+          error.name === 'JWKSTimeout')
+      )
+        throw new Fault('identity_unavailable', 503)
+      throw new Fault('identity_invalid', 401)
+    }
+  }
+}
+
+// One configured project per Worker isolate. No cache key or URL comes from a token.
+let cached: { key: string; provider: SupabaseIdentityProvider } | undefined
+export function productionIdentity(env: Env): SupabaseIdentityProvider {
+  const config = authConfig(env),
+    key = JSON.stringify(config)
+  if (cached?.key !== key)
+    cached = { key, provider: new SupabaseIdentityProvider(config) }
+  return cached.provider
+}

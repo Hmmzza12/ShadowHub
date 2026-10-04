@@ -1,10 +1,17 @@
 import { objectKey } from './api.ts'
 import type { Env } from './types.ts'
+import { deleteProviderIdentities } from './identity/deletion.ts'
 
 // Every step is retryable. Tombstones stay after deletion so a later sweep also
 // catches objects from a put that outlived its request/authorization lease.
 export async function maintain(env: Env): Promise<void> {
   const now = Date.now()
+  await env.DB.prepare('DELETE FROM identity_limits WHERE window_start<?')
+    .bind(now - 86_400_000)
+    .run()
+  await env.DB.prepare('DELETE FROM identity_audit WHERE created_at<?')
+    .bind(now - 90 * 86_400_000)
+    .run()
   await env.DB.prepare('DELETE FROM grants WHERE expires_at<?').bind(now).run()
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at<?')
     .bind(now)
@@ -132,4 +139,5 @@ export async function maintain(env: Env): Promise<void> {
       .bind(now, account.id)
       .run()
   }
+  await deleteProviderIdentities(env)
 }
