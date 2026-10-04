@@ -27,7 +27,8 @@ pub struct CloudService {
     pub(crate) pool: sqlx::SqlitePool,
     pub(crate) saves: SaveEngine,
     pub(crate) data: PathBuf,
-    credentials: Arc<dyn CredentialStore>,
+    pub(crate) credentials: Arc<dyn CredentialStore>,
+    pub(crate) identity: Arc<Mutex<super::identity::Runtime>>,
     pub(crate) gate: Arc<Mutex<()>>,
     pub(crate) cancel: Arc<AtomicBool>,
 }
@@ -49,6 +50,7 @@ impl CloudService {
             saves,
             data: data.into(),
             credentials,
+            identity: Arc::new(Mutex::new(super::identity::Runtime::default())),
             gate: Arc::new(Mutex::new(())),
             cancel: Arc::new(AtomicBool::new(false)),
         }
@@ -64,9 +66,11 @@ impl CloudService {
             .ok_or("cloud_authentication_required")?;
         serde_json::from_str(stored.secret()).map_err(|_| "cloud_keychain_invalid".into())
     }
-    fn store(&self, account: &AccountBinding, value: &Credentials) -> Result<()> {
+    pub(crate) fn store(&self, account: &AccountBinding, value: &Credentials) -> Result<()> {
         let encoded = zeroize::Zeroizing::new(
-            serde_json::to_string(value).map_err(|_| "cloud_encoding_failed")?,
+            if value.identity_managed {
+                serde_json::to_string(&json!({"identity_managed":true,"token":"identity-managed","key":value.key,"pending_recovery":value.pending_recovery,"pending_wrapper":value.pending_wrapper}))
+            }else{serde_json::to_string(value)}.map_err(|_| "cloud_encoding_failed")?,
         );
         self.credentials
             .save(
@@ -77,8 +81,8 @@ impl CloudService {
     }
     pub(crate) async fn connection(&self) -> Result<(AccountBinding, Credentials, Remote)> {
         let account = self.account().await?.ok_or("cloud_not_connected")?;
-        let credentials = self.load(&account)?;
-        let remote = Remote::new(&account.endpoint, Arc::new(AtomicBool::new(false)))?;
+        let mut credentials = self.load(&account)?;
+        let remote = self.identity_connection(&account, &mut credentials).await?;
         Ok((account, credentials, remote))
     }
     pub async fn view(&self) -> Result<View> {
@@ -153,6 +157,7 @@ impl CloudService {
                 .as_ref()
                 .and_then(|a| self.load(a).ok())
                 .unwrap_or(Credentials {
+                    identity_managed: false,
                     token: String::new(),
                     key: None,
                     pending_recovery: None,
@@ -191,7 +196,7 @@ impl CloudService {
         let status: RemoteAccount = remote
             .json(
                 Method::GET,
-                "/v1/account",
+                "/v1/key",
                 Some(&credentials.token),
                 None::<&Value>,
             )
@@ -246,7 +251,7 @@ impl CloudService {
         let status: RemoteAccount = remote
             .json(
                 Method::GET,
-                "/v1/account",
+                "/v1/key",
                 Some(&credentials.token),
                 None::<&Value>,
             )
@@ -273,7 +278,7 @@ impl CloudService {
         let status: RemoteAccount = remote
             .json(
                 Method::GET,
-                "/v1/account",
+                "/v1/key",
                 Some(&credentials.token),
                 None::<&Value>,
             )
@@ -333,8 +338,9 @@ impl CloudService {
         if !confirmed {
             return Err("cloud_confirmation_required".into());
         }
+        let mut remote_confirmed = false;
         if let Ok((_, credentials, remote)) = self.connection().await {
-            let _: Result<Value> = remote
+            let revoked: Result<Value> = remote
                 .json(
                     Method::POST,
                     "/v1/session/revoke",
@@ -342,10 +348,16 @@ impl CloudService {
                     None::<&Value>,
                 )
                 .await;
+            remote_confirmed = revoked.is_ok();
         }
-        self.disconnect_inner().await
+        let provider_confirmed = self.logout_provider().await.is_ok();
+        self.disconnect_inner().await?;
+        if !remote_confirmed || !provider_confirmed {
+            return Err("auth_logout_remote_unconfirmed".into());
+        }
+        Ok(())
     }
-    async fn disconnect_inner(&self) -> Result<()> {
+    pub(crate) async fn disconnect_inner(&self) -> Result<()> {
         let jobs: Vec<String> = sqlx::query_scalar("SELECT id FROM cloud_jobs")
             .fetch_all(&self.pool)
             .await
@@ -356,6 +368,7 @@ impl CloudService {
         }
         let account = self.account().await?;
         if let Some(account) = account {
+            self.clear_identity(&account).await?;
             self.credentials
                 .remove(&account.credential_ref)
                 .map_err(|_| "cloud_keychain_unavailable")?;

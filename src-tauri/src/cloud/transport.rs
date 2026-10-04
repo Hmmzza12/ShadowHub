@@ -15,6 +15,7 @@ pub struct Remote {
     client: Client,
     endpoint: Url,
     cancel: Arc<AtomicBool>,
+    identity_proof: Option<Arc<zeroize::Zeroizing<String>>>,
 }
 impl Remote {
     pub fn new(endpoint: &str, cancel: Arc<AtomicBool>) -> Result<Self> {
@@ -40,10 +41,15 @@ impl Remote {
             client,
             endpoint: url,
             cancel,
+            identity_proof: None,
         })
     }
     pub fn loopback(&self) -> bool {
         self.endpoint.scheme() == "http"
+    }
+    pub fn with_identity_proof(mut self, proof: &str) -> Self {
+        self.identity_proof = Some(Arc::new(zeroize::Zeroizing::new(proof.to_owned())));
+        self
     }
     pub fn check(&self) -> Result<()> {
         if self.cancel.load(Ordering::Acquire) {
@@ -90,6 +96,16 @@ impl Remote {
             return Err("cloud_invalid_request".into());
         }
         let mut request = self.client.request(method, url);
+        if path == "/v1/key"
+            || path == "/v1/account/delete"
+            || path == "/v1/session/revoke-all"
+            || path.starts_with("/v1/auth/security/")
+            || (path.starts_with("/v1/devices/") && path.ends_with("/revoke"))
+        {
+            if let Some(proof) = &self.identity_proof {
+                request = request.header("x-identity-proof", proof.as_str());
+            }
+        }
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -127,6 +143,16 @@ impl Remote {
                 .ok()
                 .and_then(|v| v.get("error")?.as_str().map(str::to_owned));
             return Err(match code.as_deref() {
+                Some(
+                    value @ ("identity_mfa_required"
+                    | "identity_reauthentication_required"
+                    | "identity_session_revoked"
+                    | "identity_email_unverified"
+                    | "identity_rate_limited"
+                    | "identity_deletion_not_configured"
+                    | "identity_account_mismatch"
+                    | "device_revoked"),
+                ) => value,
                 Some(
                     value @ ("billing_checkout_uncertain"
                     | "billing_activation_pending"

@@ -396,6 +396,8 @@ pub fn run() -> Result<(), StartupError> {
         .manage(saves)
         .manage(cloud)
         .invoke_handler(tauri::generate_handler![
+            cloud_commands::auth_state,
+            cloud_commands::auth_action,
             cloud_commands::cloud_view,
             cloud_commands::cloud_billing_read,
             cloud_commands::cloud_billing_action,

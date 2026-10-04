@@ -39,6 +39,8 @@ pub struct Job {
 // Explicit secure-store serialization only; never Debug, logs or IPC results.
 #[derive(Serialize, Deserialize)]
 pub struct Credentials {
+    #[serde(default)]
+    pub identity_managed: bool,
     pub token: String,
     pub key: Option<String>,
     #[serde(default)]
@@ -60,9 +62,12 @@ pub struct Login {
     pub account_id: String,
     pub device_id: String,
     pub token: String,
+    pub expires_at: i64,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RemoteAccount {
+    #[serde(default)]
+    pub identity: Option<serde_json::Value>,
     pub access_state: String,
     pub id: String,
     pub status: String,

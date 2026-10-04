@@ -31,7 +31,7 @@ tauri = { version = "2", features = [] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net", "io-util"] }
 uuid = { version = "1", features = ["v4"] }
 unicode-normalization = "0.1"
 wasmi = { version = "2.0", default-features = false, features = ["std", "validate", "stable", "portable-dispatch", "extra-checks"] }

@@ -2,6 +2,7 @@
 //! Local saves never depend on this module or on Cloud entitlement.
 pub mod billing;
 pub mod crypto;
+pub mod identity;
 pub mod model;
 mod queue;
 pub mod service;
