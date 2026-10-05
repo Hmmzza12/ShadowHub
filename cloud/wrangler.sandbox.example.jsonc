@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Copy to ignored wrangler.sandbox.jsonc. Nonsecret configuration only.
+  // Use existing isolated resources; never substitute production resource IDs.
+  "name": "REPLACE_WITH_SANDBOX_WORKER_NAME",
+  "account_id": "REPLACE_WITH_SANDBOX_ACCOUNT_ID",
+  "send_metrics": false,
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-02",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "CLOUD_ENVIRONMENT": "sandbox",
+    "PADDLE_ENVIRONMENT": "sandbox",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "REPLACE_WITH_SANDBOX_D1_DATABASE_NAME",
+      "database_id": "REPLACE_WITH_SANDBOX_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [
+    { "binding": "OBJECTS", "bucket_name": "REPLACE_WITH_SANDBOX_R2_BUCKET_NAME" },
+  ],
+  "triggers": { "crons": ["*/15 * * * *"] },
+}

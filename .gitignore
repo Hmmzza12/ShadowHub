@@ -23,6 +23,7 @@ target/
 /local-secrets/
 *.local.secret
 credentials.local.*
+/cloud/wrangler.sandbox.jsonc
 *.pem
 *.p12
 *.pfx
