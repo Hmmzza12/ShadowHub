@@ -42,7 +42,7 @@ const fetcher: Fetcher = async (input, options) => {
     path = url.pathname,
     method = options?.method ?? 'GET'
   assert.equal(url.origin, 'https://sandbox-api.paddle.com')
-  assert.equal(options?.redirect, 'error')
+  assert.equal(options?.redirect, 'manual')
   const body = options?.body ? (JSON.parse(String(options.body)) as Data) : {}
   requests.push({ path, method, body })
   let data: unknown

@@ -35,7 +35,7 @@ let user: Record<string, unknown>,
   fetches = 0,
   outage = false
 const fetcher: Fetcher = async (url, init) => {
-  assert.equal(init.redirect, 'error')
+  assert.equal(init.redirect, 'manual')
   if (outage) throw new TypeError('synthetic network failure')
   if (url === `${issuer}/.well-known/jwks.json`) {
     fetches++
@@ -492,7 +492,11 @@ test('explicit identity deletion waits for cloud cleanup, retries provider failu
     calls++
     assert.equal(url, `${issuer}/admin/users/${sub}`)
     assert.equal(init.method, 'DELETE')
-    return new Response(null, { status: calls === 1 ? 503 : 200 })
+    assert.equal(init.redirect, 'manual')
+    return new Response(null, {
+      status: calls === 1 ? 302 : 200,
+      headers: calls === 1 ? { location: 'https://untrusted.invalid/' } : {},
+    })
   }
   await deleteProviderIdentities(configured, admin)
   assert.equal(calls, 0)

@@ -44,7 +44,7 @@ export async function deleteProviderIdentities(
         `${config.issuer}/admin/users/${job.subject}`,
         {
           method: 'DELETE',
-          redirect: 'error',
+          redirect: 'manual',
           signal: AbortSignal.timeout(5000),
           headers: {
             apikey: env.SUPABASE_SECRET_KEY!,

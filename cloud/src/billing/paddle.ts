@@ -143,7 +143,7 @@ export class PaddleApi {
     try {
       response = await this.fetcher(this.config.base + path, {
         method,
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(4000),
         headers: {
           Authorization: `Bearer ${this.config.apiKey}`,

@@ -88,7 +88,11 @@ export class SupabaseIdentityProvider implements IdentityProvider {
         cooldownDuration: 30_000,
         cacheMaxAge: 600_000,
         [customFetch]: async (url, options) => {
-          const response = await fetcher(url, { ...options, redirect: 'error' })
+          // workerd supports manual, not error. Reject 3xx without following it.
+          const response = await fetcher(url, {
+            ...options,
+            redirect: 'manual',
+          })
           requireValue(response.status === 200, 'identity_unavailable', 503)
           return Response.json(await boundedJson(response))
         },
@@ -122,7 +126,7 @@ export class SupabaseIdentityProvider implements IdentityProvider {
         sessionId = uuid(payload.session_id)
       const response = await this.fetcher(`${this.config.issuer}/user`, {
         method: 'GET',
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000),
         headers: {
           apikey: this.config.publishableKey,
