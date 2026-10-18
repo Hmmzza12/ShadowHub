@@ -242,6 +242,30 @@ fn bounded_text(value: &str) -> String {
     value.chars().take(MAX_DISPLAY_TEXT_CHARS).collect()
 }
 
+/// Records an identity-flow failure as event, stage and code only. Stages are fixed
+/// literals; a code that is not a plain internal code (lowercase, digits, `_`) is
+/// replaced, so tokens, URLs, emails or callback codes can never reach the log.
+pub fn identity_flow_failed(stage: &'static str, code: &str) {
+    tracing::warn!(
+        event = "identity_flow_failed",
+        stage,
+        code = safe_code(code)
+    );
+}
+
+fn safe_code(code: &str) -> &str {
+    let plain = !code.is_empty()
+        && code.len() <= 64
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if plain {
+        code
+    } else {
+        "unrecognized"
+    }
+}
+
 pub struct Diagnostics {
     writer: RotatingWriter,
 }
@@ -339,6 +363,64 @@ mod tests {
         let event: Value = serde_json::from_str(output.trim()).unwrap();
         assert_eq!(event["fields"]["credential"], REDACTED);
         assert_eq!(event["fields"]["event"], "redaction_test");
+    }
+
+    #[test]
+    fn identity_flow_failures_log_only_event_stage_and_safe_code() {
+        let temporary = TempDir::new().unwrap();
+        let log_path = temporary.path().join(LOG_FILE);
+        let writer = RotatingWriter::new(log_path.clone(), 65_536, 1);
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_writer(writer.clone())
+            .finish();
+        let dispatch = Dispatch::new(subscriber);
+        let unsafe_inputs = [
+            "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.signature-part",
+            "https://identity.invalid/auth/callback?state=s1&code=c0de",
+            "owner@example.invalid",
+            "Bearer 0123456789abcdef0123456789abcdef",
+            "sb_publishable_fixture-value",
+            "4/0AeanS-provider-auth-code",
+        ];
+
+        tracing::dispatcher::with_default(&dispatch, || {
+            identity_flow_failed("session_exchange", "identity_unavailable");
+            for input in unsafe_inputs {
+                identity_flow_failed("callback", input);
+            }
+        });
+        writer.clone().flush().unwrap();
+
+        let output = fs::read_to_string(log_path).unwrap();
+        for input in unsafe_inputs {
+            assert!(!output.contains(input), "unsafe value reached the log");
+        }
+        for fragment in ["eyJ", "https://", "@example", "Bearer", "code=", "sb_"] {
+            assert!(
+                !output.contains(fragment),
+                "unsafe fragment {fragment} logged"
+            );
+        }
+        let events: Vec<Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.len(), 1 + unsafe_inputs.len());
+        for event in &events {
+            let fields = event["fields"].as_object().unwrap();
+            let mut keys: Vec<_> = fields.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys, ["code", "event", "stage"]);
+            assert_eq!(fields["event"], "identity_flow_failed");
+            assert_eq!(event["level"], "WARN");
+        }
+        assert_eq!(events[0]["fields"]["stage"], "session_exchange");
+        assert_eq!(events[0]["fields"]["code"], "identity_unavailable");
+        assert!(events[1..]
+            .iter()
+            .all(|event| event["fields"]["code"] == "unrecognized"));
     }
 
     #[test]

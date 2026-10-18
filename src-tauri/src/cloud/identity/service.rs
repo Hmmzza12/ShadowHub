@@ -8,7 +8,7 @@ use crate::{
         service::{db, now, CloudService},
         transport::{Remote, Result},
     },
-    infrastructure::credentials::StoredCredential,
+    infrastructure::{credentials::StoredCredential, diagnostics::identity_flow_failed},
     saves::model::{id, valid_id},
 };
 use reqwest::Method;
@@ -198,6 +198,7 @@ impl CloudService {
                         runtime.exchange_pending = true;
                     }
                     Err(error) => {
+                        identity_flow_failed("session_refresh", &error);
                         runtime.state.error = Some(error.clone());
                         if error == "auth_session_revoked" {
                             self.credentials
@@ -225,6 +226,7 @@ impl CloudService {
             let login = match exchange {
                 Ok(login) => login,
                 Err(error) => {
+                    identity_flow_failed("session_exchange", &error);
                     runtime.state.error = Some(error.clone());
                     if matches!(
                         error.as_str(),
@@ -788,13 +790,17 @@ impl CloudService {
                 return;
             }
             runtime.cancel = None;
+            let mut stage = "callback";
             let result=async {
                 let code=code?;
+                stage = "token_exchange";
                 let provider=runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
                 let tokens=Tokens::parse(provider.request(Method::POST,"/token?grant_type=pkce",None,Some(json!({"auth_code":code.as_str(),"code_verifier":callback.verifier.as_str()}))).await?)?;
+                stage = "account_exchange";
                 runtime.tokens=Some(tokens);service.finish_identity(&mut runtime).await
             }.await;
             if let Err(error) = result {
+                identity_flow_failed(stage, &error);
                 runtime.state.status = "failed".into();
                 runtime.state.error = Some(error);
                 runtime.tokens = None;
