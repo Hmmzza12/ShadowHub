@@ -80,7 +80,8 @@ export class SupabaseIdentityProvider implements IdentityProvider {
   private readonly keys: ReturnType<typeof createRemoteJWKSet>
   constructor(config: AuthConfig, fetcher: Fetcher = fetch) {
     this.config = config
-    this.fetcher = fetcher
+    // Native workerd fetch cannot use the provider instance as its receiver.
+    this.fetcher = (input, init) => fetcher(input, init)
     this.keys = createRemoteJWKSet(
       new URL(`${config.issuer}/.well-known/jwks.json`),
       {

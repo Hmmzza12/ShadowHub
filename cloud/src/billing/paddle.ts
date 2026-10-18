@@ -135,7 +135,8 @@ export class PaddleApi {
   private fetcher: Fetcher
   constructor(config: Config, fetcher: Fetcher = fetch) {
     this.config = config
-    this.fetcher = fetcher
+    // Native workerd fetch cannot use the provider instance as its receiver.
+    this.fetcher = (input, init) => fetcher(input, init)
   }
   async request(path: string, method = 'GET', body?: unknown): Promise<Data> {
     requireValue(/^\/[a-z][a-z0-9_/?=&.-]*$/.test(path), 'billing_invalid_path')
