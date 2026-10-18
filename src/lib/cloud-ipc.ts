@@ -143,6 +143,14 @@ export function cloudError(error: unknown): string {
       'Cloud is offline or timed out. Local saves remain available; queued transfers retry with backoff.',
     cloud_authentication_required:
       'Your session expired or this device was revoked. Sign in again; a revoked device needs a new identity.',
+    identity_unavailable:
+      'The SHADOW HUB service could not verify your sign-in right now. Your local library and backups are unaffected. Try again in a minute; if it keeps happening, tell the service owner the code identity_unavailable.',
+    identity_invalid:
+      'Your sign-in could not be verified. Start a new sign-in from this window; if it keeps happening, tell the service owner the code identity_invalid.',
+    identity_email_unverified:
+      'Your email address is not verified with the identity provider yet. Verify it, then sign in again.',
+    identity_environment_mismatch:
+      'This service URL belongs to a different SHADOW HUB environment than your account. Check the service URL, or tell the service owner the code identity_environment_mismatch.',
     cloud_entitlement_inactive:
       'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
     cloud_quota_or_entitlement:

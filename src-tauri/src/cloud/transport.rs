@@ -142,49 +142,56 @@ impl Remote {
             let code = serde_json::from_slice::<serde_json::Value>(&bytes)
                 .ok()
                 .and_then(|v| v.get("error")?.as_str().map(str::to_owned));
-            return Err(match code.as_deref() {
-                Some(
-                    value @ ("identity_mfa_required"
-                    | "identity_reauthentication_required"
-                    | "identity_session_revoked"
-                    | "identity_email_unverified"
-                    | "identity_rate_limited"
-                    | "identity_deletion_not_configured"
-                    | "identity_account_mismatch"
-                    | "device_revoked"),
-                ) => value,
-                Some(
-                    value @ ("billing_checkout_uncertain"
-                    | "billing_activation_pending"
-                    | "billing_checkout_already_pending"
-                    | "billing_cancel_before_deletion"
-                    | "billing_reconcile_throttled"
-                    | "billing_preview_stale"
-                    | "billing_resume_unavailable"
-                    | "billing_switch_unavailable"
-                    | "billing_busy"
-                    | "billing_subscription_exists"
-                    | "billing_cancel_requires_portal"),
-                ) => value,
-                Some("head_changed") => "cloud_conflict",
-                Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
-                Some("entitlement_inactive") => "cloud_entitlement_inactive",
-                Some("key_already_initialized") => "cloud_key_already_initialized",
-                Some("identity_not_configured" | "billing_not_configured") => {
-                    "cloud_provider_not_configured"
-                }
-                _ if status.as_u16() == 401 || status.as_u16() == 403 => {
-                    "cloud_authentication_required"
-                }
-                _ if status.as_u16() == 404 => "cloud_remote_unavailable",
-                _ if status.as_u16() == 409 => "cloud_remote_conflict",
-                _ if status.is_server_error() => "cloud_service_unavailable",
-                _ => "cloud_request_rejected",
-            }
-            .into());
+            return Err(error_code(status.as_u16(), code.as_deref()));
         }
         Ok(bytes)
     }
+}
+
+/// Maps a failed Cloud response to a stable desktop code. Only the fixed codes
+/// below pass through; any other server text collapses to a generic code by status.
+fn error_code(status: u16, code: Option<&str>) -> String {
+    match code {
+        Some(
+            value @ ("identity_mfa_required"
+            | "identity_reauthentication_required"
+            | "identity_session_revoked"
+            | "identity_email_unverified"
+            | "identity_unavailable"
+            | "identity_invalid"
+            | "identity_environment_mismatch"
+            | "identity_rate_limited"
+            | "identity_deletion_not_configured"
+            | "identity_account_mismatch"
+            | "device_revoked"),
+        ) => value,
+        Some(
+            value @ ("billing_checkout_uncertain"
+            | "billing_activation_pending"
+            | "billing_checkout_already_pending"
+            | "billing_cancel_before_deletion"
+            | "billing_reconcile_throttled"
+            | "billing_preview_stale"
+            | "billing_resume_unavailable"
+            | "billing_switch_unavailable"
+            | "billing_busy"
+            | "billing_subscription_exists"
+            | "billing_cancel_requires_portal"),
+        ) => value,
+        Some("head_changed") => "cloud_conflict",
+        Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
+        Some("entitlement_inactive") => "cloud_entitlement_inactive",
+        Some("key_already_initialized") => "cloud_key_already_initialized",
+        Some("identity_not_configured" | "billing_not_configured") => {
+            "cloud_provider_not_configured"
+        }
+        _ if status == 401 || status == 403 => "cloud_authentication_required",
+        _ if status == 404 => "cloud_remote_unavailable",
+        _ if status == 409 => "cloud_remote_conflict",
+        _ if (500..=599).contains(&status) => "cloud_service_unavailable",
+        _ => "cloud_request_rejected",
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -207,5 +214,44 @@ mod tests {
                 .loopback()
         );
         assert!(Remote::new("https://cloud.example", Arc::new(AtomicBool::new(false))).is_ok());
+    }
+
+    #[test]
+    fn identity_failures_pass_through_with_their_own_codes() {
+        for (status, code) in [
+            (503, "identity_unavailable"),
+            (401, "identity_invalid"),
+            (403, "identity_email_unverified"),
+            (503, "identity_environment_mismatch"),
+        ] {
+            assert_eq!(error_code(status, Some(code)), code);
+        }
+    }
+
+    #[test]
+    fn unknown_server_codes_collapse_to_generic_status_codes() {
+        assert_eq!(
+            error_code(401, Some("identity_unknown_detail")),
+            "cloud_authentication_required"
+        );
+        assert_eq!(error_code(403, None), "cloud_authentication_required");
+        assert_eq!(
+            error_code(404, Some("anything")),
+            "cloud_remote_unavailable"
+        );
+        assert_eq!(error_code(409, None), "cloud_remote_conflict");
+        assert_eq!(
+            error_code(503, Some("service_unavailable")),
+            "cloud_service_unavailable"
+        );
+        assert_eq!(
+            error_code(400, Some("invalid_json")),
+            "cloud_request_rejected"
+        );
+        assert_eq!(
+            error_code(503, Some("identity_not_configured")),
+            "cloud_provider_not_configured"
+        );
+        assert_eq!(error_code(409, Some("head_changed")), "cloud_conflict");
     }
 }

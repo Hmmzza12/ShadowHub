@@ -129,7 +129,10 @@ impl CloudService {
         if let Err(error) = outcome {
             let retry = matches!(
                 error.as_str(),
-                "cloud_offline_or_timeout" | "cloud_service_unavailable" | "save_operation_busy"
+                "cloud_offline_or_timeout"
+                    | "cloud_service_unavailable"
+                    | "identity_unavailable"
+                    | "save_operation_busy"
             ) && job.attempts < 4;
             let state = if retry { "queued" } else { "paused" };
             sqlx::query("UPDATE cloud_jobs SET state=?,attempts=min(attempts+1,5),next_attempt=?,error_code=?,updated_at=? WHERE id=?").bind(state).bind(now()+5_000*(1_i64<<job.attempts.min(4))).bind(&error).bind(now()).bind(&job.id).execute(&self.pool).await.map_err(db)?;
