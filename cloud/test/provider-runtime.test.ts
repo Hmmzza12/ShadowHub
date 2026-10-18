@@ -5,7 +5,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
 
 // Execute the production adapters inside workerd, not Node's fetch implementation.
-// Request construction validates runtime options; all provider responses are synthetic.
+// Both injected and default native fetch paths run; provider responses are synthetic.
 // No network, real credentials, payment or identity deletion is involved.
 test('Workers provider requests accept runtime options and reject redirects', async (t) => {
   const issuer = 'https://abcdefghijklmnopqrst.supabase.co/auth/v1'
@@ -58,11 +58,11 @@ test('Workers provider requests accept runtime options and reject redirects', as
               const provider = new SupabaseIdentityProvider({
                 issuer: fixture.issuer, audience: 'authenticated',
                 publishableKey: 'sb_publishable_synthetic_runtime',
-              }, fetcher);
+              }, fixture.native ? undefined : fetcher);
               const identity = await provider.verify(fixture.proof);
               return Response.json({subject: identity.subject, calls});
             }
-            const api = new PaddleApi({base: 'https://sandbox-api.paddle.com', apiKey: 'synthetic'}, fetcher);
+            const api = new PaddleApi({base: 'https://sandbox-api.paddle.com', apiKey: 'synthetic'}, fixture.native ? undefined : fetcher);
             const data = await api.data('/prices');
             return Response.json({id: data.id, calls});
           } catch(error) {
@@ -77,11 +77,38 @@ test('Workers provider requests accept runtime options and reject redirects', as
     platform: 'browser',
     target: 'es2023',
   })
+  let redirectAt: string | undefined
+  const nativePaths: string[] = []
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
       compatibilityDate: '2026-10-02',
       script: bundle.outputFiles[0]!.text,
+      // Intercept below workerd's native fetch boundary, not by replacing fetch.
+      // No request can reach a real identity or billing provider.
+      outboundService: async (request) => {
+        const url = new URL(request.url)
+        nativePaths.push(url.pathname)
+        assert.ok(
+          [new URL(issuer).origin, 'https://sandbox-api.paddle.com'].includes(
+            url.origin,
+          ),
+        )
+        if (url.pathname.endsWith(redirectAt ?? '/never'))
+          return Response.redirect('https://untrusted.invalid/', 302)
+        if (url.pathname.endsWith('/jwks.json'))
+          return Response.json({ keys: [jwk] })
+        if (url.pathname.endsWith('/user'))
+          return Response.json({
+            id: subject,
+            email: 'fixture@example.invalid',
+            email_confirmed_at: '2026-01-01T00:00:00Z',
+            identities: [{ provider: 'google' }],
+            factors: [],
+          })
+        assert.equal(url.pathname, '/prices')
+        return Response.json({ data: { id: 'synthetic' } })
+      },
     }),
   )
   try {
@@ -107,22 +134,35 @@ test('Workers provider requests accept runtime options and reject redirects', as
         expected: { error: 'billing_provider_rejected' },
       },
     ]) {
-      await t.test(
-        `${scenario.kind}: ${scenario.redirectAt ?? 'success'}`,
-        async () => {
-          const response = await runtime.dispatchFetch('http://localhost', {
-            method: 'POST',
-            body: JSON.stringify({ ...scenario, issuer, subject, jwk, proof }),
-          })
-          const result = (await response.json()) as {
-            calls: { redirect: string }[]
-          }
-          const { calls, ...outcome } = result
-          assert.deepEqual(outcome, scenario.expected)
-          assert.equal(calls.length, scenario.count)
-          assert.ok(calls.every((call) => call.redirect === 'manual'))
-        },
-      )
+      for (const native of [false, true])
+        await t.test(
+          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? 'success'}`,
+          async () => {
+            redirectAt = scenario.redirectAt
+            nativePaths.length = 0
+            const response = await runtime.dispatchFetch('http://localhost', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...scenario,
+                native,
+                issuer,
+                subject,
+                jwk,
+                proof,
+              }),
+            })
+            const result = (await response.json()) as {
+              calls: { redirect: string }[]
+            }
+            const { calls, ...outcome } = result
+            assert.deepEqual(outcome, scenario.expected)
+            assert.equal(
+              native ? nativePaths.length : calls.length,
+              scenario.count,
+            )
+            assert.ok(calls.every((call) => call.redirect === 'manual'))
+          },
+        )
     }
   } finally {
     await runtime.dispose()
