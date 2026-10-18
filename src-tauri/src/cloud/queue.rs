@@ -127,13 +127,7 @@ impl CloudService {
             .map_err(db)?;
         let outcome = self.process(&job).await;
         if let Err(error) = outcome {
-            let retry = matches!(
-                error.as_str(),
-                "cloud_offline_or_timeout"
-                    | "cloud_service_unavailable"
-                    | "identity_unavailable"
-                    | "save_operation_busy"
-            ) && job.attempts < 4;
+            let retry = retryable(&error) && job.attempts < 4;
             let state = if retry { "queued" } else { "paused" };
             sqlx::query("UPDATE cloud_jobs SET state=?,attempts=min(attempts+1,5),next_attempt=?,error_code=?,updated_at=? WHERE id=?").bind(state).bind(now()+5_000*(1_i64<<job.attempts.min(4))).bind(&error).bind(now()).bind(&job.id).execute(&self.pool).await.map_err(db)?;
             let display = match error.as_str() {
@@ -382,6 +376,45 @@ impl CloudService {
                 },
             )
             .await
+        }
+    }
+}
+
+/// Transient failures retry with backoff; anything else pauses the job until the
+/// user retries or reauthenticates.
+fn retryable(error: &str) -> bool {
+    matches!(
+        error,
+        "cloud_offline_or_timeout"
+            | "cloud_service_unavailable"
+            | "identity_unavailable"
+            | "save_operation_busy"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retryable;
+
+    #[test]
+    fn identity_unavailable_retries_while_identity_rejections_pause() {
+        for transient in [
+            "cloud_offline_or_timeout",
+            "cloud_service_unavailable",
+            "identity_unavailable",
+            "save_operation_busy",
+        ] {
+            assert!(retryable(transient), "{transient} should retry");
+        }
+        for permanent in [
+            "identity_environment_mismatch",
+            "identity_invalid",
+            "identity_email_unverified",
+            "identity_session_revoked",
+            "cloud_authentication_required",
+            "cloud_conflict",
+        ] {
+            assert!(!retryable(permanent), "{permanent} should pause");
         }
     }
 }
