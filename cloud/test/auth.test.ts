@@ -217,6 +217,58 @@ test('cryptographic verification and cached JWKS reject claims, signatures and a
     .sign(new Uint8Array(32))
   await assert.rejects(provider.verify(hs))
 })
+test('accepted amr methods add email-signup confirmation and keep unknown methods rejected', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  for (const method of [
+    'password',
+    'oauth',
+    'otp',
+    'recovery',
+    'totp',
+    'email/signup',
+  ]) {
+    const verified = await provider.verify(
+      await proof({ amr: [{ method, timestamp: now }] }),
+    )
+    assert.equal(verified.authenticatedAt, now * 1000, method)
+  }
+  for (const method of [
+    'magiclink',
+    'invite',
+    'email_change',
+    'token_refresh',
+    'anonymous',
+    'sso/saml',
+    'email/signup/extra',
+    'unknown',
+  ])
+    await assert.rejects(
+      provider.verify(await proof({ amr: [{ method, timestamp: now }] })),
+      /identity_invalid/,
+      method,
+    )
+  const factors = user.factors
+  user.factors = [{ id: crypto.randomUUID(), status: 'verified' }]
+  try {
+    await assert.rejects(
+      provider.verify(
+        await proof({
+          aal: 'aal2',
+          amr: [{ method: 'email/signup', timestamp: now }],
+        }),
+      ),
+      /identity_invalid/,
+      'enrolled aal2 sessions still require totp',
+    )
+    assert.ok(
+      await provider.verify(
+        await proof({ aal: 'aal2', amr: [{ method: 'totp', timestamp: now }] }),
+      ),
+    )
+  } finally {
+    user.factors = factors
+  }
+})
 test('provider verified email and outage fail closed without leaking provider payloads', async () => {
   user.email_confirmed_at = null
   await assert.rejects(

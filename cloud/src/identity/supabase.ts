@@ -166,10 +166,12 @@ export class SupabaseIdentityProvider implements IdentityProvider {
         : []
       const amr = Array.isArray(payload.amr) ? payload.amr.map(record) : []
       const enrolled = factors.some((x) => x.status === 'verified')
+      // Only methods the desktop flows produce. Email-signup confirmation sessions
+      // carry 'email/signup' (GoTrue PKCE flow state).
       const acceptedMethods =
         enrolled && payload.aal === 'aal2'
           ? ['totp']
-          : ['password', 'oauth', 'otp', 'recovery', 'totp']
+          : ['password', 'oauth', 'otp', 'recovery', 'totp', 'email/signup']
       const times = amr
         .filter(
           (x) =>
