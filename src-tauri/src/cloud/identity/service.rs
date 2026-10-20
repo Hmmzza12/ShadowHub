@@ -654,7 +654,11 @@ impl CloudService {
                 if !confirmed {
                     return Err("cloud_confirmation_required".into());
                 }
-                let (account, stored) = self.security_check(&runtime).await?;
+                // Each stage logs only its name and the failure code.
+                let (account, stored) = self
+                    .security_check(&runtime)
+                    .await
+                    .inspect_err(|error| identity_flow_failed("security_check", error))?;
                 let provider = runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
                 let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
                 provider
@@ -664,7 +668,8 @@ impl CloudService {
                         Some(&tokens.access_token),
                         Some(json!({"password":password.as_str()})),
                     )
-                    .await?;
+                    .await
+                    .inspect_err(|error| identity_flow_failed("password_update", error))?;
                 let _: Value = remote(&account.endpoint)?
                     .with_identity_proof(&tokens.access_token)
                     .json(
@@ -674,6 +679,7 @@ impl CloudService {
                         Some(&json!({"confirm":true})),
                     )
                     .await
+                    .inspect_err(|error| identity_flow_failed("revoke_all", error))
                     .map_err(|_| "auth_password_changed_revocation_pending")?;
                 let provider_logout = provider
                     .request(
@@ -682,7 +688,8 @@ impl CloudService {
                         Some(&tokens.access_token),
                         None,
                     )
-                    .await;
+                    .await
+                    .inspect_err(|error| identity_flow_failed("provider_logout", error));
                 self.credentials
                     .remove(&reference(&account))
                     .map_err(|_| "cloud_keychain_unavailable")?;

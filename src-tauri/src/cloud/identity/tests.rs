@@ -671,3 +671,162 @@ async fn pending_flow_still_ends_through_its_callback_failure_or_completion() {
     assert!(queue.lock().unwrap().is_empty());
     server.await.unwrap();
 }
+
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+#[tokio::test]
+async fn password_stage_failures_log_only_the_stage_and_code() {
+    // Each stage fails in turn; the stages after it are never reached.
+    for stage in [
+        "security_check",
+        "password_update",
+        "revoke_all",
+        "provider_logout",
+    ] {
+        let logs = LogBuffer::default();
+        let writer = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        // Other tests hit the shared callsite on threads without a subscriber. Refresh
+        // its cached interest and hit it once here; the warm-up line is filtered below.
+        tracing::callsite::rebuild_interest_cache();
+        crate::infrastructure::diagnostics::identity_flow_failed("test_warmup", "warmup");
+        let (service, mut account, _keys, _dir) = fixture().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        account.endpoint = format!("http://{}", listener.local_addr().unwrap());
+        sqlx::query("INSERT INTO cloud_account VALUES(1,?,?,?,?,1,1)")
+            .bind(&account.endpoint)
+            .bind(&account.account_id)
+            .bind(&account.device_id)
+            .bind(&account.credential_ref)
+            .execute(&service.pool)
+            .await
+            .unwrap();
+        let worker_paths: &[&str] = match stage {
+            "security_check" | "password_update" => &["/v1/auth/security/check"],
+            _ => &["/v1/auth/security/check", "/v1/session/revoke-all"],
+        };
+        let failing_path = match stage {
+            "security_check" => "/v1/auth/security/check",
+            "revoke_all" => "/v1/session/revoke-all",
+            _ => "",
+        };
+        let worker_paths: Vec<String> = worker_paths.iter().map(|p| p.to_string()).collect();
+        let failing = failing_path.to_string();
+        let server = tokio::spawn(async move {
+            for path in worker_paths {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut bytes = [0; 16384];
+                let read = stream.read(&mut bytes).await.unwrap();
+                assert!(std::str::from_utf8(&bytes[..read])
+                    .unwrap()
+                    .starts_with(&format!("POST {path} ")));
+                let (status, body) = if path == failing {
+                    ("503 Unavailable", r#"{"error":"identity_unavailable"}"#)
+                } else {
+                    ("200 OK", "{}")
+                };
+                stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            }
+        });
+        let mut responses = VecDeque::new();
+        if stage != "security_check" {
+            responses.push_back((
+                "/user".into(),
+                if stage == "password_update" {
+                    Err("auth_password_rules".into())
+                } else {
+                    Ok(json!({}))
+                },
+            ));
+        }
+        if stage == "provider_logout" {
+            responses.push_back((
+                "/logout?scope=global".into(),
+                Err("auth_provider_unavailable".into()),
+            ));
+        }
+        let responses = Arc::new(Mutex::new(responses));
+        let mut provider = Provider::new(config()).unwrap();
+        provider.responses = Some(responses.clone());
+        {
+            let mut runtime = service.identity.lock().await;
+            runtime.provider = Some(provider);
+            runtime.tokens = Some(Tokens::parse(json!({"access_token":"eyJfixture.access.not-real","refresh_token":"fixture-refresh","expires_in":3600})).unwrap());
+            runtime.state.recovery = true;
+        }
+        service
+            .write_identity(
+                &account,
+                &StoredSession {
+                    config: config(),
+                    refresh_token: "fixture-refresh".into(),
+                    shadow_token: "0".repeat(64),
+                    expires_at: crate::cloud::service::now() + 3_600_000,
+                },
+            )
+            .unwrap();
+        let result = service
+            .auth_action(Action::Password {
+                password: "synthetic-password-only".into(),
+                confirmed: true,
+            })
+            .await;
+        let (expected_error, expected_code) = match stage {
+            "security_check" => ("identity_unavailable", "identity_unavailable"),
+            "password_update" => ("auth_password_rules", "auth_password_rules"),
+            "revoke_all" => (
+                "auth_password_changed_revocation_pending",
+                "identity_unavailable",
+            ),
+            _ => (
+                "auth_password_changed_provider_logout_pending",
+                "auth_provider_unavailable",
+            ),
+        };
+        assert_eq!(result.unwrap_err(), expected_error, "{stage}");
+        assert!(responses.lock().unwrap().is_empty(), "{stage}");
+        server.await.unwrap();
+        let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        for secret in [
+            "synthetic-password-only",
+            "eyJ",
+            "fixture-refresh",
+            "0000000000",
+            "127.0.0.1",
+            "http",
+            "@",
+        ] {
+            assert!(!output.contains(secret), "{stage}: {secret} logged");
+        }
+        let events: Vec<serde_json::Value> = output
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|event: &serde_json::Value| {
+                event["fields"]["event"] == "identity_flow_failed"
+                    && event["fields"]["stage"] != "test_warmup"
+            })
+            .collect();
+        assert_eq!(events.len(), 1, "{stage}: {output}");
+        let fields = events[0]["fields"].as_object().unwrap();
+        let mut keys: Vec<_> = fields.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["code", "event", "stage"], "{stage}");
+        assert_eq!(fields["stage"], stage);
+        assert_eq!(fields["code"], expected_code, "{stage}");
+        assert_eq!(events[0]["level"], "WARN");
+    }
+}
