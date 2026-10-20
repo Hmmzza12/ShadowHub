@@ -45,7 +45,7 @@ pub struct Runtime {
     pub(super) endpoint: String,
     pub(super) device_name: String,
     cancel: Option<Arc<AtomicBool>>,
-    generation: u64,
+    pub(super) generation: u64,
     pub(super) retry_after: i64,
     exchange_pending: bool,
     access_expires_at: i64,
@@ -111,6 +111,13 @@ pub(super) fn reference(account: &AccountBinding) -> String {
 }
 fn remote(endpoint: &str) -> Result<Remote> {
     Remote::new(endpoint, Arc::new(AtomicBool::new(false)))
+}
+/// Statuses of a browser/email flow that is still waiting for its callback.
+pub(super) fn pending_flow(status: &str) -> bool {
+    matches!(
+        status,
+        "waiting_for_browser" | "verification_pending" | "recovery_email_sent"
+    )
 }
 impl CloudService {
     pub(super) fn read_identity(&self, account: &AccountBinding) -> Result<Option<StoredSession>> {
@@ -252,7 +259,11 @@ impl CloudService {
             runtime.endpoint = account.endpoint.clone();
             runtime.retry_after = 0;
             runtime.exchange_pending = false;
-            runtime.state.status = "signed_in".into();
+            // A pending browser/email flow keeps its status; only its callback,
+            // failure or cancellation ends it.
+            if !pending_flow(&runtime.state.status) {
+                runtime.state.status = "signed_in".into();
+            }
             runtime.state.error = None;
         }
         credentials.token = stored.shadow_token.clone();
@@ -784,29 +795,52 @@ impl CloudService {
         let service = self.clone();
         tokio::spawn(async move {
             let code = callback.wait(cancel).await;
-            let _guard = service.gate.lock().await;
-            let mut runtime = service.identity.lock().await;
-            if runtime.generation != generation {
-                return;
-            }
-            runtime.cancel = None;
-            let mut stage = "callback";
-            let result=async {
-                let code=code?;
-                stage = "token_exchange";
-                let provider=runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
-                let tokens=Tokens::parse(provider.request(Method::POST,"/token?grant_type=pkce",None,Some(json!({"auth_code":code.as_str(),"code_verifier":callback.verifier.as_str()}))).await?)?;
-                stage = "account_exchange";
-                runtime.tokens=Some(tokens);service.finish_identity(&mut runtime).await
-            }.await;
-            if let Err(error) = result {
-                identity_flow_failed(stage, &error);
-                runtime.state.status = "failed".into();
-                runtime.state.error = Some(error);
-                runtime.tokens = None;
-            }
+            service
+                .settle_callback(generation, code, callback.verifier.as_str())
+                .await;
         });
         Ok(())
+    }
+    /// Ends a browser/email flow when its callback arrives: completion sets the
+    /// signed-in or recovery status, failure sets "failed". A newer flow wins.
+    pub(super) async fn settle_callback(
+        &self,
+        generation: u64,
+        code: Result<Zeroizing<String>>,
+        verifier: &str,
+    ) {
+        let _guard = self.gate.lock().await;
+        let mut runtime = self.identity.lock().await;
+        if runtime.generation != generation {
+            return;
+        }
+        runtime.cancel = None;
+        let mut stage = "callback";
+        let result = async {
+            let code = code?;
+            stage = "token_exchange";
+            let provider = runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
+            let tokens = Tokens::parse(
+                provider
+                    .request(
+                        Method::POST,
+                        "/token?grant_type=pkce",
+                        None,
+                        Some(json!({"auth_code":code.as_str(),"code_verifier":verifier})),
+                    )
+                    .await?,
+            )?;
+            stage = "account_exchange";
+            runtime.tokens = Some(tokens);
+            self.finish_identity(&mut runtime).await
+        }
+        .await;
+        if let Err(error) = result {
+            identity_flow_failed(stage, &error);
+            runtime.state.status = "failed".into();
+            runtime.state.error = Some(error);
+            runtime.tokens = None;
+        }
     }
     pub(crate) async fn logout_provider(&self) -> Result<()> {
         let runtime = self.identity.lock().await;

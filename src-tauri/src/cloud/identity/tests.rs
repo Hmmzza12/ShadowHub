@@ -475,3 +475,199 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
     assert!(responses.lock().unwrap().is_empty());
     server.await.unwrap();
 }
+
+/// Serves `count` synthetic `/v1/login` exchanges, echoing the requested device.
+async fn login_server(
+    listener: tokio::net::TcpListener,
+    account_id: String,
+    count: usize,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        for _ in 0..count {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 4096];
+            let body = loop {
+                let n = stream.read(&mut chunk).await.unwrap();
+                request.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        assert!(head.starts_with("POST /v1/login "));
+                        break body.to_string();
+                    }
+                }
+            };
+            let device = serde_json::from_str::<serde_json::Value>(&body).unwrap()["deviceId"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let response = json!({"accountId":account_id,"deviceId":device,"token":"2".repeat(64),"expiresAt":crate::cloud::service::now()+3_600_000}).to_string();
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len()).as_bytes()).await.unwrap();
+        }
+    })
+}
+fn token(prefix: &str) -> serde_json::Value {
+    json!({"access_token":format!("{prefix}-access-not-real"),"refresh_token":format!("{prefix}-refresh-not-real"),"expires_in":3600})
+}
+/// Prepares an expired stored session so the next Cloud call renews in the background.
+async fn renewal_fixture(
+    responses: Vec<(String, Result<serde_json::Value, String>)>,
+    logins: usize,
+) -> (
+    CloudService,
+    AccountBinding,
+    FixtureResponses,
+    tokio::task::JoinHandle<()>,
+    tempfile::TempDir,
+) {
+    let (service, mut account, _keys, dir) = fixture().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    account.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let server = login_server(listener, account.account_id.clone(), logins).await;
+    let mut provider = Provider::new(config()).unwrap();
+    let queue: FixtureResponses = Arc::new(Mutex::new(VecDeque::from(responses)));
+    provider.responses = Some(queue.clone());
+    {
+        let mut runtime = service.identity.lock().await;
+        runtime.provider = Some(provider);
+        runtime.endpoint = account.endpoint.clone();
+    }
+    service
+        .write_identity(
+            &account,
+            &StoredSession {
+                config: config(),
+                refresh_token: "stored-fixture-refresh".into(),
+                shadow_token: "0".repeat(64),
+                expires_at: 0,
+            },
+        )
+        .unwrap();
+    (service, account, queue, server, dir)
+}
+#[tokio::test]
+async fn background_renewal_keeps_a_pending_flow_status_and_otherwise_signs_in() {
+    for (before, after) in [
+        ("waiting_for_browser", "waiting_for_browser"),
+        ("verification_pending", "verification_pending"),
+        ("recovery_email_sent", "recovery_email_sent"),
+        ("", "signed_in"),
+        ("failed", "signed_in"),
+        ("signed_out", "signed_in"),
+    ] {
+        let refresh = vec![(
+            "/token?grant_type=refresh_token".into(),
+            Ok(token("renewed")),
+        )];
+        let (service, account, queue, server, _dir) = renewal_fixture(refresh, 1).await;
+        service.identity.lock().await.state.status = before.into();
+        let mut credentials = service.load(&account).unwrap();
+        service
+            .identity_connection(&account, &mut credentials)
+            .await
+            .unwrap();
+        assert_eq!(
+            service.auth_state().await.unwrap().status,
+            after,
+            "{before}"
+        );
+        assert!(queue.lock().unwrap().is_empty());
+        server.await.unwrap();
+    }
+}
+#[tokio::test]
+async fn pending_flow_still_ends_through_its_callback_failure_or_completion() {
+    // Failure: a renewal keeps the pending status; the callback's failure then sets "failed".
+    let refresh = vec![(
+        "/token?grant_type=refresh_token".into(),
+        Ok(token("renewed")),
+    )];
+    let (service, account, _queue, server, _dir) = renewal_fixture(refresh, 1).await;
+    {
+        let mut runtime = service.identity.lock().await;
+        runtime.state.status = "recovery_email_sent".into();
+        runtime.state.recovery = true;
+    }
+    let mut credentials = service.load(&account).unwrap();
+    service
+        .identity_connection(&account, &mut credentials)
+        .await
+        .unwrap();
+    server.await.unwrap();
+    let generation = service.identity.lock().await.generation;
+    // A stale callback from an older flow changes nothing.
+    service
+        .settle_callback(
+            generation + 1,
+            Err("auth_callback_invalid".into()),
+            "fixture-verifier",
+        )
+        .await;
+    assert_eq!(
+        service.auth_state().await.unwrap().status,
+        "recovery_email_sent"
+    );
+    service
+        .settle_callback(
+            generation,
+            Err("auth_callback_invalid".into()),
+            "fixture-verifier",
+        )
+        .await;
+    let state = service.auth_state().await.unwrap();
+    assert_eq!(state.status, "failed");
+    assert_eq!(state.error.as_deref(), Some("auth_callback_invalid"));
+    assert!(service.identity.lock().await.tokens.is_none());
+
+    // Completion: after a kept pending status, the callback completes as recovery.
+    let responses = vec![
+        (
+            "/token?grant_type=refresh_token".into(),
+            Ok(token("renewed")),
+        ),
+        ("/token?grant_type=pkce".into(), Ok(token("recovery"))),
+        (
+            "/user".into(),
+            Ok(
+                json!({"email":"fixture@example.invalid","identities":[{"provider":"email"}],"factors":[]}),
+            ),
+        ),
+    ];
+    let (service, account, queue, server, _dir) = renewal_fixture(responses, 2).await;
+    {
+        let mut runtime = service.identity.lock().await;
+        runtime.state.status = "recovery_email_sent".into();
+        runtime.state.recovery = true;
+    }
+    let mut credentials = service.load(&account).unwrap();
+    service
+        .identity_connection(&account, &mut credentials)
+        .await
+        .unwrap();
+    assert_eq!(
+        service.auth_state().await.unwrap().status,
+        "recovery_email_sent"
+    );
+    let generation = service.identity.lock().await.generation;
+    service
+        .settle_callback(
+            generation,
+            Ok(zeroize::Zeroizing::new("fixture-code".into())),
+            "fixture-verifier",
+        )
+        .await;
+    let state = service.auth_state().await.unwrap();
+    assert_eq!(state.status, "recovery_ready");
+    assert!(state.error.is_none());
+    assert!(queue.lock().unwrap().is_empty());
+    server.await.unwrap();
+}
