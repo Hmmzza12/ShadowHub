@@ -13,8 +13,8 @@ import { authConfig, productionIdentity } from './identity/supabase.ts'
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname
     return safe(async () => {
-      const path = new URL(request.url).pathname
       if (path === '/checkout' && request.method === 'GET')
         return checkoutPage(env)
       // Desktop-only API: no ambient cookies and no browser cross-origin grants.
@@ -32,7 +32,7 @@ export default {
       authConfig(env)
       if (path.startsWith('/v1/billing/')) return billingRoute(request, env)
       return api(request, env)
-    })
+    }, path)
   },
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
     await scheduledBilling(env)

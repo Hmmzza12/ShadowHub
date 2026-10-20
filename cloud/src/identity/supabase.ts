@@ -93,8 +93,14 @@ export class SupabaseIdentityProvider implements IdentityProvider {
           const response = await fetcher(url, {
             ...options,
             redirect: 'manual',
+          }).catch((error: unknown) => {
+            throw unavailable(error, 'jwks')
           })
-          requireValue(response.status === 200, 'identity_unavailable', 503)
+          if (response.status !== 200)
+            throw new Fault('identity_unavailable', 503, {
+              category: 'jwks_status',
+              status: response.status,
+            })
           return Response.json(await boundedJson(response))
         },
       },
@@ -133,14 +139,15 @@ export class SupabaseIdentityProvider implements IdentityProvider {
           apikey: this.config.publishableKey,
           authorization: `Bearer ${proof}`,
         },
+      }).catch((error: unknown) => {
+        throw unavailable(error, 'user')
       })
-      requireValue(
-        response.ok,
-        response.status >= 500 || response.status === 429
-          ? 'identity_unavailable'
-          : 'identity_invalid',
-        response.status >= 500 || response.status === 429 ? 503 : 401,
-      )
+      if (response.status >= 500 || response.status === 429)
+        throw new Fault('identity_unavailable', 503, {
+          category: 'user_status',
+          status: response.status,
+        })
+      requireValue(response.ok, 'identity_invalid', 401)
       const user = record(await boundedJson(response))
       requireValue(
         user.id === subject &&
@@ -198,17 +205,35 @@ export class SupabaseIdentityProvider implements IdentityProvider {
       }
     } catch (error) {
       if (error instanceof Fault) throw error
-      if (
-        error instanceof Error &&
-        (error.name === 'TimeoutError' ||
-          error.name === 'AbortError' ||
-          error.name === 'TypeError' ||
-          error.name === 'JWKSTimeout')
-      )
-        throw new Fault('identity_unavailable', 503)
+      const name = error instanceof Error ? error.name : ''
+      const category = (
+        {
+          TimeoutError: 'timeout',
+          AbortError: 'abort',
+          TypeError: 'type_error',
+          JWKSTimeout: 'jwks_timeout',
+        } as const
+      )[name]
+      if (category) throw new Fault('identity_unavailable', 503, { category })
       throw new Fault('identity_invalid', 401)
     }
   }
+}
+
+// Label a failed provider fetch by step and error name only, never by message.
+// Response codes are unchanged: other errors still reach verify's own mapping.
+function unavailable(error: unknown, step: 'jwks' | 'user'): unknown {
+  const name = error instanceof Error ? error.name : ''
+  const kind = (
+    {
+      TimeoutError: 'timeout',
+      AbortError: 'abort',
+      TypeError: 'fetch_error',
+    } as const
+  )[name]
+  return kind
+    ? new Fault('identity_unavailable', 503, { category: `${step}_${kind}` })
+    : error
 }
 
 // One configured project per Worker isolate. No cache key or URL comes from a token.

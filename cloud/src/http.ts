@@ -1,11 +1,15 @@
+import { identityUnavailable, type UnavailableDetail } from './diagnostics.ts'
+
 export const MAX_OBJECT = 4_198_400
 export class Fault extends Error {
   readonly code: string
   readonly status: number
-  constructor(code: string, status = 400) {
+  readonly detail?: UnavailableDetail
+  constructor(code: string, status = 400, detail?: UnavailableDetail) {
     super(code)
     this.code = code
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -134,12 +138,18 @@ export function reply(value: unknown, status = 200): Response {
   })
 }
 
-export async function safe(action: () => Promise<Response>): Promise<Response> {
+export async function safe(
+  action: () => Promise<Response>,
+  path?: string,
+): Promise<Response> {
   try {
     return await action()
   } catch (error) {
-    if (error instanceof Fault)
+    if (error instanceof Fault) {
+      if (error.code === 'identity_unavailable' && path !== undefined)
+        identityUnavailable(path, error.detail)
       return reply({ error: error.code }, error.status)
+    }
     // Never expose provider errors, SQL values, requests, tokens, or payloads.
     const message = error instanceof Error ? error.message : ''
     if (message.includes('cloud_head_changed'))
