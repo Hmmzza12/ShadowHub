@@ -30,6 +30,21 @@ test('Workers provider requests accept runtime options and reject redirects', as
   })
     .setProtectedHeader({ alg: 'ES256', kid: 'runtime' })
     .sign(pair.privateKey)
+  // Same claims under a key the JWKS does not publish (the sandbox invalid-signature probe).
+  const stranger = await generateKeyPair('ES256')
+  const unknownKidProof = await new SignJWT({
+    sub: subject,
+    iss: issuer,
+    aud: 'authenticated',
+    iat: now,
+    exp: now + 3600,
+    role: 'authenticated',
+    session_id: crypto.randomUUID(),
+    aal: 'aal1',
+    amr: [{ method: 'email/signup', timestamp: now }],
+  })
+    .setProtectedHeader({ alg: 'ES256', kid: 'synthetic-probe' })
+    .sign(stranger.privateKey)
   const bundle = await build({
     stdin: {
       resolveDir: process.cwd(),
@@ -116,6 +131,12 @@ test('Workers provider requests accept runtime options and reject redirects', as
       { kind: 'identity', count: 2, expected: { subject } },
       {
         kind: 'identity',
+        unknownKid: true,
+        count: 1,
+        expected: { error: 'identity_invalid' },
+      },
+      {
+        kind: 'identity',
         redirectAt: '/jwks.json',
         count: 1,
         expected: { error: 'identity_unavailable' },
@@ -136,7 +157,7 @@ test('Workers provider requests accept runtime options and reject redirects', as
     ]) {
       for (const native of [false, true])
         await t.test(
-          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? 'success'}`,
+          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? ('unknownKid' in scenario ? 'unknown kid' : 'success')}`,
           async () => {
             redirectAt = scenario.redirectAt
             nativePaths.length = 0
@@ -148,7 +169,7 @@ test('Workers provider requests accept runtime options and reject redirects', as
                 issuer,
                 subject,
                 jwk,
-                proof,
+                proof: 'unknownKid' in scenario ? unknownKidProof : proof,
               }),
             })
             const result = (await response.json()) as {
