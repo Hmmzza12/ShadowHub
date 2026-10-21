@@ -125,6 +125,28 @@ it('MFA login submits a transient code and does not claim enrollment alone is su
     screen.getByText(/does not provide recovery codes/),
   ).toBeInTheDocument()
 })
+it('renders the enrollment QR only as an inert data: image, never as markup', async () => {
+  const hostile =
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="window.__qrPwned=1"><script>window.__qrPwned=2</script><rect width="9" height="9"/></svg>'
+  show({ ...signedOut, status: 'signed_in', methods: ['email'] })
+  vi.mocked(authIpc.action).mockResolvedValue({
+    id: 'factor',
+    totp: { qr_code: hostile, secret: 'SYNTHETIC-SEED' },
+  })
+  fireEvent.click(
+    await screen.findByLabelText(/Enroll a new authenticator for this account/),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Add authenticator' }))
+  const image = await screen.findByAltText('Authenticator enrollment QR code')
+  expect(image.tagName).toBe('IMG')
+  expect(image.getAttribute('src')).toBe(
+    `data:image/svg+xml,${encodeURIComponent(hostile)}`,
+  )
+  // The provider's SVG never becomes DOM nodes, so nothing in it can run.
+  expect(document.querySelector('script, svg, [onload]')).toBeNull()
+  expect(document.body.innerHTML).not.toContain('<script')
+  expect((window as { __qrPwned?: number }).__qrPwned).toBeUndefined()
+})
 it('security removal and logout-all require explicit confirmation', async () => {
   show({
     ...signedOut,

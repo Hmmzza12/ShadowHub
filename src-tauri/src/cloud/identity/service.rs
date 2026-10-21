@@ -611,7 +611,16 @@ impl CloudService {
                     .await?;
                 Self::inspect_identity(&mut runtime).await?;
                 // The enrollment seed/QR is returned once, not included in polling/cache state.
-                return Ok(json!({"id":response.get("id"),"totp":response.get("totp")}));
+                // Only what the enrollment screen shows (SVG QR, manual secret); the
+                // otpauth:// URI is never passed on, stored or logged.
+                let totp = response.get("totp");
+                return Ok(json!({
+                    "id": response.get("id"),
+                    "totp": {
+                        "qr_code": totp.and_then(|t| t.get("qr_code")),
+                        "secret": totp.and_then(|t| t.get("secret")),
+                    },
+                }));
             }
             Action::Verify { factor, code } => {
                 let code = Zeroizing::new(code);

@@ -389,7 +389,9 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
     let responses = Arc::new(Mutex::new(VecDeque::from([
         (
             "/factors".into(),
-            Ok(json!({"id":factor,"totp":{"secret":"SYNTHETIC-SEED","qr_code":"<svg/>"}})),
+            Ok(
+                json!({"id":factor,"totp":{"secret":"SYNTHETIC-SEED","qr_code":"<svg/>","uri":"otpauth://totp/SYNTHETIC-URI"}}),
+            ),
         ),
         ("/user".into(), Ok(user(false))),
         (
@@ -442,6 +444,8 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
         .await
         .unwrap();
     assert_eq!(enrollment["totp"]["secret"], "SYNTHETIC-SEED");
+    assert_eq!(enrollment["totp"]["qr_code"], "<svg/>");
+    assert!(!enrollment.to_string().contains("otpauth"));
     let state = serde_json::to_string(&service.auth_state().await.unwrap()).unwrap();
     assert!(!state.contains("SYNTHETIC-SEED"));
     assert!(state.contains("unverified"));
