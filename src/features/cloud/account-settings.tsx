@@ -38,11 +38,6 @@ export function AccountSettings({
       mounted.current = false
     }
   }, [])
-  useEffect(() => {
-    if (!enrollment) return
-    const timer = window.setTimeout(() => setEnrollment(null), 300_000)
-    return () => window.clearTimeout(timer)
-  }, [enrollment])
   const flow = [
     'waiting_for_browser',
     'verification_pending',
@@ -51,6 +46,13 @@ export function AccountSettings({
   const signedIn = ['signed_in', 'signed_in_cached', 'recovery_ready'].includes(
     state.data?.status ?? '',
   )
+  // The pending enrollment (QR and manual secret) lives only in this component's
+  // memory until it is verified or cancelled; signing out discards it too.
+  const signedOut =
+    state.data !== undefined &&
+    !signedIn &&
+    state.data.status !== 'mfa_required'
+  if (signedOut && enrollment) setEnrollment(null)
   const submit = async (action: AuthAction) => {
     if (submitting.current) return
     submitting.current = true
@@ -63,10 +65,12 @@ export function AccountSettings({
       if (mounted.current) {
         if (action.type === 'enroll')
           setEnrollment(result as unknown as Enrollment)
-        if (
-          ['verify', 'cancel', 'password', 'logout_all'].includes(action.type)
-        )
+        if (['cancel', 'password', 'logout_all'].includes(action.type))
           setEnrollment(null)
+        if (action.type === 'verify' || action.type === 'remove_factor') {
+          const factor = action.factor
+          setEnrollment((pending) => (pending?.id === factor ? null : pending))
+        }
         if (action.type === 'sign_up' || action.type === 'resend')
           setNotice(
             'If verification is needed, check your email. Open the link on this PC while this flow is active.',
@@ -419,11 +423,13 @@ export function AccountSettings({
             <div>
               <p>
                 Scan this QR code and verify a generated code before enrollment
-                is complete.
+                is complete. It stays here until you verify a code or cancel;
+                nothing on this screen is saved.
               </p>
               <img
-                width={200}
-                height={200}
+                className="enrollment-qr"
+                width={280}
+                height={280}
                 alt="Authenticator enrollment QR code"
                 src={`data:image/svg+xml,${encodeURIComponent(enrollment.totp.qr_code)}`}
               />
@@ -435,7 +441,7 @@ export function AccountSettings({
                 className="settings-button secondary"
                 onClick={() => setEnrollment(null)}
               >
-                Hide enrollment secret
+                Cancel enrollment
               </button>
             </div>
           )}

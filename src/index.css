@@ -1263,3 +1263,14 @@ figcaption {
 .extension-row fieldset {
   min-width: 0;
 }
+
+/* Authenticator enrollment QR: white quiet zone of at least four modules so
+   phone cameras can read it on every theme. */
+.enrollment-qr {
+  display: block;
+  box-sizing: content-box;
+  padding: 32px;
+  background: #ffffff;
+  border-radius: 4px;
+  image-rendering: pixelated;
+}

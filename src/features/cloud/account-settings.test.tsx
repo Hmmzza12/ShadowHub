@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { authIpc, type AuthState } from '@/lib/auth-ipc'
 import { AccountSettings } from './account-settings'
@@ -165,4 +165,105 @@ it('security removal and logout-all require explicit confirmation', async () => 
       confirmed: true,
     }),
   )
+})
+
+const enrolling: AuthState = {
+  ...signedOut,
+  status: 'signed_in',
+  methods: ['email'],
+  factors: [
+    { id: 'existing', name: 'Existing', status: 'verified' },
+    { id: 'pending', name: 'Pending', status: 'unverified' },
+  ],
+}
+async function enroll() {
+  vi.mocked(authIpc.action).mockResolvedValue({
+    id: 'pending',
+    totp: { qr_code: '<svg/>', secret: 'SYNTHETIC-SEED' },
+  })
+  const confirm = (await screen.findByLabelText(
+    /Enroll a new authenticator for this account/,
+  )) as HTMLInputElement
+  if (!confirm.checked) fireEvent.click(confirm)
+  fireEvent.click(screen.getByRole('button', { name: 'Add authenticator' }))
+  return screen.findByAltText('Authenticator enrollment QR code')
+}
+it('keeps the enrollment QR and secret until that factor is verified, not on a timer', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    show(enrolling)
+    const qr = await enroll()
+    expect(qr).toHaveClass('enrollment-qr')
+    expect(qr).toHaveAttribute('width', '280')
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(screen.getByAltText('Authenticator enrollment QR code')).toBe(qr)
+    expect(screen.getByText('SYNTHETIC-SEED')).toBeInTheDocument()
+    // Verifying another factor (a step-up) keeps the pending enrollment.
+    vi.mocked(authIpc.action).mockResolvedValue({})
+    fireEvent.change(screen.getByLabelText('Authenticator code for Existing'), {
+      target: { value: '123456' },
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Verify code' })[0]!)
+    await waitFor(() =>
+      expect(authIpc.action).toHaveBeenLastCalledWith({
+        type: 'verify',
+        factor: 'existing',
+        code: '123456',
+      }),
+    )
+    expect(screen.getByAltText('Authenticator enrollment QR code')).toBe(qr)
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('button', { name: 'Verify code' })[1],
+      ).toBeEnabled(),
+    )
+    // Verifying the pending factor completes enrollment and clears it.
+    fireEvent.change(screen.getByLabelText('Authenticator code for Pending'), {
+      target: { value: '654321' },
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Verify code' })[1]!)
+    await waitFor(() =>
+      expect(
+        screen.queryByAltText('Authenticator enrollment QR code'),
+      ).toBeNull(),
+    )
+    expect(screen.queryByText('SYNTHETIC-SEED')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it('cancelling or signing out discards the pending enrollment', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    show(enrolling)
+    await enroll()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel enrollment' }))
+    expect(screen.queryByAltText('Authenticator enrollment QR code')).toBeNull()
+    expect(screen.queryByText('SYNTHETIC-SEED')).toBeNull()
+    await enroll()
+    vi.mocked(authIpc.state).mockResolvedValue(signedOut)
+    await act(async () => {
+      vi.advanceTimersByTime(2_500)
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByAltText('Authenticator enrollment QR code'),
+      ).toBeNull(),
+    )
+    expect(screen.queryByText('SYNTHETIC-SEED')).toBeNull()
+    // Signing in again must not resurrect the discarded QR or secret.
+    vi.mocked(authIpc.state).mockResolvedValue(enrolling)
+    await act(async () => {
+      vi.advanceTimersByTime(2_500)
+    })
+    expect(
+      await screen.findByLabelText('Authenticator code for Pending'),
+    ).toBeInTheDocument()
+    expect(screen.queryByAltText('Authenticator enrollment QR code')).toBeNull()
+    expect(screen.queryByText('SYNTHETIC-SEED')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })
