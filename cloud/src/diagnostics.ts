@@ -52,14 +52,15 @@ export function identityUnavailable(
   log(entry)
 }
 
-// A JWKS fetch that failed once and recovered on its single retry.
-export function jwksRetryRecovered(
+// A provider fetch (JWKS or /user) that failed once and recovered on its single retry.
+export function retryRecovered(
+  step: unknown,
   category: unknown,
   durationMs: unknown,
   log: (entry: Record<string, string | number>) => void = console.warn,
 ): void {
   const entry: Record<string, string | number> = {
-    event: 'identity_jwks_retry',
+    event: step === 'user' ? 'identity_user_retry' : 'identity_jwks_retry',
     category: knownCategory(category),
   }
   addDuration(entry, durationMs)

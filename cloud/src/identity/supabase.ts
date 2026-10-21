@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
-import { jwksRetryRecovered } from '../diagnostics.ts'
+import { retryRecovered } from '../diagnostics.ts'
 import { bytes, Fault, requireValue } from '../http.ts'
 import type { Env, IdentityProvider, IdentitySubject } from '../types.ts'
 
@@ -136,7 +136,7 @@ export class SupabaseIdentityProvider implements IdentityProvider {
               })
             const keys = Response.json(await boundedJson(response))
             this.keysFetchedAt = Date.now()
-            if (first) jwksRetryRecovered(first.category, first.duration)
+            if (first) retryRecovered('jwks', first.category, first.duration)
             return keys
           }
         },
@@ -168,24 +168,41 @@ export class SupabaseIdentityProvider implements IdentityProvider {
       )
       const subject = uuid(payload.sub),
         sessionId = uuid(payload.session_id)
-      const started = Date.now()
-      const response = await this.fetcher(`${this.config.issuer}/user`, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(this.attemptMs),
-        headers: {
-          apikey: this.config.publishableKey,
-          authorization: `Bearer ${proof}`,
-        },
-      }).catch((error: unknown) => {
-        throw unavailable(error, 'user', Date.now() - started)
-      })
-      if (response.status >= 500 || response.status === 429)
-        throw new Fault('identity_unavailable', 503, {
-          category: 'user_status',
-          status: response.status,
-          duration_ms: Date.now() - started,
-        })
+      // One retry for a timeout or network error only. /user is reached only after
+      // the signature verified against the provider's keys, so probes cannot drive it.
+      let response: Response | undefined
+      let first: { category: string; duration: number } | undefined
+      for (let attempt = 1; !response; attempt++) {
+        const started = Date.now()
+        try {
+          response = await this.fetcher(`${this.config.issuer}/user`, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(this.attemptMs),
+            headers: {
+              apikey: this.config.publishableKey,
+              authorization: `Bearer ${proof}`,
+            },
+          })
+        } catch (error) {
+          const failure = unavailable(error, 'user', Date.now() - started)
+          if (attempt === 1 && failure instanceof Fault) {
+            first = {
+              category: failure.detail!.category,
+              duration: failure.detail!.duration_ms!,
+            }
+            if (first.category !== 'user_abort') continue
+          }
+          throw failure
+        }
+        if (response.status >= 500 || response.status === 429)
+          throw new Fault('identity_unavailable', 503, {
+            category: 'user_status',
+            status: response.status,
+            duration_ms: Date.now() - started,
+          })
+      }
+      if (first) retryRecovered('user', first.category, first.duration)
       requireValue(response.ok, 'identity_invalid', 401)
       const user = record(await boundedJson(response))
       requireValue(

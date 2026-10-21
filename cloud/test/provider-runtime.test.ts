@@ -55,10 +55,15 @@ test('Workers provider requests accept runtime options and reject redirects', as
           const fixture = await request.json();
           const calls = [];
           let stalled = false;
+          let userStalled = false;
           const fetcher = async (url, init) => {
             const outbound = new Request(url, init);
             calls.push({path: new URL(outbound.url).pathname, redirect: outbound.redirect});
             if (outbound.redirect !== 'manual') throw Error('redirects must not forward credentials');
+            if (fixture.stallUserOnce && url.endsWith('/user') && !userStalled) {
+              userStalled = true;
+              await new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+            }
             if (fixture.stallJwksOnce && url.endsWith('/jwks.json') && !stalled) {
               stalled = true;
               // Honour the per-attempt signal like a hung connection would.
@@ -100,6 +105,7 @@ test('Workers provider requests accept runtime options and reject redirects', as
   })
   let redirectAt: string | undefined
   let stallJwksOnce = false
+  let stallUserOnce = false
   const nativePaths: string[] = []
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
@@ -125,6 +131,11 @@ test('Workers provider requests accept runtime options and reject redirects', as
         }
         if (url.pathname.endsWith('/jwks.json'))
           return Response.json({ keys: [jwk] })
+        if (url.pathname.endsWith('/user') && stallUserOnce) {
+          // First /user request outlives the per-attempt timeout; the retry is served.
+          stallUserOnce = false
+          await new Promise((resolve) => setTimeout(resolve, 600))
+        }
         if (url.pathname.endsWith('/user'))
           return Response.json({
             id: subject,
@@ -141,6 +152,13 @@ test('Workers provider requests accept runtime options and reject redirects', as
   try {
     for (const scenario of [
       { kind: 'identity', count: 2, expected: { subject } },
+      {
+        kind: 'identity',
+        stallUserOnce: true,
+        attemptMs: 150,
+        count: 3,
+        expected: { subject },
+      },
       {
         kind: 'identity',
         stallJwksOnce: true,
@@ -176,10 +194,11 @@ test('Workers provider requests accept runtime options and reject redirects', as
     ]) {
       for (const native of [false, true])
         await t.test(
-          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? ('unknownKid' in scenario ? 'unknown kid' : 'stallJwksOnce' in scenario ? 'jwks stalls once' : 'success')}`,
+          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? ('unknownKid' in scenario ? 'unknown kid' : 'stallJwksOnce' in scenario ? 'jwks stalls once' : 'stallUserOnce' in scenario ? 'user stalls once' : 'success')}`,
           async () => {
             redirectAt = scenario.redirectAt
             stallJwksOnce = 'stallJwksOnce' in scenario
+            stallUserOnce = 'stallUserOnce' in scenario
             nativePaths.length = 0
             const response = await runtime.dispatchFetch('http://localhost', {
               method: 'POST',

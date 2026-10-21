@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import {
   identityUnavailable,
-  jwksRetryRecovered,
+  retryRecovered,
   routeLabel,
 } from '../src/diagnostics.ts'
 import { safe } from '../src/http.ts'
@@ -60,13 +60,23 @@ function named(name: string) {
 }
 type Step = (attempt: number, init: RequestInit) => Promise<Response>
 function provider(jwks: Step, me: Step) {
-  const calls = { jwks: 0, user: 0, signals: [] as AbortSignal[] }
+  const calls = {
+    jwks: 0,
+    user: 0,
+    signals: [] as AbortSignal[],
+    userSignals: [] as AbortSignal[],
+  }
   const fetcher: Fetcher = async (url, init) => {
     if (url.endsWith('/.well-known/jwks.json')) {
       calls.signals.push(init.signal!)
       assert.ok(!init.signal!.aborted, 'each attempt starts with a live signal')
       return jwks(++calls.jwks, init)
     }
+    calls.userSignals.push(init.signal!)
+    assert.ok(
+      !init.signal!.aborted,
+      'each /user attempt starts with a live signal',
+    )
     return me(++calls.user, init)
   }
   const instance = new SupabaseIdentityProvider(
@@ -114,16 +124,19 @@ test('diagnostic log lines only ever carry fixed fields and vocabulary', () => {
       { category: 'jwks_timeout', duration_ms: 12.5 },
     ])
       identityUnavailable(path, detail as never, (entry) => entries.push(entry))
-  for (const [category, duration] of [
-    ['jwks_timeout', 5001],
-    [proof, Number.NaN],
-    ['fixture@example.invalid', '42'],
+  for (const [step, category, duration] of [
+    ['jwks', 'jwks_timeout', 5001],
+    ['user', proof, Number.NaN],
+    [proof, 'fixture@example.invalid', '42'],
   ])
-    jwksRetryRecovered(category, duration, (entry) => entries.push(entry))
+    retryRecovered(step, category, duration, (entry) => entries.push(entry))
   assert.equal(entries.length, 23)
   for (const entry of entries) {
     for (const key of Object.keys(entry)) assert.ok(ALLOWED.includes(key), key)
-    assert.match(String(entry.event), /^identity_(unavailable|jwks_retry)$/)
+    assert.match(
+      String(entry.event),
+      /^identity_(unavailable|jwks_retry|user_retry)$/,
+    )
     if (entry.event === 'identity_unavailable')
       assert.match(
         String(entry.route),
@@ -218,16 +231,16 @@ test('provider failures log one categorised, timed line; other failures log noth
       { jwks: 1, user: 1 },
     ],
     [
-      'user timeout (not retried)',
+      'user timeout twice (one retry)',
       keys,
       fail(() => named('TimeoutError')),
       503,
       'identity_unavailable',
       { category: 'user_timeout' },
-      { jwks: 1, user: 1 },
+      { jwks: 1, user: 2 },
     ],
     [
-      'user abort',
+      'user abort (not retried)',
       keys,
       fail(() => named('AbortError')),
       503,
@@ -236,13 +249,13 @@ test('provider failures log one categorised, timed line; other failures log noth
       { jwks: 1, user: 1 },
     ],
     [
-      'user network',
+      'user network twice (one retry)',
       keys,
       fail(() => new TypeError('Illegal invocation')),
       503,
       'identity_unavailable',
       { category: 'user_fetch_error' },
-      { jwks: 1, user: 1 },
+      { jwks: 1, user: 2 },
     ],
     [
       'user 401 unchanged',
@@ -279,6 +292,8 @@ test('provider failures log one categorised, timed line; other failures log noth
     )
     if (calls.signals.length === 2)
       assert.notEqual(calls.signals[0], calls.signals[1], label)
+    if (calls.userSignals.length === 2)
+      assert.notEqual(calls.userSignals[0], calls.userSignals[1], label)
     if (code)
       assert.equal(
         ((await response.json()) as { error: string }).error,
@@ -340,6 +355,42 @@ test('a cold JWKS timeout or network error recovers on its single retry and is l
     ])
     assert.equal(entry.event, 'identity_jwks_retry')
     assert.equal(entry.category, category)
+    warn.mock.restore()
+  }
+})
+
+test('a /user timeout or network error recovers on its single retry and is logged', async (t) => {
+  for (const [label, first, category] of [
+    ['timeout', () => named('TimeoutError'), 'user_timeout'],
+    [
+      'network',
+      () => new TypeError('Network connection lost'),
+      'user_fetch_error',
+    ],
+  ] as const) {
+    const warn = t.mock.method(console, 'warn', () => {})
+    const { instance, calls } = provider(keys, async (attempt, init) => {
+      if (attempt === 1) throw first()
+      return ok(attempt, init)
+    })
+    const verified = await instance.verify(proof)
+    assert.equal(verified.subject, subject, label)
+    assert.deepEqual(
+      { jwks: calls.jwks, user: calls.user },
+      { jwks: 1, user: 2 },
+    )
+    assert.notEqual(calls.userSignals[0], calls.userSignals[1], label)
+    assert.equal(warn.mock.callCount(), 1, label)
+    const [entry] = warn.mock.calls[0].arguments as [Record<string, unknown>]
+    assert.deepEqual(Object.keys(entry).sort(), [
+      'category',
+      'duration_ms',
+      'event',
+    ])
+    assert.equal(entry.event, 'identity_user_retry')
+    assert.equal(entry.category, category)
+    const text = JSON.stringify(entry)
+    for (const secret of forbidden) assert.ok(!text.includes(secret), secret)
     warn.mock.restore()
   }
 })
