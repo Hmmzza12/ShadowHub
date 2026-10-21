@@ -8,7 +8,10 @@ use crate::{
         service::{db, now, CloudService},
         transport::{Remote, Result},
     },
-    infrastructure::{credentials::StoredCredential, diagnostics::identity_flow_failed},
+    infrastructure::{
+        credentials::StoredCredential,
+        diagnostics::{identity_device_name_fallback, identity_flow_failed},
+    },
     saves::model::{id, valid_id},
 };
 use reqwest::Method;
@@ -111,6 +114,24 @@ pub(super) fn reference(account: &AccountBinding) -> String {
 }
 fn remote(endpoint: &str) -> Result<Remote> {
     Remote::new(endpoint, Arc::new(AtomicBool::new(false)))
+}
+/// Sent only for sessions saved before the chosen device name was kept.
+pub(super) const FALLBACK_DEVICE_NAME: &str = "SHADOW HUB PC";
+/// The same rules the Worker applies to a device name, checked before sending it.
+fn valid_device_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 80 && !name.chars().any(char::is_control)
+}
+/// The device name for a `/v1/login` exchange: the chosen one, or the fixed fallback
+/// for an older stored session (logged by stage only, never the name).
+pub(super) fn login_device_name(chosen: Option<&str>, stage: &'static str) -> Result<String> {
+    match chosen.filter(|name| !name.is_empty()) {
+        Some(name) if valid_device_name(name) => Ok(name.to_owned()),
+        Some(_) => Err("auth_device_name_invalid".into()),
+        None => {
+            identity_device_name_fallback(stage);
+            Ok(FALLBACK_DEVICE_NAME.into())
+        }
+    }
 }
 /// Statuses of a browser/email flow that is still waiting for its callback.
 pub(super) fn pending_flow(status: &str) -> bool {
@@ -218,6 +239,7 @@ impl CloudService {
                     }
                 }
             }
+            let device_name = login_device_name(stored.device_name.as_deref(), "session_exchange")?;
             let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
             let exchange: Result<Login> = remote(&account.endpoint)?
                 .json(
@@ -226,7 +248,7 @@ impl CloudService {
                     None,
                     Some(&json!({
                         "proof": tokens.access_token, "deviceId": account.device_id,
-                        "deviceName": "SHADOW HUB PC", "platform": "windows"
+                        "deviceName": device_name, "platform": "windows"
                     })),
                 )
                 .await;
@@ -279,7 +301,7 @@ impl CloudService {
         endpoint: &str,
         name: &str,
     ) -> Result<()> {
-        if name.is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
+        if !valid_device_name(name) {
             return Err("auth_device_name_invalid".into());
         }
         if self
@@ -342,8 +364,22 @@ impl CloudService {
         Self::inspect_identity(runtime).await?;
         let existing = self.account().await?;
         let device = existing.as_ref().map_or_else(id, |a| a.device_id.clone());
+        // The name chosen in this run's sign-in, else the one kept with the stored
+        // session (after a restart); older sessions without one use the fallback.
+        let chosen = if runtime.device_name.is_empty() {
+            match &existing {
+                Some(account) => self
+                    .read_identity(account)?
+                    .and_then(|stored| stored.device_name.clone()),
+                None => None,
+            }
+        } else {
+            Some(runtime.device_name.clone())
+        }
+        .filter(|name| !name.is_empty());
+        let device_name = login_device_name(chosen.as_deref(), "sign_in_exchange")?;
         let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
-        let login:Login=match remote(&runtime.endpoint)?.json(Method::POST,"/v1/login",None,Some(&json!({"proof":tokens.access_token,"deviceId":device,"deviceName":runtime.device_name,"platform":"windows"}))).await {
+        let login:Login=match remote(&runtime.endpoint)?.json(Method::POST,"/v1/login",None,Some(&json!({"proof":tokens.access_token,"deviceId":device,"deviceName":device_name,"platform":"windows"}))).await {
             Ok(value)=>value,Err(error) if error=="identity_mfa_required"=>{runtime.state.status="mfa_required".into();return Ok(());},Err(error)=>return Err(error),
         };
         if !valid_id(&login.account_id)
@@ -374,6 +410,7 @@ impl CloudService {
             refresh_token: tokens.refresh_token.clone(),
             shadow_token: login.token,
             expires_at: login.expires_at,
+            device_name: chosen,
         };
         let previous = existing
             .as_ref()

@@ -101,6 +101,7 @@ async fn refresh_serializes_rotates_and_never_overwrites_cloud_encryption_keys()
                 refresh_token: "old-fixture-refresh".into(),
                 shadow_token: "0".repeat(64),
                 expires_at: 0,
+                device_name: None,
             },
         )
         .unwrap();
@@ -158,6 +159,7 @@ async fn provider_outage_retains_credentials_and_bounds_retries_but_revocation_c
                 refresh_token: "fixture".into(),
                 shadow_token: "0".repeat(64),
                 expires_at: 0,
+                device_name: None,
             },
         )
         .unwrap();
@@ -212,6 +214,7 @@ async fn shadow_revocation_signs_out_without_discarding_encryption_keys() {
                     refresh_token: "fixture".into(),
                     shadow_token: "0".repeat(64),
                     expires_at: 0,
+                    device_name: None,
                 },
             )
             .unwrap();
@@ -303,6 +306,7 @@ async fn password_and_recovery_changes_require_confirmation_and_report_partial_r
                     refresh_token: "fixture-refresh".into(),
                     shadow_token: "0".repeat(64),
                     expires_at: crate::cloud::service::now() + 3_600_000,
+                    device_name: None,
                 },
             )
             .unwrap();
@@ -433,6 +437,7 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
                 refresh_token: "fixture-refresh".into(),
                 shadow_token: "1".repeat(64),
                 expires_at: crate::cloud::service::now() + 3_600_000,
+                device_name: None,
             },
         )
         .unwrap();
@@ -468,6 +473,16 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
         .await
         .unwrap();
     assert_eq!(service.auth_state().await.unwrap().status, "signed_in");
+    // The name chosen at sign-in is kept with the stored session for later restarts.
+    assert_eq!(
+        service
+            .read_identity(&account)
+            .unwrap()
+            .unwrap()
+            .device_name
+            .as_deref(),
+        Some("Fixture PC")
+    );
     service
         .auth_action(Action::RemoveFactor {
             factor,
@@ -480,13 +495,15 @@ async fn mfa_enrollment_needs_verification_supports_backup_and_removal_without_e
     server.await.unwrap();
 }
 
-/// Serves `count` synthetic `/v1/login` exchanges, echoing the requested device.
+/// Serves `count` synthetic `/v1/login` exchanges, echoing the requested device, and
+/// returns the device name each exchange sent.
 async fn login_server(
     listener: tokio::net::TcpListener,
     account_id: String,
     count: usize,
-) -> tokio::task::JoinHandle<()> {
+) -> tokio::task::JoinHandle<Vec<String>> {
     tokio::spawn(async move {
+        let mut names = Vec::new();
         for _ in 0..count {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
@@ -510,13 +527,13 @@ async fn login_server(
                     }
                 }
             };
-            let device = serde_json::from_str::<serde_json::Value>(&body).unwrap()["deviceId"]
-                .as_str()
-                .unwrap()
-                .to_string();
+            let body = serde_json::from_str::<serde_json::Value>(&body).unwrap();
+            let device = body["deviceId"].as_str().unwrap().to_string();
+            names.push(body["deviceName"].as_str().unwrap_or_default().to_string());
             let response = json!({"accountId":account_id,"deviceId":device,"token":"2".repeat(64),"expiresAt":crate::cloud::service::now()+3_600_000}).to_string();
             stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len()).as_bytes()).await.unwrap();
         }
+        names
     })
 }
 fn token(prefix: &str) -> serde_json::Value {
@@ -530,7 +547,7 @@ async fn renewal_fixture(
     CloudService,
     AccountBinding,
     FixtureResponses,
-    tokio::task::JoinHandle<()>,
+    tokio::task::JoinHandle<Vec<String>>,
     tempfile::TempDir,
 ) {
     let (service, mut account, _keys, dir) = fixture().await;
@@ -553,6 +570,7 @@ async fn renewal_fixture(
                 refresh_token: "stored-fixture-refresh".into(),
                 shadow_token: "0".repeat(64),
                 expires_at: 0,
+                device_name: None,
             },
         )
         .unwrap();
@@ -780,6 +798,7 @@ async fn password_stage_failures_log_only_the_stage_and_code() {
                     refresh_token: "fixture-refresh".into(),
                     shadow_token: "0".repeat(64),
                     expires_at: crate::cloud::service::now() + 3_600_000,
+                    device_name: None,
                 },
             )
             .unwrap();
@@ -915,5 +934,168 @@ async fn authenticator_action_failures_log_only_the_stage_and_code() {
         assert_eq!(fields["stage"], *stage);
         assert_eq!(fields["code"], *code);
         assert_eq!(event["level"], "WARN");
+    }
+}
+
+/// Simulates a restart: the runtime keeps only the fixture provider (no endpoint,
+/// device name or tokens), and the stored session carries `name`; `None` is a session
+/// saved by an earlier version.
+async fn restart_with_stored_name(
+    service: &CloudService,
+    account: &AccountBinding,
+    name: Option<&str>,
+) {
+    sqlx::query("INSERT INTO cloud_account VALUES(1,?,?,?,?,1,1)")
+        .bind(&account.endpoint)
+        .bind(&account.account_id)
+        .bind(&account.device_id)
+        .bind(&account.credential_ref)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    {
+        let mut runtime = service.identity.lock().await;
+        runtime.endpoint.clear();
+        runtime.device_name.clear();
+        runtime.tokens = None;
+    }
+    service
+        .write_identity(
+            account,
+            &StoredSession {
+                config: config(),
+                refresh_token: "stored-fixture-refresh".into(),
+                shadow_token: "0".repeat(64),
+                expires_at: 0,
+                device_name: name.map(str::to_owned),
+            },
+        )
+        .unwrap();
+}
+/// A background refresh, then a step-up code on an already verified factor.
+fn refresh_then_step_up(factor: &str) -> Vec<(String, Result<serde_json::Value, String>)> {
+    let user = json!({"email":"fixture@example.invalid","identities":[{"provider":"email"}],"factors":[{"id":factor,"friendly_name":"Primary","status":"verified"}]});
+    vec![
+        (
+            "/token?grant_type=refresh_token".into(),
+            Ok(token("renewed")),
+        ),
+        (
+            format!("/factors/{factor}/challenge"),
+            Ok(json!({"id":"challenge-1"})),
+        ),
+        (format!("/factors/{factor}/verify"), Ok(token("stepped-up"))),
+        ("/user".into(), Ok(user)),
+    ]
+}
+#[tokio::test]
+async fn after_a_restart_refresh_and_step_up_send_the_stored_device_name() {
+    let factor = uuid::Uuid::new_v4().to_string();
+    let (service, account, queue, server, _dir) =
+        renewal_fixture(refresh_then_step_up(&factor), 2).await;
+    restart_with_stored_name(&service, &account, Some("Living Room PC")).await;
+    let mut credentials = service.load(&account).unwrap();
+    service
+        .identity_connection(&account, &mut credentials)
+        .await
+        .unwrap();
+    service
+        .auth_action(Action::Verify {
+            factor,
+            code: "123456".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(service.auth_state().await.unwrap().status, "signed_in");
+    assert_eq!(server.await.unwrap(), ["Living Room PC", "Living Room PC"]);
+    assert!(queue.lock().unwrap().is_empty());
+    assert_eq!(
+        service
+            .read_identity(&account)
+            .unwrap()
+            .unwrap()
+            .device_name
+            .as_deref(),
+        Some("Living Room PC")
+    );
+}
+#[tokio::test]
+async fn an_older_session_without_a_device_name_falls_back_and_notes_it_in_the_log() {
+    let logs = LogBuffer::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // Other tests hit the shared callsite on threads without a subscriber. Refresh
+    // its cached interest and hit it once here; the warm-up line is filtered below.
+    tracing::callsite::rebuild_interest_cache();
+    crate::infrastructure::diagnostics::identity_device_name_fallback("test_warmup");
+    let factor = uuid::Uuid::new_v4().to_string();
+    let (service, account, queue, server, _dir) =
+        renewal_fixture(refresh_then_step_up(&factor), 2).await;
+    restart_with_stored_name(&service, &account, None).await;
+    let mut credentials = service.load(&account).unwrap();
+    service
+        .identity_connection(&account, &mut credentials)
+        .await
+        .unwrap();
+    service
+        .auth_action(Action::Verify {
+            factor,
+            code: "123456".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        server.await.unwrap(),
+        [FALLBACK_DEVICE_NAME, FALLBACK_DEVICE_NAME]
+    );
+    assert!(queue.lock().unwrap().is_empty());
+    // The fallback is not saved as if it were chosen; a later sign-in stores the real one.
+    assert!(service
+        .read_identity(&account)
+        .unwrap()
+        .unwrap()
+        .device_name
+        .is_none());
+    let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    assert!(!output.contains(FALLBACK_DEVICE_NAME), "{output}");
+    let stages: Vec<String> = output
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| {
+            event["fields"]["event"] == "identity_device_name_fallback"
+                && event["fields"]["stage"] != "test_warmup"
+        })
+        .map(|event| {
+            let fields = event["fields"].as_object().unwrap();
+            let mut keys: Vec<_> = fields.keys().map(String::as_str).collect();
+            keys.sort_unstable();
+            assert_eq!(keys, ["event", "stage"]);
+            fields["stage"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(stages, ["session_exchange", "sign_in_exchange"], "{output}");
+}
+#[test]
+fn login_device_names_follow_the_worker_rules_and_fall_back_only_when_missing() {
+    assert_eq!(login_device_name(Some("My PC"), "test").unwrap(), "My PC");
+    assert_eq!(
+        login_device_name(None, "test").unwrap(),
+        FALLBACK_DEVICE_NAME
+    );
+    assert_eq!(
+        login_device_name(Some(""), "test").unwrap(),
+        FALLBACK_DEVICE_NAME
+    );
+    let long = "x".repeat(81);
+    for bad in ["   ", "line\nbreak", long.as_str()] {
+        assert_eq!(
+            login_device_name(Some(bad), "test").unwrap_err(),
+            "auth_device_name_invalid"
+        );
     }
 }

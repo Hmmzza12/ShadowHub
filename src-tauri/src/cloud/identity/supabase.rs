@@ -49,6 +49,10 @@ pub struct StoredSession {
     pub refresh_token: String,
     pub shadow_token: String,
     pub expires_at: i64,
+    /// The device name chosen at sign-in, sent again after a restart. Sessions saved
+    /// by earlier versions have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
 }
 impl Drop for StoredSession {
     fn drop(&mut self) {
