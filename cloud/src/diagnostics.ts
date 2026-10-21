@@ -17,6 +17,7 @@ export type UnavailableCategory = (typeof UNAVAILABLE_CATEGORIES)[number]
 export interface UnavailableDetail {
   category: UnavailableCategory
   status?: number
+  duration_ms?: number
 }
 
 const ROUTES = [
@@ -39,16 +40,45 @@ export function identityUnavailable(
   detail: Partial<UnavailableDetail> | undefined,
   log: (entry: Record<string, string | number>) => void = console.warn,
 ): void {
-  const category = detail?.category
-  const status = detail?.status
   const entry: Record<string, string | number> = {
     event: 'identity_unavailable',
     route: routeLabel(path),
-    category: UNAVAILABLE_CATEGORIES.includes(category as UnavailableCategory)
-      ? (category as string)
-      : 'unspecified',
+    category: knownCategory(detail?.category),
   }
+  const status = detail?.status
   if (Number.isInteger(status) && status! >= 100 && status! <= 599)
     entry.status = status!
+  addDuration(entry, detail?.duration_ms)
   log(entry)
+}
+
+// A JWKS fetch that failed once and recovered on its single retry.
+export function jwksRetryRecovered(
+  category: unknown,
+  durationMs: unknown,
+  log: (entry: Record<string, string | number>) => void = console.warn,
+): void {
+  const entry: Record<string, string | number> = {
+    event: 'identity_jwks_retry',
+    category: knownCategory(category),
+  }
+  addDuration(entry, durationMs)
+  log(entry)
+}
+
+function knownCategory(category: unknown): string {
+  return UNAVAILABLE_CATEGORIES.includes(category as UnavailableCategory)
+    ? (category as string)
+    : 'unspecified'
+}
+function addDuration(
+  entry: Record<string, string | number>,
+  duration: unknown,
+): void {
+  if (
+    Number.isInteger(duration) &&
+    (duration as number) >= 0 &&
+    (duration as number) <= 600_000
+  )
+    entry.duration_ms = duration as number
 }

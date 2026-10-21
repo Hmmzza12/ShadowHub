@@ -54,10 +54,16 @@ test('Workers provider requests accept runtime options and reject redirects', as
         export default { async fetch(request) {
           const fixture = await request.json();
           const calls = [];
+          let stalled = false;
           const fetcher = async (url, init) => {
             const outbound = new Request(url, init);
             calls.push({path: new URL(outbound.url).pathname, redirect: outbound.redirect});
             if (outbound.redirect !== 'manual') throw Error('redirects must not forward credentials');
+            if (fixture.stallJwksOnce && url.endsWith('/jwks.json') && !stalled) {
+              stalled = true;
+              // Honour the per-attempt signal like a hung connection would.
+              await new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+            }
             if (url.endsWith(fixture.redirectAt ?? '/never'))
               return new Response(null, {status: 302, headers: {location: 'https://untrusted.invalid/'}});
             if (url.endsWith('/jwks.json')) return Response.json({keys: [fixture.jwk]});
@@ -73,7 +79,7 @@ test('Workers provider requests accept runtime options and reject redirects', as
               const provider = new SupabaseIdentityProvider({
                 issuer: fixture.issuer, audience: 'authenticated',
                 publishableKey: 'sb_publishable_synthetic_runtime',
-              }, fixture.native ? undefined : fetcher);
+              }, fixture.native ? undefined : fetcher, {attemptMs: fixture.attemptMs});
               const identity = await provider.verify(fixture.proof);
               return Response.json({subject: identity.subject, calls});
             }
@@ -93,6 +99,7 @@ test('Workers provider requests accept runtime options and reject redirects', as
     target: 'es2023',
   })
   let redirectAt: string | undefined
+  let stallJwksOnce = false
   const nativePaths: string[] = []
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
@@ -111,6 +118,11 @@ test('Workers provider requests accept runtime options and reject redirects', as
         )
         if (url.pathname.endsWith(redirectAt ?? '/never'))
           return Response.redirect('https://untrusted.invalid/', 302)
+        if (url.pathname.endsWith('/jwks.json') && stallJwksOnce) {
+          // First JWKS request outlives the per-attempt timeout; the retry is served.
+          stallJwksOnce = false
+          await new Promise((resolve) => setTimeout(resolve, 600))
+        }
         if (url.pathname.endsWith('/jwks.json'))
           return Response.json({ keys: [jwk] })
         if (url.pathname.endsWith('/user'))
@@ -129,6 +141,13 @@ test('Workers provider requests accept runtime options and reject redirects', as
   try {
     for (const scenario of [
       { kind: 'identity', count: 2, expected: { subject } },
+      {
+        kind: 'identity',
+        stallJwksOnce: true,
+        attemptMs: 150,
+        count: 3,
+        expected: { subject },
+      },
       {
         kind: 'identity',
         unknownKid: true,
@@ -157,9 +176,10 @@ test('Workers provider requests accept runtime options and reject redirects', as
     ]) {
       for (const native of [false, true])
         await t.test(
-          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? ('unknownKid' in scenario ? 'unknown kid' : 'success')}`,
+          `${native ? 'native' : 'injected'} ${scenario.kind}: ${scenario.redirectAt ?? ('unknownKid' in scenario ? 'unknown kid' : 'stallJwksOnce' in scenario ? 'jwks stalls once' : 'success')}`,
           async () => {
             redirectAt = scenario.redirectAt
+            stallJwksOnce = 'stallJwksOnce' in scenario
             nativePaths.length = 0
             const response = await runtime.dispatchFetch('http://localhost', {
               method: 'POST',

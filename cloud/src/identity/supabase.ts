@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
+import { jwksRetryRecovered } from '../diagnostics.ts'
 import { bytes, Fault, requireValue } from '../http.ts'
 import type { Env, IdentityProvider, IdentitySubject } from '../types.ts'
 
@@ -74,34 +75,70 @@ export async function boundedJson(response: Response): Promise<unknown> {
   )
 }
 
+// Provider fetches time out per attempt. Worst case on /v1/login is two JWKS
+// attempts plus /user (about 15 s), half of the desktop's 30 s request budget.
+const ATTEMPT_MS = 5000
+const JWKS_MAX_AGE = 600_000
+
 export class SupabaseIdentityProvider implements IdentityProvider {
   readonly config: AuthConfig
   readonly fetcher: Fetcher
   private readonly keys: ReturnType<typeof createRemoteJWKSet>
-  constructor(config: AuthConfig, fetcher: Fetcher = fetch) {
+  private readonly attemptMs: number
+  private keysFetchedAt = 0
+  constructor(
+    config: AuthConfig,
+    fetcher: Fetcher = fetch,
+    options: { attemptMs?: number } = {},
+  ) {
     this.config = config
+    this.attemptMs = options.attemptMs ?? ATTEMPT_MS
     // Native workerd fetch cannot use the provider instance as its receiver.
     this.fetcher = (input, init) => fetcher(input, init)
     this.keys = createRemoteJWKSet(
       new URL(`${config.issuer}/.well-known/jwks.json`),
       {
-        timeoutDuration: 5000,
+        // Outer guard only; each attempt below carries its own timeout.
+        timeoutDuration: 2 * this.attemptMs + 1000,
         cooldownDuration: 30_000,
-        cacheMaxAge: 600_000,
+        cacheMaxAge: JWKS_MAX_AGE,
         [customFetch]: async (url, options) => {
-          // workerd supports manual, not error. Reject 3xx without following it.
-          const response = await fetcher(url, {
-            ...options,
-            redirect: 'manual',
-          }).catch((error: unknown) => {
-            throw unavailable(error, 'jwks')
-          })
-          if (response.status !== 200)
-            throw new Fault('identity_unavailable', 503, {
-              category: 'jwks_status',
-              status: response.status,
-            })
-          return Response.json(await boundedJson(response))
+          // One retry, and only while this isolate has no fresh key set (cold start
+          // or expiry). An unknown-kid reload of a fresh set never retries.
+          const retry = Date.now() - this.keysFetchedAt >= JWKS_MAX_AGE
+          let first: { category: string; duration: number } | undefined
+          for (let attempt = 1; ; attempt++) {
+            const started = Date.now()
+            let response: Response
+            try {
+              // workerd supports manual, not error. Reject 3xx without following it.
+              response = await fetcher(url, {
+                ...options,
+                redirect: 'manual',
+                signal: AbortSignal.timeout(this.attemptMs),
+              })
+            } catch (error) {
+              const failure = unavailable(error, 'jwks', Date.now() - started)
+              if (retry && attempt === 1 && failure instanceof Fault) {
+                first = {
+                  category: failure.detail!.category,
+                  duration: failure.detail!.duration_ms!,
+                }
+                if (first.category !== 'jwks_abort') continue
+              }
+              throw failure
+            }
+            if (response.status !== 200)
+              throw new Fault('identity_unavailable', 503, {
+                category: 'jwks_status',
+                status: response.status,
+                duration_ms: Date.now() - started,
+              })
+            const keys = Response.json(await boundedJson(response))
+            this.keysFetchedAt = Date.now()
+            if (first) jwksRetryRecovered(first.category, first.duration)
+            return keys
+          }
         },
       },
     )
@@ -131,21 +168,23 @@ export class SupabaseIdentityProvider implements IdentityProvider {
       )
       const subject = uuid(payload.sub),
         sessionId = uuid(payload.session_id)
+      const started = Date.now()
       const response = await this.fetcher(`${this.config.issuer}/user`, {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(this.attemptMs),
         headers: {
           apikey: this.config.publishableKey,
           authorization: `Bearer ${proof}`,
         },
       }).catch((error: unknown) => {
-        throw unavailable(error, 'user')
+        throw unavailable(error, 'user', Date.now() - started)
       })
       if (response.status >= 500 || response.status === 429)
         throw new Fault('identity_unavailable', 503, {
           category: 'user_status',
           status: response.status,
+          duration_ms: Date.now() - started,
         })
       requireValue(response.ok, 'identity_invalid', 401)
       const user = record(await boundedJson(response))
@@ -222,7 +261,11 @@ export class SupabaseIdentityProvider implements IdentityProvider {
 
 // Label a failed provider fetch by step and error name only, never by message.
 // Response codes are unchanged: other errors still reach verify's own mapping.
-function unavailable(error: unknown, step: 'jwks' | 'user'): unknown {
+function unavailable(
+  error: unknown,
+  step: 'jwks' | 'user',
+  duration: number,
+): unknown {
   const name = error instanceof Error ? error.name : ''
   const kind = (
     {
@@ -232,7 +275,10 @@ function unavailable(error: unknown, step: 'jwks' | 'user'): unknown {
     } as const
   )[name]
   return kind
-    ? new Fault('identity_unavailable', 503, { category: `${step}_${kind}` })
+    ? new Fault('identity_unavailable', 503, {
+        category: `${step}_${kind}`,
+        duration_ms: duration,
+      })
     : error
 }
 
