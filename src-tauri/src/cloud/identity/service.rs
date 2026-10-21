@@ -1,6 +1,6 @@
 use super::{
     callback::Callback,
-    supabase::{Config, Provider, StoredSession, Tokens},
+    supabase::{Config, Provider, StoredSession, Tokens, ENROLL_RESPONSE_LIMIT},
 };
 use crate::{
     cloud::{
@@ -586,7 +586,15 @@ impl CloudService {
                 self.security_check(&runtime).await?;
                 let provider = runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
                 let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
-                let response=provider.request(Method::POST,"/factors",Some(&tokens.access_token),Some(json!({"factor_type":"totp","friendly_name":name,"issuer":"SHADOW HUB"}))).await?;
+                let response = provider
+                    .request_bounded(
+                        Method::POST,
+                        "/factors",
+                        Some(&tokens.access_token),
+                        Some(json!({"factor_type":"totp","friendly_name":name,"issuer":"SHADOW HUB"})),
+                        ENROLL_RESPONSE_LIMIT,
+                    )
+                    .await?;
                 Self::inspect_identity(&mut runtime).await?;
                 // The enrollment seed/QR is returned once, not included in polling/cache state.
                 return Ok(json!({"id":response.get("id"),"totp":response.get("totp")}));

@@ -116,6 +116,19 @@ impl Provider {
         access: Option<&str>,
         body: Option<Value>,
     ) -> Result<Value> {
+        self.request_bounded(method, path, access, body, RESPONSE_LIMIT)
+            .await
+    }
+    /// Same as `request`, with an explicit response cap for the one call that
+    /// legitimately returns more: TOTP enrollment (its SVG QR code).
+    pub async fn request_bounded(
+        &self,
+        method: Method,
+        path: &str,
+        access: Option<&str>,
+        body: Option<Value>,
+        limit: usize,
+    ) -> Result<Value> {
         #[cfg(test)]
         if let Some(responses) = &self.responses {
             let (expected, result) = responses
@@ -124,6 +137,13 @@ impl Provider {
                 .pop_front()
                 .expect("unexpected provider request");
             assert_eq!(path, expected);
+            // Only TOTP enrollment may use the larger response cap.
+            let expected_limit = if path == "/factors" {
+                ENROLL_RESPONSE_LIMIT
+            } else {
+                RESPONSE_LIMIT
+            };
+            assert_eq!(limit, expected_limit, "response cap for {path}");
             return result;
         }
         if !path.starts_with('/') || path.starts_with("//") || path.contains(['\\', '#']) {
@@ -145,17 +165,7 @@ impl Provider {
             .await
             .map_err(|_| "auth_offline_or_timeout")?;
         let status = response.status();
-        let mut bytes = zeroize::Zeroizing::new(Vec::new());
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| "auth_offline_or_timeout")?
-        {
-            if bytes.len().saturating_add(chunk.len()) > 65_536 {
-                return Err("auth_invalid_response".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = read_bounded(&mut response, limit).await?;
         let value: Value = if bytes.is_empty() {
             json!({})
         } else {
@@ -202,6 +212,31 @@ impl Provider {
     }
 }
 
+/// Default cap for provider responses.
+const RESPONSE_LIMIT: usize = 65_536;
+/// GoTrue draws the TOTP enrollment QR as an SVG with one element per module at
+/// error-correction level H; for long account emails that approaches 1 MiB.
+pub const ENROLL_RESPONSE_LIMIT: usize = 2 * 1024 * 1024;
+
+/// Reads a provider response body, failing closed once it exceeds `limit` bytes.
+async fn read_bounded(
+    response: &mut reqwest::Response,
+    limit: usize,
+) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    let mut bytes = zeroize::Zeroizing::new(Vec::new());
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "auth_offline_or_timeout")?
+    {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err("auth_invalid_response".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +257,86 @@ mod tests {
         c.publishable_key = "sb_publishable_fixture".into();
         c.url.push_str(".evil.example");
         assert!(c.validate().is_err());
+    }
+    /// Serves one response whose body is `size` bytes and returns it to the caller.
+    async fn served(size: usize) -> reqwest::Response {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).await.unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: {size}
+Connection: close
+
+"
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            // Chunked writes, like a provider streaming a large SVG QR code.
+            let chunk = vec![b'x'; 64 * 1024];
+            let mut left = size;
+            while left > 0 {
+                let n = left.min(chunk.len());
+                if stream.write_all(&chunk[..n]).await.is_err() {
+                    return;
+                }
+                left -= n;
+            }
+        });
+        Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(format!("http://{address}/"))
+            .send()
+            .await
+            .unwrap()
+    }
+    #[tokio::test]
+    async fn provider_responses_are_bounded_with_a_larger_cap_only_for_enrollment() {
+        // Ordinary calls keep the 64 KiB cap.
+        let mut exact = served(RESPONSE_LIMIT).await;
+        assert_eq!(
+            read_bounded(&mut exact, RESPONSE_LIMIT)
+                .await
+                .unwrap()
+                .len(),
+            RESPONSE_LIMIT
+        );
+        let mut over = served(RESPONSE_LIMIT + 1).await;
+        assert_eq!(
+            read_bounded(&mut over, RESPONSE_LIMIT).await.unwrap_err(),
+            "auth_invalid_response"
+        );
+        // A 1.5 MiB TOTP enrollment response (SVG QR) fits the enrollment cap only.
+        let qr_sized = 1536 * 1024;
+        let mut small_cap = served(qr_sized).await;
+        assert_eq!(
+            read_bounded(&mut small_cap, RESPONSE_LIMIT)
+                .await
+                .unwrap_err(),
+            "auth_invalid_response"
+        );
+        let mut enroll = served(qr_sized).await;
+        assert_eq!(
+            read_bounded(&mut enroll, ENROLL_RESPONSE_LIMIT)
+                .await
+                .unwrap()
+                .len(),
+            qr_sized
+        );
+        // The enrollment cap is still a hard bound.
+        let mut huge = served(ENROLL_RESPONSE_LIMIT + 1).await;
+        assert_eq!(
+            read_bounded(&mut huge, ENROLL_RESPONSE_LIMIT)
+                .await
+                .unwrap_err(),
+            "auth_invalid_response"
+        );
     }
     #[test]
     fn provider_token_payloads_are_bounded() {
