@@ -422,6 +422,20 @@ impl CloudService {
         Ok((account, stored))
     }
     pub async fn auth_action(&self, action: Action) -> Result<Value> {
+        // Authenticator actions log one line per failure: stage and code only.
+        let stage = match &action {
+            Action::Enroll { .. } => Some("enroll"),
+            Action::Verify { .. } => Some("verify"),
+            Action::RemoveFactor { .. } => Some("remove_factor"),
+            _ => None,
+        };
+        let result = self.run_auth_action(action).await;
+        if let (Some(stage), Err(error)) = (stage, &result) {
+            identity_flow_failed(stage, error);
+        }
+        result
+    }
+    async fn run_auth_action(&self, action: Action) -> Result<Value> {
         if matches!(action, Action::Cancel) {
             let mut runtime = self.identity.lock().await;
             if let Some(cancel) = runtime.cancel.take() {

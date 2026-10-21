@@ -830,3 +830,86 @@ async fn password_stage_failures_log_only_the_stage_and_code() {
         assert_eq!(events[0]["level"], "WARN");
     }
 }
+
+#[tokio::test]
+async fn authenticator_action_failures_log_only_the_stage_and_code() {
+    let logs = LogBuffer::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // Other tests hit the shared callsite on threads without a subscriber. Refresh
+    // its cached interest and hit it once here; the warm-up line is filtered below.
+    tracing::callsite::rebuild_interest_cache();
+    crate::infrastructure::diagnostics::identity_flow_failed("test_warmup", "warmup");
+    let (service, _account, _keys, _dir) = fixture().await;
+    let factor = uuid::Uuid::new_v4().to_string();
+    let cases = [
+        (
+            Action::Enroll {
+                name: "SHADOW TEST primary".into(),
+                confirmed: false,
+            },
+            "enroll",
+            "cloud_confirmation_required",
+        ),
+        (
+            Action::Verify {
+                factor: factor.clone(),
+                code: "12345a".into(),
+            },
+            "verify",
+            "auth_code_invalid",
+        ),
+        (
+            Action::RemoveFactor {
+                factor: factor.clone(),
+                confirmed: false,
+            },
+            "remove_factor",
+            "cloud_confirmation_required",
+        ),
+    ];
+    let expected: Vec<(&str, &str)> = cases.iter().map(|(_, s, c)| (*s, *c)).collect();
+    for (action, _, code) in cases {
+        assert_eq!(service.auth_action(action).await.unwrap_err(), code);
+    }
+    // A non-authenticator action that fails early logs nothing from this wrapper.
+    assert!(service
+        .auth_action(Action::Password {
+            password: "synthetic-password-only".into(),
+            confirmed: false,
+        })
+        .await
+        .is_err());
+    let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    for secret in [
+        factor.as_str(),
+        "12345a",
+        "SHADOW TEST primary",
+        "synthetic-password-only",
+    ] {
+        assert!(!output.contains(secret), "{secret} logged");
+    }
+    let events: Vec<serde_json::Value> = output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|event: &serde_json::Value| {
+            event["fields"]["event"] == "identity_flow_failed"
+                && event["fields"]["stage"] != "test_warmup"
+        })
+        .collect();
+    assert_eq!(events.len(), expected.len(), "{output}");
+    for (event, (stage, code)) in events.iter().zip(expected.iter()) {
+        let fields = event["fields"].as_object().unwrap();
+        let mut keys: Vec<_> = fields.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["code", "event", "stage"]);
+        assert_eq!(fields["stage"], *stage);
+        assert_eq!(fields["code"], *code);
+        assert_eq!(event["level"], "WARN");
+    }
+}
