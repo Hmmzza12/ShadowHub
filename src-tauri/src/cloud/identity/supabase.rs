@@ -177,25 +177,7 @@ impl Provider {
                 .or_else(|| value.get("code"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            return Err(match (status.as_u16(), code) {
-                (429, _) => "auth_rate_limited",
-                (500..=599, _) => "auth_provider_unavailable",
-                (
-                    _,
-                    "refresh_token_not_found"
-                    | "refresh_token_already_used"
-                    | "session_not_found"
-                    | "session_expired",
-                ) => "auth_session_revoked",
-                (_, "email_not_confirmed") => "auth_email_unverified",
-                (_, "weak_password") => "auth_password_rules",
-                (_, "reauthentication_needed" | "reauthentication_not_valid") => {
-                    "auth_reauthentication_required"
-                }
-                (_, "mfa_verification_failed") => "auth_code_invalid",
-                _ => "auth_request_rejected",
-            }
-            .into());
+            return Err(provider_error(status.as_u16(), code).into());
         }
         Ok(value)
     }
@@ -209,6 +191,30 @@ impl Provider {
             )
             .await?,
         )
+    }
+}
+
+/// Maps a failed provider response to a stable desktop code. Unknown provider codes
+/// collapse to a generic rejection; provider text never reaches the UI.
+fn provider_error(status: u16, code: &str) -> &'static str {
+    match (status, code) {
+        (429, _) => "auth_rate_limited",
+        (500..=599, _) => "auth_provider_unavailable",
+        (
+            _,
+            "refresh_token_not_found"
+            | "refresh_token_already_used"
+            | "session_not_found"
+            | "session_expired",
+        ) => "auth_session_revoked",
+        (_, "email_not_confirmed") => "auth_email_unverified",
+        (_, "weak_password") => "auth_password_rules",
+        (_, "reauthentication_needed" | "reauthentication_not_valid") => {
+            "auth_reauthentication_required"
+        }
+        (_, "mfa_verification_failed") => "auth_code_invalid",
+        (_, "mfa_factor_name_conflict") => "auth_factor_name_conflict",
+        _ => "auth_request_rejected",
     }
 }
 
@@ -336,6 +342,27 @@ Connection: close
                 .await
                 .unwrap_err(),
             "auth_invalid_response"
+        );
+    }
+    #[test]
+    fn provider_errors_map_to_stable_codes_including_factor_name_conflicts() {
+        assert_eq!(
+            provider_error(422, "mfa_factor_name_conflict"),
+            "auth_factor_name_conflict"
+        );
+        assert_eq!(
+            provider_error(422, "mfa_verification_failed"),
+            "auth_code_invalid"
+        );
+        assert_eq!(provider_error(400, "weak_password"), "auth_password_rules");
+        assert_eq!(
+            provider_error(429, "mfa_factor_name_conflict"),
+            "auth_rate_limited"
+        );
+        assert_eq!(provider_error(503, ""), "auth_provider_unavailable");
+        assert_eq!(
+            provider_error(422, "something_new"),
+            "auth_request_rejected"
         );
     }
     #[test]

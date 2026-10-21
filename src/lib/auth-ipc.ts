@@ -63,6 +63,10 @@ export function authError(error: unknown): string {
       'Sign in again to confirm this security action.',
     identity_mfa_required:
       'Verify a code from one of your authenticators to finish signing in.',
+    auth_invalid_response:
+      'The identity service sent a response SHADOW HUB could not accept. Try again; if it keeps happening, tell the service owner the code auth_invalid_response.',
+    auth_factor_name_conflict:
+      'An authenticator with this name already exists on your account. Choose a different name and try again.',
     auth_code_invalid:
       'That authenticator code was not accepted. Check the clock and try a fresh code.',
     auth_rate_limited: 'Too many attempts. Wait before trying again.',

@@ -37,3 +37,13 @@ describe('identity error messages', () => {
     expect(authError(undefined)).toBe(generic)
   })
 })
+
+describe('authenticator enrollment messages', () => {
+  it.each([
+    ['auth_invalid_response', /could not accept.*auth_invalid_response/],
+    ['auth_factor_name_conflict', /already exists.*different name/],
+  ])('%s has its own message instead of the generic fallback', (code, text) => {
+    expect(authError(code)).toMatch(text)
+    expect(authError(code)).not.toBe(generic)
+  })
+})
