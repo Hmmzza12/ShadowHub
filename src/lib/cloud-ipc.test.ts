@@ -20,6 +20,11 @@ describe('identity error messages', () => {
       'identity_environment_mismatch',
       /different SHADOW HUB environment.*identity_environment_mismatch/,
     ],
+    [
+      'cloud_request_invalid',
+      /missing or invalid.*Sign in again.*cloud_request_invalid/,
+    ],
+    ['auth_device_name_invalid', /device name for this PC.*sign in again/],
   ]
 
   it.each(cases)(

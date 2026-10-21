@@ -151,6 +151,10 @@ export function cloudError(error: unknown): string {
       'Your email address is not verified with the identity provider yet. Verify it, then sign in again.',
     identity_environment_mismatch:
       'This service URL belongs to a different SHADOW HUB environment than your account. Check the service URL, or tell the service owner the code identity_environment_mismatch.',
+    cloud_request_invalid:
+      'The SHADOW HUB service refused this request because a required detail was missing or invalid. Your local data is unchanged. Sign in again from Account; if it keeps happening, tell the service owner the code cloud_request_invalid.',
+    auth_device_name_invalid:
+      'Enter a device name for this PC (1 to 80 characters, not only spaces, no line breaks), then sign in again.',
     cloud_entitlement_inactive:
       'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
     cloud_quota_or_entitlement:

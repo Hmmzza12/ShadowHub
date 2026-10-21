@@ -185,6 +185,8 @@ fn error_code(status: u16, code: Option<&str>) -> String {
         Some("identity_not_configured" | "billing_not_configured") => {
             "cloud_provider_not_configured"
         }
+        // A field the Worker refused (for example an empty device name).
+        Some("invalid_request") if status == 400 => "cloud_request_invalid",
         _ if status == 401 || status == 403 => "cloud_authentication_required",
         _ if status == 404 => "cloud_remote_unavailable",
         _ if status == 409 => "cloud_remote_conflict",
@@ -246,6 +248,14 @@ mod tests {
         );
         assert_eq!(
             error_code(400, Some("invalid_json")),
+            "cloud_request_rejected"
+        );
+        assert_eq!(
+            error_code(400, Some("invalid_request")),
+            "cloud_request_invalid"
+        );
+        assert_eq!(
+            error_code(429, Some("invalid_request")),
             "cloud_request_rejected"
         );
         assert_eq!(
