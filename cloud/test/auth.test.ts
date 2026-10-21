@@ -337,6 +337,33 @@ test('stable subject preserves opaque account across verified email and linked m
     /identity_reauthentication_required/,
   )
 })
+test('exchange still rejects a missing or blank device name before any device or audit row', async () => {
+  const count = async (table: string) =>
+    (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first<{
+      n: number
+    }>())!.n
+  const before = [await count('devices'), await count('identity_audit')]
+  for (const deviceName of ['', '   ', undefined]) {
+    const response = await safe(async () =>
+      login(
+        request(undefined, {
+          proof: await proof(),
+          deviceId: crypto.randomUUID(),
+          deviceName,
+          platform: 'windows',
+        }),
+        env,
+        provider,
+      ),
+    )
+    assert.equal(response.status, 400)
+    assert.deepEqual(await response.json(), { error: 'invalid_request' })
+  }
+  assert.deepEqual(
+    [await count('devices'), await count('identity_audit')],
+    before,
+  )
+})
 test('current logout blocks provider session replay under a new device ID', async () => {
   const session = await signIn(await proof())
   await revokeCurrent(env, await authenticate(request(session.token), env))
