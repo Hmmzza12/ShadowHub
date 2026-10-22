@@ -900,7 +900,7 @@ async fn authenticator_action_failures_log_only_the_stage_and_code() {
     for (action, _, code) in cases {
         assert_eq!(service.auth_action(action).await.unwrap_err(), code);
     }
-    // A non-authenticator action that fails early logs nothing from this wrapper.
+    // A password change logs its own stages, so the wrapper adds nothing for it.
     assert!(service
         .auth_action(Action::Password {
             password: "synthetic-password-only".into(),
@@ -915,6 +915,132 @@ async fn authenticator_action_failures_log_only_the_stage_and_code() {
         "SHADOW TEST primary",
         "synthetic-password-only",
     ] {
+        assert!(!output.contains(secret), "{secret} logged");
+    }
+    let events: Vec<serde_json::Value> = output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|event: &serde_json::Value| {
+            event["fields"]["event"] == "identity_flow_failed"
+                && event["fields"]["stage"] != "test_warmup"
+        })
+        .collect();
+    assert_eq!(events.len(), expected.len(), "{output}");
+    for (event, (stage, code)) in events.iter().zip(expected.iter()) {
+        let fields = event["fields"].as_object().unwrap();
+        let mut keys: Vec<_> = fields.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["code", "event", "stage"]);
+        assert_eq!(fields["stage"], *stage);
+        assert_eq!(fields["code"], *code);
+        assert_eq!(event["level"], "WARN");
+    }
+}
+
+#[tokio::test]
+async fn sign_in_and_account_action_failures_log_only_the_stage_and_code() {
+    let logs = LogBuffer::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .json()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // Other tests hit the shared callsite on threads without a subscriber. Refresh
+    // its cached interest and hit it once here; the warm-up line is filtered below.
+    tracing::callsite::rebuild_interest_cache();
+    crate::infrastructure::diagnostics::identity_flow_failed("test_warmup", "warmup");
+    let (service, _account, _keys, _dir) = fixture().await;
+    let endpoint = "https://cloud.example";
+    let email = "synthetic-user@example.invalid";
+    let password = "synthetic-password-only";
+    let device = uuid::Uuid::new_v4().to_string();
+    // Each fails before any network request: a blank PC name, no provider yet, or no confirmation.
+    let cases = [
+        (
+            Action::SignIn {
+                endpoint: endpoint.into(),
+                email: email.into(),
+                password: password.into(),
+                device_name: "   ".into(),
+            },
+            "password_sign_in",
+            "auth_device_name_invalid",
+        ),
+        (
+            Action::SignUp {
+                endpoint: endpoint.into(),
+                email: email.into(),
+                password: password.into(),
+                device_name: " ".into(),
+            },
+            "sign_up",
+            "auth_device_name_invalid",
+        ),
+        (
+            Action::Google {
+                endpoint: endpoint.into(),
+                device_name: " ".into(),
+            },
+            "google_start",
+            "auth_device_name_invalid",
+        ),
+        (
+            Action::Recover {
+                endpoint: endpoint.into(),
+                email: email.into(),
+                device_name: " ".into(),
+            },
+            "recover_request",
+            "auth_device_name_invalid",
+        ),
+        (
+            Action::Resend {
+                email: email.into(),
+            },
+            "resend",
+            "auth_sign_in_required",
+        ),
+        (
+            Action::Security,
+            "security_refresh",
+            "auth_sign_in_required",
+        ),
+        (
+            Action::LinkGoogle { confirmed: false },
+            "link_google",
+            "cloud_confirmation_required",
+        ),
+        (
+            Action::UnlinkGoogle { confirmed: false },
+            "unlink_google",
+            "cloud_confirmation_required",
+        ),
+        (
+            Action::LogoutAll { confirmed: false },
+            "logout_all",
+            "cloud_confirmation_required",
+        ),
+    ];
+    let mut expected: Vec<(&str, &str)> = cases.iter().map(|(_, s, c)| (*s, *c)).collect();
+    for (action, _, code) in cases {
+        assert_eq!(service.auth_action(action).await.unwrap_err(), code);
+    }
+    // Cancelling cannot fail and logs nothing.
+    assert!(service.auth_action(Action::Cancel).await.is_ok());
+    assert_eq!(
+        service.revoke_device(&device, false).await.unwrap_err(),
+        "cloud_confirmation_required"
+    );
+    assert_eq!(
+        service.sign_out(false).await.unwrap_err(),
+        "cloud_confirmation_required"
+    );
+    expected.push(("revoke_device", "cloud_confirmation_required"));
+    expected.push(("sign_out", "cloud_confirmation_required"));
+    let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    for secret in [email, password, device.as_str(), "cloud.example", "@"] {
         assert!(!output.contains(secret), "{secret} logged");
     }
     let events: Vec<serde_json::Value> = output

@@ -459,12 +459,22 @@ impl CloudService {
         Ok((account, stored))
     }
     pub async fn auth_action(&self, action: Action) -> Result<Value> {
-        // Authenticator actions log one line per failure: stage and code only.
+        // Each action logs one line per failure: stage and code only. A password change
+        // logs its own stages, and cancelling cannot fail.
         let stage = match &action {
+            Action::SignIn { .. } => Some("password_sign_in"),
+            Action::SignUp { .. } => Some("sign_up"),
+            Action::Google { .. } => Some("google_start"),
+            Action::Recover { .. } => Some("recover_request"),
+            Action::Resend { .. } => Some("resend"),
+            Action::Security => Some("security_refresh"),
+            Action::LinkGoogle { .. } => Some("link_google"),
+            Action::UnlinkGoogle { .. } => Some("unlink_google"),
+            Action::LogoutAll { .. } => Some("logout_all"),
             Action::Enroll { .. } => Some("enroll"),
             Action::Verify { .. } => Some("verify"),
             Action::RemoveFactor { .. } => Some("remove_factor"),
-            _ => None,
+            Action::Password { .. } | Action::Cancel => None,
         };
         let result = self.run_auth_action(action).await;
         if let (Some(stage), Err(error)) = (stage, &result) {

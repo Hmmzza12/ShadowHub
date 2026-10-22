@@ -4,7 +4,10 @@ use super::{
     transport::{Remote, Result},
 };
 use crate::{
-    infrastructure::credentials::{CredentialStore, StoredCredential},
+    infrastructure::{
+        credentials::{CredentialStore, StoredCredential},
+        diagnostics::identity_flow_failed,
+    },
     saves::{
         model::{id, valid_id, MAX_ROOTS},
         service::SaveEngine,
@@ -302,7 +305,13 @@ impl CloudService {
             .map_err(db)?;
         Ok(())
     }
+    /// Logs a failure with its stage and code only, never the device ID.
     pub async fn revoke_device(&self, device: &str, confirmed: bool) -> Result<()> {
+        self.revoke_remote_device(device, confirmed)
+            .await
+            .inspect_err(|error| identity_flow_failed("revoke_device", error))
+    }
+    async fn revoke_remote_device(&self, device: &str, confirmed: bool) -> Result<()> {
         if !confirmed || !valid_id(device) {
             return Err("cloud_confirmation_required".into());
         }
@@ -333,7 +342,13 @@ impl CloudService {
             .await?;
         self.disconnect_inner().await
     }
+    /// Logs a failure, including an unconfirmed remote logout, with its stage and code only.
     pub async fn sign_out(&self, confirmed: bool) -> Result<()> {
+        self.sign_out_and_disconnect(confirmed)
+            .await
+            .inspect_err(|error| identity_flow_failed("sign_out", error))
+    }
+    async fn sign_out_and_disconnect(&self, confirmed: bool) -> Result<()> {
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
         if !confirmed {
             return Err("cloud_confirmation_required".into());
