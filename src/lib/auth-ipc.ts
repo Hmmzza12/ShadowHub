@@ -56,7 +56,7 @@ export function authError(error: unknown): string {
     auth_session_revoked:
       'Your authentication session has expired or was revoked. Sign in again.',
     identity_session_revoked:
-      'This session was revoked. After logging out all devices, wait 30 seconds before signing in again.',
+      'This session was revoked, either by Log out all devices or because this PC was revoked from another device. Your local data is unchanged. Wait 30 seconds, then sign in again.',
     identity_reauthentication_required:
       'Sign in again just before this action. If two-factor authentication is enabled, verify a fresh authenticator code.',
     auth_reauthentication_required:

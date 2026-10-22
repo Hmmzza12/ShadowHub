@@ -25,6 +25,18 @@ describe('identity error messages', () => {
       /missing or invalid.*Sign in again.*cloud_request_invalid/,
     ],
     ['auth_device_name_invalid', /device name for this PC.*sign in again/],
+    [
+      'device_revoked',
+      /PC was revoked.*local data is unchanged.*sign out in Cloud under Retention and account controls.*new device/,
+    ],
+    [
+      'identity_account_mismatch',
+      /different account.*local data is unchanged.*sign out in Cloud under Retention and account controls/,
+    ],
+    [
+      'cloud_disconnect_before_switching_account',
+      /different SHADOW HUB account.*sign out in Cloud under Retention and account controls first/,
+    ],
   ]
 
   it.each(cases)(
@@ -35,6 +47,18 @@ describe('identity error messages', () => {
       expect(cloudError(code)).not.toBe(generic)
     },
   )
+
+  it('explains a revoked session for both global logout and a revoked PC', () => {
+    const text = authError('identity_session_revoked')
+    expect(text).toMatch(/Log out all devices/)
+    expect(text).toMatch(/PC was revoked from another device/)
+    expect(text).toMatch(
+      /local data is unchanged.*Wait 30 seconds, then sign in again/,
+    )
+    expect(cloudError('identity_session_revoked')).toBe(
+      'Authentication was revoked. Sign in again in Account.',
+    )
+  })
 
   it('keeps the generic fallback for unknown or non-string errors', () => {
     expect(cloudError('identity_something_new')).toBe(generic)

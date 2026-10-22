@@ -225,6 +225,9 @@ mod tests {
             (401, "identity_invalid"),
             (403, "identity_email_unverified"),
             (503, "identity_environment_mismatch"),
+            (401, "identity_session_revoked"),
+            (403, "identity_account_mismatch"),
+            (403, "device_revoked"),
         ] {
             assert_eq!(error_code(status, Some(code)), code);
         }

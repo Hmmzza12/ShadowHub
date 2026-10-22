@@ -155,6 +155,12 @@ export function cloudError(error: unknown): string {
       'The SHADOW HUB service refused this request because a required detail was missing or invalid. Your local data is unchanged. Sign in again from Account; if it keeps happening, tell the service owner the code cloud_request_invalid.',
     auth_device_name_invalid:
       'Enter a device name for this PC (1 to 80 characters, not only spaces, no line breaks), then sign in again.',
+    device_revoked:
+      'This PC was revoked from another device and can no longer use the Cloud. Your local data is unchanged. To use the Cloud again, sign out in Cloud under Retention and account controls, then sign in; this PC is registered as a new device.',
+    identity_account_mismatch:
+      'This sign-in belongs to a different account than the one this PC is connected to. Your local data is unchanged. Sign in with the connected account, or sign out in Cloud under Retention and account controls before switching accounts.',
+    cloud_disconnect_before_switching_account:
+      'This PC is connected to a different SHADOW HUB account. Your local data is unchanged. To switch accounts, sign out in Cloud under Retention and account controls first, then sign in.',
     cloud_entitlement_inactive:
       'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
     cloud_quota_or_entitlement:
