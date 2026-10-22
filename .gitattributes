@@ -10,6 +10,7 @@
 *.html text eol=lf
 *.svg text eol=lf
 *.lock text eol=lf
+*.snap text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf
 .prettierignore text eol=lf
