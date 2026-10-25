@@ -74,6 +74,15 @@ export default {
           periodEnd: integer(body.periodEnd, 0, Number.MAX_SAFE_INTEGER),
           quota: integer(body.quota, 0, 1_099_511_627_776),
           graceDays: integer(body.graceDays ?? 30, 1, 365),
+          ...(body.tier === 'cloud' || body.tier === 'plus'
+            ? { tier: body.tier }
+            : {}),
+          ...(body.deviceLimit === undefined
+            ? {}
+            : { deviceLimit: integer(body.deviceLimit, 0, 100) }),
+          ...(body.historyDays === undefined
+            ? {}
+            : { historyDays: integer(body.historyDays, 1, 3660) }),
         })
         return reply({ accepted: true })
       }

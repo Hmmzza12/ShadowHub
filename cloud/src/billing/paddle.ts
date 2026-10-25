@@ -33,17 +33,53 @@ export function time(value: unknown): number {
   )
   return result
 }
+export type Tier = 'cloud' | 'plus'
+export type Interval = 'monthly' | 'yearly'
+export type PlanKey = `${Tier}_${Interval}`
+export const PLAN_KEYS: readonly PlanKey[] = [
+  'cloud_monthly',
+  'cloud_yearly',
+  'plus_monthly',
+  'plus_yearly',
+]
+export interface Limits {
+  quota: number
+  devices: number
+  historyDays: number
+}
 export interface Config {
   mode: 'sandbox' | 'live'
   base: string
   apiKey: string
   token: string
   webhook: string
-  monthly: string
-  yearly: string
+  prices: Record<PlanKey, string>
+  limits: Record<Tier, Limits>
   checkout: string
-  quota: number
   grace: number
+}
+export function planKey(value: unknown): PlanKey {
+  requireValue(PLAN_KEYS.includes(value as PlanKey), 'billing_invalid_plan')
+  return value as PlanKey
+}
+export function tierOf(key: PlanKey): Tier {
+  return key.startsWith('plus_') ? 'plus' : 'cloud'
+}
+export function intervalOf(key: PlanKey): Interval {
+  return key.endsWith('_monthly') ? 'monthly' : 'yearly'
+}
+// Only the four configured prices map to a plan; anything else is unsupported.
+export function planOf(c: Config, price: unknown): PlanKey | null {
+  return PLAN_KEYS.find((key) => c.prices[key] === price) ?? null
+}
+function limit(value: string | undefined, max: number): number {
+  const n = Number(value)
+  requireValue(
+    Number.isSafeInteger(n) && n >= 1 && n <= max,
+    'billing_not_configured',
+    503,
+  )
+  return n
 }
 export function config(env: Env): Config {
   const mode = env.PADDLE_ENVIRONMENT
@@ -83,9 +119,37 @@ export function config(env: Env): Config {
     'billing_environment_mismatch',
     503,
   )
-  const monthly = paddleId(env.PADDLE_MONTHLY_PRICE_ID, 'pri')
-  const yearly = paddleId(env.PADDLE_YEARLY_PRICE_ID, 'pri')
-  requireValue(monthly !== yearly, 'billing_not_configured', 503)
+  const prices: Record<PlanKey, string> = {
+    cloud_monthly: paddleId(env.PADDLE_CLOUD_MONTHLY_PRICE_ID, 'pri'),
+    cloud_yearly: paddleId(env.PADDLE_CLOUD_YEARLY_PRICE_ID, 'pri'),
+    plus_monthly: paddleId(env.PADDLE_PLUS_MONTHLY_PRICE_ID, 'pri'),
+    plus_yearly: paddleId(env.PADDLE_PLUS_YEARLY_PRICE_ID, 'pri'),
+  }
+  requireValue(
+    new Set(Object.values(prices)).size === PLAN_KEYS.length,
+    'billing_not_configured',
+    503,
+  )
+  const limits: Record<Tier, Limits> = {
+    cloud: {
+      quota: limit(env.PADDLE_CLOUD_QUOTA_BYTES, 1_099_511_627_776),
+      devices: limit(env.PADDLE_CLOUD_DEVICE_LIMIT, 100),
+      historyDays: limit(env.PADDLE_CLOUD_HISTORY_DAYS, 3660),
+    },
+    plus: {
+      quota: limit(env.PADDLE_PLUS_QUOTA_BYTES, 1_099_511_627_776),
+      devices: limit(env.PADDLE_PLUS_DEVICE_LIMIT, 100),
+      historyDays: limit(env.PADDLE_PLUS_HISTORY_DAYS, 3660),
+    },
+  }
+  // Plus must never offer less than Cloud.
+  requireValue(
+    limits.plus.quota >= limits.cloud.quota &&
+      limits.plus.devices >= limits.cloud.devices &&
+      limits.plus.historyDays >= limits.cloud.historyDays,
+    'billing_not_configured',
+    503,
+  )
   let checkout: URL
   try {
     checkout = new URL(env.PADDLE_CHECKOUT_URL ?? '')
@@ -108,10 +172,9 @@ export function config(env: Env): Config {
     apiKey: env.PADDLE_API_KEY,
     token: env.PADDLE_CLIENT_TOKEN,
     webhook: env.PADDLE_WEBHOOK_SECRET,
-    monthly,
-    yearly,
+    prices,
+    limits,
     checkout: checkout.href,
-    quota: integer(Number(env.PADDLE_CLOUD_QUOTA_BYTES), 1, 1_099_511_627_776),
     grace: integer(Number(env.PADDLE_GRACE_DAYS ?? 30), 1, 365),
   }
 }
@@ -183,18 +246,17 @@ export class PaddleApi {
   async data(path: string, method = 'GET', body?: unknown): Promise<Data> {
     return object((await this.request(path, method, body)).data)
   }
-  async price(plan: 'monthly' | 'yearly'): Promise<Data> {
-    const p = await this.data(
-      `/prices/${plan === 'monthly' ? this.config.monthly : this.config.yearly}`,
-    )
+  async price(plan: PlanKey): Promise<Data> {
+    const id = this.config.prices[plan],
+      interval = intervalOf(plan) === 'monthly' ? 'month' : 'year'
+    const p = await this.data(`/prices/${id}`)
     const cycle = object(p.billing_cycle),
       amount = object(p.unit_price)
     requireValue(
-      p.id ===
-        (plan === 'monthly' ? this.config.monthly : this.config.yearly) &&
+      p.id === id &&
         p.status === 'active' &&
         cycle.frequency === 1 &&
-        cycle.interval === (plan === 'monthly' ? 'month' : 'year') &&
+        cycle.interval === interval &&
         p.trial_period === null,
       'billing_unsupported_price',
       409,
@@ -207,11 +269,16 @@ export class PaddleApi {
       'billing_invalid_price',
       502,
     )
+    const tier = this.config.limits[tierOf(plan)]
     return {
       plan,
+      tier: tierOf(plan),
       amount: amount.amount,
       currency: amount.currency_code,
       interval: cycle.interval,
+      quotaBytes: tier.quota,
+      deviceLimit: tier.devices,
+      historyDays: tier.historyDays,
     }
   }
 }
@@ -287,7 +354,8 @@ export interface Subscription {
   id: string
   customer: string
   price: string
-  plan: 'monthly' | 'yearly' | 'unsupported'
+  plan: Interval | 'unsupported'
+  tier: Tier | 'unsupported'
   status: string
   periodStart: number | null
   periodEnd: number
@@ -314,14 +382,12 @@ export async function subscription(
   const items = Array.isArray(data.items) ? data.items : []
   const first = items.length === 1 ? object(items[0]) : {},
     price = first.price ? String(object(first.price).id) : ''
-  const plan =
+  const key =
     first.quantity === 1 && data.collection_mode === 'automatic'
-      ? price === c.monthly
-        ? 'monthly'
-        : price === c.yearly
-          ? 'yearly'
-          : 'unsupported'
-      : 'unsupported'
+      ? planOf(c, price)
+      : null
+  const plan = key ? intervalOf(key) : 'unsupported',
+    tier = key ? tierOf(key) : 'unsupported'
   const period = data.current_billing_period
     ? object(data.current_billing_period)
     : null
@@ -362,6 +428,7 @@ export async function subscription(
     customer,
     price,
     plan,
+    tier,
     status,
     periodStart,
     periodEnd,

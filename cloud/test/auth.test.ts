@@ -113,7 +113,12 @@ before(async () => {
     CLOUD_ENVIRONMENT: 'sandbox',
   }
   dispose = proxy.dispose
-  for (const file of ['0001_cloud.sql', '0002_paddle.sql', '0003_auth.sql']) {
+  for (const file of [
+    '0001_cloud.sql',
+    '0002_paddle.sql',
+    '0003_auth.sql',
+    '0004_cloud_tiers.sql',
+  ]) {
     const sql = await readFile(
       new URL(`../migrations/${file}`, import.meta.url),
       'utf8',

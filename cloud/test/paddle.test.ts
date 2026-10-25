@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { getPlatformProxy } from 'wrangler'
 import type { Actor, Env } from '../src/types.ts'
-import { authenticate, access, login as identityLogin } from '../src/auth.ts'
+import {
+  authenticate,
+  access,
+  level,
+  login as identityLogin,
+} from '../src/auth.ts'
 import dev from '../src/dev-worker.ts'
 import production from '../src/worker.ts'
 import { safe, hash } from '../src/http.ts'
@@ -32,11 +37,26 @@ let env: Env,
 const pid = (prefix: string) =>
   `${prefix}_${String(++serial).padStart(26, '0')}`
 const monthly = pid('pri'),
-  yearly = pid('pri')
+  yearly = pid('pri'),
+  plusMonthly = pid('pri'),
+  plusYearly = pid('pri')
+const prices: Record<string, string> = {
+  cloud_monthly: monthly,
+  cloud_yearly: yearly,
+  plus_monthly: plusMonthly,
+  plus_yearly: plusYearly,
+}
+const amounts: Record<string, string> = {
+  [monthly]: '299',
+  [yearly]: '2940',
+  [plusMonthly]: '499',
+  [plusYearly]: '4788',
+}
 const transactions = new Map<string, Data>(),
   subscriptions = new Map<string, Data>()
 const requests: { path: string; method: string; body: Data }[] = []
-let failCreate = false
+let failCreate = false,
+  failUpgrade = false
 const fetcher: Fetcher = async (input, options) => {
   const url = new URL(String(input)),
     path = url.pathname,
@@ -53,12 +73,12 @@ const fetcher: Fetcher = async (input, options) => {
       status: 'active',
       trial_period: null,
       billing_cycle: {
-        interval: price === monthly ? 'month' : 'year',
+        interval: price === monthly || price === plusMonthly ? 'month' : 'year',
         frequency: 1,
       },
       unit_price: {
-        amount: price === monthly ? '400' : '4000',
-        currency_code: 'USD',
+        amount: amounts[price!] ?? '100',
+        currency_code: 'EUR',
       },
     }
   } else if (path === '/transactions' && method === 'POST') {
@@ -92,11 +112,30 @@ const fetcher: Fetcher = async (input, options) => {
     if (s && path.endsWith('/preview'))
       return Response.json({
         data: {
+          immediate_transaction:
+            body.proration_billing_mode === 'prorated_immediately'
+              ? {
+                  details: {
+                    totals: { grand_total: '200', currency_code: 'EUR' },
+                  },
+                }
+              : null,
           next_transaction: {
-            details: { totals: { grand_total: '3200', currency_code: 'USD' } },
+            billing_period: { starts_at: '2026-12-01T00:00:00Z' },
+            details: { totals: { grand_total: '3200', currency_code: 'EUR' } },
           },
         },
       })
+    if (
+      s &&
+      failUpgrade &&
+      method === 'PATCH' &&
+      body.proration_billing_mode === 'prorated_immediately'
+    )
+      return Response.json(
+        { error: { code: 'subscription_payment_declined' } },
+        { status: 400 },
+      )
     if (s && method !== 'GET') {
       if (path.endsWith('/cancel'))
         s.scheduled_change = {
@@ -132,6 +171,7 @@ before(async () => {
     '0001_cloud.sql',
     '0002_paddle.sql',
     '0003_auth.sql',
+    '0004_cloud_tiers.sql',
   ]) {
     const sql = await readFile(
       new URL(`../migrations/${filename}`, import.meta.url),
@@ -156,10 +196,17 @@ before(async () => {
     PADDLE_API_KEY: 'pdl_sdbx_apikey_fixture_only',
     PADDLE_CLIENT_TOKEN: 'test_fixture',
     PADDLE_WEBHOOK_SECRET: 'fixture-only-signing-secret-no-real-credential',
-    PADDLE_MONTHLY_PRICE_ID: monthly,
-    PADDLE_YEARLY_PRICE_ID: yearly,
+    PADDLE_CLOUD_MONTHLY_PRICE_ID: monthly,
+    PADDLE_CLOUD_YEARLY_PRICE_ID: yearly,
+    PADDLE_PLUS_MONTHLY_PRICE_ID: plusMonthly,
+    PADDLE_PLUS_YEARLY_PRICE_ID: plusYearly,
     PADDLE_CHECKOUT_URL: 'https://checkout.example/checkout',
     PADDLE_CLOUD_QUOTA_BYTES: '104857600',
+    PADDLE_PLUS_QUOTA_BYTES: '1048576000',
+    PADDLE_CLOUD_DEVICE_LIMIT: '2',
+    PADDLE_PLUS_DEVICE_LIMIT: '5',
+    PADDLE_CLOUD_HISTORY_DAYS: '30',
+    PADDLE_PLUS_HISTORY_DAYS: '365',
   })
 })
 after(async () => {
@@ -361,8 +408,11 @@ async function account(): Promise<{
     service: new BillingService(env, fetcher),
   }
 }
-async function purchased(a: Awaited<ReturnType<typeof account>>) {
-  const checkout = await a.service.checkout(a.actor, 'monthly'),
+async function purchased(
+  a: Awaited<ReturnType<typeof account>>,
+  plan = 'cloud_monthly',
+) {
+  const checkout = await a.service.checkout(a.actor, plan),
     transaction = transactions.get(String(checkout.transactionReference))!
   const id = pid('sub'),
     now = Date.now()
@@ -373,7 +423,7 @@ async function purchased(a: Awaited<ReturnType<typeof account>>) {
     collection_mode: 'automatic',
     status: 'active',
     updated_at: new Date(now).toISOString(),
-    items: [{ quantity: 1, price: { id: monthly } }],
+    items: [{ quantity: 1, price: { id: prices[plan] } }],
     current_billing_period: {
       starts_at: new Date(now - 1000).toISOString(),
       ends_at: new Date(now + 86400000).toISOString(),
@@ -465,6 +515,11 @@ test('forward migration preserves existing account/device/profile rows and billi
   const old = await state('preupgrade')
   assert.equal(old.entitlement, 'active')
   assert.equal(old.quota_bytes, 1000)
+  // Paid access from before tiers maps to the Cloud tier.
+  assert.deepEqual(
+    [old.tier, old.device_limit, old.history_days, old.history_protect_before],
+    ['cloud', 2, 30, 0],
+  )
   assert.equal(old.period_end, 123456)
   assert.ok(
     await env.DB.prepare(
@@ -477,7 +532,7 @@ test('forward migration preserves existing account/device/profile rows and billi
     ).first(),
   )
   const a = await account()
-  await a.service.checkout(a.actor, 'monthly')
+  await a.service.checkout(a.actor, 'cloud_monthly')
   await assert.rejects(
     () =>
       env.DB.prepare(
@@ -585,8 +640,8 @@ test('raw-body HMAC accepts realistic payloads; wrong secret, expiry, missing si
 test('checkout uses server identity/allowlisted price, suppresses duplicate creation and never grants access', async () => {
   const a = await account(),
     before = requests.filter((r) => r.path === '/transactions').length
-  const first = await a.service.checkout(a.actor, 'monthly'),
-    second = await a.service.checkout(a.actor, 'monthly')
+  const first = await a.service.checkout(a.actor, 'cloud_monthly'),
+    second = await a.service.checkout(a.actor, 'cloud_monthly')
   assert.deepEqual(first, second)
   assert.equal(
     requests.filter((r) => r.path === '/transactions').length,
@@ -598,7 +653,7 @@ test('checkout uses server identity/allowlisted price, suppresses duplicate crea
     headers: { authorization: `Bearer ${a.token}` },
     body: JSON.stringify({
       confirmed: true,
-      plan: 'monthly',
+      plan: 'cloud_monthly',
       accountId: crypto.randomUUID(),
     }),
   })
@@ -613,14 +668,14 @@ test('uncertain checkout creation blocks automatic second transaction and accoun
   failCreate = true
   try {
     await assert.rejects(
-      () => a.service.checkout(a.actor, 'monthly'),
+      () => a.service.checkout(a.actor, 'cloud_monthly'),
       /uncertain/,
     )
   } finally {
     failCreate = false
   }
   await assert.rejects(
-    () => a.service.checkout(a.actor, 'monthly'),
+    () => a.service.checkout(a.actor, 'cloud_monthly'),
     /uncertain/,
   )
   await assert.rejects(
@@ -697,6 +752,15 @@ test('unsupported price and multi-item quantities fail closed, including changed
     config(env),
   )
   assert.equal(normalized.plan, 'unsupported')
+  assert.equal(normalized.tier, 'unsupported')
+  const plus = await subscription(
+    { ...s, items: [{ quantity: 1, price: { id: plusYearly } }] },
+    config(env),
+  )
+  assert.deepEqual(
+    [plus.plan, plus.tier, plus.state],
+    ['yearly', 'plus', 'active'],
+  )
 })
 test('cancel at period end, resume, monthly/yearly switch use provider-supported requests', async () => {
   const a = await account(),
@@ -707,16 +771,17 @@ test('cancel at period end, resume, monthly/yearly switch use provider-supported
   assert.equal(access(await state(a.actor.account.id)), 'active')
   await a.service.change(a.actor.account.id, 'resume')
   assert.equal((await state(a.actor.account.id)).entitlement, 'active')
-  const preview = await a.service.preview(a.actor.account.id, 'yearly')
+  const preview = await a.service.preview(a.actor.account.id, 'cloud_yearly')
   assert.equal(preview.amount, '3200')
   await assert.rejects(
-    () => a.service.change(a.actor.account.id, 'switch', 'yearly', 'stale'),
+    () =>
+      a.service.change(a.actor.account.id, 'switch', 'cloud_yearly', 'stale'),
     /preview_stale/,
   )
   await a.service.change(
     a.actor.account.id,
     'switch',
-    'yearly',
+    'cloud_yearly',
     preview.version,
   )
   assert.equal((await a.service.current(a.actor.account.id))?.plan, 'yearly')
@@ -730,7 +795,7 @@ test('cancel at period end, resume, monthly/yearly switch use provider-supported
   await a.service.change(
     a.actor.account.id,
     'switch',
-    'yearly',
+    'cloud_yearly',
     preview.version,
   )
   assert.equal(
@@ -823,8 +888,8 @@ test('checkout page has only public token; no API secrets, account token or desk
 test('concurrent checkouts serialize, same-version conflicts fail closed, active billing fences deletion', async () => {
   const a = await account()
   const results = await Promise.allSettled([
-    a.service.checkout(a.actor, 'monthly'),
-    a.service.checkout(a.actor, 'monthly'),
+    a.service.checkout(a.actor, 'cloud_monthly'),
+    a.service.checkout(a.actor, 'cloud_monthly'),
   ])
   assert.ok(results.some((r) => r.status === 'fulfilled'))
   const count = await env.DB.prepare(
@@ -858,4 +923,174 @@ test('concurrent checkouts serialize, same-version conflicts fail closed, active
     body: '{}',
   })
   assert.equal((await dev.fetch(req, env)).status, 403)
+})
+
+test('two-tier config requires four distinct prices and Plus limits at least the Cloud limits', () => {
+  const c = config(env)
+  assert.deepEqual(c.prices, {
+    cloud_monthly: monthly,
+    cloud_yearly: yearly,
+    plus_monthly: plusMonthly,
+    plus_yearly: plusYearly,
+  })
+  assert.deepEqual(c.limits, {
+    cloud: { quota: 104857600, devices: 2, historyDays: 30 },
+    plus: { quota: 1048576000, devices: 5, historyDays: 365 },
+  })
+  assert.throws(
+    () => config({ ...env, PADDLE_PLUS_YEARLY_PRICE_ID: monthly }),
+    /not_configured/,
+  )
+  assert.throws(() =>
+    config({ ...env, PADDLE_PLUS_MONTHLY_PRICE_ID: undefined }),
+  )
+  assert.throws(
+    () => config({ ...env, PADDLE_PLUS_QUOTA_BYTES: '1' }),
+    /not_configured/,
+  )
+  assert.throws(
+    () => config({ ...env, PADDLE_PLUS_DEVICE_LIMIT: '1' }),
+    /not_configured/,
+  )
+  assert.throws(
+    () => config({ ...env, PADDLE_CLOUD_DEVICE_LIMIT: '0' }),
+    /not_configured/,
+  )
+  assert.throws(
+    () => config({ ...env, PADDLE_PLUS_HISTORY_DAYS: '3661' }),
+    /not_configured/,
+  )
+  // The retired single-plan names cannot configure billing on their own.
+  assert.throws(() =>
+    config({
+      ...env,
+      PADDLE_CLOUD_MONTHLY_PRICE_ID: undefined,
+      PADDLE_MONTHLY_PRICE_ID: monthly,
+    } as Env),
+  )
+})
+test('plans list all four prices with their tier and limits; old plan names are rejected', async () => {
+  const a = await account()
+  const plans = await a.service.plans()
+  assert.deepEqual(
+    plans.map((p) => [p.plan, p.tier, p.interval, p.amount, p.currency]),
+    [
+      ['cloud_monthly', 'cloud', 'month', '299', 'EUR'],
+      ['cloud_yearly', 'cloud', 'year', '2940', 'EUR'],
+      ['plus_monthly', 'plus', 'month', '499', 'EUR'],
+      ['plus_yearly', 'plus', 'year', '4788', 'EUR'],
+    ],
+  )
+  assert.deepEqual(
+    [plans[0]!.quotaBytes, plans[0]!.deviceLimit, plans[0]!.historyDays],
+    [104857600, 2, 30],
+  )
+  assert.deepEqual(
+    [plans[3]!.quotaBytes, plans[3]!.deviceLimit, plans[3]!.historyDays],
+    [1048576000, 5, 365],
+  )
+  for (const old of ['monthly', 'yearly', 'plus'])
+    await assert.rejects(() => a.service.checkout(a.actor, old), /invalid_plan/)
+})
+test('a verified purchase projects its own tier limits and level; a free account stays free_account', async () => {
+  const p = await account()
+  assert.equal(level(await state(p.actor.account.id)), 'free_account')
+  const plus = await purchased(p, 'plus_yearly')
+  assert.equal((await state(p.actor.account.id)).tier, 'free_account')
+  await receive(p, plus)
+  let row = await state(p.actor.account.id)
+  assert.deepEqual(
+    [row.tier, row.quota_bytes, row.device_limit, row.history_days],
+    ['plus', 1048576000, 5, 365],
+  )
+  assert.equal(row.history_protect_before, 0)
+  assert.equal(level(row), 'plus')
+  const status = await p.service.status(p.actor.account.id)
+  assert.deepEqual([status.plan, status.tier], ['plus_yearly', 'plus'])
+  const c = await account(),
+    cloud = await purchased(c, 'cloud_monthly')
+  await receive(c, cloud)
+  row = await state(c.actor.account.id)
+  assert.deepEqual(
+    [row.tier, row.quota_bytes, row.device_limit, row.history_days],
+    ['cloud', 104857600, 2, 30],
+  )
+  assert.equal(level(row), 'cloud')
+})
+test('upgrade to Plus is charged now and refused if payment fails; downgrade is billed next period and protects history', async () => {
+  const a = await account(),
+    s = await purchased(a, 'cloud_monthly')
+  await receive(a, s)
+  const up = await a.service.preview(a.actor.account.id, 'plus_monthly')
+  assert.deepEqual(
+    [up.charge, up.amount, up.currency, up.billingDate],
+    ['now', '200', 'EUR', null],
+  )
+  assert.equal(
+    requests.at(-1)?.body.proration_billing_mode,
+    'prorated_immediately',
+  )
+  assert.equal(requests.at(-1)?.body.on_payment_failure, 'prevent_change')
+  assert.equal((await state(a.actor.account.id)).tier, 'cloud')
+  failUpgrade = true
+  try {
+    await assert.rejects(
+      () =>
+        a.service.change(
+          a.actor.account.id,
+          'switch',
+          'plus_monthly',
+          up.version,
+        ),
+      /provider_rejected/,
+    )
+  } finally {
+    failUpgrade = false
+  }
+  assert.equal((await state(a.actor.account.id)).tier, 'cloud')
+  await a.service.change(
+    a.actor.account.id,
+    'switch',
+    'plus_monthly',
+    up.version,
+  )
+  const patch = requests
+    .filter((r) => r.method === 'PATCH' && !r.path.endsWith('/preview'))
+    .at(-1)!
+  assert.deepEqual(
+    [patch.body.proration_billing_mode, patch.body.on_payment_failure],
+    ['prorated_immediately', 'prevent_change'],
+  )
+  let row = await state(a.actor.account.id)
+  assert.deepEqual(
+    [row.tier, row.device_limit, row.history_days, row.history_protect_before],
+    ['plus', 5, 365, 0],
+  )
+  assert.equal(
+    (await a.service.status(a.actor.account.id)).plan,
+    'plus_monthly',
+  )
+  const down = await a.service.preview(a.actor.account.id, 'cloud_yearly')
+  assert.deepEqual(
+    [down.charge, down.amount, down.billingDate],
+    ['next_billing_period', '3200', '2026-12-01T00:00:00Z'],
+  )
+  assert.equal(
+    requests.at(-1)?.body.proration_billing_mode,
+    'prorated_next_billing_period',
+  )
+  assert.equal(requests.at(-1)?.body.on_payment_failure, undefined)
+  await a.service.change(
+    a.actor.account.id,
+    'switch',
+    'cloud_yearly',
+    down.version,
+  )
+  row = await state(a.actor.account.id)
+  assert.deepEqual(
+    [row.tier, row.quota_bytes, row.device_limit, row.history_days],
+    ['cloud', 104857600, 2, 30],
+  )
+  assert.ok(row.history_protect_before > 0)
+  assert.equal(row.entitlement, 'active')
 })

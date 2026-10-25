@@ -15,11 +15,18 @@ export interface Env {
   PADDLE_API_KEY?: string
   PADDLE_CLIENT_TOKEN?: string
   PADDLE_WEBHOOK_SECRET?: string
-  PADDLE_MONTHLY_PRICE_ID?: string
-  PADDLE_YEARLY_PRICE_ID?: string
+  PADDLE_CLOUD_MONTHLY_PRICE_ID?: string
+  PADDLE_CLOUD_YEARLY_PRICE_ID?: string
+  PADDLE_PLUS_MONTHLY_PRICE_ID?: string
+  PADDLE_PLUS_YEARLY_PRICE_ID?: string
   PADDLE_PRODUCT_ID?: string
   PADDLE_CHECKOUT_URL?: string
   PADDLE_CLOUD_QUOTA_BYTES?: string
+  PADDLE_PLUS_QUOTA_BYTES?: string
+  PADDLE_CLOUD_DEVICE_LIMIT?: string
+  PADDLE_PLUS_DEVICE_LIMIT?: string
+  PADDLE_CLOUD_HISTORY_DAYS?: string
+  PADDLE_PLUS_HISTORY_DAYS?: string
   PADDLE_GRACE_DAYS?: string
 }
 
@@ -34,6 +41,12 @@ export interface Account {
   quota_bytes: number
   used_bytes: number
   keep_versions: number
+  // Paid tier and its limits, projected from the current verified subscription.
+  tier: 'free_account' | 'cloud' | 'plus'
+  device_limit: number
+  history_days: number
+  // Snapshots created before this time are kept after a downgrade until trimmed.
+  history_protect_before: number
 }
 
 export interface Actor {
@@ -70,6 +83,9 @@ export interface EntitlementEvent {
   periodEnd: number
   quota: number
   graceDays: number
+  tier?: 'cloud' | 'plus'
+  deviceLimit?: number
+  historyDays?: number
 }
 
 export interface BillingProvider<T = EntitlementEvent> {

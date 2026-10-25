@@ -48,6 +48,15 @@ export function access(
   return 'inactive'
 }
 
+// Entitlement level: the paid tier while access lasts (download-only in grace),
+// otherwise a free account. "none" (not signed in) exists only on the desktop.
+export function level(
+  account: Account,
+  now = Date.now(),
+): 'free_account' | 'cloud' | 'plus' {
+  return access(account, now) === 'inactive' ? 'free_account' : account.tier
+}
+
 export function entitled(actor: Actor, operation: 'upload' | 'download'): void {
   const state = access(actor.account)
   requireValue(
@@ -79,7 +88,7 @@ export async function authenticate(request: Request, env: Env): Promise<Actor> {
     401,
   )
   const account = await env.DB.prepare(
-    'SELECT id,status,wrapped_key,entitlement,period_end,grace_days,quota_bytes,used_bytes,keep_versions FROM accounts WHERE id=?',
+    'SELECT id,status,wrapped_key,entitlement,period_end,grace_days,quota_bytes,used_bytes,keep_versions,tier,device_limit,history_days,history_protect_before FROM accounts WHERE id=?',
   )
     .bind(session.account_id)
     .first<Account>()
@@ -203,17 +212,25 @@ export async function applyEntitlement(
       event.state,
     ),
   )
+  // Fixture/legacy events default to the Cloud tier's documented limits.
+  const tier = event.state === 'free' ? 'free_account' : (event.tier ?? 'cloud')
+  requireValue(['free_account', 'cloud', 'plus'].includes(tier))
+  const devices = integer(event.deviceLimit ?? 2, 0, 100)
+  const days = integer(event.historyDays ?? 30, 1, 3660)
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO entitlement_events(id,account_id,version,received_at) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING',
     ).bind(event.id, event.account, event.version, Date.now()),
     env.DB.prepare(
-      "UPDATE accounts SET entitlement=?,period_end=?,quota_bytes=?,grace_days=?,event_version=? WHERE id=? AND status='active' AND event_version<? AND EXISTS(SELECT 1 FROM entitlement_events WHERE id=? AND account_id=? AND version=?)",
+      "UPDATE accounts SET entitlement=?,period_end=?,quota_bytes=?,grace_days=?,tier=?,device_limit=?,history_days=?,event_version=? WHERE id=? AND status='active' AND event_version<? AND EXISTS(SELECT 1 FROM entitlement_events WHERE id=? AND account_id=? AND version=?)",
     ).bind(
       event.state,
       event.periodEnd,
       event.quota,
       event.graceDays,
+      tier,
+      devices,
+      days,
       event.version,
       event.account,
       event.version,

@@ -1,4 +1,4 @@
-import { access, authenticate, entitled } from './auth.ts'
+import { access, authenticate, entitled, level } from './auth.ts'
 import {
   bytes,
   digest,
@@ -153,6 +153,7 @@ export async function api(
       ...(identity ? { wrapped_key: null } : {}),
       identity,
       access_state: access(actor.account),
+      level: level(actor.account),
     })
   }
   if (method === 'GET' && path === '/v1/key') {

@@ -1,4 +1,4 @@
-import { authenticate, access } from '../auth.ts'
+import { authenticate, access, level } from '../auth.ts'
 import { Fault, id, json, reply, requireValue } from '../http.ts'
 import type { Actor, Env } from '../types.ts'
 import {
@@ -8,8 +8,13 @@ import {
   PaddleApi,
   PaddleBillingProvider,
   pinEnvironment,
+  PLAN_KEYS,
+  planKey,
+  planOf,
   subscription,
+  tierOf,
   type Config,
+  type PlanKey,
   type Data,
   type Fetcher,
   type Notification,
@@ -36,6 +41,7 @@ interface Stored {
   checkout_id: string
   price_id: string
   plan: string
+  tier: string
   status: string
   period_end: number
   provider_version: number
@@ -114,7 +120,12 @@ export class BillingService {
       provider: 'paddle',
       environment: this.c.mode,
       configured: true,
-      plan: s?.plan ?? 'free',
+      plan: !s
+        ? 'free'
+        : s.tier === 'unsupported' || s.plan === 'unsupported'
+          ? 'unsupported'
+          : `${s.tier}_${s.plan}`,
+      tier: s?.tier ?? null,
       status: s?.status ?? 'free',
       periodEnd: s?.period_end ?? null,
       cancelAtEnd: !!s?.cancel_at_end,
@@ -124,16 +135,10 @@ export class BillingService {
     }
   }
   async plans(): Promise<Data[]> {
-    return Promise.all([
-      this.paddle.price('monthly'),
-      this.paddle.price('yearly'),
-    ])
+    return Promise.all(PLAN_KEYS.map((key) => this.paddle.price(key)))
   }
-  async checkout(actor: Actor, plan: unknown): Promise<Data> {
-    requireValue(
-      plan === 'monthly' || plan === 'yearly',
-      'billing_invalid_plan',
-    )
+  async checkout(actor: Actor, requested: unknown): Promise<Data> {
+    const plan = planKey(requested)
     return this.locked(actor.account.id, async () => {
       requireValue(
         actor.account.status === 'active',
@@ -150,8 +155,7 @@ export class BillingService {
       if (intent) {
         requireValue(intent.transaction_id, 'billing_checkout_uncertain', 409)
         requireValue(
-          intent.price_id ===
-            (plan === 'monthly' ? this.c.monthly : this.c.yearly),
+          intent.price_id === this.c.prices[plan],
           'billing_checkout_already_pending',
           409,
         )
@@ -168,7 +172,7 @@ export class BillingService {
       await this.paddle.price(plan)
       const binding = await this.binding(actor.account.id),
         intentId = crypto.randomUUID(),
-        price = plan === 'monthly' ? this.c.monthly : this.c.yearly
+        price = this.c.prices[plan]
       await this.env.DB.prepare(
         "INSERT INTO billing_checkouts(id,account_id,environment,price_id,state,created_at) VALUES(?,?,?,?,'creating',?)",
       )
@@ -353,6 +357,8 @@ export class BillingService {
         'billing_subscription_conflict',
         409,
       )
+      // An unsupported price is suspended; Cloud limits only satisfy the row checks.
+      const limits = this.c.limits[s.tier === 'plus' ? 'plus' : 'cloud']
       const statements = []
       if (!previous)
         statements.push(
@@ -362,8 +368,8 @@ export class BillingService {
         )
       statements.push(
         this.env.DB.prepare(
-          `INSERT INTO billing_subscriptions(id,account_id,environment,customer_id,checkout_id,price_id,plan,status,period_start,period_end,cancel_at_end,provider_version,state_hash,last_event_id,last_event_at,updated_at,entitlement,quota_bytes,grace_days)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET price_id=excluded.price_id,plan=excluded.plan,status=excluded.status,period_start=excluded.period_start,period_end=excluded.period_end,cancel_at_end=excluded.cancel_at_end,provider_version=excluded.provider_version,state_hash=excluded.state_hash,last_event_id=excluded.last_event_id,last_event_at=excluded.last_event_at,updated_at=excluded.updated_at,entitlement=excluded.entitlement,quota_bytes=excluded.quota_bytes,grace_days=excluded.grace_days WHERE billing_subscriptions.provider_version<excluded.provider_version`,
+          `INSERT INTO billing_subscriptions(id,account_id,environment,customer_id,checkout_id,price_id,plan,status,period_start,period_end,cancel_at_end,provider_version,state_hash,last_event_id,last_event_at,updated_at,entitlement,quota_bytes,grace_days,tier,device_limit,history_days)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET price_id=excluded.price_id,plan=excluded.plan,status=excluded.status,period_start=excluded.period_start,period_end=excluded.period_end,cancel_at_end=excluded.cancel_at_end,provider_version=excluded.provider_version,state_hash=excluded.state_hash,last_event_id=excluded.last_event_id,last_event_at=excluded.last_event_at,updated_at=excluded.updated_at,entitlement=excluded.entitlement,quota_bytes=excluded.quota_bytes,grace_days=excluded.grace_days,tier=excluded.tier,device_limit=excluded.device_limit,history_days=excluded.history_days WHERE billing_subscriptions.provider_version<excluded.provider_version`,
         ).bind(
           s.id,
           checkout.account_id,
@@ -382,8 +388,11 @@ export class BillingService {
           occurred,
           Date.now(),
           s.state,
-          this.c.quota,
+          limits.quota,
           this.c.grace,
+          s.tier,
+          limits.devices,
+          limits.historyDays,
         ),
       )
       statements.push(
@@ -526,11 +535,30 @@ export class BillingService {
     )
     return { url, environment: this.c.mode }
   }
-  async preview(account: string, plan: unknown): Promise<Data> {
-    requireValue(
-      plan === 'monthly' || plan === 'yearly',
-      'billing_invalid_plan',
-    )
+  // Cloud to Plus is an upgrade, charged now and refused if that payment fails.
+  // Every other change (downgrade or interval) is billed with the next period.
+  switchTerms(live: Data, target: PlanKey) {
+    const items = Array.isArray(live.items) ? live.items : []
+    const current =
+      items.length === 1
+        ? planOf(this.c, object(object(items[0]).price).id)
+        : null
+    requireValue(current, 'billing_switch_unavailable', 409)
+    const upgrade = tierOf(current) === 'cloud' && tierOf(target) === 'plus'
+    return {
+      current,
+      upgrade,
+      body: {
+        items: [{ price_id: this.c.prices[target], quantity: 1 }],
+        proration_billing_mode: upgrade
+          ? 'prorated_immediately'
+          : 'prorated_next_billing_period',
+        ...(upgrade ? { on_payment_failure: 'prevent_change' } : {}),
+      },
+    }
+  }
+  async preview(account: string, requested: unknown): Promise<Data> {
+    const plan = planKey(requested)
     const s = await this.current(account)
     requireValue(s, 'billing_no_subscription', 409)
     await this.paddle.price(plan)
@@ -542,21 +570,17 @@ export class BillingService {
       'billing_switch_unavailable',
       409,
     )
+    const terms = this.switchTerms(live, plan)
     const result = await this.paddle.data(
       `/subscriptions/${s.id}/preview`,
       'PATCH',
-      {
-        items: [
-          {
-            price_id: plan === 'monthly' ? this.c.monthly : this.c.yearly,
-            quantity: 1,
-          },
-        ],
-        proration_billing_mode: 'prorated_next_billing_period',
-      },
+      terms.body,
     )
-    const next = object(result.next_transaction),
-      totals = object(object(next.details).totals)
+    // An upgrade shows what is charged now; other changes show the next bill.
+    const transaction = object(
+        terms.upgrade ? result.immediate_transaction : result.next_transaction,
+      ),
+      totals = object(object(transaction.details).totals)
     requireValue(
       typeof totals.grand_total === 'string' &&
         /^\d{1,12}$/.test(totals.grand_total) &&
@@ -567,12 +591,14 @@ export class BillingService {
     )
     return {
       plan,
+      charge: terms.upgrade ? 'now' : 'next_billing_period',
       version: live.updated_at,
       amount: totals.grand_total,
       currency: totals.currency_code,
-      billingDate: next.billing_period
-        ? object(next.billing_period).starts_at
-        : null,
+      billingDate:
+        !terms.upgrade && transaction.billing_period
+          ? object(transaction.billing_period).starts_at
+          : null,
     }
   }
   async change(
@@ -618,34 +644,22 @@ export class BillingService {
       } else {
         requireValue(
           action === 'switch' &&
-            (plan === 'monthly' || plan === 'yearly') &&
+            PLAN_KEYS.includes(plan as PlanKey) &&
             live.status === 'active' &&
             !live.scheduled_change,
           'billing_switch_unavailable',
           409,
         )
-        const price = plan === 'monthly' ? this.c.monthly : this.c.yearly
-        if (
-          Array.isArray(live.items) &&
-          live.items.length === 1 &&
-          object(object(live.items[0]).price).id === price
-        )
-          return
+        const target = planKey(plan),
+          terms = this.switchTerms(live, target)
+        if (terms.current === target) return
         requireValue(
           typeof version === 'string' && version === live.updated_at,
           'billing_preview_stale',
           409,
         )
-        await this.paddle.price(plan)
-        await this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', {
-          items: [
-            {
-              price_id: plan === 'monthly' ? this.c.monthly : this.c.yearly,
-              quantity: 1,
-            },
-          ],
-          proration_billing_mode: 'prorated_next_billing_period',
-        })
+        await this.paddle.price(target)
+        await this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', terms.body)
       }
     })
     await this.resolveSubscription(
@@ -682,6 +696,7 @@ export async function billingRoute(
     return reply({
       ...(await service.status(actor.account.id)),
       access: access(actor.account),
+      level: level(actor.account),
     })
   if (request.method === 'GET' && path === '/v1/billing/plans')
     return reply({ environment: service.c.mode, plans: await service.plans() })
