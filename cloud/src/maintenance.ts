@@ -1,4 +1,4 @@
-import { objectKey } from './api.ts'
+import { objectKey, pruneHistory } from './api.ts'
 import type { Env } from './types.ts'
 import { deleteProviderIdentities } from './identity/deletion.ts'
 
@@ -23,11 +23,12 @@ export async function maintain(env: Env): Promise<void> {
     .run()
   const accounts = (
     await env.DB.prepare(
-      'SELECT id,status,keep_versions,sweep_cursor FROM accounts ORDER BY maintenance_at,id LIMIT 50',
+      'SELECT id,status,history_days,history_protect_before,sweep_cursor FROM accounts ORDER BY maintenance_at,id LIMIT 50',
     ).all<{
       id: string
       status: string
-      keep_versions: number
+      history_days: number
+      history_protect_before: number
       sweep_cursor: string | null
     }>()
   ).results
@@ -88,9 +89,13 @@ export async function maintain(env: Env): Promise<void> {
       }
     } else if (account.status === 'active') {
       await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND id IN(SELECT id FROM (SELECT id,row_number() OVER(PARTITION BY profile_id ORDER BY created_at DESC,id DESC) AS rank FROM snapshots WHERE account_id=? AND state='ready') WHERE rank>?)",
-        ).bind(account.id, account.id, account.id, account.keep_versions),
+        pruneHistory(
+          env,
+          account.id,
+          account.history_days,
+          account.history_protect_before,
+          now,
+        ),
         env.DB.prepare(
           "DELETE FROM snapshot_objects WHERE account_id=? AND snapshot_id IN(SELECT id FROM snapshots WHERE account_id=? AND state='deleting')",
         ).bind(account.id, account.id),

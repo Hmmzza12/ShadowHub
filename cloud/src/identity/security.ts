@@ -134,11 +134,29 @@ export async function revokeCurrent(env: Env, actor: Actor): Promise<void> {
     env.DB.prepare(
       'UPDATE sessions SET revoked=1 WHERE token_hash=? OR (account_id=? AND provider_session IN(SELECT provider_session FROM identity_revocations WHERE account_id=?))',
     ).bind(actor.tokenHash, actor.account.id, actor.account.id),
+    // A signed-out PC never reuses its device ID, so it stops counting toward
+    // the plan's PC limit at once instead of after 30 days.
+    env.DB.prepare(
+      'UPDATE devices SET revoked=1 WHERE account_id=? AND id=?',
+    ).bind(actor.account.id, actor.device),
   ])
   await audit(env, actor.account.id, 'logout')
 }
-export async function revokeAll(env: Env, actor: Actor): Promise<void> {
+// revokeDevice: the calling PC is about to forget its account binding (Log out
+// all devices). A password change keeps the binding, so it leaves the device.
+export async function revokeAll(
+  env: Env,
+  actor: Actor,
+  revokeDevice = false,
+): Promise<void> {
   await env.DB.batch([
+    ...(revokeDevice
+      ? [
+          env.DB.prepare(
+            'UPDATE devices SET revoked=1 WHERE account_id=? AND id=?',
+          ).bind(actor.account.id, actor.device),
+        ]
+      : []),
     env.DB.prepare(
       'INSERT INTO identity_revocations(account_id,provider_session,created_at) SELECT account_id,provider_session,? FROM identity_device_sessions WHERE account_id=? ON CONFLICT DO NOTHING',
     ).bind(Date.now(), actor.account.id),

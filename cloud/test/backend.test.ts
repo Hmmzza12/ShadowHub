@@ -439,15 +439,13 @@ test('expired tokens/grants and revoked devices lose access, revoked IDs cannot 
   )
 })
 
-test('retention preserves head and explicit branches, cleans unreferenced objects and orphan bytes', async () => {
-  await result(
-    await call(
-      '/v1/retention',
-      'POST',
-      { keepVersions: 2, confirm: true },
-      alice,
-    ),
-  )
+test('history keeps the plan window, head and preserved branches; a downgrade protects older snapshots until an explicit trim', async () => {
+  const history = async () =>
+    (
+      await result(
+        await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
+      )
+    ).snapshots as { id: string; preserved: number; state: string }[]
   let head = (
     await result(
       await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
@@ -458,6 +456,39 @@ test('retention preserves head and explicit branches, cleans unreferenced object
     await result(await call('/v1/snapshots', 'POST', body, alice))
     head = body.id
   }
+  // Everything except the head is older than the Cloud tier's 30-day window.
+  await env.DB.prepare(
+    'UPDATE snapshots SET created_at=? WHERE account_id=? AND id<>?',
+  )
+    .bind(Date.now() - 31 * 86_400_000, alice.accountId, head)
+    .run()
+  // A downgrade protects existing snapshots: nothing is pruned automatically.
+  await env.DB.prepare(
+    'UPDATE accounts SET history_protect_before=? WHERE id=?',
+  )
+    .bind(Date.now(), alice.accountId)
+    .run()
+  const deletedBefore = (await history()).filter(
+    (x) => x.state === 'deleted',
+  ).length
+  await maintain(env)
+  assert.equal(
+    (await history()).filter((x) => x.state === 'deleted').length,
+    deletedBefore,
+  )
+  // The trim needs confirmation, then lifts the protection and applies the window.
+  await result(await call('/v1/retention', 'POST', {}, alice), 400)
+  await result(await call('/v1/retention', 'POST', { confirm: true }, alice))
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT history_protect_before AS p FROM accounts WHERE id=?',
+      )
+        .bind(alice.accountId)
+        .first<{ p: number }>()
+    )?.p,
+    0,
+  )
   const unused = await upload(alice)
   await env.DB.prepare('UPDATE objects SET lease_until=0 WHERE id=?')
     .bind(unused.objectId)
@@ -472,11 +503,11 @@ test('retention preserves head and explicit branches, cleans unreferenced object
     ),
     null,
   )
-  const history = await result(
+  const after = await result(
     await call(`/v1/profiles/${profile}/history`, 'GET', undefined, alice),
   )
-  assert.equal(history.head, head)
-  const snapshots = history.snapshots as { preserved: number; state: string }[]
+  assert.equal(after.head, head)
+  const snapshots = after.snapshots as { preserved: number; state: string }[]
   assert.ok(snapshots.some((x) => x.state === 'deleted'))
   assert.ok(snapshots.some((x) => x.preserved === 1 && x.state === 'ready'))
 })
@@ -597,5 +628,105 @@ test('grace is download-only and expired accounts have encrypted objects actuall
         .first<{ n: number }>()
     )?.n,
     0,
+  )
+})
+
+async function reserveStatus(session: Session) {
+  const payload = ciphertext()
+  const response = await call(
+    '/v1/objects/reserve',
+    'POST',
+    {
+      id: crypto.randomUUID(),
+      size: payload.length,
+      digest: await hash(payload),
+    },
+    session,
+  )
+  return {
+    status: response.status,
+    error: ((await response.json()) as { error?: string }).error,
+  }
+}
+test('the PC limit admits PCs that use the Cloud; sign-out or 30 idle days frees a slot; a downgrade pauses uploads only', async () => {
+  const one = await signIn('fixture-carol', 'Carol 1'),
+    two = await signIn('fixture-carol', 'Carol 2'),
+    three = await signIn('fixture-carol', 'Carol 3')
+  // The fixture entitlement uses the Cloud tier's 2 PCs.
+  await entitlement(one, 1)
+  await upload(one)
+  await upload(two)
+  assert.deepEqual(await reserveStatus(three), {
+    status: 409,
+    error: 'cloud_device_limit',
+  })
+  // Signing out revokes that PC's device, so it frees its slot at once and
+  // the same device ID cannot come back.
+  await result(await call('/v1/session/revoke', 'POST', {}, two))
+  const reused = await call('/dev/login', 'POST', {
+    proof: 'fixture-carol',
+    deviceId: two.deviceId,
+    deviceName: 'Carol 2',
+    platform: 'test',
+  })
+  assert.equal((await result(reused, 403)).error, 'device_revoked')
+  const kept = await upload(three)
+  // A PC that has not used the Cloud for 30 days stops counting.
+  const four = await signIn('fixture-carol', 'Carol 4')
+  assert.equal((await reserveStatus(four)).status, 409)
+  await env.DB.prepare(
+    'UPDATE devices SET cloud_seen=? WHERE account_id=? AND id=?',
+  )
+    .bind(Date.now() - 31 * 86_400_000, one.accountId, one.deviceId)
+    .run()
+  await upload(four)
+  const status = await result(await call('/v1/account', 'GET', undefined, four))
+  assert.deepEqual(
+    [status.level, status.devices_in_use, status.device_limit],
+    ['cloud', 2, 2],
+  )
+  // A downgrade below the PCs in use pauses uploads for every PC; counted PCs
+  // can still download, and nothing is deleted.
+  await env.DB.prepare('UPDATE accounts SET device_limit=1 WHERE id=?')
+    .bind(one.accountId)
+    .run()
+  assert.deepEqual(await reserveStatus(three), {
+    status: 409,
+    error: 'cloud_device_limit',
+  })
+  assert.ok(await grant(four, kept.objectId, 'get'))
+  assert.ok(
+    await env.DB.prepare('SELECT id FROM objects WHERE id=?')
+      .bind(kept.objectId)
+      .first(),
+  )
+})
+test('Log out all devices revokes the calling PC only when asked; a password change keeps it', async () => {
+  const device = async (session: Session) =>
+    (
+      await env.DB.prepare(
+        'SELECT revoked FROM devices WHERE account_id=? AND id=?',
+      )
+        .bind(session.accountId, session.deviceId)
+        .first<{ revoked: number }>()
+    )?.revoked
+  const a = await signIn('fixture-dave', 'Dave 1'),
+    b = await signIn('fixture-dave', 'Dave 2')
+  await result(
+    await call('/v1/session/revoke-all', 'POST', { confirm: true }, a),
+  )
+  assert.deepEqual([await device(a), await device(b)], [0, 0])
+  const c = await signIn('fixture-dave', 'Dave 3')
+  await result(
+    await call(
+      '/v1/session/revoke-all',
+      'POST',
+      { confirm: true, revokeDevice: true },
+      c,
+    ),
+  )
+  assert.deepEqual(
+    [await device(a), await device(b), await device(c)],
+    [0, 0, 1],
   )
 })

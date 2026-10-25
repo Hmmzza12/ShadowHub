@@ -129,6 +129,67 @@ async function transfer(
   return reply({ id: objectId, state: 'ready' })
 }
 
+export const CLOUD_DEVICE_WINDOW = 30 * 86_400_000
+// A PC counts toward the plan's PC limit while it used Cloud transfer in the
+// last 30 days and is not revoked. A new PC is admitted only below the limit.
+// Above it (after a downgrade) uploads pause for every PC; counted PCs can
+// still download.
+async function cloudDevice(
+  env: Env,
+  actor: Actor,
+  operation: 'upload' | 'download',
+): Promise<void> {
+  const now = Date.now(),
+    since = now - CLOUD_DEVICE_WINDOW,
+    account = actor.account.id
+  const admitted = await env.DB.prepare(
+    'UPDATE devices SET cloud_seen=? WHERE account_id=? AND id=? AND revoked=0 AND (cloud_seen>=? OR (SELECT count(*) FROM devices d WHERE d.account_id=? AND d.revoked=0 AND d.cloud_seen>=? AND d.id<>?)<?)',
+  )
+    .bind(
+      now,
+      account,
+      actor.device,
+      since,
+      account,
+      since,
+      actor.device,
+      actor.account.device_limit,
+    )
+    .run()
+  requireValue(admitted.meta.changes === 1, 'cloud_device_limit', 409)
+  if (operation === 'upload')
+    requireValue(
+      (await devicesInUse(env, account, now)) <= actor.account.device_limit,
+      'cloud_device_limit',
+      409,
+    )
+}
+export async function devicesInUse(
+  env: Env,
+  account: string,
+  now = Date.now(),
+): Promise<number> {
+  const row = await env.DB.prepare(
+    'SELECT count(*) AS n FROM devices WHERE account_id=? AND revoked=0 AND cloud_seen>=?',
+  )
+    .bind(account, now - CLOUD_DEVICE_WINDOW)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+// Time-based history: snapshots older than the plan's window are pruned. The
+// head, preserved conflict branches and snapshots protected by a downgrade stay.
+export function pruneHistory(
+  env: Env,
+  account: string,
+  days: number,
+  protectBefore: number,
+  now = Date.now(),
+): D1PreparedStatement {
+  return env.DB.prepare(
+    "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND created_at<? AND created_at>=?",
+  ).bind(account, account, now - days * 86_400_000, protectBefore)
+}
+
 export async function api(
   request: Request,
   env: Env,
@@ -154,6 +215,8 @@ export async function api(
       identity,
       access_state: access(actor.account),
       level: level(actor.account),
+      download_only: access(actor.account) === 'grace',
+      devices_in_use: await devicesInUse(env, account),
     })
   }
   if (method === 'GET' && path === '/v1/key') {
@@ -183,12 +246,10 @@ export async function api(
     return reply({ revoked: true })
   }
   if (method === 'POST' && path === '/v1/session/revoke-all') {
-    requireValue(
-      (await json(request)).confirm === true,
-      'confirmation_required',
-    )
+    const body = await json(request)
+    requireValue(body.confirm === true, 'confirmation_required')
     await requireRecent(request, env, actor, identityProvider)
-    await revokeAll(env, actor)
+    await revokeAll(env, actor, body.revokeDevice === true)
     return reply({ revoked: true })
   }
   if (method === 'GET' && path === '/v1/devices') {
@@ -262,13 +323,25 @@ export async function api(
     return reply({ initialized: true })
   }
   if (method === 'POST' && path === '/v1/retention') {
-    const body = await json(request)
-    const keep = integer(body.keepVersions, 2, 1000)
-    requireValue(body.confirm === true, 'confirmation_required')
-    await env.DB.prepare('UPDATE accounts SET keep_versions=? WHERE id=?')
-      .bind(keep, account)
-      .run()
-    return reply({ keepVersions: keep })
+    // Explicit trim: applies the plan's history window now, including snapshots
+    // kept after a downgrade. Freed objects are removed by the next maintenance.
+    requireValue(
+      (await json(request)).confirm === true,
+      'confirmation_required',
+    )
+    await env.DB.batch([
+      env.DB.prepare(
+        'UPDATE accounts SET history_protect_before=0 WHERE id=?',
+      ).bind(account),
+      pruneHistory(env, account, actor.account.history_days, 0),
+      env.DB.prepare(
+        "DELETE FROM snapshot_objects WHERE account_id=? AND snapshot_id IN(SELECT id FROM snapshots WHERE account_id=? AND state='deleting')",
+      ).bind(account, account),
+      env.DB.prepare(
+        "UPDATE snapshots SET state='deleted' WHERE account_id=? AND state='deleting'",
+      ).bind(account),
+    ])
+    return reply({ historyDays: actor.account.history_days })
   }
   if (method === 'GET' && path === '/v1/profiles') {
     entitled(actor, 'download')
@@ -362,6 +435,7 @@ export async function api(
   }
   if (method === 'POST' && path === '/v1/objects/reserve') {
     entitled(actor, 'upload')
+    await cloudDevice(env, actor, 'upload')
     const body = await json(request)
     const objectId = id(body.id)
     const size = integer(body.size, 44, MAX_OBJECT)
@@ -405,6 +479,11 @@ export async function api(
     const body = await json(request)
     requireValue(body.operation === 'put' || body.operation === 'get')
     entitled(actor, body.operation === 'put' ? 'upload' : 'download')
+    await cloudDevice(
+      env,
+      actor,
+      body.operation === 'put' ? 'upload' : 'download',
+    )
     const objectId = id(body.objectId)
     const row = await object(env, actor, objectId)
     requireValue(
@@ -448,6 +527,7 @@ async function commitSnapshot(
   actor: Actor,
 ): Promise<Response> {
   entitled(actor, 'upload')
+  await cloudDevice(env, actor, 'upload')
   const body = await json(request)
   const snapshot = id(body.id)
   const profile = id(body.profileId)
