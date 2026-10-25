@@ -436,7 +436,8 @@ impl CloudService {
             roots: descriptor.roots,
         })
     }
-    pub async fn retention(&self, keep: i64, confirmed: bool) -> Result<()> {
+    /// Applies the plan's history window now, including history kept after a downgrade.
+    pub async fn trim_history(&self, confirmed: bool) -> Result<()> {
         if !confirmed {
             return Err("cloud_confirmation_required".into());
         }
@@ -446,7 +447,7 @@ impl CloudService {
                 Method::POST,
                 "/v1/retention",
                 Some(&credentials.token),
-                Some(&json!({"keepVersions":keep,"confirm":true})),
+                Some(&json!({"confirm":true})),
             )
             .await?;
         Ok(())

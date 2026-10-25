@@ -413,6 +413,8 @@ mod tests {
             "identity_session_revoked",
             "cloud_authentication_required",
             "cloud_conflict",
+            "cloud_device_limit",
+            "cloud_quota_or_entitlement",
         ] {
             assert!(!retryable(permanent), "{permanent} should pause");
         }

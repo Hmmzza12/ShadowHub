@@ -4,6 +4,7 @@ import { cloudIpc as ipc, cloudError, type CloudAction } from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
 import { CloudBilling } from './cloud-billing'
 import { AccountSettings } from './account-settings'
+import { historyText, levelName } from '@/lib/billing-ipc'
 const size = (n: number) =>
   `${(n / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`
 
@@ -36,7 +37,6 @@ export function CloudSettings() {
   const [recovery, setRecovery] = useState('')
   const [unlock, setUnlock] = useState('')
   const [saved, setSaved] = useState(false)
-  const [keep, setKeep] = useState(30)
   const [confirm, setConfirm] = useState<{
     text: string
     action: CloudAction
@@ -56,6 +56,15 @@ export function CloudSettings() {
   const busy = action.isPending || !!view.data?.busy
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
+  const level = status.data?.level,
+    paid = level === 'cloud' || level === 'plus'
+  const days = status.data?.history_days ?? 30
+  // Above a limit (usually after a downgrade) uploads pause; nothing is deleted.
+  const overLimit =
+    paid &&
+    !!status.data &&
+    (status.data.used_bytes > status.data.quota_bytes ||
+      (status.data.devices_in_use ?? 0) > (status.data.device_limit ?? 0))
   return (
     <>
       <AccountSettings account={account} />
@@ -165,11 +174,41 @@ export function CloudSettings() {
             {status.data && (
               <div>
                 <p>
-                  Entitlement:{' '}
+                  Plan: {levelName(level)}. Entitlement:{' '}
                   {grace ? 'Download-only grace' : status.data.entitlement}.
                   Cloud storage: {size(status.data.used_bytes)} /{' '}
                   {size(status.data.quota_bytes)}.
+                  {paid &&
+                    ` PCs syncing: ${status.data.devices_in_use ?? 0} / ${status.data.device_limit ?? 0}. ${historyText(days)}.`}
                 </p>
+                {overLimit && (
+                  <p role="status">
+                    Uploads are paused: this account is above its plan's storage
+                    or PC limit. Nothing was deleted; downloads and restores
+                    still work. Free up Cloud space, revoke a PC under Devices,
+                    or upgrade to Cloud Plus.
+                  </p>
+                )}
+                {paid && (status.data.history_protect_before ?? 0) > 0 && (
+                  <>
+                    <p>
+                      Cloud history from before your plan change is kept and can
+                      still be restored.
+                    </p>
+                    <button
+                      className="settings-button secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirm({
+                          text: `Remove Cloud versions older than your plan's ${historyText(days)} now? The newest version of each save and preserved conflict versions are kept. Local history is unchanged.`,
+                          action: { type: 'trim_history', confirmed: true },
+                        })
+                      }
+                    >
+                      Trim Cloud history to my plan
+                    </button>
+                  </>
+                )}
                 {grace && (
                   <p>
                     Recovery deadline:{' '}
@@ -316,28 +355,6 @@ export function CloudSettings() {
             <details>
               <summary>Retention and account controls</summary>
               <div className="settings-form">
-                <label>
-                  Cloud versions per profile
-                  <input
-                    type="number"
-                    min={2}
-                    max={1000}
-                    value={keep}
-                    onChange={(e) => setKeep(Number(e.target.value))}
-                  />
-                </label>
-                <button
-                  className="settings-button secondary"
-                  disabled={busy || keep < 2 || keep > 1000}
-                  onClick={() =>
-                    setConfirm({
-                      text: 'Apply Cloud retention? Older unprotected remote versions may be permanently deleted. Local history and preserved conflict branches are unchanged.',
-                      action: { type: 'retention', keep, confirmed: true },
-                    })
-                  }
-                >
-                  Apply Cloud retention
-                </button>
                 <button
                   className="settings-button secondary"
                   disabled={busy}

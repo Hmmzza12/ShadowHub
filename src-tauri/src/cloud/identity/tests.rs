@@ -267,9 +267,10 @@ async fn password_and_recovery_changes_require_confirmation_and_report_partial_r
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut bytes = [0; 16384];
                 let read = stream.read(&mut bytes).await.unwrap();
-                assert!(std::str::from_utf8(&bytes[..read])
-                    .unwrap()
-                    .starts_with(&format!("POST {path} ")));
+                let request = std::str::from_utf8(&bytes[..read]).unwrap();
+                assert!(request.starts_with(&format!("POST {path} ")));
+                // A password change keeps this PC's binding, so its device stays.
+                assert!(!request.contains("revokeDevice"));
                 let status = if backend_fails && path.ends_with("revoke-all") {
                     "503 Unavailable"
                 } else {
@@ -1224,4 +1225,65 @@ fn login_device_names_follow_the_worker_rules_and_fall_back_only_when_missing() 
             "auth_device_name_invalid"
         );
     }
+}
+
+#[tokio::test]
+async fn log_out_all_devices_asks_the_server_to_revoke_this_pc() {
+    let (service, mut account, _keys, _dir) = fixture().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    account.endpoint = format!("http://{}", listener.local_addr().unwrap());
+    sqlx::query("INSERT INTO cloud_account VALUES(1,?,?,?,?,1,1)")
+        .bind(&account.endpoint)
+        .bind(&account.account_id)
+        .bind(&account.device_id)
+        .bind(&account.credential_ref)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let server = tokio::spawn(async move {
+        let mut bodies = Vec::new();
+        for path in ["/v1/auth/security/check", "/v1/session/revoke-all"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut bytes = [0; 16384];
+            let read = stream.read(&mut bytes).await.unwrap();
+            let request = std::str::from_utf8(&bytes[..read]).unwrap().to_owned();
+            assert!(request.starts_with(&format!("POST {path} ")));
+            bodies.push(request);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await.unwrap();
+        }
+        bodies
+    });
+    let responses = Arc::new(Mutex::new(VecDeque::from([(
+        "/logout?scope=global".into(),
+        Ok(json!({})),
+    )])));
+    let mut provider = Provider::new(config()).unwrap();
+    provider.responses = Some(responses.clone());
+    {
+        let mut runtime = service.identity.lock().await;
+        runtime.provider = Some(provider);
+        runtime.tokens = Some(Tokens::parse(json!({"access_token":"fixture-access-not-real","refresh_token":"fixture-refresh","expires_in":3600})).unwrap());
+    }
+    service
+        .write_identity(
+            &account,
+            &StoredSession {
+                config: config(),
+                refresh_token: "fixture-refresh".into(),
+                shadow_token: "0".repeat(64),
+                expires_at: crate::cloud::service::now() + 3_600_000,
+                device_name: None,
+            },
+        )
+        .unwrap();
+    // The local disconnect afterwards needs tables this fixture does not create;
+    // only the requests sent to the server matter here.
+    let _ = service
+        .auth_action(Action::LogoutAll { confirmed: true })
+        .await;
+    let bodies = server.await.unwrap();
+    let revoke = bodies[1].split("\r\n\r\n").nth(1).unwrap();
+    let body: serde_json::Value = serde_json::from_str(revoke).unwrap();
+    assert_eq!(body, json!({"confirm": true, "revokeDevice": true}));
+    assert!(responses.lock().unwrap().is_empty());
 }

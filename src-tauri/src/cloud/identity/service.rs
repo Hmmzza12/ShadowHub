@@ -785,13 +785,15 @@ impl CloudService {
                 let (account, stored) = self.security_check(&runtime).await?;
                 let provider = runtime.provider.as_ref().ok_or("auth_sign_in_required")?;
                 let tokens = runtime.tokens.as_ref().ok_or("auth_sign_in_required")?;
+                // This PC forgets its binding below and never reuses the device ID,
+                // so the server also revokes it and frees its slot in the PC limit.
                 let _: Value = remote(&account.endpoint)?
                     .with_identity_proof(&tokens.access_token)
                     .json(
                         Method::POST,
                         "/v1/session/revoke-all",
                         Some(&stored.shadow_token),
-                        Some(&json!({"confirm":true})),
+                        Some(&json!({"confirm":true,"revokeDevice":true})),
                     )
                     .await?;
                 let result = provider

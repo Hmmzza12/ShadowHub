@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudSettings } from './cloud-settings'
 import { CloudSaves } from './cloud-saves'
-import { cloudIpc as ipc, type CloudView } from '@/lib/cloud-ipc'
+import {
+  cloudIpc as ipc,
+  type CloudStatus,
+  type CloudView,
+} from '@/lib/cloud-ipc'
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
 import { billingIpc } from '@/lib/billing-ipc'
 import { authIpc } from '@/lib/auth-ipc'
@@ -32,7 +36,12 @@ const local: SaveView = {
   gameTitles: {},
 }
 afterEach(() => vi.restoreAllMocks())
-function show(view = disconnected, game = false, saves = local) {
+function show(
+  view = disconnected,
+  game = false,
+  saves = local,
+  account: Partial<CloudStatus> = {},
+) {
   vi.spyOn(authIpc, 'state').mockResolvedValue({
     status: 'signed_out',
     error: null,
@@ -57,6 +66,7 @@ function show(view = disconnected, game = false, saves = local) {
     used_bytes: 0,
     quota_bytes: 1048576,
     keep_versions: 30,
+    ...account,
   })
   vi.spyOn(ipc, 'devices').mockResolvedValue([
     {
@@ -303,4 +313,48 @@ it('requires confirmation with reviewed heads before a cloud restore and support
   await waitFor(() =>
     expect(history).toHaveBeenCalledWith('profile', 'older-cursor'),
   )
+})
+it('shows plan limits, pauses uploads above them and trims protected history only after confirmation', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue()
+  show(connected, false, local, {
+    level: 'cloud',
+    tier: 'cloud',
+    used_bytes: 2097152,
+    quota_bytes: 1048576,
+    device_limit: 2,
+    devices_in_use: 3,
+    history_days: 30,
+    history_protect_before: 1000,
+  })
+  expect(
+    await screen.findByText(
+      /Plan: Cloud\. .* PCs syncing: 3 \/ 2\. 30-day history\./,
+    ),
+  ).toBeInTheDocument()
+  expect(screen.getByText(/Uploads are paused/)).toHaveTextContent(
+    'Nothing was deleted',
+  )
+  expect(screen.queryByText(/Cloud versions per profile/)).toBeNull()
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Trim Cloud history to my plan' }),
+  )
+  expect(action).not.toHaveBeenCalled()
+  expect(
+    screen.getByText(/older than your plan's 30-day history/),
+  ).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      type: 'trim_history',
+      confirmed: true,
+    }),
+  )
+})
+it('a free account sees no PC or history limits and no trim action', async () => {
+  show(connected, false, local, { level: 'free_account' })
+  expect(await screen.findByText(/Plan: Free account\./)).toBeInTheDocument()
+  expect(screen.queryByText(/PCs syncing/)).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: 'Trim Cloud history to my plan' }),
+  ).toBeNull()
 })

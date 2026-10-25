@@ -34,6 +34,10 @@ describe('identity error messages', () => {
       /different account.*local data is unchanged.*sign out in Cloud under Retention and account controls/,
     ],
     [
+      'cloud_device_limit',
+      /plan's number of PCs.*Revoke a PC.*upgrade to Cloud Plus.*Nothing was deleted/,
+    ],
+    [
       'cloud_disconnect_before_switching_account',
       /different SHADOW HUB account.*sign out in Cloud under Retention and account controls first/,
     ],

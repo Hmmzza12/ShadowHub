@@ -15,6 +15,13 @@ pub enum BillingAction {
     Preview,
     Reconcile,
 }
+/// The four plan keys the Worker sells (tier and interval); anything else is refused here.
+fn valid_plan(plan: &str) -> bool {
+    matches!(
+        plan,
+        "cloud_monthly" | "cloud_yearly" | "plus_monthly" | "plus_yearly"
+    )
+}
 impl BillingAction {
     fn path(&self) -> &'static str {
         match self {
@@ -54,9 +61,7 @@ impl CloudService {
         if !confirmed && !matches!(action, BillingAction::Preview | BillingAction::Reconcile) {
             return Err("billing_confirmation_required".into());
         }
-        if plan
-            .as_deref()
-            .is_some_and(|p| !matches!(p, "monthly" | "yearly"))
+        if plan.as_deref().is_some_and(|p| !valid_plan(p))
             || version.as_ref().is_some_and(|v| v.len() > 64)
         {
             return Err("billing_invalid_request".into());
@@ -110,5 +115,19 @@ mod tests {
                 .path(),
             "/v1/billing/checkout"
         );
+    }
+    #[test]
+    fn only_the_four_plan_keys_are_accepted() {
+        for plan in [
+            "cloud_monthly",
+            "cloud_yearly",
+            "plus_monthly",
+            "plus_yearly",
+        ] {
+            assert!(valid_plan(plan), "{plan}");
+        }
+        for plan in ["monthly", "yearly", "plus", "", "cloud_monthly ", "pri_x"] {
+            assert!(!valid_plan(plan), "{plan}");
+        }
     }
 }

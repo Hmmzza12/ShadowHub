@@ -34,6 +34,13 @@ export interface CloudStatus {
   used_bytes: number
   quota_bytes: number
   keep_versions: number
+  level?: 'free_account' | 'cloud' | 'plus'
+  tier?: 'free_account' | 'cloud' | 'plus'
+  device_limit?: number
+  history_days?: number
+  history_protect_before?: number
+  devices_in_use?: number
+  download_only?: boolean
 }
 export interface CloudDevice {
   id: string
@@ -105,7 +112,7 @@ export type CloudAction =
   | { type: 'discard'; profile: string; confirmed: boolean }
   | { type: 'cancel' }
   | { type: 'revoke_device'; device: string; confirmed: boolean }
-  | { type: 'retention'; keep: number; confirmed: boolean }
+  | { type: 'trim_history'; confirmed: boolean }
 export const cloudIpc = {
   view: () => invoke<CloudView>('cloud_view'),
   status: () => invoke<CloudStatus>('cloud_status'),
@@ -165,6 +172,8 @@ export function cloudError(error: unknown): string {
       'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
     cloud_quota_or_entitlement:
       'Cloud quota or entitlement prevents upload. Your local snapshot is unchanged.',
+    cloud_device_limit:
+      "Cloud sync is limited to your plan's number of PCs. Revoke a PC you no longer use under Devices, or upgrade to Cloud Plus. Nothing was deleted, and local backups on this PC are unchanged.",
     cloud_conflict:
       'Both histories changed. Review the two versions and choose what to keep.',
     cloud_conflict_review_required:

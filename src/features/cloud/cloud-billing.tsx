@@ -3,10 +3,35 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   billingIpc as ipc,
   billingError,
+  limitsText,
   money,
+  planName,
+  tierOf,
   type BillingOperation,
+  type Plan,
   type Preview,
 } from '@/lib/billing-ipc'
+
+// Yearly first within each tier: the yearly plans are the promoted ones.
+const ORDER: Plan[] = [
+  'cloud_yearly',
+  'cloud_monthly',
+  'plus_yearly',
+  'plus_monthly',
+]
+
+function previewText(preview: Preview, current: string): string {
+  const name = planName(preview.plan),
+    amount = money(preview.amount, preview.currency),
+    on = preview.billingDate
+      ? ` on ${new Date(preview.billingDate).toLocaleDateString()}`
+      : ''
+  if (preview.charge === 'now')
+    return `Upgrade to ${name}? Paddle charges ${amount} now for the rest of this billing period, then renews at the ${name} price. If that payment fails, nothing changes.`
+  if (tierOf(current) === 'plus' && tierOf(preview.plan) === 'cloud')
+    return `Change to ${name}? Paddle settles the difference on your next bill, estimated at ${amount}${on}. Your new limits apply now. Nothing in your Cloud is deleted: if you are above the new storage or PC limit, uploads pause until you are under it, and older history stays available to restore.`
+  return `Switch to ${name}? Paddle estimates the next transaction at ${amount}${on}. Proration is calculated by Paddle and billed at the next billing period. The estimate may change with time or taxes.`
+}
 
 export function CloudBilling() {
   const client = useQueryClient()
@@ -40,7 +65,7 @@ export function CloudBilling() {
     onSuccess: async ({ operation, preview }) => {
       if (preview) {
         setConfirm({
-          text: `Switch to ${preview.plan}? Paddle estimates the next transaction at ${money(preview.amount, preview.currency)}${preview.billingDate ? ` on ${new Date(preview.billingDate).toLocaleDateString()}` : ''}. Proration is calculated by Paddle and billed at the next billing period. The estimate may change with time or taxes.`,
+          text: previewText(preview, status.data?.plan ?? ''),
           operation: {
             action: 'switch',
             plan: preview.plan,
@@ -129,7 +154,7 @@ export function CloudBilling() {
             {s.environment === 'sandbox'
               ? 'SANDBOX / TEST — no live subscription'
               : 'LIVE billing'}{' '}
-            · Plan: {s.plan} · Status: {s.status}
+            · Plan: {planName(s.plan)} · Status: {s.status}
             {s.cancelAtEnd ? ' · Cancellation scheduled' : ''}
           </p>
           {s.periodEnd && (
@@ -159,8 +184,24 @@ export function CloudBilling() {
               disabled={busy}
               onClick={() => setOffers(!offers)}
             >
-              {offers ? 'Hide plans' : 'View monthly / yearly plans'}
+              {offers ? 'Hide plans' : 'View plans'}
             </button>
+            {s.tier === 'cloud' && s.status === 'active' && !s.cancelAtEnd && (
+              <button
+                className="settings-button"
+                disabled={busy}
+                onClick={() =>
+                  action.mutate({
+                    action: 'preview',
+                    plan: s.plan.endsWith('_yearly')
+                      ? 'plus_yearly'
+                      : 'plus_monthly',
+                  })
+                }
+              >
+                Upgrade to Cloud Plus
+              </button>
+            )}
             {s.subscriptionReference && (
               <>
                 <button
@@ -218,44 +259,47 @@ export function CloudBilling() {
                   be charged.
                 </p>
               )}
-              {plans.data?.plans.map((p) => (
-                <div className="association-row" key={p.plan}>
-                  <span>
-                    {p.plan === 'monthly' ? 'Monthly' : 'Yearly'} —{' '}
-                    {money(p.amount, p.currency)} / {p.interval} base price.
-                    Final localized price and tax are shown by Paddle.
-                  </span>
-                  {!s.subscriptionReference || s.status === 'canceled' ? (
-                    <button
-                      className="settings-button"
-                      disabled={busy || waiting}
-                      onClick={() =>
-                        ask(
-                          `Open ${p.plan} recurring Cloud checkout in your browser? Base price: ${money(p.amount, p.currency)} per ${p.interval}. Review the final price, tax and renewal terms in Paddle before paying. Local features do not require a subscription.`,
-                          { action: 'checkout', plan: p.plan },
-                        )
-                      }
-                    >
-                      Subscribe {p.plan}
-                    </button>
-                  ) : (
-                    <button
-                      className="settings-button secondary"
-                      disabled={
-                        busy ||
-                        s.status !== 'active' ||
-                        s.cancelAtEnd ||
-                        s.plan === p.plan
-                      }
-                      onClick={() =>
-                        action.mutate({ action: 'preview', plan: p.plan })
-                      }
-                    >
-                      Preview {p.plan} switch
-                    </button>
-                  )}
-                </div>
-              ))}
+              {plans.data?.plans
+                .slice()
+                .sort((a, b) => ORDER.indexOf(a.plan) - ORDER.indexOf(b.plan))
+                .map((p) => (
+                  <div className="association-row" key={p.plan}>
+                    <span>
+                      {planName(p.plan)} — {money(p.amount, p.currency)} /{' '}
+                      {p.interval}, tax included. {limitsText(p)}.
+                      {p.plan.endsWith('_yearly') ? ' Best value.' : ''}
+                    </span>
+                    {!s.subscriptionReference || s.status === 'canceled' ? (
+                      <button
+                        className="settings-button"
+                        disabled={busy || waiting}
+                        onClick={() =>
+                          ask(
+                            `Open ${planName(p.plan)} checkout in your browser? ${money(p.amount, p.currency)} per ${p.interval}, tax included (${limitsText(p)}). Review the final price and renewal terms in Paddle before paying. Local features do not require a subscription.`,
+                            { action: 'checkout', plan: p.plan },
+                          )
+                        }
+                      >
+                        Subscribe {planName(p.plan)}
+                      </button>
+                    ) : (
+                      <button
+                        className="settings-button secondary"
+                        disabled={
+                          busy ||
+                          s.status !== 'active' ||
+                          s.cancelAtEnd ||
+                          s.plan === p.plan
+                        }
+                        onClick={() =>
+                          action.mutate({ action: 'preview', plan: p.plan })
+                        }
+                      >
+                        Preview change to {planName(p.plan)}
+                      </button>
+                    )}
+                  </div>
+                ))}
             </>
           )}
           <details>

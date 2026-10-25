@@ -132,8 +132,7 @@ pub enum Action {
     DeleteAccount {
         confirmed: bool,
     },
-    Retention {
-        keep: i64,
+    TrimHistory {
         confirmed: bool,
     },
 }
@@ -188,6 +187,6 @@ pub async fn cloud_action(cloud: State<'_, CloudService>, action: Action) -> Res
         }
         Action::RevokeDevice { device, confirmed } => cloud.revoke_device(&device, confirmed).await,
         Action::DeleteAccount { confirmed } => cloud.delete_account(confirmed).await,
-        Action::Retention { keep, confirmed } => cloud.retention(keep, confirmed).await,
+        Action::TrimHistory { confirmed } => cloud.trim_history(confirmed).await,
     }
 }

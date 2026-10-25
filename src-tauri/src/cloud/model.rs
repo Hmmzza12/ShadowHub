@@ -77,6 +77,21 @@ pub struct RemoteAccount {
     pub quota_bytes: i64,
     pub used_bytes: i64,
     pub keep_versions: i64,
+    // Plan level and limits; older Workers omit them.
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub device_limit: i64,
+    #[serde(default)]
+    pub history_days: i64,
+    #[serde(default)]
+    pub history_protect_before: i64,
+    #[serde(default)]
+    pub devices_in_use: i64,
+    #[serde(default)]
+    pub download_only: bool,
     #[serde(skip_serializing)]
     pub wrapped_key: Option<String>,
 }

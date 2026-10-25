@@ -179,6 +179,7 @@ fn error_code(status: u16, code: Option<&str>) -> String {
             | "billing_cancel_requires_portal"),
         ) => value,
         Some("head_changed") => "cloud_conflict",
+        Some("cloud_device_limit") => "cloud_device_limit",
         Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
         Some("entitlement_inactive") => "cloud_entitlement_inactive",
         Some("key_already_initialized") => "cloud_key_already_initialized",
@@ -245,6 +246,10 @@ mod tests {
             "cloud_remote_unavailable"
         );
         assert_eq!(error_code(409, None), "cloud_remote_conflict");
+        assert_eq!(
+            error_code(409, Some("cloud_device_limit")),
+            "cloud_device_limit"
+        );
         assert_eq!(
             error_code(503, Some("service_unavailable")),
             "cloud_service_unavailable"

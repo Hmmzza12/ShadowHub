@@ -1,9 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
-export type Plan = 'monthly' | 'yearly'
+export type Tier = 'cloud' | 'plus'
+export type Plan = `${Tier}_${'monthly' | 'yearly'}`
+export type Level = 'free_account' | Tier
 export interface BillingStatus {
   configured: boolean
   environment: 'sandbox' | 'live' | null
   plan: string
+  tier?: Tier | 'unsupported' | null
+  level?: Level
   status: string
   periodEnd?: number | null
   cancelAtEnd?: boolean
@@ -11,14 +15,22 @@ export interface BillingStatus {
   lastUpdated?: number | null
   pendingCheckout?: string | null
 }
-export interface Price {
+export interface Limits {
+  quotaBytes: number
+  deviceLimit: number
+  historyDays: number
+}
+export interface Price extends Limits {
   plan: Plan
+  tier: Tier
   amount: string
   currency: string
   interval: string
 }
 export interface Preview {
   plan: Plan
+  // An upgrade is charged now; other changes are billed with the next period.
+  charge: 'now' | 'next_billing_period'
   amount: string
   currency: string
   version: string
@@ -79,6 +91,35 @@ export function billingError(error: unknown): string {
     messages[code] ??
     'Billing could not complete. Refresh status before retrying a change. Local backups and all other local features remain available.'
   )
+}
+const TIER_NAMES: Record<Tier, string> = { cloud: 'Cloud', plus: 'Cloud Plus' }
+export function tierOf(plan: string): Tier | null {
+  const tier = plan.split('_')[0]
+  return tier === 'cloud' || tier === 'plus' ? tier : null
+}
+export function planName(plan: string): string {
+  const tier = tierOf(plan),
+    interval = plan.split('_')[1]
+  if (tier && (interval === 'monthly' || interval === 'yearly'))
+    return `${TIER_NAMES[tier]} ${interval}`
+  return plan === 'free' ? 'Free account' : plan
+}
+export function levelName(level: Level | undefined): string {
+  return level === 'cloud' || level === 'plus'
+    ? TIER_NAMES[level]
+    : 'Free account'
+}
+export function historyText(days: number): string {
+  return days % 365 === 0 && days >= 365
+    ? `${days / 365}-year history`
+    : `${days}-day history`
+}
+export function gibibytes(bytes: number): string {
+  const value = bytes / 1024 ** 3
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} GiB`
+}
+export function limitsText(limits: Limits): string {
+  return `${gibibytes(limits.quotaBytes)} · ${limits.deviceLimit} PCs · ${historyText(limits.historyDays)}`
 }
 export function money(amount: string, currency: string): string {
   if (!/^\d{1,12}$/.test(amount) || !/^[A-Z]{3}$/.test(currency))
