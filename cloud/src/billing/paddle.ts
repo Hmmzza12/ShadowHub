@@ -1,4 +1,4 @@
-import { bytes, Fault, hash, integer, requireValue } from '../http.ts'
+import { bytes, Fault, hash, requireValue } from '../http.ts'
 import type { BillingProvider, EntitlementEvent, Env } from '../types.ts'
 
 export type Data = Record<string, unknown>
@@ -72,110 +72,147 @@ export function intervalOf(key: PlanKey): Interval {
 export function planOf(c: Config, price: unknown): PlanKey | null {
   return PLAN_KEYS.find((key) => c.prices[key] === price) ?? null
 }
-function limit(value: string | undefined, max: number): number {
+// Why billing is not configured, as fixed sub-codes for operators. Clients only ever
+// see billing_not_configured; values and lengths of secrets are never reported.
+export const BILLING_CONFIG_REASONS = [
+  'env_mismatch',
+  'api_key_missing',
+  'api_key_prefix',
+  'webhook_secret_missing',
+  'webhook_secret_short',
+  'client_token_invalid',
+  'price_ids_missing',
+  'price_ids_invalid',
+  'price_ids_not_distinct',
+  'limits_invalid',
+  'checkout_url_invalid',
+  'paddle_auth_failed',
+  'paddle_price_check_failed',
+  'environment_pin_failed',
+] as const
+export type BillingConfigReason = (typeof BILLING_CONFIG_REASONS)[number]
+export const PRICE_RULES = [
+  'id',
+  'status',
+  'interval',
+  'frequency',
+  'trial',
+  'amount',
+  'currency',
+] as const
+export type PriceRule = (typeof PRICE_RULES)[number]
+export class BillingConfigFault extends Fault {
+  readonly reason: BillingConfigReason
+  readonly rule?: PriceRule
+  constructor(reason: BillingConfigReason, rule?: PriceRule) {
+    super('billing_not_configured', 503)
+    this.reason = reason
+    this.rule = rule
+  }
+}
+function need(
+  condition: unknown,
+  reason: BillingConfigReason,
+): asserts condition {
+  if (!condition) throw new BillingConfigFault(reason)
+}
+function limit(value: string | undefined, min: number, max: number): number {
   const n = Number(value)
-  requireValue(
-    Number.isSafeInteger(n) && n >= 1 && n <= max,
-    'billing_not_configured',
-    503,
-  )
+  need(Number.isSafeInteger(n) && n >= min && n <= max, 'limits_invalid')
   return n
 }
 export function config(env: Env): Config {
   const mode = env.PADDLE_ENVIRONMENT
-  requireValue(
+  need(
     (mode === 'sandbox' || mode === 'live') && mode === env.CLOUD_ENVIRONMENT,
-    'billing_not_configured',
-    503,
+    'env_mismatch',
   )
   const base =
     mode === 'sandbox'
       ? 'https://sandbox-api.paddle.com'
       : 'https://api.paddle.com'
-  requireValue(
-    !env.PADDLE_API_BASE || env.PADDLE_API_BASE === base,
-    'billing_environment_mismatch',
-    503,
-  )
-  requireValue(
-    env.PADDLE_API_KEY &&
-      env.PADDLE_WEBHOOK_SECRET &&
-      env.PADDLE_WEBHOOK_SECRET.length >= 20,
-    'billing_not_configured',
-    503,
-  )
-  requireValue(
-    env.PADDLE_API_KEY.startsWith(
+  need(!env.PADDLE_API_BASE || env.PADDLE_API_BASE === base, 'env_mismatch')
+  const apiKey = env.PADDLE_API_KEY,
+    webhook = env.PADDLE_WEBHOOK_SECRET,
+    token = env.PADDLE_CLIENT_TOKEN
+  need(apiKey, 'api_key_missing')
+  need(webhook, 'webhook_secret_missing')
+  need(webhook.length >= 20, 'webhook_secret_short')
+  need(
+    apiKey.startsWith(
       mode === 'sandbox' ? 'pdl_sdbx_apikey_' : 'pdl_live_apikey_',
     ),
-    'billing_environment_mismatch',
-    503,
+    'api_key_prefix',
   )
-  requireValue(
-    env.PADDLE_CLIENT_TOKEN &&
+  need(
+    token &&
       new RegExp(`^${mode === 'sandbox' ? 'test' : 'live'}_[a-zA-Z0-9]+$`).test(
-        env.PADDLE_CLIENT_TOKEN,
+        token,
       ),
-    'billing_environment_mismatch',
-    503,
+    'client_token_invalid',
   )
-  const prices: Record<PlanKey, string> = {
-    cloud_monthly: paddleId(env.PADDLE_CLOUD_MONTHLY_PRICE_ID, 'pri'),
-    cloud_yearly: paddleId(env.PADDLE_CLOUD_YEARLY_PRICE_ID, 'pri'),
-    plus_monthly: paddleId(env.PADDLE_PLUS_MONTHLY_PRICE_ID, 'pri'),
-    plus_yearly: paddleId(env.PADDLE_PLUS_YEARLY_PRICE_ID, 'pri'),
+  const configured = {
+    cloud_monthly: env.PADDLE_CLOUD_MONTHLY_PRICE_ID,
+    cloud_yearly: env.PADDLE_CLOUD_YEARLY_PRICE_ID,
+    plus_monthly: env.PADDLE_PLUS_MONTHLY_PRICE_ID,
+    plus_yearly: env.PADDLE_PLUS_YEARLY_PRICE_ID,
   }
-  requireValue(
+  need(Object.values(configured).every(Boolean), 'price_ids_missing')
+  need(
+    Object.values(configured).every((id) => /^pri_[a-z0-9]{26}$/.test(id!)),
+    'price_ids_invalid',
+  )
+  const prices = configured as Record<PlanKey, string>
+  need(
     new Set(Object.values(prices)).size === PLAN_KEYS.length,
-    'billing_not_configured',
-    503,
+    'price_ids_not_distinct',
   )
   const limits: Record<Tier, Limits> = {
     cloud: {
-      quota: limit(env.PADDLE_CLOUD_QUOTA_BYTES, 1_099_511_627_776),
-      devices: limit(env.PADDLE_CLOUD_DEVICE_LIMIT, 100),
-      historyDays: limit(env.PADDLE_CLOUD_HISTORY_DAYS, 3660),
+      quota: limit(env.PADDLE_CLOUD_QUOTA_BYTES, 1, 1_099_511_627_776),
+      devices: limit(env.PADDLE_CLOUD_DEVICE_LIMIT, 1, 100),
+      historyDays: limit(env.PADDLE_CLOUD_HISTORY_DAYS, 1, 3660),
     },
     plus: {
-      quota: limit(env.PADDLE_PLUS_QUOTA_BYTES, 1_099_511_627_776),
-      devices: limit(env.PADDLE_PLUS_DEVICE_LIMIT, 100),
-      historyDays: limit(env.PADDLE_PLUS_HISTORY_DAYS, 3660),
+      quota: limit(env.PADDLE_PLUS_QUOTA_BYTES, 1, 1_099_511_627_776),
+      devices: limit(env.PADDLE_PLUS_DEVICE_LIMIT, 1, 100),
+      historyDays: limit(env.PADDLE_PLUS_HISTORY_DAYS, 1, 3660),
     },
   }
   // Plus must never offer less than Cloud.
-  requireValue(
+  need(
     limits.plus.quota >= limits.cloud.quota &&
       limits.plus.devices >= limits.cloud.devices &&
       limits.plus.historyDays >= limits.cloud.historyDays,
-    'billing_not_configured',
-    503,
+    'limits_invalid',
   )
-  let checkout: URL
+  const grace = limit(env.PADDLE_GRACE_DAYS ?? '30', 1, 365)
+  let checkout: URL | null = null
   try {
     checkout = new URL(env.PADDLE_CHECKOUT_URL ?? '')
   } catch {
-    throw new Fault('billing_not_configured', 503)
+    /* reported below */
   }
-  requireValue(
-    checkout.protocol === 'https:' &&
+  need(
+    checkout &&
+      checkout.protocol === 'https:' &&
       !checkout.username &&
       !checkout.password &&
       !checkout.search &&
       !checkout.hash &&
       checkout.pathname === '/checkout',
-    'billing_invalid_checkout_url',
-    503,
+    'checkout_url_invalid',
   )
   return {
     mode,
     base,
-    apiKey: env.PADDLE_API_KEY,
-    token: env.PADDLE_CLIENT_TOKEN,
-    webhook: env.PADDLE_WEBHOOK_SECRET,
+    apiKey,
+    token,
+    webhook,
     prices,
     limits,
     checkout: checkout.href,
-    grace: integer(Number(env.PADDLE_GRACE_DAYS ?? 30), 1, 365),
+    grace,
   }
 }
 export async function pinEnvironment(env: Env, c: Config): Promise<void> {
@@ -187,7 +224,7 @@ export async function pinEnvironment(env: Env, c: Config): Promise<void> {
   const row = await env.DB.prepare(
     'SELECT environment FROM billing_environment WHERE singleton=1',
   ).first<{ environment: string }>()
-  requireValue(row?.environment === c.mode, 'billing_environment_mismatch', 503)
+  need(row?.environment === c.mode, 'environment_pin_failed')
 }
 export type Fetcher = (
   input: RequestInfo | URL,
@@ -219,6 +256,8 @@ export class PaddleApi {
     } catch {
       throw new Fault('billing_provider_unavailable', 503)
     }
+    if (response.status === 401 || response.status === 403)
+      throw new BillingConfigFault('paddle_auth_failed')
     requireValue(
       response.ok,
       response.status === 429
@@ -252,23 +291,27 @@ export class PaddleApi {
     const p = await this.data(`/prices/${id}`)
     const cycle = object(p.billing_cycle),
       amount = object(p.unit_price)
-    requireValue(
-      p.id === id &&
-        p.status === 'active' &&
-        cycle.frequency === 1 &&
-        cycle.interval === interval &&
-        p.trial_period === null,
-      'billing_unsupported_price',
-      409,
-    )
-    requireValue(
-      typeof amount.amount === 'string' &&
-        /^\d{1,12}$/.test(amount.amount) &&
-        typeof amount.currency_code === 'string' &&
-        /^[A-Z]{3}$/.test(amount.currency_code),
-      'billing_invalid_price',
-      502,
-    )
+    // The first rule a configured price breaks names what to fix in the catalog.
+    const broken = (
+      [
+        ['id', p.id === id],
+        ['status', p.status === 'active'],
+        ['interval', cycle.interval === interval],
+        ['frequency', cycle.frequency === 1],
+        ['trial', p.trial_period === null],
+        [
+          'amount',
+          typeof amount.amount === 'string' && /^\d{1,12}$/.test(amount.amount),
+        ],
+        [
+          'currency',
+          typeof amount.currency_code === 'string' &&
+            /^[A-Z]{3}$/.test(amount.currency_code),
+        ],
+      ] as const
+    ).find(([, ok]) => !ok)
+    if (broken)
+      throw new BillingConfigFault('paddle_price_check_failed', broken[0])
     const tier = this.config.limits[tierOf(plan)]
     return {
       plan,

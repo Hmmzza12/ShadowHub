@@ -2,13 +2,9 @@
 import { api } from './api.ts'
 import { applyEntitlement, authenticate, login } from './auth.ts'
 import { Fault, integer, json, reply, requireValue, safe } from './http.ts'
-import { maintain } from './maintenance.ts'
 import type { Account, Env, IdentityProvider } from './types.ts'
-import {
-  BillingService,
-  billingRoute,
-  scheduledBilling,
-} from './billing/service.ts'
+import { BillingService, billingRoute } from './billing/service.ts'
+import { scheduledJobs } from './scheduled.ts'
 import { checkoutPage } from './billing/checkout-page.ts'
 
 const identity: IdentityProvider = {
@@ -88,8 +84,7 @@ export default {
       }
       if (url.pathname === '/dev/maintain' && request.method === 'POST') {
         await authenticate(request, env)
-        await scheduledBilling(env)
-        await maintain(env)
+        await scheduledJobs(env)
         return reply({ swept: true })
       }
       if (url.pathname.startsWith('/dev/')) throw new Fault('not_found', 404)

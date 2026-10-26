@@ -11,16 +11,19 @@ import {
 } from '../src/auth.ts'
 import dev from '../src/dev-worker.ts'
 import production from '../src/worker.ts'
-import { safe, hash } from '../src/http.ts'
+import { Fault, safe, hash } from '../src/http.ts'
 import { SupabaseIdentityProvider } from '../src/identity/supabase.ts'
 import { generateKeyPair, exportJWK, SignJWT } from 'jose'
 import { api } from '../src/api.ts'
 import {
   BillingService,
   billingRoute,
+  billingScheduled,
   ensureBillingDeletionSafe,
 } from '../src/billing/service.ts'
+import { scheduledJobs } from '../src/scheduled.ts'
 import {
+  BillingConfigFault,
   config,
   object,
   PaddleBillingProvider,
@@ -56,7 +59,9 @@ const transactions = new Map<string, Data>(),
   subscriptions = new Map<string, Data>()
 const requests: { path: string; method: string; body: Data }[] = []
 let failCreate = false,
-  failUpgrade = false
+  failUpgrade = false,
+  authFail = false,
+  priceOverride: Data | null = null
 const fetcher: Fetcher = async (input, options) => {
   const url = new URL(String(input)),
     path = url.pathname,
@@ -65,6 +70,8 @@ const fetcher: Fetcher = async (input, options) => {
   assert.equal(options?.redirect, 'manual')
   const body = options?.body ? (JSON.parse(String(options.body)) as Data) : {}
   requests.push({ path, method, body })
+  if (authFail)
+    return Response.json({ error: { code: 'forbidden' } }, { status: 403 })
   let data: unknown
   if (path.startsWith('/prices/')) {
     const price = path.split('/').at(-1)
@@ -80,6 +87,7 @@ const fetcher: Fetcher = async (input, options) => {
         amount: amounts[price!] ?? '100',
         currency_code: 'EUR',
       },
+      ...priceOverride,
     }
   } else if (path === '/transactions' && method === 'POST') {
     if (failCreate) throw Error('simulated uncertain network failure')
@@ -509,7 +517,15 @@ test('Paddle config fails closed and rejects API/token/Cloud environment mismatc
     },
     fetcher,
   )
-  await assert.rejects(() => live.init(), /environment_mismatch/)
+  // The D1 environment was pinned to sandbox first; clients still see only
+  // billing_not_configured, operators the sub-code.
+  await assert.rejects(
+    () => live.init(),
+    (error: unknown) =>
+      error instanceof BillingConfigFault &&
+      error.code === 'billing_not_configured' &&
+      error.reason === 'environment_pin_failed',
+  )
 })
 test('forward migration preserves existing account/device/profile rows and billing constraints', async () => {
   const old = await state('preupgrade')
@@ -1093,4 +1109,181 @@ test('upgrade to Plus is charged now and refused if payment fails; downgrade is 
   )
   assert.ok(row.history_protect_before > 0)
   assert.equal(row.entitlement, 'active')
+})
+
+const configFault = (reason: string, rule?: string) => (error: unknown) =>
+  error instanceof BillingConfigFault &&
+  error.code === 'billing_not_configured' &&
+  error.status === 503 &&
+  error.reason === reason &&
+  error.rule === rule &&
+  error.message === 'billing_not_configured'
+test('every billing config failure has a fixed sub-code and stays billing_not_configured for clients', () => {
+  const cases: [string, Partial<Env>][] = [
+    ['env_mismatch', { CLOUD_ENVIRONMENT: 'live' }],
+    ['env_mismatch', { PADDLE_API_BASE: 'https://evil.invalid' }],
+    ['api_key_missing', { PADDLE_API_KEY: undefined }],
+    ['api_key_missing', { PADDLE_API_KEY: '' }],
+    ['webhook_secret_missing', { PADDLE_WEBHOOK_SECRET: undefined }],
+    ['webhook_secret_short', { PADDLE_WEBHOOK_SECRET: 'short-fixture' }],
+    ['api_key_prefix', { PADDLE_API_KEY: 'pdl_live_apikey_fixture_only' }],
+    ['client_token_invalid', { PADDLE_CLIENT_TOKEN: 'live_fixture' }],
+    ['client_token_invalid', { PADDLE_CLIENT_TOKEN: undefined }],
+    ['price_ids_missing', { PADDLE_PLUS_MONTHLY_PRICE_ID: undefined }],
+    ['price_ids_invalid', { PADDLE_PLUS_MONTHLY_PRICE_ID: 'pri_UPPERCASE' }],
+    ['price_ids_not_distinct', { PADDLE_PLUS_YEARLY_PRICE_ID: monthly }],
+    ['limits_invalid', { PADDLE_PLUS_QUOTA_BYTES: '1' }],
+    ['limits_invalid', { PADDLE_CLOUD_HISTORY_DAYS: 'thirty' }],
+    ['limits_invalid', { PADDLE_GRACE_DAYS: '0' }],
+    ['checkout_url_invalid', { PADDLE_CHECKOUT_URL: 'not a url' }],
+    ['checkout_url_invalid', { PADDLE_CHECKOUT_URL: 'https://x.example/pay' }],
+  ]
+  for (const [reason, change] of cases)
+    assert.throws(
+      () => config({ ...env, ...change }),
+      configFault(reason),
+      `${reason}: ${Object.keys(change).join(',')}`,
+    )
+})
+test('Paddle auth failures and each broken price rule have runtime sub-codes', async () => {
+  const a = await account()
+  authFail = true
+  try {
+    await assert.rejects(
+      () => a.service.plans(),
+      configFault('paddle_auth_failed'),
+    )
+  } finally {
+    authFail = false
+  }
+  const rules: [string, Data][] = [
+    ['status', { status: 'archived' }],
+    ['interval', { billing_cycle: { interval: 'week', frequency: 1 } }],
+    ['frequency', { billing_cycle: { interval: 'month', frequency: 3 } }],
+    ['trial', { trial_period: { interval: 'day', frequency: 7 } }],
+    ['amount', { unit_price: { amount: '2.99', currency_code: 'EUR' } }],
+    ['currency', { unit_price: { amount: '299', currency_code: 'eur' } }],
+  ]
+  for (const [rule, override] of rules) {
+    priceOverride = override
+    try {
+      await assert.rejects(
+        () => a.service.plans(),
+        configFault('paddle_price_check_failed', rule),
+        rule,
+      )
+    } finally {
+      priceOverride = null
+    }
+  }
+})
+test('scheduled jobs: a billing failure is one fixed-field event and maintenance still completes', async () => {
+  const a = await account()
+  await env.DB.prepare('UPDATE sessions SET expires_at=1 WHERE token_hash=?')
+    .bind(await hash(a.token))
+    .run()
+  await env.DB.prepare(
+    "INSERT INTO identity_limits(key_hash,window_start,attempts) VALUES('stale-fixture-window',1,1)",
+  ).run()
+  const logs: Record<string, string>[] = []
+  const broken = { ...env, PADDLE_API_KEY: undefined }
+  await scheduledJobs(broken, fetcher, (entry) => logs.push(entry))
+  assert.deepEqual(logs, [
+    { event: 'billing_scheduled', result: 'failed', reason: 'api_key_missing' },
+  ])
+  assert.equal(
+    await env.DB.prepare('SELECT 1 FROM sessions WHERE token_hash=?')
+      .bind(await hash(a.token))
+      .first(),
+    null,
+  )
+  assert.equal(
+    await env.DB.prepare(
+      "SELECT 1 FROM identity_limits WHERE key_hash='stale-fixture-window'",
+    ).first(),
+    null,
+  )
+  assert.ok(
+    (
+      await env.DB.prepare(
+        'SELECT MAX(maintenance_at) AS m FROM accounts',
+      ).first<{ m: number }>()
+    )?.m,
+  )
+  const text = JSON.stringify(logs)
+  for (const secret of [env.PADDLE_API_KEY!, env.PADDLE_WEBHOOK_SECRET!])
+    assert.ok(!text.includes(secret))
+})
+test('scheduled billing reports ok once, pins the environment and checks all four prices', async () => {
+  const logs: Record<string, string>[] = []
+  const before = requests.filter((r) => r.path.startsWith('/prices/')).length
+  await scheduledJobs(env, fetcher, (entry) => logs.push(entry))
+  assert.deepEqual(logs, [{ event: 'billing_scheduled', result: 'ok' }])
+  assert.equal(
+    requests.filter((r) => r.path.startsWith('/prices/')).length - before,
+    4,
+  )
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT environment FROM billing_environment WHERE singleton=1',
+      ).first<{ environment: string }>()
+    )?.environment,
+    'sandbox',
+  )
+  // A price rule breaking in the catalog names the rule; maintenance still runs.
+  priceOverride = { status: 'archived' }
+  const failed: Record<string, string>[] = []
+  try {
+    await scheduledJobs(env, fetcher, (entry) => failed.push(entry))
+  } finally {
+    priceOverride = null
+  }
+  assert.deepEqual(failed, [
+    {
+      event: 'billing_scheduled',
+      result: 'failed',
+      reason: 'paddle_price_check_failed',
+      rule: 'status',
+    },
+  ])
+})
+test('unexpected scheduled billing errors are reported by class name only', () => {
+  const logs: Record<string, string>[] = []
+  billingScheduled(
+    new TypeError('detail with pdl_sdbx_apikey_secret'),
+    (entry) => logs.push(entry),
+  )
+  const odd = new Error('message')
+  odd.name = 'Name with spaces and secret'
+  billingScheduled(odd, (entry) => logs.push(entry))
+  billingScheduled(new Fault('billing_provider_unavailable', 503), (entry) =>
+    logs.push(entry),
+  )
+  billingScheduled('a string', (entry) => logs.push(entry))
+  assert.deepEqual(logs, [
+    {
+      event: 'billing_scheduled',
+      result: 'failed',
+      reason: 'other',
+      error: 'TypeError',
+    },
+    {
+      event: 'billing_scheduled',
+      result: 'failed',
+      reason: 'other',
+      error: 'Error',
+    },
+    {
+      event: 'billing_scheduled',
+      result: 'failed',
+      reason: 'billing_provider_unavailable',
+    },
+    {
+      event: 'billing_scheduled',
+      result: 'failed',
+      reason: 'other',
+      error: 'Error',
+    },
+  ])
 })

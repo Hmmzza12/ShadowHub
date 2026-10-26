@@ -2,6 +2,7 @@ import { authenticate, access, level } from '../auth.ts'
 import { Fault, id, json, reply, requireValue } from '../http.ts'
 import type { Actor, Env } from '../types.ts'
 import {
+  BillingConfigFault,
   config,
   object,
   paddleId,
@@ -751,9 +752,12 @@ export async function ensureBillingDeletionSafe(
   )
 }
 
-export async function scheduledBilling(env: Env): Promise<void> {
+export async function scheduledBilling(
+  env: Env,
+  fetcher?: Fetcher,
+): Promise<void> {
   if (!env.PADDLE_ENVIRONMENT) return
-  const service = new BillingService(env)
+  const service = new BillingService(env, fetcher)
   await service.drain()
   const due = (
     await env.DB.prepare(
@@ -769,4 +773,33 @@ export async function scheduledBilling(env: Env): Promise<void> {
       /* Failed reconciliation must not force deletion. */
     }
   }
+  // Provider check: the key is accepted and all four prices still pass their rules.
+  await service.plans()
+}
+
+// One fixed-field event per scheduled billing run: the result, plus a fixed sub-code
+// (and price rule) on failure. Never a message, value or length.
+export function billingScheduled(
+  error: unknown,
+  log: (entry: Record<string, string>) => void = console.warn,
+): void {
+  const entry: Record<string, string> = { event: 'billing_scheduled' }
+  if (error === null) entry.result = 'ok'
+  else {
+    entry.result = 'failed'
+    if (error instanceof BillingConfigFault) {
+      entry.reason = error.reason
+      if (error.rule) entry.rule = error.rule
+    } else if (
+      error instanceof Fault &&
+      /^billing_[a-z_]{1,48}$/.test(error.code)
+    )
+      entry.reason = error.code
+    else {
+      entry.reason = 'other'
+      const name = error instanceof Error ? error.name : ''
+      entry.error = /^[A-Za-z]{1,40}$/.test(name) ? name : 'Error'
+    }
+  }
+  log(entry)
 }

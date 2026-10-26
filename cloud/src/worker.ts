@@ -1,13 +1,9 @@
 import { api } from './api.ts'
 import { applyEntitlement, login, productionBilling } from './auth.ts'
 import { reply, requireValue, safe } from './http.ts'
-import { maintain } from './maintenance.ts'
 import type { Env } from './types.ts'
-import {
-  BillingService,
-  billingRoute,
-  scheduledBilling,
-} from './billing/service.ts'
+import { BillingService, billingRoute } from './billing/service.ts'
+import { scheduledJobs } from './scheduled.ts'
 import { checkoutPage } from './billing/checkout-page.ts'
 import { authConfig, productionIdentity } from './identity/supabase.ts'
 
@@ -35,7 +31,6 @@ export default {
     }, path)
   },
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await scheduledBilling(env)
-    await maintain(env)
+    await scheduledJobs(env)
   },
 }
