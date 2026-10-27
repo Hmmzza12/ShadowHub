@@ -192,6 +192,23 @@ it('uncertain checkout warns against another charge', async () => {
   )
   expect(await screen.findByRole('alert')).toHaveTextContent('Do not pay again')
 })
+it('a rejected checkout says nothing was charged and allows a retry', async () => {
+  const action = vi
+    .spyOn(ipc, 'action')
+    .mockRejectedValue('billing_checkout_rejected')
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Confirm billing action' }),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'nothing was charged',
+  )
+  expect(action).toHaveBeenCalledTimes(1)
+})
 it('activation polling stops after four reconciliations and never repeats checkout', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({ opened: true })
   show()

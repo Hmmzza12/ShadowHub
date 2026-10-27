@@ -104,10 +104,72 @@ export type PriceRule = (typeof PRICE_RULES)[number]
 export class BillingConfigFault extends Fault {
   readonly reason: BillingConfigReason
   readonly rule?: PriceRule
-  constructor(reason: BillingConfigReason, rule?: PriceRule) {
+  readonly httpStatus: number | null
+  readonly paddleCode: string
+  constructor(
+    reason: BillingConfigReason,
+    rule?: PriceRule,
+    httpStatus: number | null = null,
+    paddleCode = 'none',
+  ) {
     super('billing_not_configured', 503)
     this.reason = reason
     this.rule = rule
+    this.httpStatus = httpStatus
+    this.paddleCode = paddleCode
+  }
+}
+// How a Paddle request ended, as fixed fields only (never a body, ID or token).
+// rejected: a 4xx carrying a Paddle error code, so nothing was created. timeout and
+// network: no answer. server: a 5xx answer. invalid_response: any other answer
+// (a 3xx, or a 4xx without an error code). Only "rejected" proves nothing was created.
+export type ProviderClass =
+  'rejected' | 'timeout' | 'network' | 'server' | 'invalid_response'
+export function providerClass(
+  status: number,
+  paddleCode: string,
+): ProviderClass {
+  if (status >= 500) return 'server'
+  return status >= 400 && paddleCode !== 'none'
+    ? 'rejected'
+    : 'invalid_response'
+}
+export class ProviderFault extends Fault {
+  readonly providerClass: ProviderClass
+  readonly httpStatus: number | null
+  readonly paddleCode: string
+  constructor(
+    code: string,
+    providerClass: ProviderClass,
+    httpStatus: number | null = null,
+    paddleCode = 'none',
+  ) {
+    super(code, 503)
+    this.providerClass = providerClass
+    this.httpStatus = httpStatus
+    this.paddleCode = paddleCode
+  }
+}
+// Paddle's documented error shape is {"error": {"code": "..."}}. Only a plain
+// snake_case code is kept; another string is "other"; no readable code is "none".
+async function paddleErrorCode(response: Response): Promise<string> {
+  try {
+    const raw = await bytes(
+      new Request('https://bounded.invalid', {
+        method: 'POST',
+        body: response.body,
+        duplex: 'half',
+      } as RequestInit),
+      16384,
+    )
+    const code = object(
+      object(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)))
+        .error,
+    ).code
+    if (typeof code !== 'string' || !code) return 'none'
+    return /^[a-z][a-z0-9_]{2,63}$/.test(code) ? code : 'other'
+  } catch {
+    return 'none'
   }
 }
 function need(
@@ -232,20 +294,28 @@ export type Fetcher = (
 ) => Promise<Response>
 export class PaddleApi {
   readonly config: Config
+  // HTTP status of the last answered request, for fixed-field diagnostics.
+  lastStatus: number | null = null
   private fetcher: Fetcher
   constructor(config: Config, fetcher: Fetcher = fetch) {
     this.config = config
     // Native workerd fetch cannot use the provider instance as its receiver.
     this.fetcher = (input, init) => fetcher(input, init)
   }
-  async request(path: string, method = 'GET', body?: unknown): Promise<Data> {
+  async request(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    timeoutMs = 4000,
+  ): Promise<Data> {
     requireValue(/^\/[a-z][a-z0-9_/?=&.-]*$/.test(path), 'billing_invalid_path')
     let response: Response
+    this.lastStatus = null
     try {
       response = await this.fetcher(this.config.base + path, {
         method,
         redirect: 'manual',
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           Authorization: `Bearer ${this.config.apiKey}`,
           'Paddle-Version': '1',
@@ -253,18 +323,34 @@ export class PaddleApi {
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-    } catch {
-      throw new Fault('billing_provider_unavailable', 503)
+    } catch (error) {
+      const name = error instanceof Error ? error.name : ''
+      throw new ProviderFault(
+        'billing_provider_unavailable',
+        name === 'TimeoutError' || name === 'AbortError'
+          ? 'timeout'
+          : 'network',
+      )
     }
-    if (response.status === 401 || response.status === 403)
-      throw new BillingConfigFault('paddle_auth_failed')
-    requireValue(
-      response.ok,
-      response.status === 429
-        ? 'billing_provider_rate_limited'
-        : 'billing_provider_rejected',
-      503,
-    )
+    this.lastStatus = response.status
+    if (!response.ok) {
+      const code = await paddleErrorCode(response)
+      if (response.status === 401 || response.status === 403)
+        throw new BillingConfigFault(
+          'paddle_auth_failed',
+          undefined,
+          response.status,
+          code,
+        )
+      throw new ProviderFault(
+        response.status === 429
+          ? 'billing_provider_rate_limited'
+          : 'billing_provider_rejected',
+        providerClass(response.status, code),
+        response.status,
+        code,
+      )
+    }
     // Bound responses too; do not return payment/customer payloads to the desktop.
     const raw = await bytes(
       new Request('https://bounded.invalid', {
@@ -282,8 +368,13 @@ export class PaddleApi {
       throw new Fault('billing_invalid_provider_data', 502)
     }
   }
-  async data(path: string, method = 'GET', body?: unknown): Promise<Data> {
-    return object((await this.request(path, method, body)).data)
+  async data(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    timeoutMs?: number,
+  ): Promise<Data> {
+    return object((await this.request(path, method, body, timeoutMs)).data)
   }
   async price(plan: PlanKey): Promise<Data> {
     const id = this.config.prices[plan],

@@ -19,6 +19,7 @@ import {
   BillingService,
   billingRoute,
   billingScheduled,
+  CREATE_TIMEOUT_MS,
   ensureBillingDeletionSafe,
 } from '../src/billing/service.ts'
 import { scheduledJobs } from '../src/scheduled.ts'
@@ -61,7 +62,9 @@ const requests: { path: string; method: string; body: Data }[] = []
 let failCreate = false,
   failUpgrade = false,
   authFail = false,
-  priceOverride: Data | null = null
+  priceOverride: Data | null = null,
+  // Replaces Paddle's answer to POST /transactions (it may also throw).
+  createOverride: (() => Response) | null = null
 const fetcher: Fetcher = async (input, options) => {
   const url = new URL(String(input)),
     path = url.pathname,
@@ -91,6 +94,7 @@ const fetcher: Fetcher = async (input, options) => {
     }
   } else if (path === '/transactions' && method === 'POST') {
     if (failCreate) throw Error('simulated uncertain network failure')
+    if (createOverride) return createOverride()
     const id = pid('txn')
     data = {
       ...body,
@@ -1286,4 +1290,213 @@ test('unexpected scheduled billing errors are reported by class name only', () =
       error: 'Error',
     },
   ])
+})
+
+// F14: every create-transaction outcome is classified with fixed fields only.
+const paddleError = (status: number, code?: string) => () =>
+  Response.json(code ? { error: { type: 'request_error', code } } : {}, {
+    status,
+  })
+const thrown = (name: string) => () => {
+  throw Object.assign(new Error('simulated'), { name })
+}
+async function attempt(
+  a: Awaited<ReturnType<typeof account>>,
+  override: (() => Response) | null,
+) {
+  const logs: Record<string, string>[] = []
+  a.service.log = (entry) => logs.push(entry)
+  createOverride = override
+  let code = 'ok'
+  try {
+    await a.service.checkout(a.actor, 'cloud_monthly')
+  } catch (error) {
+    code = error instanceof Fault ? error.code : 'not_a_fault'
+  } finally {
+    createOverride = null
+  }
+  assert.equal(logs.length, 1)
+  const { duration_ms, ...fixed } = logs[0]!
+  // duration_ms is the Paddle create call's time, so only attempts that made one carry it.
+  if (fixed.class === 'none') assert.equal(duration_ms, undefined)
+  else assert.match(duration_ms ?? '', /^\d{1,6}$/)
+  const rows = await env.DB.prepare(
+    'SELECT state FROM billing_checkouts WHERE account_id=? ORDER BY created_at,rowid',
+  )
+    .bind(a.actor.account.id)
+    .all<{ state: string }>()
+  return { code, event: fixed, states: rows.results.map((r) => r.state) }
+}
+
+test('a definite Paddle rejection cancels the intent, returns a fixed code and allows a retry', async () => {
+  const cases: [string, () => Response, string, string][] = [
+    [
+      'no default payment link',
+      paddleError(400, 'transaction_default_checkout_url_not_set'),
+      '400',
+      'transaction_default_checkout_url_not_set',
+    ],
+    [
+      'checkout domain not approved',
+      paddleError(400, 'transaction_checkout_url_domain_is_not_approved'),
+      '400',
+      'transaction_checkout_url_domain_is_not_approved',
+    ],
+    ['key lacks permission', paddleError(403, 'forbidden'), '403', 'forbidden'],
+    [
+      'key rejected',
+      paddleError(401, 'authentication_malformed'),
+      '401',
+      'authentication_malformed',
+    ],
+    [
+      'rate limited',
+      paddleError(429, 'too_many_requests'),
+      '429',
+      'too_many_requests',
+    ],
+    [
+      'unlisted code shape',
+      paddleError(400, 'Not-A-Code value'),
+      '400',
+      'other',
+    ],
+  ]
+  for (const [label, override, status, code] of cases) {
+    const a = await account()
+    const failed = await attempt(a, override)
+    assert.equal(failed.code, 'billing_checkout_rejected', label)
+    assert.deepEqual(
+      failed.event,
+      {
+        event: 'billing_checkout',
+        result: 'rejected',
+        class: 'rejected',
+        status,
+        paddle_code: code,
+        reason: 'billing_checkout_rejected',
+      },
+      label,
+    )
+    assert.deepEqual(failed.states, ['canceled'], label)
+    // Nothing was created, so the next attempt creates a transaction normally.
+    const retry = await attempt(a, null)
+    assert.equal(retry.code, 'ok', label)
+    assert.deepEqual(
+      retry.event,
+      {
+        event: 'billing_checkout',
+        result: 'created',
+        class: 'ok',
+        status: '200',
+        paddle_code: 'none',
+      },
+      label,
+    )
+    assert.deepEqual(retry.states, ['canceled', 'open'], label)
+    assert.equal((await state(a.actor.account.id)).entitlement, 'free', label)
+  }
+})
+
+test('timeout, network, 5xx and unreadable answers stay uncertain and block a second transaction', async () => {
+  const cases: [string, () => Response, string, string, string][] = [
+    ['timeout', thrown('TimeoutError'), 'timeout', '0', 'none'],
+    ['abort', thrown('AbortError'), 'timeout', '0', 'none'],
+    ['network', thrown('TypeError'), 'network', '0', 'none'],
+    [
+      'server error',
+      paddleError(500, 'internal_error'),
+      'server',
+      '500',
+      'internal_error',
+    ],
+    [
+      'gateway without body',
+      () => new Response('', { status: 502 }),
+      'server',
+      '502',
+      'none',
+    ],
+    [
+      '4xx without a code',
+      () => new Response('<html>', { status: 400 }),
+      'invalid_response',
+      '400',
+      'none',
+    ],
+    [
+      'redirect',
+      () => new Response(null, { status: 302 }),
+      'invalid_response',
+      '302',
+      'none',
+    ],
+    [
+      'success without an id',
+      () => Response.json({ data: { status: 'draft' } }, { status: 201 }),
+      'invalid_response',
+      '201',
+      'none',
+    ],
+  ]
+  for (const [label, override, cls, status, code] of cases) {
+    const a = await account(),
+      before = requests.filter((r) => r.path === '/transactions').length
+    const failed = await attempt(a, override)
+    assert.equal(failed.code, 'billing_checkout_uncertain', label)
+    assert.deepEqual(
+      failed.event,
+      {
+        event: 'billing_checkout',
+        result: 'uncertain',
+        class: cls,
+        status,
+        paddle_code: code,
+        reason: 'billing_checkout_uncertain',
+      },
+      label,
+    )
+    assert.deepEqual(failed.states, ['uncertain'], label)
+    const blocked = await attempt(a, null)
+    assert.equal(blocked.code, 'billing_checkout_uncertain', label)
+    assert.deepEqual(blocked.event, {
+      event: 'billing_checkout',
+      result: 'blocked',
+      class: 'none',
+      reason: 'billing_checkout_uncertain',
+    })
+    assert.deepEqual(blocked.states, ['uncertain'], label)
+    assert.equal(
+      requests.filter((r) => r.path === '/transactions').length,
+      before + 1,
+      label,
+    )
+  }
+})
+
+test('checkout events carry no bodies, IDs or tokens; reuse is logged; create gets a longer timeout', async () => {
+  const a = await account()
+  const created = await attempt(a, null),
+    reused = await attempt(a, null)
+  assert.equal(created.event.result, 'created')
+  assert.deepEqual(reused.event, {
+    event: 'billing_checkout',
+    result: 'reused',
+    class: 'none',
+  })
+  const leaky = await account()
+  const secretish = `${pid('txn')} ${leaky.token} ${pid('ctm')}`
+  const failed = await attempt(leaky, () =>
+    Response.json(
+      {
+        error: { code: secretish, detail: secretish },
+        meta: { request_id: secretish },
+      },
+      { status: 400 },
+    ),
+  )
+  assert.equal(failed.event.paddle_code, 'other')
+  assert.ok(!JSON.stringify(failed.event).includes(leaky.token))
+  assert.ok(!/txn_|ctm_|pri_/.test(JSON.stringify([created, reused, failed])))
+  assert.ok(CREATE_TIMEOUT_MS >= 10000 && CREATE_TIMEOUT_MS < 30000)
 })

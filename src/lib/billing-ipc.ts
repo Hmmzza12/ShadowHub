@@ -68,6 +68,8 @@ export function billingError(error: unknown): string {
   const messages: Record<string, string> = {
     billing_checkout_uncertain:
       'Checkout creation could not be confirmed. Do not pay again. Contact support to reconcile the existing transaction; local features are unchanged.',
+    billing_checkout_rejected:
+      'Paddle declined to start this checkout, so nothing was charged. You can try again later; local features are unchanged.',
     billing_activation_pending:
       'Payment confirmation is pending. Refresh subscription status; do not start another purchase.',
     billing_checkout_already_pending:

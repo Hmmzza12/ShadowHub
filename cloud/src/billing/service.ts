@@ -10,6 +10,8 @@ import {
   PaddleBillingProvider,
   pinEnvironment,
   PLAN_KEYS,
+  providerClass,
+  ProviderFault,
   planKey,
   planOf,
   subscription,
@@ -50,9 +52,17 @@ interface Stored {
   cancel_at_end: number
   updated_at: number
 }
+// Creating a transaction is a write that also prices the items, so it gets more
+// time than reads (4 s). Paddle publishes no latency figure; a cut-off that is too
+// short turns a slow success into an "uncertain" intent that blocks retries. The
+// worst case (4 s price read + 10 s create + D1) stays inside the desktop's 30 s.
+export const CREATE_TIMEOUT_MS = 10000
+
 export class BillingService {
   readonly c: Config
   readonly paddle: PaddleApi
+  // Fixed-field events only (never a body, ID, token or message).
+  log: (entry: Record<string, string>) => void = console.warn
   private env: Env
   constructor(env: Env, fetcher?: Fetcher) {
     this.env = env
@@ -138,8 +148,35 @@ export class BillingService {
   async plans(): Promise<Data[]> {
     return Promise.all(PLAN_KEYS.map((key) => this.paddle.price(key)))
   }
+  // One billing_checkout event per attempt: result, class, status, paddle_code and
+  // duration_ms of the Paddle create call, plus a fixed reason code on failure.
   async checkout(actor: Actor, requested: unknown): Promise<Data> {
     const plan = planKey(requested)
+    const event: Record<string, string> = {
+      event: 'billing_checkout',
+      result: 'failed',
+      class: 'none',
+    }
+    try {
+      return await this.attempt(actor, plan, event)
+    } catch (error) {
+      event.reason =
+        error instanceof BillingConfigFault
+          ? error.reason
+          : error instanceof Fault &&
+              /^(billing|account)_[a-z_]{1,48}$/.test(error.code)
+            ? error.code
+            : 'other'
+      throw error
+    } finally {
+      this.log(event)
+    }
+  }
+  private async attempt(
+    actor: Actor,
+    plan: PlanKey,
+    event: Record<string, string>,
+  ): Promise<Data> {
     return this.locked(actor.account.id, async () => {
       requireValue(
         actor.account.status === 'active',
@@ -154,6 +191,8 @@ export class BillingService {
       )
       const intent = await this.pending(actor.account.id)
       if (intent) {
+        // Until it is reused, an earlier intent blocks this attempt.
+        event.result = 'blocked'
         requireValue(intent.transaction_id, 'billing_checkout_uncertain', 409)
         requireValue(
           intent.price_id === this.c.prices[plan],
@@ -168,6 +207,7 @@ export class BillingService {
           'billing_activation_pending',
           409,
         )
+        event.result = 'reused'
         return this.checkoutLink(intent.transaction_id)
       }
       await this.paddle.price(plan)
@@ -179,25 +219,57 @@ export class BillingService {
       )
         .bind(intentId, actor.account.id, this.c.mode, price, Date.now())
         .run()
+      const started = Date.now()
+      let transactionId: string
       try {
-        const transaction = await this.paddle.data('/transactions', 'POST', {
-          items: [{ price_id: price, quantity: 1 }],
-          collection_mode: 'automatic',
-          custom_data: {
-            shadow_checkout: intentId,
-            shadow_environment: this.c.mode,
+        const transaction = await this.paddle.data(
+          '/transactions',
+          'POST',
+          {
+            items: [{ price_id: price, quantity: 1 }],
+            collection_mode: 'automatic',
+            custom_data: {
+              shadow_checkout: intentId,
+              shadow_environment: this.c.mode,
+            },
+            checkout: { url: this.c.checkout },
+            ...(binding.customer_id
+              ? { customer_id: binding.customer_id }
+              : {}),
           },
-          checkout: { url: this.c.checkout },
-          ...(binding.customer_id ? { customer_id: binding.customer_id } : {}),
-        })
-        const transactionId = paddleId(transaction.id, 'txn')
+          CREATE_TIMEOUT_MS,
+        )
+        transactionId = paddleId(transaction.id, 'txn')
+      } catch (error) {
+        event.duration_ms = String(Date.now() - started)
+        Object.assign(event, createOutcome(error, this.paddle.lastStatus))
+        // Only a definite rejection proves Paddle created nothing, so only then is
+        // the intent closed (canceled) and a retry allowed. Anything else may have
+        // created a transaction and stays uncertain until it is reconciled.
+        const rejected = event.class === 'rejected'
+        await this.env.DB.prepare(
+          "UPDATE billing_checkouts SET state=? WHERE id=? AND state='creating'",
+        )
+          .bind(rejected ? 'canceled' : 'uncertain', intentId)
+          .run()
+        event.result = rejected ? 'rejected' : 'uncertain'
+        throw rejected
+          ? new Fault('billing_checkout_rejected', 502)
+          : new Fault('billing_checkout_uncertain', 503)
+      }
+      event.duration_ms = String(Date.now() - started)
+      event.class = 'ok'
+      event.status = String(this.paddle.lastStatus)
+      event.paddle_code = 'none'
+      try {
         await this.env.DB.prepare(
           "UPDATE billing_checkouts SET transaction_id=?,state='open' WHERE id=? AND state='creating'",
         )
           .bind(transactionId, intentId)
           .run()
-        return this.checkoutLink(transactionId)
       } catch {
+        // Paddle created the transaction but it could not be recorded.
+        event.result = 'uncertain'
         await this.env.DB.prepare(
           "UPDATE billing_checkouts SET state='uncertain' WHERE id=? AND state='creating'",
         )
@@ -205,6 +277,8 @@ export class BillingService {
           .run()
         throw new Fault('billing_checkout_uncertain', 503)
       }
+      event.result = 'created'
+      return this.checkoutLink(transactionId)
     })
   }
   checkoutLink(transaction: string): Data {
@@ -668,6 +742,31 @@ export class BillingService {
       `management:${crypto.randomUUID()}`,
       Date.now(),
     )
+  }
+}
+
+// Fixed fields for a failed create call: class, HTTP status (0 when Paddle never
+// answered) and the allowlisted Paddle error code.
+function createOutcome(
+  error: unknown,
+  lastStatus: number | null,
+): Record<string, string> {
+  if (error instanceof ProviderFault || error instanceof BillingConfigFault) {
+    const status = error.httpStatus ?? 0
+    return {
+      class:
+        error instanceof ProviderFault
+          ? error.providerClass
+          : providerClass(status, error.paddleCode),
+      status: String(status),
+      paddle_code: error.paddleCode,
+    }
+  }
+  // Paddle answered, but the answer could not be read as a transaction.
+  return {
+    class: 'invalid_response',
+    status: String(lastStatus ?? 0),
+    paddle_code: 'none',
   }
 }
 
