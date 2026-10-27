@@ -232,7 +232,11 @@ export class BillingService {
               shadow_checkout: intentId,
               shadow_environment: this.c.mode,
             },
-            checkout: { url: this.c.checkout },
+            // null = the account's default payment link. Paddle rejects a per-
+            // transaction URL whose domain is not approved, even in sandbox
+            // (transaction_checkout_url_domain_is_not_approved, seen 2026-10-27).
+            // The desktop still opens the configured, validated checkout page.
+            checkout: { url: null },
             ...(binding.customer_id
               ? { customer_id: binding.customer_id }
               : {}),

@@ -1500,3 +1500,29 @@ test('checkout events carry no bodies, IDs or tokens; reuse is logged; create ge
   assert.ok(!/txn_|ctm_|pri_/.test(JSON.stringify([created, reused, failed])))
   assert.ok(CREATE_TIMEOUT_MS >= 10000 && CREATE_TIMEOUT_MS < 30000)
 })
+
+test('create-transaction uses the default payment link; the configured checkout page is still validated and opened', async () => {
+  const a = await account(),
+    before = requests.length
+  const link = await a.service.checkout(a.actor, 'cloud_monthly')
+  const create = requests
+    .slice(before)
+    .filter((r) => r.path === '/transactions' && r.method === 'POST')
+  assert.equal(create.length, 1)
+  // Paddle uses the account's default payment link; no custom URL is sent.
+  assert.deepEqual(create[0]!.body.checkout, { url: null })
+  assert.ok(!JSON.stringify(create[0]!.body).includes('checkout.example'))
+  const opened = new URL(String(link.url))
+  assert.equal(opened.origin + opened.pathname, a.service.c.checkout)
+  assert.match(opened.searchParams.get('_ptxn') ?? '', /^txn_/)
+  for (const bad of [
+    'not a url',
+    'https://x.example/pay',
+    'http://checkout.example/checkout',
+  ])
+    assert.throws(
+      () => config({ ...env, PADDLE_CHECKOUT_URL: bad }),
+      configFault('checkout_url_invalid'),
+      bad,
+    )
+})
