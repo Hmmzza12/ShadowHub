@@ -38,6 +38,10 @@ describe('identity error messages', () => {
       /plan's number of PCs.*Revoke a PC.*upgrade to Cloud Plus.*Nothing was deleted/,
     ],
     [
+      'identity_deletion_not_configured',
+      /not configured secure provider-account deletion.*Nothing was deleted/,
+    ],
+    [
       'cloud_disconnect_before_switching_account',
       /different SHADOW HUB account.*sign out in Cloud under Retention and account controls first/,
     ],

@@ -146,6 +146,10 @@ export function cloudError(error: unknown): string {
     return 'Signed out locally. Remote logout was not confirmed; revoke this PC from another signed-in device or wait for the session to expire.'
   if (code.startsWith('billing_')) return billingError(code)
   const messages: Record<string, string> = {
+    // Delete Cloud account data also deletes the provider identity; without the
+    // server-side deletion key nothing is deleted.
+    identity_deletion_not_configured:
+      'The owner has not configured secure provider-account deletion. Nothing was deleted.',
     cloud_offline_or_timeout:
       'Cloud is offline or timed out. Local saves remain available; queued transfers retry with backoff.',
     cloud_authentication_required:
