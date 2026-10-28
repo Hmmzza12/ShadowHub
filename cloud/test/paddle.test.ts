@@ -1590,3 +1590,131 @@ test('an event whose Paddle resource is missing is ignored only after three spac
   )
   await env.DB.prepare('DELETE FROM billing_events WHERE id=?').bind(id).run()
 })
+
+test('a signed but unusable webhook is kept for review with a fixed reason and answered 2xx; collisions are caught', async () => {
+  const a = await account()
+  const logs: Record<string, string>[] = []
+  a.service.log = (entry) => logs.push(entry)
+  const sub = pid('sub')
+  const payload = (over: Data) =>
+    JSON.stringify({
+      event_id: pid('evt'),
+      event_type: 'subscription.updated',
+      occurred_at: new Date().toISOString(),
+      data: { id: sub },
+      ...over,
+    })
+  const cases: [string, string, string][] = [
+    ['payload_not_json', 'not json at all', 'unknown'],
+    [
+      'event_id_invalid',
+      payload({ event_id: 'evt_BAD' }),
+      'subscription.updated',
+    ],
+    ['event_type_invalid', payload({ event_type: 'Not A Type' }), 'unknown'],
+    [
+      'occurred_at_invalid',
+      payload({ occurred_at: 'yesterday' }),
+      'subscription.updated',
+    ],
+    ['data_not_object', payload({ data: 'x' }), 'subscription.updated'],
+    [
+      'resource_id_invalid',
+      payload({ data: { id: 'sub_BAD' } }),
+      'subscription.updated',
+    ],
+    [
+      'checkout_id_invalid',
+      payload({
+        data: { id: sub, custom_data: { shadow_checkout: 'not-a-uuid' } },
+      }),
+      'subscription.updated',
+    ],
+  ]
+  const reviewRows = () =>
+    env.DB.prepare(
+      "SELECT error_code,COUNT(*) AS n FROM billing_events WHERE outcome='review' GROUP BY error_code",
+    ).all<{ error_code: string; n: number }>()
+  for (const [reason, raw, type] of cases) {
+    logs.length = 0
+    for (const attempt of [1, 2]) {
+      const response = await a.service.receive(
+        await signed({}, undefined, undefined, undefined, undefined, raw),
+      )
+      assert.equal(response.status, 202, `${reason} attempt ${attempt}`)
+    }
+    const rows = (await reviewRows()).results.find(
+      (r) => r.error_code === reason,
+    )
+    assert.equal(rows?.n, 1, `${reason}: stored once across a redelivery`)
+    assert.deepEqual(logs, [
+      { event: 'billing_webhook', result: 'review', event_type: type, reason },
+      { event: 'billing_webhook', result: 'review', event_type: type, reason },
+    ])
+  }
+  // A normal event is stored, then recognised as a duplicate when redelivered.
+  const event = pid('evt')
+  logs.length = 0
+  for (const delivery of [1, 2])
+    assert.equal(
+      (
+        await a.service.receive(
+          await signed({ id: sub }, 'subscription.updated', event),
+        )
+      ).status,
+      202,
+      `delivery ${delivery}`,
+    )
+  // The same event_id with another resource is a collision, kept for review.
+  assert.equal(
+    (
+      await a.service.receive(
+        await signed({ id: pid('sub') }, 'subscription.updated', event),
+      )
+    ).status,
+    202,
+  )
+  assert.deepEqual(
+    logs.map((l) => l.result),
+    ['stored', 'duplicate', 'id_conflict'],
+  )
+  assert.equal(logs[2]!.reason, 'event_id_conflict')
+  const original = await env.DB.prepare(
+    'SELECT provider_id,outcome FROM billing_events WHERE id=?',
+  )
+    .bind(event)
+    .first<{ provider_id: string; outcome: string }>()
+  assert.deepEqual(original, { provider_id: sub, outcome: 'pending' })
+  assert.equal(
+    (await reviewRows()).results.find(
+      (r) => r.error_code === 'event_id_conflict',
+    )?.n,
+    1,
+  )
+  // An unsigned delivery is still a 401, logged as rejected with its fixed code.
+  logs.length = 0
+  await assert.rejects(
+    () =>
+      a.service.receive(
+        new Request('https://cloud.invalid/v1/billing/paddle/webhook', {
+          method: 'POST',
+          body: payload({}),
+        }),
+      ),
+    (error: unknown) => error instanceof Fault && error.status === 401,
+  )
+  assert.deepEqual(logs, [
+    {
+      event: 'billing_webhook',
+      result: 'rejected',
+      event_type: 'unknown',
+      reason: 'billing_invalid_signature',
+    },
+  ])
+  assert.ok(!/evt_|sub_|txn_/.test(JSON.stringify(logs)))
+  await env.DB.prepare(
+    "DELETE FROM billing_events WHERE outcome='review' OR id=?",
+  )
+    .bind(event)
+    .run()
+})

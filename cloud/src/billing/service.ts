@@ -1,5 +1,5 @@
 import { authenticate, access, level } from '../auth.ts'
-import { Fault, id, json, reply, requireValue } from '../http.ts'
+import { Fault, hash, id, json, reply, requireValue } from '../http.ts'
 import type { Actor, Env } from '../types.ts'
 import {
   BillingConfigFault,
@@ -7,7 +7,7 @@ import {
   object,
   paddleId,
   PaddleApi,
-  PaddleBillingProvider,
+  parseNotification,
   pinEnvironment,
   PLAN_KEYS,
   providerClass,
@@ -21,6 +21,7 @@ import {
   type Data,
   type Fetcher,
   type Notification,
+  verifySignature,
 } from './paddle.ts'
 
 interface Binding {
@@ -299,9 +300,45 @@ export class BillingService {
       transactionReference: transaction,
     }
   }
+  // One billing_webhook event per delivery: result (stored, duplicate, ignored,
+  // review, id_conflict or rejected), an allowlisted event type and a fixed reason.
   async receive(request: Request): Promise<Response> {
     await this.init()
-    const n = await new PaddleBillingProvider(this.c).verify(request)
+    const entry: Record<string, string> = {
+      event: 'billing_webhook',
+      result: 'rejected',
+      event_type: 'unknown',
+    }
+    try {
+      return await this.accept(request, entry)
+    } catch (error) {
+      entry.reason =
+        error instanceof Fault && /^billing_[a-z_]{1,48}$/.test(error.code)
+          ? error.code
+          : 'other'
+      throw error
+    } finally {
+      this.log(entry)
+    }
+  }
+  private async accept(
+    request: Request,
+    entry: Record<string, string>,
+  ): Promise<Response> {
+    const raw = await verifySignature(request, this.c)
+    const parsed = parseNotification(raw)
+    if ('reason' in parsed) {
+      if (parsed.eventType) entry.event_type = parsed.eventType
+      return this.review(
+        raw,
+        parsed.eventId,
+        parsed.eventType,
+        parsed.reason,
+        entry,
+      )
+    }
+    const n = parsed.notification
+    entry.event_type = n.type
     const supported = [
       'subscription.created',
       'subscription.activated',
@@ -316,17 +353,21 @@ export class BillingService {
       'transaction.payment_failed',
       'transaction.past_due',
     ]
-    if (!supported.includes(n.type))
+    if (!supported.includes(n.type)) {
+      entry.result = 'ignored'
       return reply({ accepted: true, ignored: true })
-    const providerId = paddleId(
-      n.data.id,
-      n.type.startsWith('subscription.') ? 'sub' : 'txn',
+    }
+    const resource = n.type.startsWith('subscription.') ? 'sub' : 'txn'
+    if (
+      typeof n.data.id !== 'string' ||
+      !new RegExp(`^${resource}_[a-z0-9]{26}$`).test(n.data.id)
     )
-    const custom = n.data.custom_data ? object(n.data.custom_data) : {}
-    const checkout =
-      typeof custom.shadow_checkout === 'string'
-        ? id(custom.shadow_checkout)
-        : null
+      return this.review(raw, n.id, n.type, 'resource_id_invalid', entry)
+    const providerId = n.data.id
+    const linked = checkoutIntent(n.data)
+    if (!linked)
+      return this.review(raw, n.id, n.type, 'checkout_id_invalid', entry)
+    const { custom, checkout } = linked
     if (custom.shadow_environment !== undefined)
       requireValue(
         custom.shadow_environment === this.c.mode,
@@ -334,7 +375,7 @@ export class BillingService {
         400,
       )
     // Durable inbox acknowledges quickly; no provider network call on webhook ingress.
-    await this.env.DB.prepare(
+    const stored = await this.env.DB.prepare(
       'INSERT INTO billing_events(id,environment,occurred_at,received_at,event_type,provider_id,checkout_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING',
     )
       .bind(
@@ -347,7 +388,64 @@ export class BillingService {
         checkout,
       )
       .run()
+    if (stored.meta.changes === 1) entry.result = 'stored'
+    else {
+      // Paddle keeps event_id across redeliveries of the same event. A stored row
+      // with another type or resource under this ID is a collision, kept for review.
+      const existing = await this.env.DB.prepare(
+        'SELECT event_type,provider_id FROM billing_events WHERE id=?',
+      )
+        .bind(n.id)
+        .first<{ event_type: string; provider_id: string }>()
+      if (
+        existing &&
+        existing.event_type === n.type &&
+        existing.provider_id === providerId
+      )
+        entry.result = 'duplicate'
+      else {
+        await this.reviewRow(
+          `conflict_${await hash(raw)}`,
+          n.type,
+          'event_id_conflict',
+        )
+        entry.result = 'id_conflict'
+        entry.reason = 'event_id_conflict'
+      }
+    }
     return reply({ accepted: true }, 202)
+  }
+  // A signed but unusable delivery is kept for review and answered 2xx, so Paddle
+  // does not retry a payload that can never be applied.
+  private async review(
+    raw: Uint8Array<ArrayBuffer>,
+    eventId: string | null,
+    eventType: string | null,
+    reason: string,
+    entry: Record<string, string>,
+  ): Promise<Response> {
+    await this.reviewRow(eventId ?? `raw_${await hash(raw)}`, eventType, reason)
+    entry.result = 'review'
+    entry.reason = reason
+    return reply({ accepted: true, review: true }, 202)
+  }
+  private async reviewRow(
+    rowId: string,
+    eventType: string | null,
+    reason: string,
+  ): Promise<void> {
+    await this.env.DB.prepare(
+      "INSERT INTO billing_events(id,environment,occurred_at,received_at,event_type,provider_id,outcome,error_code) VALUES(?,?,?,?,?,'','review',?) ON CONFLICT(id) DO NOTHING",
+    )
+      .bind(
+        rowId,
+        this.c.mode,
+        Date.now(),
+        Date.now(),
+        eventType ?? 'unknown',
+        reason,
+      )
+      .run()
   }
   async resolveSubscription(
     data: Data,
@@ -773,6 +871,25 @@ export class BillingService {
       `management:${crypto.randomUUID()}`,
       Date.now(),
     )
+  }
+}
+
+// The checkout intent named in a notification's custom data, if any; null when
+// the custom data or the intent ID is malformed.
+function checkoutIntent(
+  data: Data,
+): { custom: Data; checkout: string | null } | null {
+  try {
+    const custom = data.custom_data ? object(data.custom_data) : {}
+    return {
+      custom,
+      checkout:
+        typeof custom.shadow_checkout === 'string'
+          ? id(custom.shadow_checkout)
+          : null,
+    }
+  } catch {
+    return null
   }
 }
 

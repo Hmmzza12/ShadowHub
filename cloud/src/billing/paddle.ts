@@ -423,11 +423,12 @@ export interface Notification {
   occurred: number
   data: Data
 }
-export async function verifyNotification(
+// Signature check only: returns the verified raw body. Every failure is a 401.
+export async function verifySignature(
   request: Request,
   c: Config,
   now = Date.now(),
-): Promise<Notification> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const header = request.headers.get('Paddle-Signature') ?? ''
   requireValue(header.length <= 2048, 'billing_invalid_signature', 401)
   const parts = header.split(';').map((x) => x.trim().split('='))
@@ -468,6 +469,73 @@ export async function verifyNotification(
     valid = (await crypto.subtle.verify('HMAC', key, sig, signed)) || valid
   }
   requireValue(valid, 'billing_invalid_signature', 401)
+  return raw
+}
+
+// Why a signed payload could not be used. Each names the failed check, never a value.
+export type WebhookReviewReason =
+  | 'payload_not_json'
+  | 'event_id_invalid'
+  | 'event_type_invalid'
+  | 'occurred_at_invalid'
+  | 'data_not_object'
+  | 'resource_id_invalid'
+  | 'checkout_id_invalid'
+export type ParsedNotification =
+  | { notification: Notification }
+  | {
+      reason: WebhookReviewReason
+      eventId: string | null
+      eventType: string | null
+    }
+// Payload checks after a valid signature. A failure is returned, not thrown, so a
+// signed but unusable delivery can be stored for review and still answered 2xx.
+export function parseNotification(
+  raw: Uint8Array<ArrayBuffer>,
+): ParsedNotification {
+  let data: Data
+  try {
+    data = object(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)),
+    )
+  } catch {
+    return { reason: 'payload_not_json', eventId: null, eventType: null }
+  }
+  const eventId =
+    typeof data.event_id === 'string' && /^evt_[a-z0-9]{26}$/.test(data.event_id)
+      ? data.event_id
+      : null
+  const eventType =
+    typeof data.event_type === 'string' &&
+    /^[a-z_]{1,40}\.[a-z_]{1,40}$/.test(data.event_type)
+      ? data.event_type
+      : null
+  const fail = (reason: WebhookReviewReason) => ({ reason, eventId, eventType })
+  if (!eventId) return fail('event_id_invalid')
+  if (!eventType) return fail('event_type_invalid')
+  let occurred: number
+  try {
+    occurred = time(data.occurred_at)
+  } catch {
+    return fail('occurred_at_invalid')
+  }
+  let inner: Data
+  try {
+    inner = object(data.data)
+  } catch {
+    return fail('data_not_object')
+  }
+  return {
+    notification: { id: eventId, type: eventType, occurred, data: inner },
+  }
+}
+
+export async function verifyNotification(
+  request: Request,
+  c: Config,
+  now = Date.now(),
+): Promise<Notification> {
+  const raw = await verifySignature(request, c, now)
   let data: Data
   try {
     data = object(
