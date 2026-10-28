@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { cloudIpc as ipc, cloudError, type CloudAction } from '@/lib/cloud-ipc'
+import {
+  cloudIpc as ipc,
+  cloudError,
+  pollUnlessSessionEnded,
+  type CloudAction,
+} from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
 import { CloudBilling } from './cloud-billing'
 import { AccountSettings } from './account-settings'
@@ -22,7 +27,7 @@ export function CloudSettings() {
     queryFn: ipc.status,
     enabled: connected,
     retry: false,
-    refetchInterval: 30000,
+    refetchInterval: pollUnlessSessionEnded(30000),
   })
   const devices = useQuery({
     queryKey: ['cloud', 'devices'],

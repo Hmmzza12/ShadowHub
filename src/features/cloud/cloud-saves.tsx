@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cloudIpc as ipc,
   cloudError,
+  pollUnlessSessionEnded,
   type CloudAction,
   type CloudManifest,
   type CloudView,
@@ -108,7 +109,7 @@ function CloudProfile({
     queryFn: () => ipc.history(local.profile.id, cursors.at(-1) ?? null),
     enabled: !!binding && expanded,
     retry: false,
-    refetchInterval: expanded ? 5000 : false,
+    refetchInterval: expanded ? pollUnlessSessionEnded(5000) : false,
   })
   const summary = useQuery({
     queryKey: [

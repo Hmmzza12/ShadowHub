@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { authError } from './auth-ipc'
-import { cloudError } from './cloud-ipc'
+import { cloudError, pollUnlessSessionEnded, sessionEnded } from './cloud-ipc'
 
 const generic =
   'Cloud operation could not complete. Refresh status, check the local test connection, and retry. Local backups remain available.'
@@ -83,4 +83,23 @@ describe('authenticator enrollment messages', () => {
     expect(authError(code)).toMatch(text)
     expect(authError(code)).not.toBe(generic)
   })
+})
+
+describe('polling after the session ended', () => {
+  it.each([
+    'cloud_authentication_required',
+    'identity_session_revoked',
+    'auth_session_revoked',
+    'device_revoked',
+  ])('stops on %s', (code) => {
+    expect(sessionEnded(code)).toBe(true)
+    expect(pollUnlessSessionEnded(5000)({ state: { error: code } })).toBe(false)
+  })
+  it.each([null, 'cloud_offline_or_timeout', 'cloud_service_unavailable'])(
+    'keeps polling on %s',
+    (error) => {
+      expect(sessionEnded(error)).toBe(false)
+      expect(pollUnlessSessionEnded(5000)({ state: { error } })).toBe(5000)
+    },
+  )
 })

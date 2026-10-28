@@ -129,6 +129,22 @@ export const cloudIpc = {
   unlock: (recovery: string) => invoke<void>('cloud_unlock', { recovery }),
   action: (action: CloudAction) => invoke<void>('cloud_action', { action }),
 }
+// Codes that mean this PC's Cloud session has ended (revoked, expired or logged
+// out everywhere). Polling stops on them until the user signs in again, when the
+// queries are refreshed and polling resumes.
+const SESSION_ENDED = [
+  'cloud_authentication_required',
+  'identity_session_revoked',
+  'auth_session_revoked',
+  'device_revoked',
+]
+export function sessionEnded(error: unknown): boolean {
+  return typeof error === 'string' && SESSION_ENDED.includes(error)
+}
+export function pollUnlessSessionEnded(ms: number) {
+  return (query: { state: { error: unknown } }) =>
+    sessionEnded(query.state.error) ? false : ms
+}
 export function cloudError(error: unknown): string {
   const code = typeof error === 'string' ? error : ''
   if (
