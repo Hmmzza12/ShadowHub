@@ -200,6 +200,36 @@ it('yearly to monthly says unused time is credited and shows the provider amount
     }),
   )
 })
+it('Plus monthly to Cloud yearly is charged now and keeps the never-delete downgrade text', async () => {
+  vi.spyOn(ipc, 'action').mockResolvedValue({
+    plan: 'cloud_yearly',
+    charge: 'now',
+    amount: '2210',
+    credit: '0',
+    currency: 'EUR',
+    version: '2026-10-03T12:00:00Z',
+    billingDate: null,
+  })
+  show({
+    ...free,
+    plan: 'plus_monthly',
+    tier: 'plus',
+    status: 'active',
+    subscriptionReference: 'sub_fixture',
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Preview change to Cloud yearly',
+    }),
+  )
+  const text = await screen.findByText(/Charged now: .*22\.10/)
+  expect(text).toHaveTextContent('Your year starts today.')
+  expect(text).toHaveTextContent('Your new limits apply now.')
+  expect(text).toHaveTextContent('Nothing in your Cloud is deleted')
+  expect(text).toHaveTextContent('older history stays available to restore')
+  expect(text).not.toHaveTextContent('Your limits stay the same.')
+})
 it('cancel renewal and management links need confirmation; no local feature is gated', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({ accepted: true })
   show({
