@@ -33,6 +33,8 @@ function previewText(preview: Preview, current: string): string {
   return `Switch to ${name}? Paddle estimates the next transaction at ${amount}${on}. Proration is calculated by Paddle and billed at the next billing period. The estimate may change with time or taxes.`
 }
 
+// One second more than the server's 30 s reconcile throttle.
+export const RECONCILE_POLL_MS = 31000
 export function CloudBilling() {
   const client = useQueryClient()
   const [offers, setOffers] = useState(false)
@@ -92,7 +94,9 @@ export function CloudBilling() {
     onError: () => setNotice(''),
   })
   // At most four Paddle reconciliations per checkout. Status reads only query D1.
-  // Never retry purchases or subscription mutations in this effect.
+  // Never retry purchases or subscription mutations in this effect. Polls are 31 s
+  // apart so they stay outside the server's 30 s reconcile throttle; a throttled
+  // poll is a wait, not one of the four attempts.
   useEffect(() => {
     if (!waiting) return
     let active = true,
@@ -105,21 +109,25 @@ export function CloudBilling() {
       void ipc
         .action({ action: 'reconcile' })
         .then(() => client.invalidateQueries({ queryKey: ['cloud'] }))
-        .catch(() => {
+        .catch((error: unknown) => {
+          if (error === 'billing_reconcile_throttled') attempts--
           /* Explicit refresh remains available; no payment is repeated. */
         })
         .finally(() => {
           inFlight = false
         })
-    }, 30000)
-    const stop = setTimeout(() => {
-      if (active) {
-        setWaiting(false)
-        setNotice(
-          'Automatic activation checks ended. Review subscription status or refresh manually if confirmation is delayed. Do not pay again.',
-        )
-      }
-    }, 121000)
+    }, RECONCILE_POLL_MS)
+    const stop = setTimeout(
+      () => {
+        if (active) {
+          setWaiting(false)
+          setNotice(
+            'Automatic activation checks ended. Review subscription status or refresh manually if confirmation is delayed. Do not pay again.',
+          )
+        }
+      },
+      RECONCILE_POLL_MS * 4 + 1000,
+    )
     return () => {
       active = false
       clearInterval(timer)

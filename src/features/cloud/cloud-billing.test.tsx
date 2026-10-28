@@ -8,7 +8,7 @@ import {
   cleanup,
 } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { CloudBilling } from './cloud-billing'
+import { CloudBilling, RECONCILE_POLL_MS } from './cloud-billing'
 import {
   billingIpc as ipc,
   historyText,
@@ -236,7 +236,7 @@ it('activation polling stops after four reconciliations and never repeats checko
     await vi.advanceTimersByTimeAsync(10)
   })
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(122000)
+    await vi.advanceTimersByTimeAsync(RECONCILE_POLL_MS * 4 + 2000)
   })
   expect(
     action.mock.calls.filter(([op]) => op.action === 'reconcile'),
@@ -253,6 +253,45 @@ it('activation polling stops after four reconciliations and never repeats checko
   expect(
     screen.getByText(/Automatic activation checks ended/),
   ).toBeInTheDocument()
+})
+it('activation polls stay outside the 30 s throttle and a throttled poll is not counted', async () => {
+  expect(RECONCILE_POLL_MS).toBeGreaterThan(30000)
+  let throttledOnce = false
+  const action = vi.spyOn(ipc, 'action').mockImplementation(async (op) => {
+    if (op.action === 'reconcile' && !throttledOnce) {
+      throttledOnce = true
+      throw 'billing_reconcile_throttled'
+    }
+    return { opened: true }
+  })
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+  )
+  vi.useFakeTimers()
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirm billing action' }),
+    )
+    await vi.advanceTimersByTimeAsync(10)
+  })
+  const reconciles = () =>
+    action.mock.calls.filter(([op]) => op.action === 'reconcile').length
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30500)
+  })
+  expect(reconciles()).toBe(0)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RECONCILE_POLL_MS * 4)
+  })
+  // The throttled first poll is not counted, and the stop timer still ends
+  // polling after four intervals: four calls in total, no error shown.
+  expect(reconciles()).toBe(4)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(
+    action.mock.calls.filter(([op]) => op.action === 'checkout'),
+  ).toHaveLength(1)
 })
 it('formats provider minor units including zero-decimal currencies', () => {
   expect(money('400', 'USD')).toContain('4.00')
