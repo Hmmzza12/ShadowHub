@@ -502,7 +502,8 @@ export function parseNotification(
     return { reason: 'payload_not_json', eventId: null, eventType: null }
   }
   const eventId =
-    typeof data.event_id === 'string' && /^evt_[a-z0-9]{26}$/.test(data.event_id)
+    typeof data.event_id === 'string' &&
+    /^evt_[a-z0-9]{26}$/.test(data.event_id)
       ? data.event_id
       : null
   const eventType =
