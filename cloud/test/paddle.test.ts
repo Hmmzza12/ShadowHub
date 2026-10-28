@@ -20,6 +20,8 @@ import {
   billingRoute,
   billingScheduled,
   CREATE_TIMEOUT_MS,
+  NOT_FOUND_LIMIT,
+  NOT_FOUND_SPACING_MS,
   ensureBillingDeletionSafe,
 } from '../src/billing/service.ts'
 import { scheduledJobs } from '../src/scheduled.ts'
@@ -1525,4 +1527,66 @@ test('create-transaction uses the default payment link; the configured checkout 
       configFault('checkout_url_invalid'),
       bad,
     )
+})
+
+test('an event whose Paddle resource is missing is ignored only after three spaced 404s, never on the first', async () => {
+  const service = new BillingService(env, fetcher),
+    id = pid('evt')
+  await env.DB.prepare(
+    "INSERT INTO billing_events(id,environment,occurred_at,received_at,event_type,provider_id) VALUES(?,'sandbox',?,?,'subscription.updated',?)",
+  )
+    .bind(id, Date.now(), Date.now(), pid('sub'))
+    .run()
+  const row = () =>
+    env.DB.prepare(
+      'SELECT outcome,error_code,next_attempt FROM billing_events WHERE id=?',
+    )
+      .bind(id)
+      .first<{
+        outcome: string
+        error_code: string | null
+        next_attempt: number
+      }>()
+  const due = () =>
+    env.DB.prepare('UPDATE billing_events SET next_attempt=0 WHERE id=?')
+      .bind(id)
+      .run()
+  assert.equal(NOT_FOUND_LIMIT, 3)
+  assert.ok(NOT_FOUND_SPACING_MS * (NOT_FOUND_LIMIT - 1) >= 30 * 60000)
+  for (const seen of [1, 2]) {
+    const before = Date.now()
+    await service.drain()
+    const r = (await row())!
+    assert.equal(r.outcome, 'pending', `404 number ${seen} never ignores`)
+    assert.equal(r.error_code, `billing_provider_not_found_${seen}`)
+    assert.ok(r.next_attempt >= before + NOT_FOUND_SPACING_MS)
+    // Not retried before the spacing has passed.
+    await service.drain()
+    assert.equal(
+      (await row())!.error_code,
+      `billing_provider_not_found_${seen}`,
+    )
+    await due()
+  }
+  await service.drain()
+  assert.deepEqual(
+    { ...(await row())!, next_attempt: 0 },
+    {
+      outcome: 'ignored',
+      error_code: 'billing_provider_not_found',
+      next_attempt: 0,
+    },
+  )
+  // Any other error in between resets the count: the next 404 is the first again.
+  await env.DB.prepare(
+    "UPDATE billing_events SET outcome='pending',error_code='billing_provider_unavailable',next_attempt=0 WHERE id=?",
+  )
+    .bind(id)
+    .run()
+  await service.drain()
+  assert.deepEqual(
+    { outcome: (await row())!.outcome, error_code: (await row())!.error_code },
+    { outcome: 'pending', error_code: 'billing_provider_not_found_1' },
+  )
+  await env.DB.prepare('DELETE FROM billing_events WHERE id=?').bind(id).run()
 })

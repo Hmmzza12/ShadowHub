@@ -57,6 +57,11 @@ interface Stored {
 // short turns a slow success into an "uncertain" intent that blocks retries. The
 // worst case (4 s price read + 10 s create + D1) stays inside the desktop's 30 s.
 export const CREATE_TIMEOUT_MS = 10000
+// An event whose Paddle resource is missing is ignored only after three
+// consecutive 404s, each at least this far apart (so at least 30 minutes in all),
+// never on the first 404: a resource can briefly lag behind its webhook.
+export const NOT_FOUND_SPACING_MS = 15 * 60000
+export const NOT_FOUND_LIMIT = 3
 
 export class BillingService {
   readonly c: Config
@@ -511,6 +516,7 @@ export class BillingService {
           provider_id: string
           occurred_at: number
           attempts: number
+          error_code: string | null
         }>()
     ).results
     for (const row of rows) {
@@ -527,6 +533,27 @@ export class BillingService {
           .bind(row.id)
           .run()
       } catch (error) {
+        if (error instanceof ProviderFault && error.httpStatus === 404) {
+          // Count consecutive 404s in the fixed error code; any other error resets it.
+          const previous = /^billing_provider_not_found_([0-9])$/.exec(
+            row.error_code ?? '',
+          )
+          const seen = previous ? Number(previous[1]) + 1 : 1
+          const ignored = seen >= NOT_FOUND_LIMIT
+          await this.env.DB.prepare(
+            'UPDATE billing_events SET attempts=attempts+1,next_attempt=?,error_code=?,outcome=? WHERE id=?',
+          )
+            .bind(
+              Date.now() + NOT_FOUND_SPACING_MS,
+              ignored
+                ? 'billing_provider_not_found'
+                : `billing_provider_not_found_${seen}`,
+              ignored ? 'ignored' : 'pending',
+              row.id,
+            )
+            .run()
+          continue
+        }
         const code =
           error instanceof Fault ? error.code : 'billing_processing_failed'
         await this.env.DB.prepare(
