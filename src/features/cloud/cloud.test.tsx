@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CloudSettings } from './cloud-settings'
 import { CloudSaves } from './cloud-saves'
 import {
   cloudIpc as ipc,
+  REAUTHENTICATED_EVENT,
+  SENSITIVE_SIGN_IN_ID,
   type CloudStatus,
   type CloudView,
 } from '@/lib/cloud-ipc'
@@ -357,4 +359,100 @@ it('a free account sees no PC or history limits and no trim action', async () =>
   expect(
     screen.queryByRole('button', { name: 'Trim Cloud history to my plan' }),
   ).toBeNull()
+})
+
+const reauth = 'identity_reauthentication_required'
+const signedInAgain = () =>
+  act(() => {
+    window.dispatchEvent(new Event(REAUTHENTICATED_EVENT))
+  })
+it('a recovery step refused for an old sign-in explains it in place and finishes after signing in again', async () => {
+  const setup = vi
+    .spyOn(ipc, 'setupRecovery')
+    .mockRejectedValueOnce(reauth)
+    .mockResolvedValue('synthetic-recovery-key')
+  show(connected)
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Create or resume recovery setup',
+    }),
+  )
+  expect(
+    await screen.findByText(/For your security, sign in again to finish\./),
+  ).toHaveTextContent('This finishes on its own after you sign in.')
+  // Shown next to the action, not as the generic message at the bottom.
+  expect(screen.queryByText(/Sign in again in Account before/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+  expect(
+    (document.getElementById(SENSITIVE_SIGN_IN_ID) as HTMLDetailsElement).open,
+  ).toBe(true)
+  await signedInAgain()
+  await waitFor(() => expect(setup).toHaveBeenCalledTimes(2))
+  expect(
+    await screen.findByDisplayValue('synthetic-recovery-key'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/For your security/)).toBeNull()
+  // Confirming later than 5 minutes: the same key stays on screen until it works.
+  const confirmAction = vi
+    .spyOn(ipc, 'action')
+    .mockRejectedValueOnce(reauth)
+    .mockResolvedValue()
+  fireEvent.click(
+    screen.getByRole('checkbox', {
+      name: 'I saved this recovery key securely.',
+    }),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Confirm recovery backup' }),
+  )
+  expect(
+    await screen.findByText(/Your key stays the same\./),
+  ).toBeInTheDocument()
+  expect(screen.getByDisplayValue('synthetic-recovery-key')).toBeInTheDocument()
+  await signedInAgain()
+  await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2))
+  expect(confirmAction).toHaveBeenLastCalledWith({
+    type: 'confirm_recovery',
+    saved: true,
+  })
+  expect(setup).toHaveBeenCalledTimes(2)
+})
+it('a refused unlock never reuses the typed recovery key', async () => {
+  const unlock = vi.spyOn(ipc, 'unlock').mockRejectedValue(reauth)
+  show(connected)
+  fireEvent.change(await screen.findByLabelText('Existing recovery key'), {
+    target: { value: 'typed-key' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Unlock on this PC' }))
+  expect(
+    await screen.findByText(/Then enter your recovery key again\./),
+  ).toBeInTheDocument()
+  expect(screen.getByLabelText('Existing recovery key')).toHaveValue('')
+  await signedInAgain()
+  expect(unlock).toHaveBeenCalledTimes(1)
+})
+it('a confirmed device revoke refused for an old sign-in finishes once after signing in again', async () => {
+  const action = vi
+    .spyOn(ipc, 'action')
+    .mockRejectedValueOnce(reauth)
+    .mockResolvedValue()
+  show({
+    ...connected,
+    account: { ...connected.account!, recoveryConfirmed: true },
+  })
+  vi.spyOn(saveIpc, 'view').mockResolvedValue(local)
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke device' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  expect(
+    await screen.findByText(/For your security, sign in again to finish\./),
+  ).toBeInTheDocument()
+  await signedInAgain()
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(2))
+  expect(action).toHaveBeenLastCalledWith({
+    type: 'revoke_device',
+    device: 'other',
+    confirmed: true,
+  })
+  await signedInAgain()
+  expect(action).toHaveBeenCalledTimes(2)
 })

@@ -129,6 +129,18 @@ export const cloudIpc = {
   unlock: (recovery: string) => invoke<void>('cloud_unlock', { recovery }),
   action: (action: CloudAction) => invoke<void>('cloud_action', { action }),
 }
+// A sensitive Cloud action (recovery key, device revoke, data deletion) needs a
+// sign-in from the last 5 minutes. When it is refused for that, the Cloud view
+// shows why next to the action and finishes it after the Account view signals a
+// successful sign-in with this event.
+export const REAUTHENTICATED_EVENT = 'shadow-hub:reauthenticated'
+export const SENSITIVE_SIGN_IN_ID = 'sensitive-sign-in'
+export function needsReauthentication(error: unknown): boolean {
+  return (
+    error === 'identity_reauthentication_required' ||
+    error === 'auth_reauthentication_required'
+  )
+}
 // Codes that mean this PC's Cloud session has ended (revoked, expired or logged
 // out everywhere). Polling stops on them until the user signs in again, when the
 // queries are refreshed and polling resumes.

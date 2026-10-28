@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { authIpc, authError, type AuthAction } from '@/lib/auth-ipc'
-import type { CloudAccount } from '@/lib/cloud-ipc'
+import {
+  REAUTHENTICATED_EVENT,
+  SENSITIVE_SIGN_IN_ID,
+  type CloudAccount,
+} from '@/lib/cloud-ipc'
 
 interface Enrollment {
   id: string
@@ -53,6 +57,15 @@ export function AccountSettings({
     !signedIn &&
     state.data.status !== 'mfa_required'
   if (signedOut && enrollment) setEnrollment(null)
+  // A browser sign-in (Google) completes outside submit(): signal it when a
+  // pending browser flow turns into a signed-in state.
+  const previous = useRef(state.data?.status)
+  useEffect(() => {
+    const now = state.data?.status
+    if (previous.current === 'waiting_for_browser' && signedIn)
+      window.dispatchEvent(new Event(REAUTHENTICATED_EVENT))
+    previous.current = now
+  }, [state.data?.status, signedIn])
   const submit = async (action: AuthAction) => {
     if (submitting.current) return
     submitting.current = true
@@ -79,6 +92,8 @@ export function AccountSettings({
           setNotice(
             'If an account exists for this email, recovery instructions have been sent. Open the link on this PC.',
           )
+        if (action.type === 'sign_in')
+          window.dispatchEvent(new Event(REAUTHENTICATED_EVENT))
         if (action.type === 'password')
           setNotice(
             'Password updated. Sign in again. Your local library and backups are unchanged.',
@@ -144,7 +159,7 @@ export function AccountSettings({
           </button>
         </div>
       )}
-      <details open={!signedIn}>
+      <details id={SENSITIVE_SIGN_IN_ID} open={!signedIn}>
         <summary>
           {signedIn
             ? 'Sign in again for a sensitive action'

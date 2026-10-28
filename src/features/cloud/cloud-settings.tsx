@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cloudIpc as ipc,
   cloudError,
+  needsReauthentication,
   pollUnlessSessionEnded,
+  REAUTHENTICATED_EVENT,
+  SENSITIVE_SIGN_IN_ID,
   type CloudAction,
 } from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
@@ -58,6 +61,34 @@ export function CloudSettings() {
     onError: () => setNotice(''),
   })
   const send = (value: CloudAction) => action.mutate(() => ipc.action(value))
+  // A sensitive action refused for an old sign-in is remembered (where it was
+  // and, unless it carried a typed key, how to run it again) and finishes once
+  // after the Account view signals a fresh sign-in.
+  const [retry, setRetry] = useState<{
+    where: 'recovery' | 'confirm'
+    run: (() => Promise<void>) | null
+  } | null>(null)
+  const sensitive = (
+    where: 'recovery' | 'confirm',
+    run: () => Promise<void>,
+    repeatable = true,
+  ) => {
+    setRetry(null)
+    action.mutate(run, {
+      onError: (error) => {
+        if (needsReauthentication(error))
+          setRetry({ where, run: repeatable ? run : null })
+      },
+    })
+  }
+  useEffect(() => {
+    const finish = () => {
+      if (!retry?.run) return setRetry(null)
+      sensitive(retry.where, retry.run)
+    }
+    window.addEventListener(REAUTHENTICATED_EVENT, finish)
+    return () => window.removeEventListener(REAUTHENTICATED_EVENT, finish)
+  })
   const busy = action.isPending || !!view.data?.busy
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
@@ -249,7 +280,7 @@ export function CloudSettings() {
                   className="settings-button"
                   disabled={busy}
                   onClick={() =>
-                    action.mutate(async () => {
+                    sensitive('recovery', async () => {
                       setRecovery(await ipc.setupRecovery())
                       setSaved(false)
                     })
@@ -285,7 +316,7 @@ export function CloudSettings() {
                       className="settings-button"
                       disabled={busy || !saved}
                       onClick={() =>
-                        action.mutate(async () => {
+                        sensitive('recovery', async () => {
                           await ipc.action({ type: 'confirm_recovery', saved })
                           setRecovery('')
                           setSaved(false)
@@ -300,13 +331,18 @@ export function CloudSettings() {
                   className="settings-form"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    action.mutate(async () => {
-                      try {
-                        await ipc.unlock(unlock)
-                      } finally {
-                        setUnlock('')
-                      }
-                    })
+                    const key = unlock
+                    sensitive(
+                      'recovery',
+                      async () => {
+                        try {
+                          await ipc.unlock(key)
+                        } finally {
+                          setUnlock('')
+                        }
+                      },
+                      false,
+                    )
                   }}
                 >
                   <label>
@@ -326,6 +362,9 @@ export function CloudSettings() {
                     Unlock on this PC
                   </button>
                 </form>
+                {retry?.where === 'recovery' && (
+                  <ReauthNotice keyStays={!!recovery} automatic={!!retry.run} />
+                )}
               </>
             )}
             <h3>Devices</h3>
@@ -396,7 +435,9 @@ export function CloudSettings() {
               <button
                 className="settings-button"
                 disabled={busy}
-                onClick={() => send(confirm.action)}
+                onClick={() =>
+                  sensitive('confirm', () => ipc.action(confirm.action))
+                }
               >
                 Confirm action
               </button>
@@ -407,13 +448,50 @@ export function CloudSettings() {
                 Cancel
               </button>
             </div>
+            {retry?.where === 'confirm' && <ReauthNotice automatic />}
           </fieldset>
         )}
         {action.isPending && <p role="status">Updating Cloud settings…</p>}
-        {action.error && <p role="alert">{cloudError(action.error)}</p>}
+        {action.error && !retry && (
+          <p role="alert">{cloudError(action.error)}</p>
+        )}
         {notice && <p role="status">{notice}</p>}
         {connected && account?.recoveryConfirmed && <CloudSaves />}
       </section>
     </>
+  )
+}
+
+function openSensitiveSignIn() {
+  const panel = document.getElementById(SENSITIVE_SIGN_IN_ID)
+  if (panel instanceof HTMLDetailsElement) panel.open = true
+  panel?.scrollIntoView({ block: 'center' })
+}
+// Shown next to a sensitive action refused because the last sign-in is older
+// than 5 minutes. The recovery key on screen is kept, never regenerated.
+function ReauthNotice({
+  keyStays = false,
+  automatic,
+}: {
+  keyStays?: boolean
+  automatic: boolean
+}) {
+  return (
+    <div className="settings-form" role="alert">
+      <p>
+        For your security, sign in again to finish.
+        {keyStays ? ' Your key stays the same.' : ''}
+        {automatic
+          ? ' This finishes on its own after you sign in.'
+          : ' Then enter your recovery key again.'}
+      </p>
+      <button
+        type="button"
+        className="settings-button secondary"
+        onClick={openSensitiveSignIn}
+      >
+        Sign in again
+      </button>
+    </div>
   )
 }
