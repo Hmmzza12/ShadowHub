@@ -69,6 +69,8 @@ export class BillingService {
   readonly paddle: PaddleApi
   // Fixed-field events only (never a body, ID, token or message).
   log: (entry: Record<string, string>) => void = console.warn
+  // The Paddle call a preview or plan change is on, for its billing_change event.
+  private stage = 'none'
   private env: Env
   constructor(env: Env, fetcher?: Fetcher) {
     this.env = env
@@ -762,10 +764,18 @@ export class BillingService {
     }
   }
   async preview(account: string, requested: unknown): Promise<Data> {
+    return this.diagnose('preview', () => this.previewPlan(account, requested))
+  }
+  private async previewPlan(
+    account: string,
+    requested: unknown,
+  ): Promise<Data> {
     const plan = planKey(requested)
     const s = await this.current(account)
     requireValue(s, 'billing_no_subscription', 409)
+    this.stage = 'price'
     await this.paddle.price(plan)
+    this.stage = 'read'
     const live = await this.paddle.data(`/subscriptions/${s.id}`)
     requireValue(
       live.customer_id === s.customer_id &&
@@ -775,6 +785,7 @@ export class BillingService {
       409,
     )
     const terms = this.switchTerms(live, plan)
+    this.stage = 'preview'
     const result = await this.paddle.data(
       `/subscriptions/${s.id}/preview`,
       'PATCH',
@@ -805,7 +816,67 @@ export class BillingService {
           : null,
     }
   }
+  // One billing_change event per preview or plan change: operation, result, the
+  // Paddle call it was on (step), and for a provider failure its class, HTTP
+  // status and allowlisted Paddle code (F14 pattern). A definite rejection before
+  // anything was changed returns billing_change_rejected; a failure after a
+  // change was sent keeps its own code, since the change may have applied.
+  private async diagnose<T>(
+    operation: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const entry: Record<string, string> = {
+      event: 'billing_change',
+      operation,
+      result: 'failed',
+    }
+    const started = Date.now()
+    this.stage = 'none'
+    try {
+      const out = await work()
+      entry.result = 'ok'
+      return out
+    } catch (error) {
+      if (
+        error instanceof ProviderFault ||
+        error instanceof BillingConfigFault
+      ) {
+        Object.assign(entry, createOutcome(error, this.paddle.lastStatus))
+        entry.reason =
+          error instanceof BillingConfigFault ? error.reason : error.code
+        if (
+          error instanceof ProviderFault &&
+          entry.class === 'rejected' &&
+          this.stage !== 'reread'
+        ) {
+          entry.result = 'rejected'
+          throw new Fault('billing_change_rejected', 502)
+        }
+      } else
+        entry.reason =
+          error instanceof Fault &&
+          /^(billing|account)_[a-z_]{1,48}$/.test(error.code)
+            ? error.code
+            : 'other'
+      throw error
+    } finally {
+      entry.step = this.stage
+      entry.duration_ms = String(Date.now() - started)
+      this.log(entry)
+    }
+  }
   async change(
+    account: string,
+    action: string,
+    plan?: unknown,
+    version?: unknown,
+  ): Promise<void> {
+    return this.diagnose(
+      ['cancel', 'resume', 'switch'].includes(action) ? action : 'other',
+      () => this.changePlan(account, action, plan, version),
+    )
+  }
+  private async changePlan(
     account: string,
     action: string,
     plan?: unknown,
@@ -815,6 +886,7 @@ export class BillingService {
     requireValue(s, 'billing_no_subscription', 409)
     // Mutations are serialized, never blindly retried. Re-fetch afterward for projection.
     await this.locked(account, async () => {
+      this.stage = 'read'
       const live = await this.paddle.data(`/subscriptions/${s.id}`)
       requireValue(
         live.customer_id === s.customer_id,
@@ -830,10 +902,12 @@ export class BillingService {
         if (
           !live.scheduled_change ||
           object(live.scheduled_change).action !== 'cancel'
-        )
+        ) {
+          this.stage = 'cancel'
           await this.paddle.data(`/subscriptions/${s.id}/cancel`, 'POST', {
             effective_from: 'next_billing_period',
           })
+        }
       } else if (action === 'resume') {
         requireValue(
           live.status === 'active' &&
@@ -842,6 +916,7 @@ export class BillingService {
           'billing_resume_unavailable',
           409,
         )
+        this.stage = 'resume'
         await this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', {
           scheduled_change: null,
         })
@@ -862,10 +937,13 @@ export class BillingService {
           'billing_preview_stale',
           409,
         )
+        this.stage = 'price'
         await this.paddle.price(target)
+        this.stage = 'switch'
         await this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', terms.body)
       }
     })
+    this.stage = 'reread'
     await this.resolveSubscription(
       await this.paddle.data(`/subscriptions/${s.id}`),
       `management:${crypto.randomUUID()}`,

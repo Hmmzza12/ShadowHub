@@ -168,6 +168,7 @@ fn error_code(status: u16, code: Option<&str>) -> String {
         Some(
             value @ ("billing_checkout_uncertain"
             | "billing_checkout_rejected"
+            | "billing_change_rejected"
             | "billing_activation_pending"
             | "billing_checkout_already_pending"
             | "billing_cancel_before_deletion"
@@ -244,6 +245,10 @@ mod tests {
         assert_eq!(
             error_code(503, Some("billing_checkout_uncertain")),
             "billing_checkout_uncertain"
+        );
+        assert_eq!(
+            error_code(502, Some("billing_change_rejected")),
+            "billing_change_rejected"
         );
     }
 

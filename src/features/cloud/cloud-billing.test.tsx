@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CloudBilling, RECONCILE_POLL_MS } from './cloud-billing'
 import {
   billingIpc as ipc,
+  billingError,
   historyText,
   limitsText,
   money,
@@ -292,6 +293,14 @@ it('activation polls stay outside the 30 s throttle and a throttled poll is not 
   expect(
     action.mock.calls.filter(([op]) => op.action === 'checkout'),
   ).toHaveLength(1)
+})
+it('a declined plan change says nothing changed and nothing was charged', () => {
+  expect(billingError('billing_change_rejected')).toMatch(
+    /nothing changed and nothing was charged/,
+  )
+  expect(billingError('billing_change_rejected')).not.toBe(
+    billingError('some_unknown_code'),
+  )
 })
 it('formats provider minor units including zero-decimal currencies', () => {
   expect(money('400', 'USD')).toContain('4.00')

@@ -66,7 +66,9 @@ let failCreate = false,
   authFail = false,
   priceOverride: Data | null = null,
   // Replaces Paddle's answer to POST /transactions (it may also throw).
-  createOverride: (() => Response) | null = null
+  createOverride: (() => Response) | null = null,
+  // Replaces Paddle's answer to PATCH /subscriptions/{id}/preview (it may also throw).
+  previewOverride: (() => Response) | null = null
 const fetcher: Fetcher = async (input, options) => {
   const url = new URL(String(input)),
     path = url.pathname,
@@ -123,6 +125,8 @@ const fetcher: Fetcher = async (input, options) => {
     }
   else if (path.startsWith('/subscriptions/')) {
     const s = subscriptions.get(path.split('/')[2]!)
+    if (s && path.endsWith('/preview') && previewOverride)
+      return previewOverride()
     if (s && path.endsWith('/preview'))
       return Response.json({
         data: {
@@ -1064,7 +1068,7 @@ test('upgrade to Plus is charged now and refused if payment fails; downgrade is 
           'plus_monthly',
           up.version,
         ),
-      /provider_rejected/,
+      /billing_change_rejected/,
     )
   } finally {
     failUpgrade = false
@@ -1717,4 +1721,118 @@ test('a signed but unusable webhook is kept for review with a fixed reason and a
   )
     .bind(event)
     .run()
+})
+
+test('preview and plan changes log Paddle status and code; a definite rejection returns billing_change_rejected', async () => {
+  const a = await account(),
+    s = await purchased(a)
+  await receive(a, s)
+  const logs: Record<string, string>[] = []
+  a.service.log = (entry) => logs.push(entry)
+  const fixed = () =>
+    logs.map(({ duration_ms, ...rest }) => {
+      assert.match(duration_ms ?? '', /^\d{1,6}$/)
+      return rest
+    })
+  // Paddle refuses the preview: nothing changed, fixed client code, reason logged.
+  previewOverride = () =>
+    Response.json(
+      { error: { code: 'subscription_update_not_allowed' } },
+      { status: 400 },
+    )
+  try {
+    await assert.rejects(
+      () => a.service.preview(a.actor.account.id, 'cloud_yearly'),
+      (error: unknown) =>
+        error instanceof Fault &&
+        error.code === 'billing_change_rejected' &&
+        error.status === 502,
+    )
+    // A timeout is not a definite answer and keeps its own code.
+    previewOverride = () => {
+      throw Object.assign(new Error('simulated'), { name: 'TimeoutError' })
+    }
+    await assert.rejects(
+      () => a.service.preview(a.actor.account.id, 'cloud_yearly'),
+      /billing_provider_unavailable/,
+    )
+  } finally {
+    previewOverride = null
+  }
+  // A successful preview and switch log ok with the last Paddle step.
+  const preview = await a.service.preview(a.actor.account.id, 'cloud_yearly')
+  await a.service.change(
+    a.actor.account.id,
+    'switch',
+    'cloud_yearly',
+    preview.version,
+  )
+  // A refused upgrade PATCH (payment declined) is rejected before anything changed.
+  const up = await a.service.preview(a.actor.account.id, 'plus_yearly')
+  failUpgrade = true
+  try {
+    await assert.rejects(
+      () =>
+        a.service.change(
+          a.actor.account.id,
+          'switch',
+          'plus_yearly',
+          up.version,
+        ),
+      /billing_change_rejected/,
+    )
+  } finally {
+    failUpgrade = false
+  }
+  assert.deepEqual(fixed(), [
+    {
+      event: 'billing_change',
+      operation: 'preview',
+      result: 'rejected',
+      class: 'rejected',
+      status: '400',
+      paddle_code: 'subscription_update_not_allowed',
+      reason: 'billing_provider_rejected',
+      step: 'preview',
+    },
+    {
+      event: 'billing_change',
+      operation: 'preview',
+      result: 'failed',
+      class: 'timeout',
+      status: '0',
+      paddle_code: 'none',
+      reason: 'billing_provider_unavailable',
+      step: 'preview',
+    },
+    {
+      event: 'billing_change',
+      operation: 'preview',
+      result: 'ok',
+      step: 'preview',
+    },
+    {
+      event: 'billing_change',
+      operation: 'switch',
+      result: 'ok',
+      step: 'reread',
+    },
+    {
+      event: 'billing_change',
+      operation: 'preview',
+      result: 'ok',
+      step: 'preview',
+    },
+    {
+      event: 'billing_change',
+      operation: 'switch',
+      result: 'rejected',
+      class: 'rejected',
+      status: '400',
+      paddle_code: 'subscription_payment_declined',
+      reason: 'billing_provider_rejected',
+      step: 'switch',
+    },
+  ])
+  assert.ok(!/sub_|txn_|ctm_|pri_/.test(JSON.stringify(logs)))
 })
