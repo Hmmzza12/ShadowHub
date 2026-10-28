@@ -209,6 +209,18 @@ it('a rejected checkout says nothing was charged and allows a retry', async () =
   )
   expect(action).toHaveBeenCalledTimes(1)
 })
+it('sandbox status says test payments only, not that no subscription exists', async () => {
+  show({
+    configured: true,
+    environment: 'sandbox',
+    plan: 'cloud_monthly',
+    status: 'active',
+  })
+  expect(
+    await screen.findByText(/SANDBOX \/ TEST — test payments only/),
+  ).toHaveTextContent('Status: active')
+  expect(screen.queryByText(/no live subscription/)).not.toBeInTheDocument()
+})
 it('activation polling stops after four reconciliations and never repeats checkout', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({ opened: true })
   show()

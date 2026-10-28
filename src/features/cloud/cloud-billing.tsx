@@ -152,7 +152,7 @@ export function CloudBilling() {
         <>
           <p>
             {s.environment === 'sandbox'
-              ? 'SANDBOX / TEST — no live subscription'
+              ? 'SANDBOX / TEST — test payments only'
               : 'LIVE billing'}{' '}
             · Plan: {planName(s.plan)} · Status: {s.status}
             {s.cancelAtEnd ? ' · Cancellation scheduled' : ''}
