@@ -751,15 +751,21 @@ export class BillingService {
         : null
     requireValue(current, 'billing_switch_unavailable', 409)
     const upgrade = tierOf(current) === 'cloud' && tierOf(target) === 'plus'
+    // D7: Paddle accepts only prorated_immediately, full_immediately or do_not_bill
+    // when the billing interval changes, so an interval switch is charged (or
+    // credited) now, like an upgrade. A same-interval downgrade stays next-period.
+    const intervalChange = current.split('_')[1] !== target.split('_')[1]
+    const now = upgrade || intervalChange
     return {
       current,
       upgrade,
+      now,
       body: {
         items: [{ price_id: this.c.prices[target], quantity: 1 }],
-        proration_billing_mode: upgrade
+        proration_billing_mode: now
           ? 'prorated_immediately'
           : 'prorated_next_billing_period',
-        ...(upgrade ? { on_payment_failure: 'prevent_change' } : {}),
+        ...(now ? { on_payment_failure: 'prevent_change' } : {}),
       },
     }
   }
@@ -791,9 +797,9 @@ export class BillingService {
       'PATCH',
       terms.body,
     )
-    // An upgrade shows what is charged now; other changes show the next bill.
+    // A change billed now shows what is charged now; others show the next bill.
     const transaction = object(
-        terms.upgrade ? result.immediate_transaction : result.next_transaction,
+        terms.now ? result.immediate_transaction : result.next_transaction,
       ),
       totals = object(object(transaction.details).totals)
     requireValue(
@@ -806,12 +812,20 @@ export class BillingService {
     )
     return {
       plan,
-      charge: terms.upgrade ? 'now' : 'next_billing_period',
+      charge: terms.now ? 'now' : 'next_billing_period',
+      // Unused time Paddle credits to the customer balance (for example yearly to
+      // monthly), in minor units; '0' when none.
+      credit:
+        terms.now &&
+        typeof totals.credit_to_balance === 'string' &&
+        /^\d{1,12}$/.test(totals.credit_to_balance)
+          ? totals.credit_to_balance
+          : '0',
       version: live.updated_at,
       amount: totals.grand_total,
       currency: totals.currency_code,
       billingDate:
-        !terms.upgrade && transaction.billing_period
+        !terms.now && transaction.billing_period
           ? object(transaction.billing_period).starts_at
           : null,
     }

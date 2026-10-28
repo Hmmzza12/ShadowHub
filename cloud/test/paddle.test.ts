@@ -798,7 +798,8 @@ test('cancel at period end, resume, monthly/yearly switch use provider-supported
   await a.service.change(a.actor.account.id, 'resume')
   assert.equal((await state(a.actor.account.id)).entitlement, 'active')
   const preview = await a.service.preview(a.actor.account.id, 'cloud_yearly')
-  assert.equal(preview.amount, '3200')
+  // D7: an interval change is charged now (Paddle allows no next-period mode).
+  assert.deepEqual([preview.charge, preview.amount], ['now', '200'])
   await assert.rejects(
     () =>
       a.service.change(a.actor.account.id, 'switch', 'cloud_yearly', 'stale'),
@@ -811,9 +812,12 @@ test('cancel at period end, resume, monthly/yearly switch use provider-supported
     preview.version,
   )
   assert.equal((await a.service.current(a.actor.account.id))?.plan, 'yearly')
-  assert.equal(
-    requests.at(-2)?.body.proration_billing_mode,
-    'prorated_next_billing_period',
+  assert.deepEqual(
+    [
+      requests.at(-2)?.body.proration_billing_mode,
+      requests.at(-2)?.body.on_payment_failure,
+    ],
+    ['prorated_immediately', 'prevent_change'],
   )
   const patches = requests.filter(
     (r) => r.method === 'PATCH' && !r.path.endsWith('/preview'),
@@ -1096,7 +1100,8 @@ test('upgrade to Plus is charged now and refused if payment fails; downgrade is 
     (await a.service.status(a.actor.account.id)).plan,
     'plus_monthly',
   )
-  const down = await a.service.preview(a.actor.account.id, 'cloud_yearly')
+  // Same interval (monthly): a downgrade stays billed with the next period (D7).
+  const down = await a.service.preview(a.actor.account.id, 'cloud_monthly')
   assert.deepEqual(
     [down.charge, down.amount, down.billingDate],
     ['next_billing_period', '3200', '2026-12-01T00:00:00Z'],
@@ -1109,7 +1114,7 @@ test('upgrade to Plus is charged now and refused if payment fails; downgrade is 
   await a.service.change(
     a.actor.account.id,
     'switch',
-    'cloud_yearly',
+    'cloud_monthly',
     down.version,
   )
   row = await state(a.actor.account.id)
@@ -1835,4 +1840,92 @@ test('preview and plan changes log Paddle status and code; a definite rejection 
     },
   ])
   assert.ok(!/sub_|txn_|ctm_|pri_/.test(JSON.stringify(logs)))
+})
+
+test('D7: monthly and yearly switches within a tier are charged or credited now, keep the limits, and change nothing if payment fails', async () => {
+  const a = await account(),
+    s = await purchased(a, 'cloud_monthly')
+  await receive(a, s)
+  const limits = async () => {
+    const row = await state(a.actor.account.id)
+    return [row.tier, row.quota_bytes, row.device_limit, row.history_days]
+  }
+  const before = await limits()
+  // Monthly to yearly: the immediate transaction is shown, and the payment rule is sent.
+  const up = await a.service.preview(a.actor.account.id, 'cloud_yearly')
+  assert.deepEqual(
+    [up.charge, up.amount, up.credit, up.billingDate],
+    ['now', '200', '0', null],
+  )
+  assert.deepEqual(
+    [
+      requests.at(-1)?.body.proration_billing_mode,
+      requests.at(-1)?.body.on_payment_failure,
+    ],
+    ['prorated_immediately', 'prevent_change'],
+  )
+  // A declined payment changes nothing.
+  failUpgrade = true
+  try {
+    await assert.rejects(
+      () =>
+        a.service.change(
+          a.actor.account.id,
+          'switch',
+          'cloud_yearly',
+          up.version,
+        ),
+      /billing_change_rejected/,
+    )
+  } finally {
+    failUpgrade = false
+  }
+  assert.equal((await a.service.current(a.actor.account.id))?.plan, 'monthly')
+  assert.deepEqual(await limits(), before)
+  await a.service.change(
+    a.actor.account.id,
+    'switch',
+    'cloud_yearly',
+    up.version,
+  )
+  assert.equal((await a.service.current(a.actor.account.id))?.plan, 'yearly')
+  assert.deepEqual(await limits(), before)
+  // Yearly to monthly: Paddle credits the unused time; the preview reports it.
+  previewOverride = () =>
+    Response.json({
+      data: {
+        immediate_transaction: {
+          details: {
+            totals: {
+              grand_total: '0',
+              credit_to_balance: '2450',
+              currency_code: 'EUR',
+            },
+          },
+        },
+        next_transaction: null,
+      },
+    })
+  let down: Data
+  try {
+    down = await a.service.preview(a.actor.account.id, 'cloud_monthly')
+  } finally {
+    previewOverride = null
+  }
+  assert.deepEqual(
+    [down.charge, down.amount, down.credit],
+    ['now', '0', '2450'],
+  )
+  assert.equal(
+    requests.at(-1)?.body.proration_billing_mode,
+    'prorated_immediately',
+  )
+  await a.service.change(
+    a.actor.account.id,
+    'switch',
+    'cloud_monthly',
+    down.version,
+  )
+  assert.equal((await a.service.current(a.actor.account.id))?.plan, 'monthly')
+  assert.deepEqual(await limits(), before)
 })

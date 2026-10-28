@@ -29,9 +29,12 @@ export interface Price extends Limits {
 }
 export interface Preview {
   plan: Plan
-  // An upgrade is charged now; other changes are billed with the next period.
+  // An upgrade or an interval change (D7) is charged now; a same-interval
+  // downgrade is billed with the next period.
   charge: 'now' | 'next_billing_period'
   amount: string
+  // Unused time Paddle credits to the balance, in minor units ('0' when none).
+  credit?: string
   currency: string
   version: string
   billingDate: string | null

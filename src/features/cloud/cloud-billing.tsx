@@ -26,10 +26,26 @@ function previewText(preview: Preview, current: string): string {
     on = preview.billingDate
       ? ` on ${new Date(preview.billingDate).toLocaleDateString()}`
       : ''
-  if (preview.charge === 'now')
+  const from = tierOf(current),
+    to = tierOf(preview.plan),
+    lower =
+      ' Your new limits apply now. Nothing in your Cloud is deleted: if you are above the new storage or PC limit, uploads pause until you are under it, and older history stays available to restore.'
+  if (from === 'cloud' && to === 'plus')
     return `Upgrade to ${name}? Paddle charges ${amount} now for the rest of this billing period, then renews at the ${name} price. If that payment fails, nothing changes.`
-  if (tierOf(current) === 'plus' && tierOf(preview.plan) === 'cloud')
-    return `Change to ${name}? Paddle settles the difference on your next bill, estimated at ${amount}${on}. Your new limits apply now. Nothing in your Cloud is deleted: if you are above the new storage or PC limit, uploads pause until you are under it, and older history stays available to restore.`
+  // D7: an interval switch is charged or credited now; the tier's limits follow
+  // the tier, not the interval.
+  if (preview.charge === 'now') {
+    const limits = from === to ? ' Your limits stay the same.' : lower
+    if (preview.plan.endsWith('_yearly'))
+      return `Change to ${name}? Charged now: ${amount} (yearly price minus unused time). Your year starts today.${limits} If that payment fails, nothing changes.`
+    const credit =
+      preview.credit && /^[1-9]\d*$/.test(preview.credit)
+        ? ` Credit: ${money(preview.credit, preview.currency)}.`
+        : ''
+    return `Change to ${name}? Unused time is credited to your Paddle balance and used for your next bills.${credit} Charged now: ${amount}.${limits}`
+  }
+  if (from === 'plus' && to === 'cloud')
+    return `Change to ${name}? Paddle settles the difference on your next bill, estimated at ${amount}${on}.${lower}`
   return `Switch to ${name}? Paddle estimates the next transaction at ${amount}${on}. Proration is calculated by Paddle and billed at the next billing period. The estimate may change with time or taxes.`
 }
 

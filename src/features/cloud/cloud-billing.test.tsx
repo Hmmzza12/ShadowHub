@@ -118,10 +118,12 @@ it('fails visibly when provider prices are unavailable', async () => {
   ).not.toBeInTheDocument()
 })
 it('requires a provider preview followed by confirmation for a plan switch', async () => {
+  // D7: monthly to yearly is charged now; the provider's amount is shown.
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({
     plan: 'cloud_yearly',
-    charge: 'next_billing_period',
-    amount: '3200',
+    charge: 'now',
+    amount: '2700',
+    credit: '0',
     currency: 'EUR',
     version: '2026-10-03T12:00:00Z',
     billingDate: null,
@@ -139,9 +141,11 @@ it('requires a provider preview followed by confirmation for a plan switch', asy
       name: 'Preview change to Cloud yearly',
     }),
   )
-  expect(
-    await screen.findByText(/Paddle estimates the next transaction/),
-  ).toBeInTheDocument()
+  const text = await screen.findByText(
+    /Charged now: .*27\.00 \(yearly price minus unused time\)\. Your year starts today\./,
+  )
+  expect(text).toHaveTextContent('Your limits stay the same.')
+  expect(text).toHaveTextContent('If that payment fails, nothing changes.')
   expect(action).toHaveBeenCalledTimes(1)
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm billing action' }),
@@ -150,6 +154,47 @@ it('requires a provider preview followed by confirmation for a plan switch', asy
     expect(action).toHaveBeenCalledWith({
       action: 'switch',
       plan: 'cloud_yearly',
+      version: '2026-10-03T12:00:00Z',
+      confirmed: true,
+    }),
+  )
+})
+it('yearly to monthly says unused time is credited and shows the provider amounts', async () => {
+  const action = vi.spyOn(ipc, 'action').mockResolvedValue({
+    plan: 'cloud_monthly',
+    charge: 'now',
+    amount: '0',
+    credit: '2450',
+    currency: 'EUR',
+    version: '2026-10-03T12:00:00Z',
+    billingDate: null,
+  })
+  show({
+    ...free,
+    plan: 'cloud_yearly',
+    tier: 'cloud',
+    status: 'active',
+    subscriptionReference: 'sub_fixture',
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Preview change to Cloud monthly',
+    }),
+  )
+  const text = await screen.findByText(
+    /Unused time is credited to your Paddle balance and used for your next bills\./,
+  )
+  expect(text).toHaveTextContent(/Credit: .*24\.50\./)
+  expect(text).toHaveTextContent(/Charged now: .*0\.00\./)
+  expect(text).toHaveTextContent('Your limits stay the same.')
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Confirm billing action' }),
+  )
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      action: 'switch',
+      plan: 'cloud_monthly',
       version: '2026-10-03T12:00:00Z',
       confirmed: true,
     }),
