@@ -16,6 +16,11 @@ fn db(_: sqlx::Error) -> String {
     "cloud_library_apply_failed".into()
 }
 
+/// A local edit landed after the plan read this PC: the plan is stale (F30).
+pub const LOCAL_CHANGED: &str = "cloud_library_local_changed";
+/// Every local library edit bumps the revision; settings carry their own time.
+const MARKER: &str = "SELECT (SELECT library_revision FROM library_meta WHERE singleton=1),(SELECT updated_at FROM presentation_settings WHERE singleton=1)";
+
 /// More than this many changed games, or more than a quarter of the library once
 /// more than `GUARD_FLOOR` games change, needs the user's confirmation (D19).
 pub const GUARD_GAMES: usize = 50;
@@ -71,6 +76,8 @@ pub struct Plan {
     /// metadata paths, and are retried by later syncs until they succeed.
     pub followups: Vec<FollowUp>,
     pub summary: Summary,
+    /// The local marker the plan was made from; `apply` refuses a changed one.
+    pub expected: Option<(i64, i64)>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum FollowUp {
@@ -100,8 +107,11 @@ pub struct Current {
     pub artwork: BTreeMap<(String, String, String, String), (String, bool)>,
     /// Manual provider matches: (game, provider) -> match ID, `None` when disabled.
     pub matches: BTreeMap<(String, String), Option<String>>,
+    /// Read first, so an edit made while the pass collects is caught at apply.
+    pub marker: Option<(i64, i64)>,
 }
 pub async fn current(pool: &SqlitePool) -> Result<Current> {
+    let marker = sqlx::query_as(MARKER).fetch_one(pool).await.map_err(db)?;
     let collection = sqlx::query_as::<_, (String, bool, Option<String>, bool)>(
         "SELECT game_id,favorite,status,hidden FROM collection_entries",
     )
@@ -142,6 +152,7 @@ pub async fn current(pool: &SqlitePool) -> Result<Current> {
     .map(|(g, p, id, disabled)| ((g, p), if disabled { None } else { id }))
     .collect();
     Ok(Current {
+        marker: Some(marker),
         artwork,
         matches,
         collection,
@@ -163,7 +174,10 @@ pub fn plan(
     keys: &BTreeMap<String, BTreeSet<String>>,
     current: &Current,
 ) -> Plan {
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        expected: current.marker,
+        ..Default::default()
+    };
     plan.summary.local_games = keys.len();
     let local_entries: BTreeMap<String, String> = resolve(local, keys)
         .into_iter()
@@ -297,9 +311,25 @@ fn valid_setting(key: &str, value: &Value) -> bool {
 }
 
 /// Writes the plan in one transaction. A value this PC cannot accept (for
-/// example a field a newer version allows) is skipped, never half-written.
+/// example a field a newer version allows) is skipped, never half-written. A
+/// plan made before a local edit is refused with `LOCAL_CHANGED`, so the edit
+/// is never overwritten with the values the plan read (F30).
 pub async fn apply(pool: &SqlitePool, plan: &Plan, now: i64) -> Result<usize> {
     let mut tx = pool.begin().await.map_err(db)?;
+    if let Some(expected) = plan.expected {
+        // Take the write lock first, so no edit can land between check and writes.
+        sqlx::query("UPDATE library_meta SET library_revision=library_revision WHERE singleton=1")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let actual: (i64, i64) = sqlx::query_as(MARKER)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if actual != expected {
+            return Err(LOCAL_CHANGED.into());
+        }
+    }
     let mut written = 0;
     for write in &plan.writes {
         match write {
@@ -446,6 +476,68 @@ pub fn restore_plan(
         }
     }
     plan(local, &target, keys, current)
+}
+
+/// The base to keep after an undo (F26): the saved pre-sync document, except
+/// that a title or field the undo could not put back keeps the register it was
+/// synced with. Stamping it again on resume would publish the old value as a
+/// new edit that beats another PC's newer one. `after` is this PC collected on
+/// top of `synced` once the undo is applied: an unchanged register there is one
+/// the undo did not revert.
+pub fn keep_unreverted(
+    mut saved: Document,
+    synced: &Document,
+    after: &Document,
+    keys: &BTreeMap<String, BTreeSet<String>>,
+) -> Document {
+    let by_game = |document: &Document| -> BTreeMap<String, String> {
+        resolve(document, keys)
+            .into_iter()
+            .map(|(entry, game)| (game, entry))
+            .collect()
+    };
+    let synced_entries = by_game(synced);
+    let saved_entries = by_game(&saved);
+    for (entry_key, game) in resolve(after, keys) {
+        let (Some(was), Some(now)) = (
+            synced_entries.get(&game).and_then(|k| synced.games.get(k)),
+            after.games.get(&entry_key),
+        ) else {
+            continue;
+        };
+        let name = now.name.clone().filter(|_| now.name == was.name);
+        let fields: BTreeMap<_, _> = now
+            .fields
+            .iter()
+            .filter(|(field, register)| was.fields.get(*field) == Some(*register))
+            .map(|(field, register)| (field.clone(), register.clone()))
+            .collect();
+        if name.is_none() && fields.is_empty() {
+            continue;
+        }
+        let target = match saved_entries.get(&game) {
+            Some(key) => saved.games.get_mut(key),
+            // A game the saved document did not know, unless its keys would
+            // join another entry: that is never guessed.
+            None if saved.games.values().all(|e| e.keys.is_disjoint(&now.keys)) => Some(
+                saved
+                    .games
+                    .entry(entry_key.clone())
+                    .or_insert_with(|| GameEntry {
+                        keys: now.keys.clone(),
+                        ..Default::default()
+                    }),
+            ),
+            None => None,
+        };
+        if let Some(target) = target {
+            if name.is_some() {
+                target.name = name;
+            }
+            target.fields.extend(fields);
+        }
+    }
+    saved
 }
 
 #[cfg(test)]
@@ -984,6 +1076,147 @@ mod tests {
         assert_eq!(
             collection(&pc1, &a1).await,
             (false, Some("playing".into()), false)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plan_made_before_a_local_edit_is_refused_and_the_edit_survives() {
+        let now = || crate::persistence::metadata::now().unwrap();
+        let (_dir, pool) = database().await;
+        let hades = game(&pool, "Hades", Some("1")).await;
+        let local = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let mut remote = Document::default();
+        remote.games.insert(
+            "store:steam:1".into(),
+            GameEntry {
+                keys: ["store:steam:1".to_string()].into(),
+                hidden: Some(Register::new(true, at(5, "pc-b"))),
+                ..Default::default()
+            },
+        );
+        let keys = local_keys(&pool).await.unwrap();
+        let stale = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        // The user favorites Hades after the pass read this PC.
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("INSERT INTO collection_entries VALUES(?,1,NULL,0,?)")
+            .bind(&hades)
+            .bind(now())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        bump(&mut tx, now()).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(
+            apply(&pool, &stale, now()).await,
+            Err(LOCAL_CHANGED.to_string())
+        );
+        assert_eq!(collection(&pool, &hades).await, (true, None, false));
+
+        // A settings change is caught the same way.
+        let stale = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        sqlx::query("UPDATE presentation_settings SET theme_id='edited',updated_at=updated_at+1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            apply(&pool, &stale, now()).await,
+            Err(LOCAL_CHANGED.to_string())
+        );
+
+        // Collected again, the pass keeps the edit and applies the remote value.
+        let local = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let fresh = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        apply(&pool, &fresh, now()).await.unwrap();
+        assert_eq!(collection(&pool, &hades).await, (true, None, true));
+    }
+
+    #[tokio::test]
+    async fn after_an_undo_a_title_it_could_not_revert_is_not_stamped_again() {
+        let now = || crate::persistence::metadata::now().unwrap();
+        let mut cloud: Option<Document> = None;
+        let (_one_dir, pc1) = database().await;
+        let a1 = game(&pc1, "Game A", Some("200")).await;
+        sqlx::query("UPDATE games SET title='Alpha (pc-1)',updated_at=? WHERE id=?")
+            .bind(now())
+            .bind(&a1)
+            .execute(&pc1)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO field_provenance VALUES(?,'title','user',NULL,NULL,?)")
+            .bind(&a1)
+            .bind(now())
+            .execute(&pc1)
+            .await
+            .unwrap();
+        sync(&pc1, &mut cloud, "pc-1").await;
+        let server = cloud.clone().unwrap();
+        let synced_title = server.games["store:steam:200"].fields["title"].clone();
+
+        // PC 2's first sync brings the title; then PC 2 undoes it.
+        let (_two_dir, pc2) = database().await;
+        let a2 = game(&pc2, "Game A", Some("200")).await;
+        let saved = collect(&pc2, &Document::default(), "pc-2").await.unwrap();
+        sqlx::query("UPDATE library_sync_state SET enabled=1,undo_json=?,undo_until=?")
+            .bind(String::from_utf8(saved.encode().unwrap()).unwrap())
+            .bind(now() + 86_400_000)
+            .execute(&pc2)
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        sync(&pc2, &mut cloud, "pc-2").await;
+        super::super::job::undo_local(&pc2, "pc-2").await.unwrap();
+        let title: String = sqlx::query_scalar("SELECT title FROM games WHERE id=?")
+            .bind(&a2)
+            .fetch_one(&pc2)
+            .await
+            .unwrap();
+        assert_eq!(
+            title, "Alpha (pc-1)",
+            "the library has no way back to the provider title"
+        );
+
+        // Resuming publishes the title with PC 1's stamp, not a new PC 2 stamp.
+        let base: String = sqlx::query_scalar("SELECT base_json FROM library_sync_state")
+            .fetch_one(&pc2)
+            .await
+            .unwrap();
+        let local = collect(&pc2, &Document::decode(base.as_bytes()).unwrap(), "pc-2")
+            .await
+            .unwrap();
+        assert_eq!(local.games["store:steam:200"].fields["title"], synced_title);
+        // So a newer title from another PC, edited offline before PC 2's sync and
+        // uploaded later, still wins.
+        let mut offline = server.clone();
+        offline
+            .games
+            .get_mut("store:steam:200")
+            .unwrap()
+            .fields
+            .insert(
+                "title".into(),
+                Register::new(
+                    Some("\"Alpha (pc-3)\"".into()),
+                    at(synced_title.at.time + 1, "pc-3"),
+                ),
+            );
+        assert_eq!(
+            merge(&local, &offline).games["store:steam:200"].fields["title"].value,
+            Some("\"Alpha (pc-3)\"".into())
         );
     }
 }

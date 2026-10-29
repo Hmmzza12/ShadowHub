@@ -263,7 +263,8 @@ pub async fn run_scheduler(cloud: CloudService) {
 /// Undo on this PC only (F25). This PC's values from before the first sync or a
 /// large change come back, library sync is paused here, and the saved pre-apply
 /// document becomes the base again: the restored values keep their old stamps,
-/// so they are never published as edits. Turning sync back on runs the normal
+/// so they are never published as edits. A title or field the undo cannot put
+/// back keeps its synced register (F26). Turning sync back on runs the normal
 /// review, which offers the other PCs' values again.
 pub(crate) async fn undo_local(pool: &sqlx::SqlitePool, device: &str) -> Result<Summary> {
     let (undo, until, base): (Option<String>, Option<i64>, Option<String>) = sqlx::query_as(
@@ -280,10 +281,21 @@ pub(crate) async fn undo_local(pool: &sqlx::SqlitePool, device: &str) -> Result<
         .map(|b| Document::decode(b.as_bytes()))
         .transpose()?
         .unwrap_or_default();
-    let local = collect(pool, &base, device).await?;
     let keys = local_keys(pool).await?;
-    let plan = apply::restore_plan(&local, &undo, &keys, &apply::current(pool).await?);
-    apply::apply(pool, &plan, now()).await?;
+    let mut attempts = 0;
+    let plan = loop {
+        let current = apply::current(pool).await?;
+        let local = collect(pool, &base, device).await?;
+        let plan = apply::restore_plan(&local, &undo, &keys, &current);
+        match apply::apply(pool, &plan, now()).await {
+            Ok(_) => break plan,
+            Err(error) if error == apply::LOCAL_CHANGED && attempts + 1 < ATTEMPTS => attempts += 1,
+            Err(error) if error == apply::LOCAL_CHANGED => return Err("cloud_busy".into()),
+            Err(error) => return Err(error),
+        }
+    };
+    let after = collect(pool, &base, device).await?;
+    let undo = apply::keep_unreverted(undo, &base, &after, &keys);
     sqlx::query("UPDATE library_sync_state SET enabled=0,first_sync_done=0,pending_review=0,base_json=?,undo_json=NULL,undo_until=NULL,error_code=NULL WHERE singleton=1")
         .bind(String::from_utf8(undo.encode()?).map_err(|_| "cloud_library_invalid")?)
         .execute(pool)
@@ -591,7 +603,12 @@ impl CloudService {
                 .await
                 .map_err(db)?;
             }
-            apply::apply(&self.pool, &plan, now()).await?;
+            match apply::apply(&self.pool, &plan, now()).await {
+                Ok(_) => {}
+                // A local edit landed while this pass collected: collect again.
+                Err(error) if error == apply::LOCAL_CHANGED => continue,
+                Err(error) => return Err(error),
+            }
             super::collect::mark_synced(&self.pool, &merged).await?;
             // The merged document is what this PC now holds. Saving it before the
             // upload means a failed upload cannot turn applied values into new edits.
