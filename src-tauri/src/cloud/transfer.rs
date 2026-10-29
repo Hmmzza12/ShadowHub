@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn context(account: &str, object: &str) -> String {
+pub(crate) fn context(account: &str, object: &str) -> String {
     format!("{account}/object/{object}")
 }
 fn cache_usage(data: &Path) -> Result<u64> {
@@ -304,7 +304,7 @@ impl CloudService {
         let _ = account; // Account binding is also authenticated by each scoped token/grant.
         Ok(())
     }
-    async fn download_object(
+    pub(crate) async fn download_object(
         &self,
         account: &AccountBinding,
         credentials: &Credentials,

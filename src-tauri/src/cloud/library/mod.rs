@@ -3,5 +3,6 @@
 pub mod apply;
 pub mod collect;
 pub mod document;
+pub mod job;
 pub mod keys;
 pub mod merge;
