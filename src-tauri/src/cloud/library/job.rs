@@ -206,6 +206,58 @@ pub(crate) fn settings_differ(remote: &Document, current: &Current) -> bool {
     })
 }
 
+/// Seconds between scheduler checks, after a local change before syncing, and
+/// between automatic syncs.
+const TICK_SECS: u64 = 10;
+const DEBOUNCE_MS: i64 = 10_000;
+const MIN_GAP_MS: i64 = 60_000;
+const PULL_MS: i64 = 300_000;
+
+/// What changes when this PC's library, settings or playtime change.
+async fn marker(pool: &sqlx::SqlitePool) -> Option<(i64, i64, i64)> {
+    sqlx::query_as("SELECT (SELECT library_revision FROM library_meta WHERE singleton=1),(SELECT updated_at FROM presentation_settings WHERE singleton=1),(SELECT count(*) FROM play_sessions WHERE ended_at IS NOT NULL)")
+        .fetch_one(pool)
+        .await
+        .ok()
+}
+
+/// Background library sync after the first sync: 10 s after a local change (at
+/// most once a minute) and every 5 minutes for other PCs' changes. A first sync
+/// or a large change is never applied here; it waits for the user's review.
+pub async fn run_scheduler(cloud: CloudService) {
+    let mut seen = marker(&cloud.pool).await;
+    let mut changed_at: Option<i64> = None;
+    let mut last_run = 0;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
+        let Ok(status) = cloud.library_status().await else {
+            continue;
+        };
+        let now = now();
+        let current = marker(&cloud.pool).await;
+        if current != seen {
+            seen = current;
+            changed_at = Some(now);
+        }
+        if !status.enabled || !status.first_sync_done || status.pending_review {
+            continue;
+        }
+        let local_due = changed_at.is_some_and(|at| now - at >= DEBOUNCE_MS);
+        if !(local_due && now - last_run >= MIN_GAP_MS || now - last_run >= PULL_MS) {
+            continue;
+        }
+        last_run = now;
+        changed_at = None;
+        if let Err(code) = cloud.library_sync(None).await {
+            if code != "cloud_busy" {
+                tracing::warn!(event = "cloud_library_sync_failed", code = %crate::infrastructure::diagnostics::safe_code(&code));
+            }
+        }
+        // This sync's own writes are not a new local change.
+        seen = marker(&cloud.pool).await;
+    }
+}
+
 impl CloudService {
     pub async fn library_status(&self) -> Result<Status> {
         sqlx::query_as("SELECT enabled,first_sync_done,pending_review,last_sync,CASE WHEN undo_until>? THEN undo_until END AS undo_until,error_code FROM library_sync_state WHERE singleton=1")

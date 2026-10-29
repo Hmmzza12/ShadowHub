@@ -113,6 +113,43 @@ export type CloudAction =
   | { type: 'cancel' }
   | { type: 'revoke_device'; device: string; confirmed: boolean }
   | { type: 'trim_history'; confirmed: boolean }
+export interface LibrarySyncStatus {
+  enabled: boolean
+  firstSyncDone: boolean
+  pendingReview: boolean
+  lastSync: number | null
+  undoUntil: number | null
+  errorCode: string | null
+}
+export interface LibrarySummary {
+  gamesChanged: number
+  favorites: number
+  hidden: number
+  statuses: number
+  editedFields: number
+  settings: number
+  sessions: number
+  notOnThisPc: number
+  localGames: number
+}
+export type LibrarySettingsChoice = 'keep_local' | 'use_cloud'
+export interface LibraryConfirm {
+  settings?: LibrarySettingsChoice
+  accept: boolean
+}
+export type LibraryOutcome =
+  | {
+      state: 'synced'
+      summary: LibrarySummary
+      uploaded: boolean
+      downloadOnly: boolean
+    }
+  | {
+      state: 'review'
+      summary: LibrarySummary
+      firstSync: boolean
+      settingsDiffer: boolean
+    }
 export const cloudIpc = {
   view: () => invoke<CloudView>('cloud_view'),
   status: () => invoke<CloudStatus>('cloud_status'),
@@ -128,6 +165,12 @@ export const cloudIpc = {
   setupRecovery: () => invoke<string>('cloud_setup_recovery'),
   unlock: (recovery: string) => invoke<void>('cloud_unlock', { recovery }),
   action: (action: CloudAction) => invoke<void>('cloud_action', { action }),
+  libraryStatus: () => invoke<LibrarySyncStatus>('cloud_library_status'),
+  libraryEnable: (enabled: boolean) =>
+    invoke<void>('cloud_library_enable', { enabled }),
+  librarySync: (confirm: LibraryConfirm | null = null) =>
+    invoke<LibraryOutcome>('cloud_library_sync', { confirm }),
+  libraryUndo: () => invoke<LibrarySummary>('cloud_library_undo'),
 }
 // A sensitive Cloud action (recovery key, device revoke, data deletion) needs a
 // sign-in from the last 5 minutes. When it is refused for that, the Cloud view
@@ -200,6 +243,27 @@ export function cloudError(error: unknown): string {
       'This sign-in belongs to a different account than the one this PC is connected to. Your local data is unchanged. Sign in with the connected account, or sign out in Cloud under Retention and account controls before switching accounts.',
     cloud_disconnect_before_switching_account:
       'This PC is connected to a different SHADOW HUB account. Your local data is unchanged. To switch accounts, sign out in Cloud under Retention and account controls first, then sign in.',
+    cloud_library_disabled: 'Library sync is off on this PC.',
+    cloud_library_key_required:
+      'Enter your recovery key on this PC to sync your library and settings.',
+    cloud_library_newer_version:
+      'Another PC uses a newer SHADOW HUB library format. Update SHADOW HUB on this PC to keep syncing; nothing was changed here.',
+    cloud_library_invalid:
+      'The Cloud copy of your library could not be read. Nothing changed on this PC. Try again; if it keeps happening, tell the service owner the code cloud_library_invalid.',
+    cloud_library_too_large:
+      'Your library data is larger than SHADOW HUB can sync (16 MiB). Nothing was changed.',
+    cloud_library_conflict_retry:
+      'Another PC was syncing at the same time. Try again in a moment.',
+    cloud_library_undo_expired:
+      'Undo is no longer available: it lasts 7 days after a sync.',
+    cloud_library_unavailable:
+      'Library sync is not set up in the Cloud yet. It starts with your next sync while your plan is active.',
+    cloud_library_local_read_failed:
+      "SHADOW HUB could not read this PC's library for sync. Nothing was changed. Try again; if it keeps happening, export diagnostics.",
+    cloud_library_apply_failed:
+      "SHADOW HUB could not update this PC's library from your other PCs. Nothing was changed. Try again.",
+    cloud_rate_limited:
+      'Too many sync requests in a short time. SHADOW HUB will try again in a few minutes.',
     cloud_entitlement_inactive:
       'Cloud uploads are not enabled. During grace you can still explicitly recover a cloud version. Local backup remains free.',
     cloud_quota_or_entitlement:

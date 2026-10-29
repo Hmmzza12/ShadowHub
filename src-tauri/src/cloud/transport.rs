@@ -181,6 +181,9 @@ fn error_code(status: u16, code: Option<&str>) -> String {
             | "billing_cancel_requires_portal"),
         ) => value,
         Some("head_changed") => "cloud_conflict",
+        Some("cloud_rate_limited") => "cloud_rate_limited",
+        Some("library_too_large") => "cloud_library_too_large",
+        Some("library_unavailable") => "cloud_library_unavailable",
         Some("cloud_device_limit") => "cloud_device_limit",
         Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
         Some("entitlement_inactive") => "cloud_entitlement_inactive",
@@ -283,6 +286,18 @@ mod tests {
         assert_eq!(
             error_code(429, Some("invalid_request")),
             "cloud_request_rejected"
+        );
+        assert_eq!(
+            error_code(429, Some("cloud_rate_limited")),
+            "cloud_rate_limited"
+        );
+        assert_eq!(
+            error_code(413, Some("library_too_large")),
+            "cloud_library_too_large"
+        );
+        assert_eq!(
+            error_code(409, Some("library_unavailable")),
+            "cloud_library_unavailable"
         );
         assert_eq!(
             error_code(503, Some("identity_not_configured")),

@@ -190,3 +190,27 @@ pub async fn cloud_action(cloud: State<'_, CloudService>, action: Action) -> Res
         Action::TrimHistory { confirmed } => cloud.trim_history(confirmed).await,
     }
 }
+
+#[tauri::command]
+pub async fn cloud_library_status(
+    cloud: State<'_, CloudService>,
+) -> Result<crate::cloud::library::job::Status> {
+    cloud.library_status().await
+}
+#[tauri::command]
+pub async fn cloud_library_enable(cloud: State<'_, CloudService>, enabled: bool) -> Result<()> {
+    cloud.library_enable(enabled).await
+}
+#[tauri::command]
+pub async fn cloud_library_sync(
+    cloud: State<'_, CloudService>,
+    confirm: Option<crate::cloud::library::job::Confirm>,
+) -> Result<crate::cloud::library::job::Outcome> {
+    cloud.library_sync(confirm).await
+}
+#[tauri::command]
+pub async fn cloud_library_undo(
+    cloud: State<'_, CloudService>,
+) -> Result<crate::cloud::library::apply::Summary> {
+    cloud.library_undo().await
+}

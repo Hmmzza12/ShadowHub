@@ -278,6 +278,7 @@ pub fn run() -> Result<(), StartupError> {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
     });
+    tauri::async_runtime::spawn(cloud::library::job::run_scheduler(cloud.clone()));
     let cloud_events = cloud.clone();
     let save_events = saves.clone();
     let (save_sender, mut save_receiver) = tokio::sync::mpsc::channel::<String>(16);
@@ -399,6 +400,10 @@ pub fn run() -> Result<(), StartupError> {
             cloud_commands::auth_state,
             cloud_commands::auth_action,
             cloud_commands::cloud_view,
+            cloud_commands::cloud_library_status,
+            cloud_commands::cloud_library_enable,
+            cloud_commands::cloud_library_sync,
+            cloud_commands::cloud_library_undo,
             cloud_commands::cloud_billing_read,
             cloud_commands::cloud_billing_action,
             cloud_commands::cloud_status,

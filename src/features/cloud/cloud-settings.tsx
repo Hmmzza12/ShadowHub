@@ -10,6 +10,7 @@ import {
   type CloudAction,
 } from '@/lib/cloud-ipc'
 import { CloudSaves } from './cloud-saves'
+import { LibrarySync } from './library-sync'
 import { CloudBilling } from './cloud-billing'
 import { AccountSettings } from './account-settings'
 import { historyText, levelName } from '@/lib/billing-ipc'
@@ -457,6 +458,9 @@ export function CloudSettings() {
         )}
         {notice && <p role="status">{notice}</p>}
         {connected && account?.recoveryConfirmed && <CloudSaves />}
+        {connected && account?.recoveryConfirmed && (
+          <LibrarySync paid={paid} grace={grace} />
+        )}
       </section>
     </>
   )

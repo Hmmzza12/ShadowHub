@@ -259,7 +259,7 @@ pub fn identity_device_name_fallback(stage: &'static str) {
     tracing::info!(event = "identity_device_name_fallback", stage);
 }
 
-fn safe_code(code: &str) -> &str {
+pub(crate) fn safe_code(code: &str) -> &str {
     let plain = !code.is_empty()
         && code.len() <= 64
         && code

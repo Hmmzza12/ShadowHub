@@ -1,0 +1,139 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { LibrarySync } from './library-sync'
+import {
+  cloudIpc as ipc,
+  type LibrarySummary,
+  type LibrarySyncStatus,
+} from '@/lib/cloud-ipc'
+
+const off: LibrarySyncStatus = {
+  enabled: false,
+  firstSyncDone: false,
+  pendingReview: false,
+  lastSync: null,
+  undoUntil: null,
+  errorCode: null,
+}
+const summary: LibrarySummary = {
+  gamesChanged: 3,
+  favorites: 2,
+  hidden: 1,
+  statuses: 0,
+  editedFields: 1,
+  settings: 0,
+  sessions: 4,
+  notOnThisPc: 5,
+  localGames: 40,
+}
+afterEach(() => vi.restoreAllMocks())
+function show(status: LibrarySyncStatus, paid = true) {
+  vi.spyOn(ipc, 'libraryStatus').mockResolvedValue(status)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <LibrarySync paid={paid} grace={false} />
+    </QueryClientProvider>,
+  )
+}
+
+it('is offered only with a Cloud plan', () => {
+  show(off, false)
+  expect(screen.getByText('Available with Cloud and Cloud Plus.')).toBeTruthy()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+it('turning sync on starts a first sync that shows a preview and a settings choice', async () => {
+  show(off)
+  const enable = vi.spyOn(ipc, 'libraryEnable').mockResolvedValue()
+  const sync = vi.spyOn(ipc, 'librarySync').mockResolvedValue({
+    state: 'review',
+    summary,
+    firstSync: true,
+    settingsDiffer: true,
+  })
+  const box = await screen.findByRole('checkbox', {
+    name: "Sync this PC's library and settings",
+  })
+  await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false))
+  fireEvent.click(box)
+  await waitFor(() => expect(enable).toHaveBeenCalledWith(true))
+  expect(await screen.findByText('First sync on this PC')).toBeTruthy()
+  expect(sync).toHaveBeenCalledWith(null)
+  const changes = screen.getByRole('list', { name: 'Changes on this PC' })
+  expect(changes.textContent).toContain('2 favorites')
+  expect(changes.textContent).toContain('1 hidden game')
+  expect(changes.textContent).toContain('1 edited title or detail')
+  expect(changes.textContent).toContain('4 play sessions')
+  expect(changes.textContent).toContain(
+    '5 games from other PCs that are not on this PC',
+  )
+  // Keeping this PC's settings is the default; the user picks the Cloud's.
+  expect(
+    (screen.getByLabelText("Keep this PC's settings") as HTMLInputElement)
+      .checked,
+  ).toBe(true)
+  fireEvent.click(screen.getByLabelText('Use the settings from your other PCs'))
+  sync.mockResolvedValue({
+    state: 'synced',
+    summary,
+    uploaded: true,
+    downloadOnly: false,
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await waitFor(() =>
+    expect(sync).toHaveBeenLastCalledWith({
+      accept: true,
+      settings: 'use_cloud',
+    }),
+  )
+  expect(
+    await screen.findByText(/Updated from your other PCs: 2 favorites/),
+  ).toBeTruthy()
+  expect(screen.queryByText('First sync on this PC')).toBeNull()
+})
+
+it('a large change waits for review, "Not now" changes nothing, and undo is offered', async () => {
+  show({
+    ...off,
+    enabled: true,
+    firstSyncDone: true,
+    pendingReview: true,
+    lastSync: 1,
+    undoUntil: Date.now() + 86_400_000,
+  })
+  const sync = vi.spyOn(ipc, 'librarySync').mockResolvedValue({
+    state: 'review',
+    summary: { ...summary, gamesChanged: 60 },
+    firstSync: false,
+    settingsDiffer: false,
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+  expect(
+    await screen.findByText('Review changes from your other PCs'),
+  ).toBeTruthy()
+  expect(screen.queryByRole('radiogroup')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+  expect(screen.queryByText('Review changes from your other PCs')).toBeNull()
+  expect(sync).toHaveBeenCalledTimes(1)
+  const undo = vi.spyOn(ipc, 'libraryUndo').mockResolvedValue(summary)
+  fireEvent.click(
+    screen.getByRole('button', {
+      name: /Undo the last sync from your other PCs/,
+    }),
+  )
+  await waitFor(() => expect(undo).toHaveBeenCalled())
+  expect(
+    await screen.findByText(/This PC's earlier library and settings are back/),
+  ).toBeTruthy()
+})
+
+it('shows the stored error with its own message', async () => {
+  show({ ...off, enabled: true, errorCode: 'cloud_library_newer_version' })
+  expect(
+    await screen.findByText(/Update SHADOW HUB on this PC to keep syncing/),
+  ).toBeTruthy()
+})
