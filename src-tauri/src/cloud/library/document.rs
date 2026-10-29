@@ -62,7 +62,8 @@ pub struct GameEntry {
     pub hidden: Option<Register<bool>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Register<Option<String>>>,
-    /// User-edited title and metadata fields. `None` means "reverted to provider".
+    /// User-edited title and metadata fields (JSON text). `None` means the user
+    /// cleared the field.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, Register<Option<String>>>,
     /// Chosen artwork per kind. `None` means "back to the default choice".

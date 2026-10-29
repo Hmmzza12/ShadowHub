@@ -186,6 +186,9 @@ impl SnapshotStore {
             "DELETE FROM cloud_jobs",
             "DELETE FROM cloud_bindings",
             "DELETE FROM cloud_account",
+            // A replaced library joins sync again only through a new first sync.
+            "DELETE FROM game_sync_keys",
+            "UPDATE library_sync_state SET enabled=0,remote_profile_id=NULL,remote_head=NULL,base_json=NULL,first_sync_done=0,settings_choice=NULL,undo_json=NULL,undo_until=NULL,pending_review=0,last_sync=NULL,error_code=NULL",
         ] {
             sqlx::query(statement).execute(&mut *transaction).await?;
         }
