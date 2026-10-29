@@ -366,7 +366,7 @@ pub(crate) async fn archive(
         .await?;
     Ok(())
 }
-async fn set_field(
+pub(crate) async fn set_field(
     tx: &mut Transaction<'_, Sqlite>,
     game: &str,
     field: &str,
