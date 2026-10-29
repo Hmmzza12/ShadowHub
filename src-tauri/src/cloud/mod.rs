@@ -3,6 +3,7 @@
 pub mod billing;
 pub mod crypto;
 pub mod identity;
+pub mod library;
 pub mod model;
 mod queue;
 pub mod service;
