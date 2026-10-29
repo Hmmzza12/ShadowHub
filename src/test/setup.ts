@@ -4,6 +4,7 @@ import { afterEach, vi } from 'vitest'
 
 // jsdom has no layout/scrolling implementation; native/browser smoke tests cover rendering.
 vi.stubGlobal('scrollTo', vi.fn())
+Element.prototype.scrollIntoView = function () {}
 // jsdom does not implement the native dialog top layer/focus trap; browser smoke covers it.
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true
