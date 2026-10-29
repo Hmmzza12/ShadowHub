@@ -10,6 +10,15 @@ import {
 } from '@/lib/cloud-ipc'
 
 type Review = Extract<LibraryOutcome, { state: 'review' }>
+const statusName = (status: string) =>
+  (
+    ({
+      wanted: 'Wanted',
+      backlog: 'Backlog',
+      playing: 'Playing',
+      completed: 'Completed',
+    }) as Record<string, string>
+  )[status] ?? status
 const count = (n: number, one: string, many: string) =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`
 
@@ -50,6 +59,12 @@ export function LibrarySync({
     enabled: paid,
     retry: false,
     refetchInterval: 5000,
+  })
+  const remote = useQuery({
+    queryKey: ['cloud', 'library', 'remote'],
+    queryFn: () => ipc.libraryRemoteGames(),
+    enabled: paid && !!status.data?.firstSyncDone,
+    retry: false,
   })
   const [review, setReview] = useState<Review | null>(null)
   const [choice, setChoice] = useState<LibrarySettingsChoice>('keep_local')
@@ -222,6 +237,24 @@ export function LibrarySync({
           Undo the last sync from your other PCs (until{' '}
           {new Date(data.undoUntil).toLocaleDateString()})
         </button>
+      )}
+      {!!remote.data?.length && (
+        <details>
+          <summary>Games from your other PCs ({remote.data.length})</summary>
+          <p className="field-help">
+            Not on this PC. Their favorites, status and playtime are kept and
+            arrive when you install or add the game here.
+          </p>
+          <ul aria-label="Games from your other PCs">
+            {remote.data.map((game) => (
+              <li key={game.key}>
+                {game.name ?? 'Unnamed game'}
+                {game.favorite ? ' · Favorite' : ''}
+                {game.status ? ` · ${statusName(game.status)}` : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{cloudError(error)}</p>}

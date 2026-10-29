@@ -790,4 +790,118 @@ mod tests {
         );
         assert!(after.followups.is_empty(), "{:?}", after.followups);
     }
+
+    /// One sync pass as the job runs it, against an in-memory Cloud document.
+    async fn sync(pool: &SqlitePool, cloud: &mut Option<Document>, device: &str) {
+        let base: Option<String> = sqlx::query_scalar("SELECT base_json FROM library_sync_state")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let base = base
+            .map(|b| Document::decode(b.as_bytes()).unwrap())
+            .unwrap_or_default();
+        let local = collect(pool, &base, device).await.unwrap();
+        let merged = merge(&local, cloud.as_ref().unwrap_or(&Document::default()));
+        let keys = local_keys(pool).await.unwrap();
+        let changes = plan(&local, &merged, &keys, &current(pool).await.unwrap());
+        apply(pool, &changes, crate::persistence::metadata::now().unwrap())
+            .await
+            .unwrap();
+        super::super::collect::mark_synced(pool, &merged)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE library_sync_state SET base_json=?,last_sync=?")
+            .bind(String::from_utf8(merged.encode().unwrap()).unwrap())
+            .bind(crate::persistence::metadata::now().unwrap())
+            .execute(pool)
+            .await
+            .unwrap();
+        *cloud = Some(merged);
+    }
+    async fn collection(pool: &SqlitePool, game: &str) -> (bool, Option<String>, bool) {
+        sqlx::query_as("SELECT favorite,status,hidden FROM collection_entries WHERE game_id=?")
+            .bind(game)
+            .fetch_optional(pool)
+            .await
+            .unwrap()
+            .unwrap_or((false, None, false))
+    }
+
+    #[tokio::test]
+    async fn a_game_installed_later_on_another_pc_arrives_with_its_synced_decisions() {
+        let mut cloud: Option<Document> = None;
+        let (_one_dir, pc1) = database().await;
+        let x1 = game(&pc1, "Game X", Some("100")).await;
+        let a1 = game(&pc1, "Game A", Some("200")).await;
+        sqlx::query("INSERT INTO collection_entries VALUES(?,1,NULL,0,?)")
+            .bind(&x1)
+            .bind(crate::persistence::metadata::now().unwrap())
+            .execute(&pc1)
+            .await
+            .unwrap();
+        sync(&pc1, &mut cloud, "pc-1").await;
+
+        // PC 2 does not have X. It syncs and edits other games.
+        let (_two_dir, pc2) = database().await;
+        let a2 = game(&pc2, "Game A", Some("200")).await;
+        let b2 = game(&pc2, "Game B", Some("300")).await;
+        sync(&pc2, &mut cloud, "pc-2").await;
+        sqlx::query("INSERT INTO collection_entries VALUES(?,0,'playing',0,?),(?,1,NULL,0,?)")
+            .bind(&a2)
+            .bind(crate::persistence::metadata::now().unwrap())
+            .bind(&b2)
+            .bind(crate::persistence::metadata::now().unwrap())
+            .execute(&pc2)
+            .await
+            .unwrap();
+        sync(&pc2, &mut cloud, "pc-2").await;
+        // X's record stays in the Cloud document, untouched by PC 2's syncs.
+        let x = &cloud.as_ref().unwrap().games["store:steam:100"];
+        assert!(x.favorite.as_ref().unwrap().value);
+        assert_eq!(x.favorite.as_ref().unwrap().at.device, "pc-1");
+
+        // PC 2 now gets X from a store scan, with a fresh default collection row.
+        let x2 = game(&pc2, "Game X", Some("100")).await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        sqlx::query("INSERT INTO collection_entries VALUES(?,0,'backlog',0,?)")
+            .bind(&x2)
+            .bind(crate::persistence::metadata::now().unwrap())
+            .execute(&pc2)
+            .await
+            .unwrap();
+        sync(&pc2, &mut cloud, "pc-2").await;
+        assert_eq!(
+            collection(&pc2, &x2).await,
+            (true, Some("backlog".into()), false),
+            "X arrives favorited; its own status is kept because no PC decided one"
+        );
+        assert!(
+            cloud.as_ref().unwrap().games["store:steam:100"]
+                .favorite
+                .as_ref()
+                .unwrap()
+                .value
+        );
+
+        // PC 1 sees PC 2's edits, and X is still favorited there.
+        sync(&pc1, &mut cloud, "pc-1").await;
+        assert_eq!(
+            collection(&pc1, &a1).await,
+            (false, Some("playing".into()), false)
+        );
+        assert_eq!(
+            collection(&pc1, &x1).await,
+            (true, Some("backlog".into()), false)
+        );
+        // Later edits on PC 2 to X are ordinary edits again.
+        sqlx::query("UPDATE collection_entries SET favorite=0,updated_at=? WHERE game_id=?")
+            .bind(crate::persistence::metadata::now().unwrap() + 1_000)
+            .bind(&x2)
+            .execute(&pc2)
+            .await
+            .unwrap();
+        sync(&pc2, &mut cloud, "pc-2").await;
+        sync(&pc1, &mut cloud, "pc-1").await;
+        assert!(!collection(&pc1, &x1).await.0);
+    }
 }

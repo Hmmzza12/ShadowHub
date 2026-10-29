@@ -141,3 +141,21 @@ it('shows the stored error with its own message', async () => {
     await screen.findByText(/Update SHADOW HUB on this PC to keep syncing/),
   ).toBeTruthy()
 })
+
+it('lists games known from other PCs read-only after the first sync', async () => {
+  vi.spyOn(ipc, 'libraryRemoteGames').mockResolvedValue([
+    {
+      key: 'store:gog:9',
+      name: 'Outer Wilds',
+      favorite: true,
+      status: 'playing',
+    },
+    { key: 'personal:p', name: null, favorite: false, status: null },
+  ])
+  show({ ...off, enabled: true, firstSyncDone: true, lastSync: 1 })
+  expect(await screen.findByText('Games from your other PCs (2)')).toBeTruthy()
+  const list = screen.getByRole('list', { name: 'Games from your other PCs' })
+  expect(list.textContent).toContain('Outer Wilds · Favorite · Playing')
+  expect(list.textContent).toContain('Unnamed game')
+  expect(list.querySelector('button, input')).toBeNull()
+})

@@ -135,6 +135,12 @@ export interface LibrarySummary {
   localGames: number
 }
 export type LibrarySettingsChoice = 'keep_local' | 'use_cloud'
+export interface LibraryRemoteGame {
+  key: string
+  name: string | null
+  favorite: boolean
+  status: string | null
+}
 export interface LibraryConfirm {
   settings?: LibrarySettingsChoice
   accept: boolean
@@ -173,6 +179,8 @@ export const cloudIpc = {
   librarySync: (confirm: LibraryConfirm | null = null) =>
     invoke<LibraryOutcome>('cloud_library_sync', { confirm }),
   libraryUndo: () => invoke<LibrarySummary>('cloud_library_undo'),
+  libraryRemoteGames: () =>
+    invoke<LibraryRemoteGame[]>('cloud_library_remote_games'),
 }
 // A sensitive Cloud action (recovery key, device revoke, data deletion) needs a
 // sign-in from the last 5 minutes. When it is refused for that, the Cloud view

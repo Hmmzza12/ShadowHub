@@ -214,3 +214,9 @@ pub async fn cloud_library_undo(
 ) -> Result<crate::cloud::library::apply::Summary> {
     cloud.library_undo().await
 }
+#[tauri::command]
+pub async fn cloud_library_remote_games(
+    cloud: State<'_, CloudService>,
+) -> Result<Vec<crate::cloud::library::collect::RemoteGame>> {
+    cloud.library_remote_games().await
+}

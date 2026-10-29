@@ -112,6 +112,43 @@ pub fn resolve(
         .collect()
 }
 
+/// A game known from other PCs that is not on this PC (shown read-only).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteGame {
+    pub key: String,
+    pub name: Option<String>,
+    pub favorite: bool,
+    pub status: Option<String>,
+}
+
+/// Entries of `document` that name no local game, sorted by name.
+pub fn remote_only(
+    document: &Document,
+    local: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<RemoteGame> {
+    let mut index = Index::default();
+    for (game, keys) in local {
+        index.insert(game, keys);
+    }
+    let mut games: Vec<RemoteGame> = document
+        .games
+        .iter()
+        .filter(|(_, entry)| index.resolve(&entry.keys) == Resolution::Missing)
+        .map(|(key, entry)| RemoteGame {
+            key: key.clone(),
+            name: entry.name.as_ref().map(|r| r.value.clone()),
+            favorite: entry.favorite.as_ref().is_some_and(|r| r.value),
+            status: entry.status.as_ref().and_then(|r| r.value.clone()),
+        })
+        .collect();
+    games.sort_by(|a, b| {
+        (a.name.as_deref().map(str::to_lowercase), &a.key)
+            .cmp(&(b.name.as_deref().map(str::to_lowercase), &b.key))
+    });
+    games
+}
+
 fn register<T: Clone + PartialEq>(
     seen: Option<&Register<T>>,
     value: T,
@@ -147,6 +184,36 @@ fn gated<T: Clone + PartialEq>(
         }
         _ => register(seen, value, edited_at, device, false),
     }
+}
+
+/// For a game this PC has never synced (installed, scanned or added after the
+/// last sync): the synced decision is kept, and only values the document has
+/// no decision for are this PC's.
+fn first_sight<T: Clone + PartialEq>(
+    seen: Option<&Register<T>>,
+    value: T,
+    edited_at: i64,
+    device: &str,
+    is_default: bool,
+) -> Option<Register<T>> {
+    match seen {
+        Some(seen) => Some(seen.clone()),
+        None => register(None, value, edited_at, device, is_default),
+    }
+}
+
+/// Records the local games a sync has applied, so later local changes to them
+/// count as edits.
+pub async fn mark_synced(pool: &SqlitePool, document: &Document) -> Result<()> {
+    let local = local_keys(pool).await?;
+    for game in resolve(document, &local).into_values() {
+        sqlx::query("INSERT INTO library_sync_games(game_id) VALUES(?) ON CONFLICT DO NOTHING")
+            .bind(game)
+            .execute(pool)
+            .await
+            .map_err(db)?;
+    }
+    Ok(())
 }
 
 /// Builds the document that describes this PC now, on top of `base`.
@@ -237,7 +304,14 @@ pub async fn collect(pool: &SqlitePool, base: &Document, device: &str) -> Result
         matches.entry(game).or_default().push((provider, if disabled { None } else { id }, at));
     }
 
+    let synced: BTreeSet<String> = sqlx::query_scalar("SELECT game_id FROM library_sync_games")
+        .fetch_all(pool)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
     for (game, entry_key) in &by_game {
+        let new = !synced.contains(*game);
         let entry = document
             .games
             .get_mut(*entry_key)
@@ -247,31 +321,60 @@ pub async fn collect(pool: &SqlitePool, base: &Document, device: &str) -> Result
             entry.name = register(entry.name.as_ref(), title.clone(), *at, device, false);
         }
         if let Some((favorite, status, hidden, at)) = collection.get(*game) {
-            entry.favorite = register(entry.favorite.as_ref(), *favorite, *at, device, !favorite);
-            entry.hidden = register(entry.hidden.as_ref(), *hidden, *at, device, !hidden);
-            entry.status = register(
-                entry.status.as_ref(),
-                status.clone(),
-                *at,
-                device,
-                status.is_none(),
-            );
+            if new {
+                entry.favorite =
+                    first_sight(entry.favorite.as_ref(), *favorite, *at, device, !favorite);
+                entry.hidden = first_sight(entry.hidden.as_ref(), *hidden, *at, device, !hidden);
+                entry.status = first_sight(
+                    entry.status.as_ref(),
+                    status.clone(),
+                    *at,
+                    device,
+                    status.is_none(),
+                );
+            } else {
+                entry.favorite =
+                    register(entry.favorite.as_ref(), *favorite, *at, device, !favorite);
+                entry.hidden = register(entry.hidden.as_ref(), *hidden, *at, device, !hidden);
+                entry.status = register(
+                    entry.status.as_ref(),
+                    status.clone(),
+                    *at,
+                    device,
+                    status.is_none(),
+                );
+            }
         }
         for (field, value, at) in fields.get(*game).into_iter().flatten() {
             let seen = entry.fields.get(field);
-            if let Some(updated) = register(seen, value.clone(), *at, device, false) {
+            let updated = if new {
+                first_sight(seen, value.clone(), *at, device, false)
+            } else {
+                register(seen, value.clone(), *at, device, false)
+            };
+            if let Some(updated) = updated {
                 entry.fields.insert(field.clone(), updated);
             }
         }
         for (kind, choice, at) in artwork.get(*game).into_iter().flatten() {
             let seen = entry.artwork.get(kind);
-            if let Some(updated) = gated(seen, Some(choice.clone()), *at, device, since) {
+            let updated = if new {
+                first_sight(seen, Some(choice.clone()), *at, device, false)
+            } else {
+                gated(seen, Some(choice.clone()), *at, device, since)
+            };
+            if let Some(updated) = updated {
                 entry.artwork.insert(kind.clone(), updated);
             }
         }
         for (provider, id, at) in matches.get(*game).into_iter().flatten() {
             let seen = entry.matches.get(provider);
-            if let Some(updated) = gated(seen, id.clone(), *at, device, since) {
+            let updated = if new {
+                first_sight(seen, id.clone(), *at, device, false)
+            } else {
+                gated(seen, id.clone(), *at, device, since)
+            };
+            if let Some(updated) = updated {
                 entry.matches.insert(provider.clone(), updated);
             }
         }
@@ -463,6 +566,8 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let mut base = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        // That document was applied: this PC's games have been through a sync.
+        mark_synced(&pool, &base).await.unwrap();
         // Another PC's newer favorite=false was applied here earlier.
         base.games.get_mut("store:steam:1145360").unwrap().favorite = Some(Register::new(
             false,
@@ -636,6 +741,7 @@ pub(crate) mod tests {
         // Another PC chose different art; this PC applied the document at 500 but
         // has not downloaded that image yet. Its older choice is not a new edit.
         let mut base = document.clone();
+        mark_synced(&pool, &base).await.unwrap();
         let remote = Register::new(
             Some(Artwork {
                 provider: "steamgriddb".into(),
@@ -671,5 +777,52 @@ pub(crate) mod tests {
             "https://img.example/hades.png"
         );
         assert!(chosen.at > remote.at);
+    }
+
+    #[tokio::test]
+    async fn games_only_on_other_pcs_are_listed_read_only() {
+        let (_dir, pool) = database().await;
+        game(&pool, "Hades", Some("1")).await;
+        let entry = |key: &str, name: &str, favorite: bool| GameEntry {
+            keys: [key.to_string()].into(),
+            name: Some(Register::new(
+                name.into(),
+                Stamp {
+                    time: 1,
+                    counter: 0,
+                    device: "pc-b".into(),
+                },
+            )),
+            favorite: Some(Register::new(
+                favorite,
+                Stamp {
+                    time: 1,
+                    counter: 0,
+                    device: "pc-b".into(),
+                },
+            )),
+            ..Default::default()
+        };
+        let mut document = Document::default();
+        document.games.insert(
+            "store:steam:1".into(),
+            entry("store:steam:1", "Hades", true),
+        );
+        document.games.insert(
+            "store:gog:9".into(),
+            entry("store:gog:9", "Outer Wilds", true),
+        );
+        document.games.insert(
+            "store:epic:z".into(),
+            entry("store:epic:z", "celeste", false),
+        );
+        let listed = remote_only(&document, &local_keys(&pool).await.unwrap());
+        assert_eq!(
+            listed
+                .iter()
+                .map(|g| (g.name.as_deref().unwrap(), g.favorite))
+                .collect::<Vec<_>>(),
+            [("celeste", false), ("Outer Wilds", true)]
+        );
     }
 }

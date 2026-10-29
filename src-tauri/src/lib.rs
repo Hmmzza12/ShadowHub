@@ -405,6 +405,7 @@ pub fn run() -> Result<(), StartupError> {
             cloud_commands::cloud_library_enable,
             cloud_commands::cloud_library_sync,
             cloud_commands::cloud_library_undo,
+            cloud_commands::cloud_library_remote_games,
             cloud_commands::cloud_billing_read,
             cloud_commands::cloud_billing_action,
             cloud_commands::cloud_status,

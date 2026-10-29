@@ -560,6 +560,7 @@ impl CloudService {
                 .map_err(db)?;
             }
             apply::apply(&self.pool, &plan, now()).await?;
+            super::collect::mark_synced(&self.pool, &merged).await?;
             // The merged document is what this PC now holds. Saving it before the
             // upload means a failed upload cannot turn applied values into new edits.
             sqlx::query("UPDATE library_sync_state SET remote_profile_id=coalesce(?,remote_profile_id),base_json=?,first_sync_done=1 WHERE singleton=1")
@@ -595,6 +596,23 @@ impl CloudService {
             });
         }
         Err("cloud_library_conflict_retry".into())
+    }
+
+    /// Games the last synced document knows that are not on this PC.
+    pub async fn library_remote_games(&self) -> Result<Vec<super::collect::RemoteGame>> {
+        let base: Option<String> =
+            sqlx::query_scalar("SELECT base_json FROM library_sync_state WHERE singleton=1")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(db)?;
+        let Some(base) = base else {
+            return Ok(Vec::new());
+        };
+        let document = Document::decode(base.as_bytes())?;
+        Ok(super::collect::remote_only(
+            &document,
+            &local_keys(&self.pool).await?,
+        ))
     }
 
     /// Puts back this PC's values from before the first sync or a large change.
