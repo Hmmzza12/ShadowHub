@@ -131,7 +131,9 @@ it('a large change waits for review, "Not now" changes nothing, and undo is offe
   )
   await waitFor(() => expect(undo).toHaveBeenCalled())
   expect(
-    await screen.findByText(/This PC's earlier library and settings are back/),
+    await screen.findByText(
+      "Undone on this PC. Your other PCs keep their library. Turn sync back on when you're ready.",
+    ),
   ).toBeTruthy()
 })
 

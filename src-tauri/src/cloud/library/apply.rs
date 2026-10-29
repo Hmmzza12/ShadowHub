@@ -904,4 +904,86 @@ mod tests {
         sync(&pc1, &mut cloud, "pc-1").await;
         assert!(!collection(&pc1, &x1).await.0);
     }
+
+    #[tokio::test]
+    async fn undo_restores_only_this_pc_pauses_sync_and_resuming_offers_the_review_again() {
+        let now = || crate::persistence::metadata::now().unwrap();
+        let mut cloud: Option<Document> = None;
+        let (_one_dir, pc1) = database().await;
+        let x1 = game(&pc1, "Game X", Some("100")).await;
+        let a1 = game(&pc1, "Game A", Some("200")).await;
+        sqlx::query("INSERT INTO collection_entries VALUES(?,1,NULL,0,?),(?,0,'playing',0,?)")
+            .bind(&x1)
+            .bind(now())
+            .bind(&a1)
+            .bind(now())
+            .execute(&pc1)
+            .await
+            .unwrap();
+        sync(&pc1, &mut cloud, "pc-1").await;
+
+        // PC 2's first sync, as the job runs it: its state is saved for undo first.
+        let (_two_dir, pc2) = database().await;
+        let x2 = game(&pc2, "Game X", Some("100")).await;
+        let a2 = game(&pc2, "Game A", Some("200")).await;
+        let c2 = game(&pc2, "Game C", Some("300")).await;
+        sqlx::query("INSERT INTO collection_entries VALUES(?,1,NULL,0,?)")
+            .bind(&c2)
+            .bind(now())
+            .execute(&pc2)
+            .await
+            .unwrap();
+        let saved = collect(&pc2, &Document::default(), "pc-2").await.unwrap();
+        sqlx::query("UPDATE library_sync_state SET enabled=1,undo_json=?,undo_until=?")
+            .bind(String::from_utf8(saved.encode().unwrap()).unwrap())
+            .bind(now() + 86_400_000)
+            .execute(&pc2)
+            .await
+            .unwrap();
+        sync(&pc2, &mut cloud, "pc-2").await;
+        sqlx::query("UPDATE library_sync_state SET first_sync_done=1")
+            .execute(&pc2)
+            .await
+            .unwrap();
+        assert_eq!(collection(&pc2, &x2).await, (true, None, false));
+        let server = cloud.clone().unwrap();
+
+        // Undo: PC 2 only, and sync pauses there.
+        super::super::job::undo_local(&pc2, "pc-2").await.unwrap();
+        assert_eq!(collection(&pc2, &x2).await, (false, None, false));
+        assert_eq!(collection(&pc2, &a2).await, (false, None, false));
+        assert_eq!(collection(&pc2, &c2).await, (true, None, false));
+        let (enabled, first_done, undo): (bool, bool, Option<String>) =
+            sqlx::query_as("SELECT enabled,first_sync_done,undo_json FROM library_sync_state")
+                .fetch_one(&pc2)
+                .await
+                .unwrap();
+        assert!(!enabled && !first_done && undo.is_none());
+        assert_eq!(
+            cloud.as_ref(),
+            Some(&server),
+            "PC 1's server state is unchanged"
+        );
+
+        // Resuming: the next pass publishes nothing of the undo, and its review
+        // offers the other PCs' values again.
+        let base: String = sqlx::query_scalar("SELECT base_json FROM library_sync_state")
+            .fetch_one(&pc2)
+            .await
+            .unwrap();
+        let local = collect(&pc2, &Document::decode(base.as_bytes()).unwrap(), "pc-2")
+            .await
+            .unwrap();
+        let merged = merge(&local, &server);
+        assert_eq!(merged, server, "nothing from the undo would be uploaded");
+        let keys = local_keys(&pc2).await.unwrap();
+        let review = plan(&local, &merged, &keys, &current(&pc2).await.unwrap());
+        assert_eq!((review.summary.favorites, review.summary.statuses), (1, 1));
+        // PC 1 still has its own library.
+        assert_eq!(collection(&pc1, &x1).await, (true, None, false));
+        assert_eq!(
+            collection(&pc1, &a1).await,
+            (false, Some("playing".into()), false)
+        );
+    }
 }

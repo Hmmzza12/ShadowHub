@@ -103,10 +103,12 @@ export function LibrarySync({
   })
   const undo = useMutation({
     mutationFn: () => ipc.libraryUndo(),
-    onSuccess: () =>
+    onSuccess: () => {
+      setReview(null)
       setNotice(
-        "This PC's earlier library and settings are back. They will be shared with your other PCs.",
-      ),
+        "Undone on this PC. Your other PCs keep their library. Turn sync back on when you're ready.",
+      )
+    },
     onSettled: refresh,
   })
   if (!paid)

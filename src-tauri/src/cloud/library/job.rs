@@ -260,6 +260,38 @@ pub async fn run_scheduler(cloud: CloudService) {
     }
 }
 
+/// Undo on this PC only (F25). This PC's values from before the first sync or a
+/// large change come back, library sync is paused here, and the saved pre-apply
+/// document becomes the base again: the restored values keep their old stamps,
+/// so they are never published as edits. Turning sync back on runs the normal
+/// review, which offers the other PCs' values again.
+pub(crate) async fn undo_local(pool: &sqlx::SqlitePool, device: &str) -> Result<Summary> {
+    let (undo, until, base): (Option<String>, Option<i64>, Option<String>) = sqlx::query_as(
+        "SELECT undo_json,undo_until,base_json FROM library_sync_state WHERE singleton=1",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(db)?;
+    let undo = match (undo, until) {
+        (Some(undo), Some(until)) if until > now() => Document::decode(undo.as_bytes())?,
+        _ => return Err("cloud_library_undo_expired".into()),
+    };
+    let base = base
+        .map(|b| Document::decode(b.as_bytes()))
+        .transpose()?
+        .unwrap_or_default();
+    let local = collect(pool, &base, device).await?;
+    let keys = local_keys(pool).await?;
+    let plan = apply::restore_plan(&local, &undo, &keys, &apply::current(pool).await?);
+    apply::apply(pool, &plan, now()).await?;
+    sqlx::query("UPDATE library_sync_state SET enabled=0,first_sync_done=0,pending_review=0,base_json=?,undo_json=NULL,undo_until=NULL,error_code=NULL WHERE singleton=1")
+        .bind(String::from_utf8(undo.encode()?).map_err(|_| "cloud_library_invalid")?)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    Ok(plan.summary)
+}
+
 impl CloudService {
     pub async fn library_status(&self) -> Result<Status> {
         sqlx::query_as("SELECT enabled,first_sync_done,pending_review,last_sync,CASE WHEN undo_until>? THEN undo_until END AS undo_until,error_code FROM library_sync_state WHERE singleton=1")
@@ -615,36 +647,12 @@ impl CloudService {
         ))
     }
 
-    /// Puts back this PC's values from before the first sync or a large change.
-    /// The next sync shares them as new edits.
+    /// Undo (F25): puts this PC back to its state before the first sync or a large
+    /// change and pauses library sync on this PC only. Nothing is published.
     pub async fn library_undo(&self) -> Result<Summary> {
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
-        let (undo, until, base): (Option<String>, Option<i64>, Option<String>) = sqlx::query_as(
-            "SELECT undo_json,undo_until,base_json FROM library_sync_state WHERE singleton=1",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(db)?;
-        let undo = match (undo, until) {
-            (Some(undo), Some(until)) if until > now() => Document::decode(undo.as_bytes())?,
-            _ => return Err("cloud_library_undo_expired".into()),
-        };
         let account = self.account().await?.ok_or("cloud_not_connected")?;
-        let base = base
-            .map(|b| Document::decode(b.as_bytes()))
-            .transpose()?
-            .unwrap_or_default();
-        let local = collect(&self.pool, &base, &account.device_id).await?;
-        let keys = local_keys(&self.pool).await?;
-        let plan = apply::restore_plan(&local, &undo, &keys, &apply::current(&self.pool).await?);
-        apply::apply(&self.pool, &plan, now()).await?;
-        sqlx::query(
-            "UPDATE library_sync_state SET undo_json=NULL,undo_until=NULL WHERE singleton=1",
-        )
-        .execute(&self.pool)
-        .await
-        .map_err(db)?;
-        Ok(plan.summary)
+        undo_local(&self.pool, &account.device_id).await
     }
 }
 
