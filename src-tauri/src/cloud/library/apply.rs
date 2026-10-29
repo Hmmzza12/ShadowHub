@@ -56,6 +56,8 @@ pub struct Summary {
     pub edited_fields: usize,
     pub settings: usize,
     pub sessions: usize,
+    pub artwork: usize,
+    pub matches: usize,
     /// Games known from other PCs that are not on this PC.
     pub not_on_this_pc: usize,
     pub local_games: usize,
@@ -64,7 +66,22 @@ pub struct Summary {
 #[derive(Debug, Default)]
 pub struct Plan {
     pub writes: Vec<Write>,
+    /// Changes that need the network on this PC (an artwork download or a
+    /// provider fetch). They run after the transaction, through the app's own
+    /// metadata paths, and are retried by later syncs until they succeed.
+    pub followups: Vec<FollowUp>,
     pub summary: Summary,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum FollowUp {
+    Artwork {
+        asset: String,
+    },
+    Match {
+        game: String,
+        provider: String,
+        id: Option<String>,
+    },
 }
 impl Plan {
     pub fn needs_review(&self) -> bool {
@@ -79,6 +96,10 @@ pub struct Current {
     pub collection: BTreeMap<String, (bool, Option<String>, bool)>,
     pub settings: BTreeMap<String, Value>,
     pub sessions: BTreeSet<String>,
+    /// Artwork candidates on this PC: (game, kind, provider, url) -> (asset, chosen by the user).
+    pub artwork: BTreeMap<(String, String, String, String), (String, bool)>,
+    /// Manual provider matches: (game, provider) -> match ID, `None` when disabled.
+    pub matches: BTreeMap<(String, String), Option<String>>,
 }
 pub async fn current(pool: &SqlitePool) -> Result<Current> {
     let collection = sqlx::query_as::<_, (String, bool, Option<String>, bool)>(
@@ -102,7 +123,27 @@ pub async fn current(pool: &SqlitePool) -> Result<Current> {
         .map_err(db)?
         .into_iter()
         .collect();
+    let artwork = sqlx::query_as::<_, (String, String, String, String, String, bool)>(
+        "SELECT game_id,kind,provider_id,source_url,id,selected AND manual FROM artwork_assets WHERE kind<>'screenshot'",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .map(|(g, k, p, u, id, chosen)| ((g, k, p, u), (id, chosen)))
+    .collect();
+    let matches = sqlx::query_as::<_, (String, String, Option<String>, bool)>(
+        "SELECT game_id,provider_id,match_id,disabled FROM provider_matches WHERE manual=1",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .map(|(g, p, id, disabled)| ((g, p), if disabled { None } else { id }))
+    .collect();
     Ok(Current {
+        artwork,
+        matches,
         collection,
         settings: [
             ("theme".to_string(), Value::from(theme)),
@@ -162,6 +203,36 @@ pub fn plan(
                 hidden: next_hidden,
             });
             changed.insert(game.clone());
+        }
+        for (kind, register) in &wanted.artwork {
+            let Some(choice) = &register.value else {
+                continue;
+            };
+            let candidate = current.artwork.get(&(
+                game.clone(),
+                kind.clone(),
+                choice.provider.clone(),
+                choice.url.clone(),
+            ));
+            // A choice this PC has no candidate for yet waits for a metadata refresh.
+            if let Some((asset, false)) = candidate {
+                plan.followups.push(FollowUp::Artwork {
+                    asset: asset.clone(),
+                });
+                plan.summary.artwork += 1;
+                changed.insert(game.clone());
+            }
+        }
+        for (provider, register) in &wanted.matches {
+            if current.matches.get(&(game.clone(), provider.clone())) != Some(&register.value) {
+                plan.followups.push(FollowUp::Match {
+                    game: game.clone(),
+                    provider: provider.clone(),
+                    id: register.value.clone(),
+                });
+                plan.summary.matches += 1;
+                changed.insert(game.clone());
+            }
         }
         for (field, register) in &wanted.fields {
             if have.fields.get(field).map(|r| &r.value) != Some(&register.value) {
@@ -456,6 +527,8 @@ mod tests {
                 edited_fields: 2,
                 settings: 1,
                 sessions: 1,
+                artwork: 0,
+                matches: 0,
                 not_on_this_pc: 1,
                 local_games: 2
             }
@@ -625,5 +698,96 @@ mod tests {
             .collect();
         assert_eq!(by_game[&hades], (true, Some("playing".into()), false));
         assert_eq!(by_game[&celeste], (false, None, false));
+    }
+
+    #[tokio::test]
+    async fn synced_artwork_and_matches_become_follow_ups_only_when_this_pc_can_apply_them() {
+        let (_dir, pool) = database().await;
+        let hades = game(&pool, "Hades", Some("1")).await;
+        game(&pool, "Celeste", Some("2")).await;
+        let candidate = "https://img.example/hades.png";
+        sqlx::query(
+            "INSERT INTO artwork_assets VALUES('asset-1',?,'steamgriddb','cover',?,NULL,'a',0,0,1)",
+        )
+        .bind(&hades)
+        .bind(candidate)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let local = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let mut remote = Document::default();
+        let art = |url: &str| {
+            Register::new(
+                Some(super::super::document::Artwork {
+                    provider: "steamgriddb".into(),
+                    url: url.into(),
+                }),
+                at(5, "pc-b"),
+            )
+        };
+        remote.games.insert(
+            "store:steam:1".into(),
+            GameEntry {
+                keys: ["store:steam:1".to_string()].into(),
+                artwork: [("cover".to_string(), art(candidate))].into(),
+                matches: [(
+                    "igdb".to_string(),
+                    Register::new(Some("1942".into()), at(5, "pc-b")),
+                )]
+                .into(),
+                ..Default::default()
+            },
+        );
+        // No candidate for this image on this PC yet: it waits for a refresh.
+        remote.games.insert(
+            "store:steam:2".into(),
+            GameEntry {
+                keys: ["store:steam:2".to_string()].into(),
+                artwork: [("cover".to_string(), art("https://img.example/unknown.png"))].into(),
+                ..Default::default()
+            },
+        );
+        let keys = local_keys(&pool).await.unwrap();
+        let changes = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert_eq!(
+            changes.followups,
+            vec![
+                FollowUp::Artwork {
+                    asset: "asset-1".into()
+                },
+                FollowUp::Match {
+                    game: hades.clone(),
+                    provider: "igdb".into(),
+                    id: Some("1942".into())
+                },
+            ]
+        );
+        assert_eq!((changes.summary.artwork, changes.summary.matches), (1, 1));
+        assert!(
+            changes.writes.is_empty(),
+            "follow-ups are not written in the transaction"
+        );
+        // Once applied, nothing is planned again.
+        sqlx::query("UPDATE artwork_assets SET selected=1,manual=1 WHERE id='asset-1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_matches VALUES(?,'igdb','1942',1,0,9)")
+            .bind(&hades)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert!(after.followups.is_empty(), "{:?}", after.followups);
     }
 }

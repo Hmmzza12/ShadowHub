@@ -1,7 +1,7 @@
 //! One library sync pass: download the Cloud document, merge it with this PC,
 //! apply what changed, and publish the result with head compare-and-swap.
 //! A first sync or a large change is only previewed until the user confirms.
-use super::apply::{self, Current, Plan, Summary};
+use super::apply::{self, Current, FollowUp, Plan, Summary};
 use super::collect::{collect, local_keys};
 use super::document::{Document, Register, MAX_BYTES, SETTINGS};
 use super::merge::{clamp_future, merge, next};
@@ -20,6 +20,8 @@ use std::io::Read;
 
 pub const UNDO_DAYS_MS: i64 = 7 * 86_400_000;
 const ATTEMPTS: usize = 3;
+/// Network follow-ups (artwork downloads, provider fetches) per sync pass.
+const MAX_FOLLOWUPS: usize = 20;
 const FORMAT: &str = "shadowhub.library.chunks/1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,7 +400,8 @@ impl CloudService {
     /// One sync pass. `confirm` answers a previous `Outcome::Review`.
     pub async fn library_sync(&self, confirm: Option<Confirm>) -> Result<Outcome> {
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
-        let result = self.library_pass(confirm).await;
+        let mut followups = Vec::new();
+        let result = self.library_pass(confirm, &mut followups).await;
         let code = result.as_ref().err().cloned();
         let review = matches!(result, Ok(Outcome::Review { .. }));
         sqlx::query(
@@ -409,10 +412,48 @@ impl CloudService {
         .execute(&self.pool)
         .await
         .map_err(db)?;
+        if let Some(metadata) = &self.metadata {
+            for followup in followups.into_iter().take(MAX_FOLLOWUPS) {
+                let kind = match &followup {
+                    FollowUp::Artwork { .. } => "artwork",
+                    FollowUp::Match { .. } => "match",
+                };
+                if self.follow_up(metadata, followup).await.is_err() {
+                    tracing::warn!(event = "cloud_library_followup_failed", kind);
+                }
+            }
+        }
         result
     }
 
-    async fn library_pass(&self, confirm: Option<Confirm>) -> Result<Outcome> {
+    /// Applies one synced choice that needs the network, through the same
+    /// metadata paths as the UI. A failure leaves it for a later sync.
+    async fn follow_up(
+        &self,
+        metadata: &crate::application::metadata_service::MetadataService,
+        followup: FollowUp,
+    ) -> Result<()> {
+        match followup {
+            FollowUp::Artwork { asset } => metadata.select_artwork(&asset).await,
+            FollowUp::Match { game, provider, id } => {
+                let revision: i64 = sqlx::query_scalar(
+                    "SELECT library_revision FROM library_meta WHERE singleton=1",
+                )
+                .fetch_one(&self.pool)
+                .await
+                .map_err(db)?;
+                metadata
+                    .choose(&game, &provider, id.as_deref(), revision, true)
+                    .await
+            }
+        }
+    }
+
+    async fn library_pass(
+        &self,
+        confirm: Option<Confirm>,
+        followups: &mut Vec<FollowUp>,
+    ) -> Result<Outcome> {
         let (enabled, profile): (bool, Option<String>) = sqlx::query_as(
             "SELECT enabled,remote_profile_id FROM library_sync_state WHERE singleton=1",
         )
@@ -546,6 +587,7 @@ impl CloudService {
             .execute(&self.pool)
             .await
             .map_err(db)?;
+            *followups = plan.followups;
             return Ok(Outcome::Synced {
                 summary: plan.summary,
                 uploaded,

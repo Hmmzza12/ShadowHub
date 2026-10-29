@@ -257,7 +257,8 @@ pub fn run() -> Result<(), StartupError> {
         saves.clone(),
         &storage.paths().root,
         Arc::new(NativeCredentialStore),
-    );
+    )
+    .with_metadata(metadata.clone());
     let shutdown_cloud = cloud.clone();
     let cloud_worker = cloud.clone();
     tauri::async_runtime::spawn(async move {

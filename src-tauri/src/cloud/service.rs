@@ -34,6 +34,8 @@ pub struct CloudService {
     pub(crate) identity: Arc<Mutex<super::identity::Runtime>>,
     pub(crate) gate: Arc<Mutex<()>>,
     pub(crate) cancel: Arc<AtomicBool>,
+    /// Applies synced artwork choices and matches on this PC (they need the network).
+    pub(crate) metadata: Option<crate::application::metadata_service::MetadataService>,
 }
 pub(crate) fn db(_: sqlx::Error) -> String {
     "cloud_database_failed".into()
@@ -56,7 +58,15 @@ impl CloudService {
             identity: Arc::new(Mutex::new(super::identity::Runtime::default())),
             gate: Arc::new(Mutex::new(())),
             cancel: Arc::new(AtomicBool::new(false)),
+            metadata: None,
         }
+    }
+    pub fn with_metadata(
+        mut self,
+        metadata: crate::application::metadata_service::MetadataService,
+    ) -> Self {
+        self.metadata = Some(metadata);
+        self
     }
     pub async fn account(&self) -> Result<Option<AccountBinding>> {
         sqlx::query_as("SELECT endpoint,account_id,device_id,credential_ref,recovery_confirmed FROM cloud_account WHERE singleton=1").fetch_optional(&self.pool).await.map_err(db)

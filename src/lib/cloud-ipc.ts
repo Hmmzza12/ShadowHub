@@ -129,6 +129,8 @@ export interface LibrarySummary {
   editedFields: number
   settings: number
   sessions: number
+  artwork: number
+  matches: number
   notOnThisPc: number
   localGames: number
 }

@@ -27,6 +27,8 @@ function summaryLines(s: LibrarySummary): string[] {
       : '',
     s.settings ? count(s.settings, 'setting', 'settings') : '',
     s.sessions ? count(s.sessions, 'play session', 'play sessions') : '',
+    s.artwork ? count(s.artwork, 'artwork choice', 'artwork choices') : '',
+    s.matches ? count(s.matches, 'metadata match', 'metadata matches') : '',
     s.notOnThisPc
       ? `${count(s.notOnThisPc, 'game', 'games')} from other PCs that are not on this PC`
       : '',

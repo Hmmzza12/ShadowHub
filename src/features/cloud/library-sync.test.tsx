@@ -24,6 +24,8 @@ const summary: LibrarySummary = {
   editedFields: 1,
   settings: 0,
   sessions: 4,
+  artwork: 1,
+  matches: 0,
   notOnThisPc: 5,
   localGames: 40,
 }
@@ -68,6 +70,8 @@ it('turning sync on starts a first sync that shows a preview and a settings choi
   expect(changes.textContent).toContain('1 hidden game')
   expect(changes.textContent).toContain('1 edited title or detail')
   expect(changes.textContent).toContain('4 play sessions')
+  expect(changes.textContent).toContain('1 artwork choice')
+  expect(changes.textContent).not.toContain('metadata match')
   expect(changes.textContent).toContain(
     '5 games from other PCs that are not on this PC',
   )

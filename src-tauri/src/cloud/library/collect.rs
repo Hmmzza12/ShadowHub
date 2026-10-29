@@ -2,7 +2,7 @@
 //! changed since the last applied document (`base`) get new stamps; everything
 //! else keeps the stamp it already had. Untouched defaults are never published
 //! as decisions, so a fresh PC cannot overwrite another PC's choices.
-use super::document::{Document, GameEntry, Register, Session, SETTINGS};
+use super::document::{Artwork, Document, GameEntry, Register, Session, SETTINGS};
 use super::keys::{self, Index, Resolution};
 use super::merge::next;
 use serde_json::Value;
@@ -130,6 +130,25 @@ fn register<T: Clone + PartialEq>(
     }
 }
 
+/// Like `register`, for choices that another PC's value may still be on its way
+/// to (artwork that needs a download, matches that need a provider fetch): a
+/// local value different from the base is an edit only if it changed after the
+/// last sync, so a choice not applied yet is never sent back as a stale edit.
+fn gated<T: Clone + PartialEq>(
+    seen: Option<&Register<T>>,
+    value: T,
+    edited_at: i64,
+    device: &str,
+    since: Option<i64>,
+) -> Option<Register<T>> {
+    match seen {
+        Some(seen) if seen.value != value && since.is_some_and(|s| edited_at <= s) => {
+            Some(seen.clone())
+        }
+        _ => register(seen, value, edited_at, device, false),
+    }
+}
+
 /// Builds the document that describes this PC now, on top of `base`.
 pub async fn collect(pool: &SqlitePool, base: &Document, device: &str) -> Result<Document> {
     let local = local_keys(pool).await?;
@@ -190,6 +209,33 @@ pub async fn collect(pool: &SqlitePool, base: &Document, device: &str) -> Result
     {
         fields.entry(game).or_default().push((field, value, at));
     }
+    let since: Option<i64> =
+        sqlx::query_scalar("SELECT last_sync FROM library_sync_state WHERE singleton=1")
+            .fetch_one(pool)
+            .await
+            .map_err(db)?;
+    // Only artwork the user chose, from a provider URL: files picked from disk
+    // and automatic choices stay on this PC.
+    let mut artwork: BTreeMap<String, Vec<(String, Artwork, i64)>> = BTreeMap::new();
+    for (game, kind, provider, url, at) in sqlx::query_as::<_, (String, String, String, String, i64)>(
+        "SELECT game_id,kind,provider_id,source_url,updated_at FROM artwork_assets WHERE selected=1 AND manual=1 AND kind<>'screenshot' AND (source_url LIKE 'https://%' OR source_url LIKE 'http://%')",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db)?
+    {
+        artwork.entry(game).or_default().push((kind, Artwork { provider, url }, at));
+    }
+    let mut matches: BTreeMap<String, Vec<(String, Option<String>, i64)>> = BTreeMap::new();
+    for (game, provider, id, disabled, at) in sqlx::query_as::<_, (String, String, Option<String>, bool, i64)>(
+        "SELECT game_id,provider_id,match_id,disabled,updated_at FROM provider_matches WHERE manual=1",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db)?
+    {
+        matches.entry(game).or_default().push((provider, if disabled { None } else { id }, at));
+    }
 
     for (game, entry_key) in &by_game {
         let entry = document
@@ -215,6 +261,18 @@ pub async fn collect(pool: &SqlitePool, base: &Document, device: &str) -> Result
             let seen = entry.fields.get(field);
             if let Some(updated) = register(seen, value.clone(), *at, device, false) {
                 entry.fields.insert(field.clone(), updated);
+            }
+        }
+        for (kind, choice, at) in artwork.get(*game).into_iter().flatten() {
+            let seen = entry.artwork.get(kind);
+            if let Some(updated) = gated(seen, Some(choice.clone()), *at, device, since) {
+                entry.artwork.insert(kind.clone(), updated);
+            }
+        }
+        for (provider, id, at) in matches.get(*game).into_iter().flatten() {
+            let seen = entry.matches.get(provider);
+            if let Some(updated) = gated(seen, id.clone(), *at, device, since) {
+                entry.matches.insert(provider.clone(), updated);
             }
         }
     }
@@ -489,5 +547,129 @@ pub(crate) mod tests {
         assert_eq!(document.games["store:gog:1"], base.games["store:gog:1"]);
         assert_eq!(document.games["store:steam:1"], base.games["store:steam:1"]);
         assert_eq!(document.games.len(), 2);
+    }
+
+    async fn artwork(
+        pool: &SqlitePool,
+        game: &str,
+        kind: &str,
+        provider: &str,
+        url: &str,
+        selected: bool,
+        manual: bool,
+    ) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO artwork_assets VALUES(?,?,?,?,?,NULL,'attribution',?,?,?)")
+            .bind(&id)
+            .bind(game)
+            .bind(provider)
+            .bind(kind)
+            .bind(url)
+            .bind(selected)
+            .bind(manual)
+            .bind(100)
+            .execute(pool)
+            .await
+            .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn chosen_artwork_and_manual_matches_sync_and_a_pending_remote_choice_is_not_overridden()
+    {
+        let (_dir, pool) = database().await;
+        let hades = game(&pool, "Hades", Some("1145360")).await;
+        let celeste = game(&pool, "Celeste", Some("504230")).await;
+        artwork(
+            &pool,
+            &hades,
+            "cover",
+            "steamgriddb",
+            "https://img.example/hades.png",
+            true,
+            true,
+        )
+        .await;
+        // Automatic choices and files picked from disk stay on this PC.
+        artwork(
+            &pool,
+            &celeste,
+            "cover",
+            "steamgriddb",
+            "https://img.example/auto.png",
+            true,
+            false,
+        )
+        .await;
+        artwork(
+            &pool,
+            &celeste,
+            "hero",
+            "local",
+            "file:///C:/covers/c.png",
+            true,
+            true,
+        )
+        .await;
+        sqlx::query(
+            "INSERT INTO provider_matches VALUES(?,'igdb','1942',1,0,100),(?,'igdb',NULL,1,1,100)",
+        )
+        .bind(&hades)
+        .bind(&celeste)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let document = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let hades_entry = &document.games["store:steam:1145360"];
+        assert_eq!(
+            hades_entry.artwork["cover"].value.as_ref().unwrap().url,
+            "https://img.example/hades.png"
+        );
+        assert_eq!(hades_entry.matches["igdb"].value.as_deref(), Some("1942"));
+        let celeste_entry = &document.games["store:steam:504230"];
+        assert!(celeste_entry.artwork.is_empty());
+        assert_eq!(
+            celeste_entry.matches["igdb"].value, None,
+            "a disabled provider syncs as None"
+        );
+
+        // Another PC chose different art; this PC applied the document at 500 but
+        // has not downloaded that image yet. Its older choice is not a new edit.
+        let mut base = document.clone();
+        let remote = Register::new(
+            Some(Artwork {
+                provider: "steamgriddb".into(),
+                url: "https://img.example/other.png".into(),
+            }),
+            Stamp {
+                time: 400,
+                counter: 0,
+                device: "pc-b".into(),
+            },
+        );
+        base.games
+            .get_mut("store:steam:1145360")
+            .unwrap()
+            .artwork
+            .insert("cover".into(), remote.clone());
+        sqlx::query("UPDATE library_sync_state SET last_sync=500")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let again = collect(&pool, &base, "pc-a").await.unwrap();
+        assert_eq!(again.games["store:steam:1145360"].artwork["cover"], remote);
+        // A choice made on this PC after the last sync is an edit and wins.
+        sqlx::query("UPDATE artwork_assets SET updated_at=600 WHERE game_id=? AND manual=1")
+            .bind(&hades)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let edited = collect(&pool, &base, "pc-a").await.unwrap();
+        let chosen = &edited.games["store:steam:1145360"].artwork["cover"];
+        assert_eq!(
+            chosen.value.as_ref().unwrap().url,
+            "https://img.example/hades.png"
+        );
+        assert!(chosen.at > remote.at);
     }
 }
