@@ -20,6 +20,7 @@ import {
   revokeAll,
   revokeDevice,
   audit,
+  limitIdentity,
 } from './identity/security.ts'
 import { deletionConfigured } from './identity/deletion.ts'
 
@@ -189,6 +190,25 @@ export function pruneHistory(
     "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND created_at<? AND created_at>=?",
   ).bind(account, account, now - days * 86_400_000, protectBefore)
 }
+// The library document changes often; versions older than a day are compacted
+// to the newest one per UTC day. Heads, preserved versions and versions kept
+// after a downgrade always stay.
+export function compactLibrary(
+  env: Env,
+  account: string,
+  protectBefore: number,
+  now = Date.now(),
+): D1PreparedStatement {
+  return env.DB.prepare(
+    "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND profile_id IN(SELECT id FROM profiles WHERE account_id=? AND kind='library') AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND created_at<? AND created_at>=? AND EXISTS(SELECT 1 FROM snapshots t WHERE t.account_id=snapshots.account_id AND t.profile_id=snapshots.profile_id AND t.state='ready' AND t.created_at/86400000=snapshots.created_at/86400000 AND (t.created_at>snapshots.created_at OR (t.created_at=snapshots.created_at AND t.id>snapshots.id)))",
+  ).bind(account, account, account, now - 86_400_000, protectBefore)
+}
+// Library routes are rate limited per account (15-minute windows). Save
+// transfers are not: a large snapshot legitimately needs many requests.
+const LIBRARY_REQUESTS = 300
+const LIBRARY_COMMITS = 120
+// A library document is at most 16 MiB of plaintext; allow envelope overhead.
+const LIBRARY_SNAPSHOT_BYTES = 17 * 1024 * 1024
 
 export async function api(
   request: Request,
@@ -348,7 +368,7 @@ export async function api(
     return reply(
       (
         await env.DB.prepare(
-          'SELECT id,head FROM profiles WHERE account_id=? ORDER BY id LIMIT 1000',
+          "SELECT id,head FROM profiles WHERE account_id=? AND kind='saves' ORDER BY id LIMIT 1000",
         )
           .bind(account)
           .all()
@@ -370,6 +390,49 @@ export async function api(
       .bind(account, profile)
       .run()
     return reply({ id: profile })
+  }
+  if (path === '/v1/library' && (method === 'GET' || method === 'POST')) {
+    entitled(actor, method === 'POST' ? 'upload' : 'download')
+    await limitIdentity(
+      env,
+      `library:${account}`,
+      LIBRARY_REQUESTS,
+      'cloud_rate_limited',
+    )
+    if (method === 'POST') {
+      // One library profile per account. Concurrent first syncs on two PCs
+      // both end up with the same profile: the first insert wins.
+      const proposed = id((await json(request)).id)
+      const count = await env.DB.prepare(
+        'SELECT count(*) AS n FROM profiles WHERE account_id=?',
+      )
+        .bind(account)
+        .first<{ n: number }>()
+      requireValue(count && count.n < 1001, 'profile_limit', 409)
+      await env.DB.prepare(
+        "INSERT INTO profiles(account_id,id,kind) VALUES(?,?,'library') ON CONFLICT DO NOTHING",
+      )
+        .bind(account, proposed)
+        .run()
+    }
+    const library = await env.DB.prepare(
+      "SELECT id,head FROM profiles WHERE account_id=? AND kind='library'",
+    )
+      .bind(account)
+      .first<{ id: string; head: string | null }>()
+    requireValue(method === 'GET' || library, 'library_unavailable', 409)
+    const headSnapshot = library?.head
+      ? await env.DB.prepare(
+          'SELECT id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,state FROM snapshots WHERE account_id=? AND id=?',
+        )
+          .bind(account, library.head)
+          .first()
+      : null
+    return reply({
+      id: library?.id ?? null,
+      head: library?.head ?? null,
+      head_snapshot: headSnapshot,
+    })
   }
   const historyRoute = path.match(/^\/v1\/profiles\/([^/]+)\/history$/)
   const versionRoute = path.match(
@@ -440,15 +503,18 @@ export async function api(
     const objectId = id(body.id)
     const size = integer(body.size, 44, MAX_OBJECT)
     const checksum = digest(body.digest)
+    const kind = body.kind ?? 'save'
+    requireValue(kind === 'save' || kind === 'library')
     const existing = await env.DB.prepare(
-      'SELECT size,digest,state FROM objects WHERE account_id=? AND id=?',
+      'SELECT size,digest,state,kind FROM objects WHERE account_id=? AND id=?',
     )
       .bind(account, objectId)
-      .first<CloudObject>()
+      .first<CloudObject & { kind: string }>()
     if (existing) {
       requireValue(
         existing.size === size &&
           existing.digest === checksum &&
+          existing.kind === kind &&
           existing.state !== 'deleting',
         'object_collision',
         409,
@@ -462,7 +528,7 @@ export async function api(
       .first<{ n: number }>()
     requireValue(count && count.n < 8192, 'reservation_limit', 409)
     await env.DB.prepare(
-      "INSERT INTO objects(account_id,id,size,digest,state,created_at,lease_until) VALUES(?,?,?,?,'reserved',?,?)",
+      "INSERT INTO objects(account_id,id,size,digest,state,created_at,lease_until,kind) VALUES(?,?,?,?,'reserved',?,?,?)",
     )
       .bind(
         account,
@@ -471,6 +537,7 @@ export async function api(
         checksum,
         Date.now(),
         Date.now() + 3_600_000,
+        kind,
       )
       .run()
     return reply({ id: objectId, state: 'reserved' })
@@ -578,6 +645,33 @@ async function commitSnapshot(
     )
     return reply({ id: snapshot, state: 'ready', duplicate: true })
   }
+  // Library and save data never mix: a snapshot's objects must match its
+  // profile's kind, so the library allowance cannot carry save data.
+  const target = await env.DB.prepare(
+    'SELECT kind FROM profiles WHERE account_id=? AND id=?',
+  )
+    .bind(account, profile)
+    .first<{ kind: string }>()
+  requireValue(target, 'profile_unavailable', 404)
+  const library = target.kind === 'library'
+  if (library)
+    await limitIdentity(
+      env,
+      `library-commit:${account}`,
+      LIBRARY_COMMITS,
+      'cloud_rate_limited',
+    )
+  const matching = await env.DB.prepare(
+    'SELECT count(*) AS n,coalesce(sum(size),0) AS bytes FROM objects WHERE account_id=? AND kind=? AND id IN(SELECT value FROM json_each(?))',
+  )
+    .bind(account, library ? 'library' : 'save', JSON.stringify(objects))
+    .first<{ n: number; bytes: number }>()
+  requireValue(matching?.n === objects.length, 'object_kind_mismatch')
+  requireValue(
+    !library || matching.bytes <= LIBRARY_SNAPSHOT_BYTES,
+    'library_too_large',
+    413,
+  )
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO authorization_checks(token_hash) VALUES(?)',

@@ -1,4 +1,4 @@
-import { objectKey, pruneHistory } from './api.ts'
+import { compactLibrary, objectKey, pruneHistory } from './api.ts'
 import type { Env } from './types.ts'
 import { deleteProviderIdentities } from './identity/deletion.ts'
 
@@ -96,6 +96,7 @@ export async function maintain(env: Env): Promise<void> {
           account.history_protect_before,
           now,
         ),
+        compactLibrary(env, account.id, account.history_protect_before, now),
         env.DB.prepare(
           "DELETE FROM snapshot_objects WHERE account_id=? AND snapshot_id IN(SELECT id FROM snapshots WHERE account_id=? AND state='deleting')",
         ).bind(account.id, account.id),

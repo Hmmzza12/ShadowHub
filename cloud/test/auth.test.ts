@@ -118,6 +118,7 @@ before(async () => {
     '0002_paddle.sql',
     '0003_auth.sql',
     '0004_cloud_tiers.sql',
+    '0005_library_sync.sql',
   ]) {
     const sql = await readFile(
       new URL(`../migrations/${file}`, import.meta.url),

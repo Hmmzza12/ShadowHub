@@ -168,6 +168,11 @@ before(async () => {
     'utf8',
   )
   await env.DB.exec(tiersSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const librarySql = await readFile(
+    new URL('../migrations/0005_library_sync.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(librarySql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')
@@ -728,5 +733,210 @@ test('Log out all devices revokes the calling PC only when asked; a password cha
   assert.deepEqual(
     [await device(a), await device(b), await device(c)],
     [0, 0, 1],
+  )
+})
+test('library sync: one library profile per account, kind-checked objects, an over-quota allowance, daily compaction and rate limits', async () => {
+  const desk = await signIn('fixture-dana', 'Dana desk'),
+    couch = await signIn('fixture-dana', 'Dana couch')
+  await entitlement(desk, 1, Date.now() + 86_400_000, 'active', 1024)
+  const library = async (session: Session) =>
+    result(await call('/v1/library', 'GET', undefined, session))
+  assert.deepEqual(await library(desk), {
+    id: null,
+    head: null,
+    head_snapshot: null,
+  })
+  // Two PCs proposing different IDs both end up with the first library profile.
+  const first = crypto.randomUUID()
+  assert.equal(
+    (await result(await call('/v1/library', 'POST', { id: first }, desk))).id,
+    first,
+  )
+  assert.equal(
+    (
+      await result(
+        await call('/v1/library', 'POST', { id: crypto.randomUUID() }, couch),
+      )
+    ).id,
+    first,
+  )
+  // The library profile is not a save profile.
+  const saves = (await (
+    await call('/v1/profiles', 'GET', undefined, desk)
+  ).json()) as { id: string }[]
+  assert.ok(!saves.some((x) => x.id === first))
+  const savesProfile = crypto.randomUUID()
+  await result(await call('/v1/profiles', 'POST', { id: savesProfile }, desk))
+  async function put(session: Session, kind?: 'library') {
+    const payload = ciphertext()
+    const objectId = crypto.randomUUID()
+    const reserved = await call(
+      '/v1/objects/reserve',
+      'POST',
+      {
+        id: objectId,
+        size: payload.length,
+        digest: await hash(payload),
+        ...(kind ? { kind } : {}),
+      },
+      session,
+    )
+    if (reserved.status !== 200)
+      return { objectId, status: reserved.status, error: '' }
+    const token = await grant(session, objectId, 'put')
+    await result(
+      await call(`/v1/objects/${objectId}`, 'PUT', payload, session, {
+        'x-transfer-grant': token,
+      }),
+    )
+    return { objectId, status: 200, error: '' }
+  }
+  function commit(
+    profileId: string,
+    objectId: string,
+    expected: string | null,
+  ) {
+    return {
+      id: crypto.randomUUID(),
+      profileId,
+      parentId: expected,
+      expectedHead: expected,
+      advance: true,
+      preserved: false,
+      manifestObject: objectId,
+      contentId: '2'.repeat(64),
+      capturedAt: Date.now(),
+      objects: [objectId],
+    }
+  }
+  // Objects must match the profile's kind in both directions.
+  const saveObject = (await put(desk)).objectId
+  const libraryObject = (await put(desk, 'library')).objectId
+  assert.equal(
+    (
+      await result(
+        await call(
+          '/v1/snapshots',
+          'POST',
+          commit(first, saveObject, null),
+          desk,
+        ),
+        400,
+      )
+    ).error,
+    'object_kind_mismatch',
+  )
+  assert.equal(
+    (
+      await result(
+        await call(
+          '/v1/snapshots',
+          'POST',
+          commit(savesProfile, libraryObject, null),
+          desk,
+        ),
+        400,
+      )
+    ).error,
+    'object_kind_mismatch',
+  )
+  // The same object ID cannot change kind on retry.
+  const retry = await call(
+    '/v1/objects/reserve',
+    'POST',
+    {
+      id: libraryObject,
+      size: 100,
+      digest: (
+        await env.DB.prepare('SELECT digest FROM objects WHERE id=?')
+          .bind(libraryObject)
+          .first<{ digest: string }>()
+      )?.digest,
+    },
+    desk,
+  )
+  assert.equal(retry.status, 409)
+  // Three library versions: the head stays, and older versions are compacted
+  // to the newest one per UTC day.
+  let head: string | null = null
+  const versions: string[] = []
+  for (const objectId of [
+    libraryObject,
+    (await put(desk, 'library')).objectId,
+    (await put(couch, 'library')).objectId,
+  ]) {
+    const body = commit(first, objectId, head)
+    await result(await call('/v1/snapshots', 'POST', body, desk))
+    head = body.id
+    versions.push(body.id)
+  }
+  assert.equal((await library(couch)).head, head)
+  const day = Math.floor(Date.now() / 86_400_000) - 2
+  await env.DB.prepare('UPDATE snapshots SET created_at=? WHERE id=?')
+    .bind(day * 86_400_000 + 3_600_000, versions[0])
+    .run()
+  await env.DB.prepare('UPDATE snapshots SET created_at=? WHERE id=?')
+    .bind(day * 86_400_000 + 7_200_000, versions[1])
+    .run()
+  await maintain(env)
+  const states = Object.fromEntries(
+    (
+      (
+        await result(
+          await call(`/v1/profiles/${first}/history`, 'GET', undefined, desk),
+        )
+      ).snapshots as { id: string; state: string }[]
+    ).map((x) => [x.id, x.state]),
+  )
+  assert.deepEqual(
+    versions.map((x) => states[x]),
+    ['deleted', 'ready', 'ready'],
+  )
+  // Over the save quota, saves pause but the library allowance still admits
+  // library objects, and both count toward usage.
+  await env.DB.prepare('UPDATE accounts SET used_bytes=quota_bytes WHERE id=?')
+    .bind(desk.accountId)
+    .run()
+  assert.deepEqual(await reserveStatus(desk), {
+    status: 409,
+    error: 'quota_or_entitlement',
+  })
+  assert.equal((await put(desk, 'library')).status, 200)
+  const usage = await env.DB.prepare(
+    'SELECT used_bytes AS used,quota_bytes AS quota,library_bytes AS library FROM accounts WHERE id=?',
+  )
+    .bind(desk.accountId)
+    .first<{ used: number; quota: number; library: number }>()
+  assert.equal(usage?.used, (usage?.quota ?? 0) + 100)
+  assert.ok((usage?.library ?? 0) >= 100)
+  // Library requests are rate limited per account.
+  await env.DB.prepare(
+    'UPDATE identity_limits SET attempts=? WHERE key_hash=? AND window_start=?',
+  )
+    .bind(
+      300,
+      await hash(`library:${desk.accountId}`),
+      Math.floor(Date.now() / 900_000) * 900_000,
+    )
+    .run()
+  assert.equal(
+    (await result(await call('/v1/library', 'GET', undefined, couch), 429))
+      .error,
+    'cloud_rate_limited',
+  )
+  await env.DB.prepare('DELETE FROM identity_limits WHERE key_hash=?')
+    .bind(await hash(`library:${desk.accountId}`))
+    .run()
+  // Grace is download-only for the library too.
+  await entitlement(desk, 2, Date.now() - 1000)
+  assert.equal((await library(couch)).head, head)
+  assert.equal(
+    (
+      await result(
+        await call('/v1/library', 'POST', { id: crypto.randomUUID() }, couch),
+        403,
+      )
+    ).error,
+    'entitlement_inactive',
   )
 })

@@ -32,6 +32,7 @@ export async function limitIdentity(
   env: Env,
   key: string,
   maximum: number,
+  code = 'identity_rate_limited',
 ): Promise<void> {
   const start = Math.floor(Date.now() / 900_000) * 900_000
   const row = await env.DB.prepare(
@@ -39,7 +40,7 @@ export async function limitIdentity(
   )
     .bind(await hash(key), start)
     .first<{ attempts: number }>()
-  requireValue(row && row.attempts <= maximum, 'identity_rate_limited', 429)
+  requireValue(row && row.attempts <= maximum, code, 429)
 }
 export async function audit(
   env: Env,
