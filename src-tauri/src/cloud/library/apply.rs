@@ -184,7 +184,13 @@ pub fn plan(
         .map(|(entry, game)| (game, entry))
         .collect();
     let named = resolve(target, keys);
-    plan.summary.not_on_this_pc = target.games.len().saturating_sub(named.len());
+    // Only records that are new or changed in this pass count, not every game the
+    // other PCs have (F28): `local` already carries the ones this PC has seen.
+    plan.summary.not_on_this_pc = target
+        .games
+        .iter()
+        .filter(|(key, entry)| !named.contains_key(*key) && local.games.get(*key) != Some(entry))
+        .count();
     let empty = GameEntry::default();
     let mut changed: BTreeSet<String> = BTreeSet::new();
     let mut primary: BTreeMap<&String, &String> = BTreeMap::new();
@@ -676,6 +682,51 @@ mod tests {
             &current(&pool).await.unwrap(),
         );
         assert!(again.writes.is_empty(), "{:?}", again.writes);
+    }
+
+    #[tokio::test]
+    async fn only_new_or_changed_records_of_games_not_on_this_pc_are_counted() {
+        let (_dir, pool) = database().await;
+        game(&pool, "Hades", Some("1")).await;
+        let keys = local_keys(&pool).await.unwrap();
+        let other = |favorite: bool| GameEntry {
+            keys: ["store:gog:9".to_string()].into(),
+            favorite: Some(Register::new(favorite, at(5, "pc-b"))),
+            ..Default::default()
+        };
+        let mut remote = Document::default();
+        remote.games.insert("store:gog:9".into(), other(true));
+        // First seen: counted.
+        let local = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let first = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert_eq!(first.summary.not_on_this_pc, 1);
+        // Already in the base and unchanged: not counted again.
+        let base = merge(&local, &remote);
+        let local = collect(&pool, &base, "pc-a").await.unwrap();
+        let unchanged = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert_eq!(unchanged.summary.not_on_this_pc, 0);
+        // Changed on the other PC: counted.
+        let mut later = Document::default();
+        let mut entry = other(false);
+        entry.favorite = Some(Register::new(false, at(6, "pc-b")));
+        later.games.insert("store:gog:9".into(), entry);
+        let changed = plan(
+            &local,
+            &merge(&local, &later),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert_eq!(changed.summary.not_on_this_pc, 1);
     }
 
     #[tokio::test]
