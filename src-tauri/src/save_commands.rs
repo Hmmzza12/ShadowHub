@@ -1,4 +1,5 @@
 use crate::saves::{
+    batch::{Batch, PreviewItem},
     discovery::Candidate,
     model::*,
     service::{BackupResult, Inspection, RootInput, SaveEngine, View},
@@ -60,6 +61,34 @@ pub async fn save_restore(
     confirmed: bool,
 ) -> Result<String> {
     engine.restore(snapshot_id, confirmed).await
+}
+/// Whole-PC restore from this PC's own history (free, D16).
+#[tauri::command]
+pub async fn save_restore_at_preview(
+    engine: State<'_, SaveEngine>,
+    at: i64,
+) -> Result<Vec<PreviewItem>> {
+    engine.restore_at_preview(at).await
+}
+#[tauri::command]
+pub async fn save_restore_at(
+    engine: State<'_, SaveEngine>,
+    at: i64,
+    confirmed: bool,
+) -> Result<Batch> {
+    engine.restore_at(at, confirmed).await
+}
+#[tauri::command]
+pub async fn save_restore_batches(engine: State<'_, SaveEngine>) -> Result<Vec<Batch>> {
+    engine.restore_batches().await
+}
+#[tauri::command]
+pub async fn save_restore_batch_undo(
+    engine: State<'_, SaveEngine>,
+    batch_id: String,
+    confirmed: bool,
+) -> Result<Batch> {
+    engine.undo_restore_batch(&batch_id, confirmed).await
 }
 #[tauri::command]
 pub async fn save_recover(

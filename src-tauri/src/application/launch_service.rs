@@ -460,6 +460,12 @@ impl LaunchService {
     /// started outside SHADOW HUB; unknown manual titles still require user confirmation.
     pub async fn save_guard(&self, game: &str) -> Result<OwnedSemaphorePermit, String> {
         let permit = self.maintenance_guard().await?;
+        self.saves_idle(game).await?;
+        Ok(permit)
+    }
+    /// The running-game check of `save_guard`, for a caller that already holds
+    /// the maintenance guard (a whole-PC restore checks every game under one).
+    pub async fn saves_idle(&self, game: &str) -> Result<(), String> {
         let roots:Vec<String>=sqlx::query_scalar("SELECT DISTINCT i.install_path FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL LIMIT 17").bind(game).fetch_all(&self.pool).await.map_err(|_|"save_activity_check_failed")?;
         if roots.len() > 16 {
             return Err("save_activity_scope_limit".into());
@@ -511,8 +517,7 @@ impl LaunchService {
             Ok(())
         })
         .await
-        .map_err(|_| "save_activity_worker_failed")??;
-        Ok(permit)
+        .map_err(|_| "save_activity_worker_failed")?
     }
     pub async fn shutdown(&self) -> Result<(), String> {
         self.stopping.store(true, Ordering::Release);

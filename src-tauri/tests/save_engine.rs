@@ -4,6 +4,7 @@ use shadow_hub_lib::{
     infrastructure::storage::StoragePaths,
     persistence::{Database, SnapshotStore},
     saves::{
+        batch::Change,
         discovery::{Definition, KnownRoots, SaveDiscovery},
         model::*,
         service::{RootInput, SaveEngine},
@@ -689,4 +690,143 @@ async fn portable_real_process_save_acceptance() {
     assert_eq!(std::fs::read(&file).unwrap(), b"retention version 4");
     reopened.pool().close().await;
     println!("PHASE_ELEVEN_PORTABLE_ROOT={} snapshots={} helper_sessions=2 unchanged_suppression=true restore_bytes=true retention=true corruption_isolated=true",root.display(),expected);
+}
+
+#[tokio::test]
+async fn whole_pc_restore_previews_rolls_back_a_failure_part_way_and_undoes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let db = fixture(&data).await;
+    sqlx::raw_sql("INSERT INTO games VALUES('game-b','Beta Save Game','beta',1,1);INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('association-b','game-b','source','fixture-b','owned',1,1)").execute(db.pool()).await.unwrap();
+    let engine = SaveEngine::new(db.pool().clone(), &data);
+    let (root_a, root_b) = (temp.path().join("A saves"), temp.path().join("B saves"));
+    for root in [&root_a, &root_b] {
+        std::fs::create_dir_all(root).unwrap();
+    }
+    let write = |a: &str, b: &str| {
+        std::fs::write(root_a.join("slot.sav"), a).unwrap();
+        std::fs::write(root_b.join("slot.sav"), b).unwrap();
+    };
+    let read = |root: &Path| std::fs::read_to_string(root.join("slot.sav")).unwrap();
+    let pa = profile(&engine, &root_a).await;
+    let pb = engine
+        .create_profile(
+            "game-b".into(),
+            Some("association-b".into()),
+            "Beta".into(),
+            vec![RootInput {
+                path: root_b.clone(),
+                filters: Filters::default(),
+            }],
+            true,
+        )
+        .await
+        .unwrap();
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(20));
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    };
+    let before_any = now();
+    pause().await;
+    write("a1", "b1");
+    for p in [&pa, &pb] {
+        engine.backup(p.clone(), "manual").await.unwrap();
+    }
+    pause().await;
+    let at = now();
+    pause().await;
+    write("a2", "b2");
+    for p in [&pa, &pb] {
+        engine.backup(p.clone(), "manual").await.unwrap();
+    }
+    write("a3", "b2");
+
+    // Preview: both games would go back to their first version; nothing changes.
+    let preview = engine.restore_at_preview(at).await.unwrap();
+    assert_eq!(preview.len(), 2);
+    assert!(preview.iter().all(|i| i.change == Change::Change));
+    assert_eq!((read(&root_a), read(&root_b)), ("a3".into(), "b2".into()));
+    let early = engine.restore_at_preview(before_any).await.unwrap();
+    assert!(early.iter().all(|i| i.change == Change::NoVersion));
+    assert_eq!(
+        engine.restore_at(before_any, true).await.unwrap_err(),
+        "save_restore_nothing_to_change"
+    );
+    assert_eq!(
+        engine.restore_at(at, false).await.unwrap_err(),
+        "save_restore_confirmation_required"
+    );
+
+    // A failure part-way: the second game's save is held open by another
+    // program. The first game, already restored, is put back automatically.
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ: readable, but not replaceable
+        .open(root_a.join("slot.sav"))
+        .unwrap();
+    let failed = engine.restore_at(at, true).await.unwrap();
+    drop(lock);
+    assert_eq!(failed.state, "rolled_back");
+    let states: Vec<_> = failed
+        .items
+        .iter()
+        .map(|i| (i.game_title.as_str(), i.state.as_str()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("Beta Save Game", "rolled_back"),
+            ("Synthetic Save Game", "failed")
+        ]
+    );
+    assert!(failed.items.iter().all(|i| i.safety_id.is_some()));
+    assert!(!failed.can_undo);
+    assert_eq!((read(&root_a), read(&root_b)), ("a3".into(), "b2".into()));
+    for job in engine.store.jobs().await.unwrap() {
+        if job.state == "needs_recovery" {
+            engine.recover(job.id, true).await.unwrap();
+        }
+    }
+
+    // Applied for real: both games are back at the date, with safety snapshots.
+    let done = engine.restore_at(at, true).await.unwrap();
+    assert_eq!(done.state, "completed");
+    assert!(done.can_undo);
+    assert_eq!((read(&root_a), read(&root_b)), ("a1".into(), "b1".into()));
+    for item in &done.items {
+        let safety = engine
+            .store
+            .snapshot(item.safety_id.as_deref().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(safety.reason, "pre_restore");
+    }
+    assert!(engine
+        .restore_at_preview(at)
+        .await
+        .unwrap()
+        .iter()
+        .all(|i| i.change == Change::Same));
+
+    // Undo puts every game back as it was before the restore, in one step.
+    let undo = engine.undo_restore_batch(&done.id, true).await.unwrap();
+    assert_eq!(
+        (undo.kind.as_str(), undo.state.as_str()),
+        ("undo", "completed")
+    );
+    assert_eq!((read(&root_a), read(&root_b)), ("a3".into(), "b2".into()));
+    let original = engine.restore_batch_view(&done.id).await.unwrap();
+    assert_eq!(original.state, "undone");
+    assert!(!original.can_undo);
+    assert_eq!(
+        engine.undo_restore_batch(&done.id, true).await.unwrap_err(),
+        "save_restore_undo_unavailable"
+    );
+    let listed = engine.restore_batches().await.unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed[0].id, undo.id);
 }

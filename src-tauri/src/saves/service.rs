@@ -14,12 +14,12 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 #[derive(Clone)]
 pub struct SaveEngine {
     pub store: Store,
-    data: PathBuf,
-    base: PathBuf,
-    gate: Arc<Mutex<()>>,
-    cancel: Arc<AtomicBool>,
+    pub(super) data: PathBuf,
+    pub(super) base: PathBuf,
+    pub(super) gate: Arc<Mutex<()>>,
+    pub(super) cancel: Arc<AtomicBool>,
     discoveries: Vec<Arc<dyn super::discovery::SourceSaveDiscovery>>,
-    runtime: Option<(
+    pub(super) runtime: Option<(
         crate::application::launch_service::LaunchService,
         crate::application::ScanCoordinator,
     )>,
@@ -144,7 +144,7 @@ impl SaveEngine {
             Ok((None, None))
         }
     }
-    async fn admission(&self) -> Result<OwnedMutexGuard<()>> {
+    pub(super) async fn admission(&self) -> Result<OwnedMutexGuard<()>> {
         fs::check_cancel(&self.cancel)?;
         match std::fs::symlink_metadata(self.data.join("pending-restore.json")) {
             Ok(_) => return Err("save_library_restore_pending".into()),
@@ -359,7 +359,7 @@ impl SaveEngine {
         .await
         .map_err(worker)?
     }
-    async fn checked_roots(&self, profile: &str) -> Result<Vec<Root>> {
+    pub(super) async fn checked_roots(&self, profile: &str) -> Result<Vec<Root>> {
         if !self.store.profile(profile).await?.active {
             return Err("save_profile_revalidation_required".into());
         }
@@ -385,7 +385,12 @@ impl SaveEngine {
         .await
         .map_err(worker)?
     }
-    async fn backup_inner(&self, profile: &str, reason: &str, force: bool) -> Result<BackupResult> {
+    pub(super) async fn backup_inner(
+        &self,
+        profile: &str,
+        reason: &str,
+        force: bool,
+    ) -> Result<BackupResult> {
         let roots = self.checked_roots(profile).await?;
         let p = self.store.profile(profile).await?;
         self.ensure_storage().await?;
@@ -686,12 +691,19 @@ impl SaveEngine {
                 .await?
                 .game_id;
             let _runtime = engine.runtime_guard(&game).await?;
-            engine.restore_inner(&snapshot, None).await
+            engine.restore_inner(&snapshot, None, None).await
         })
         .await
         .map_err(worker)?
     }
-    async fn restore_inner(&self, snapshot: &str, fail_after: Option<usize>) -> Result<String> {
+    /// `safety` is a `pre_restore` snapshot the caller already took moments ago
+    /// under the same guards (a whole-PC restore takes them all first).
+    pub(super) async fn restore_inner(
+        &self,
+        snapshot: &str,
+        fail_after: Option<usize>,
+        safety: Option<String>,
+    ) -> Result<String> {
         let target = self.manifest(snapshot).await?;
         let roots = self.checked_roots(&target.profile_id).await?;
         let base = self.base.clone();
@@ -701,11 +713,14 @@ impl SaveEngine {
             .await
             .map_err(worker)??;
         // Mandatory safety snapshot, even for unchanged content. Failure means no restore.
-        let safety = self
-            .backup_inner(&target.profile_id, "pre_restore", true)
-            .await?
-            .snapshot_id
-            .ok_or("save_safety_snapshot_missing")?;
+        let safety = match safety {
+            Some(safety) => safety,
+            None => self
+                .backup_inner(&target.profile_id, "pre_restore", true)
+                .await?
+                .snapshot_id
+                .ok_or("save_safety_snapshot_missing")?,
+        };
         let before = self.manifest(&safety).await?;
         let journal = restore::Journal::new(id(), &before, &target);
         let job = RestoreJob {

@@ -387,6 +387,8 @@ impl Export {
     }
     pub async fn clear(tx: &mut Transaction<'_, Sqlite>) -> std::result::Result<(), sqlx::Error> {
         for sql in [
+            "DELETE FROM save_restore_batch_items",
+            "DELETE FROM save_restore_batches",
             "DELETE FROM save_restore_jobs",
             "DELETE FROM save_snapshot_files",
             "DELETE FROM save_snapshots",

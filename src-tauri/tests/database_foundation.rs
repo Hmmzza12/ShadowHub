@@ -149,6 +149,8 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "rom_launch_preferences",
             "rom_sources",
             "save_profiles",
+            "save_restore_batch_items",
+            "save_restore_batches",
             "save_restore_jobs",
             "save_roots",
             "save_settings",
@@ -169,7 +171,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -177,7 +179,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        15
+        16
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -223,7 +225,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        15
+        16
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -689,7 +691,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 15
+            supported: 16
         }
     ));
     let pool = raw_pool(&paths.database).await;
