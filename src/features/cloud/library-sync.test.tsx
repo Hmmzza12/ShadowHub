@@ -174,14 +174,12 @@ it('refreshes the list from other PCs after a background sync', async () => {
       },
     ])
     .mockResolvedValue([])
-  const status = vi
-    .spyOn(ipc, 'libraryStatus')
-    .mockResolvedValue({
-      ...off,
-      enabled: true,
-      firstSyncDone: true,
-      lastSync: 1,
-    })
+  const status = vi.spyOn(ipc, 'libraryStatus').mockResolvedValue({
+    ...off,
+    enabled: true,
+    firstSyncDone: true,
+    lastSync: 1,
+  })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
