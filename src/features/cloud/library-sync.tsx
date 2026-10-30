@@ -60,8 +60,9 @@ export function LibrarySync({
     retry: false,
     refetchInterval: 5000,
   })
+  // Keyed on the last sync, so a background sync refreshes the list (F27).
   const remote = useQuery({
-    queryKey: ['cloud', 'library', 'remote'],
+    queryKey: ['cloud', 'library', 'remote', status.data?.lastSync ?? null],
     queryFn: () => ipc.libraryRemoteGames(),
     enabled: paid && !!status.data?.firstSyncDone,
     retry: false,

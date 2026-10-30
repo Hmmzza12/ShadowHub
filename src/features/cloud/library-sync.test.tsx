@@ -161,3 +161,46 @@ it('lists games known from other PCs read-only after the first sync', async () =
   expect(list.textContent).toContain('Unnamed game')
   expect(list.querySelector('button, input')).toBeNull()
 })
+
+it('refreshes the list from other PCs after a background sync', async () => {
+  const remote = vi
+    .spyOn(ipc, 'libraryRemoteGames')
+    .mockResolvedValueOnce([
+      {
+        key: 'store:gog:9',
+        name: 'Outer Wilds',
+        favorite: false,
+        status: null,
+      },
+    ])
+    .mockResolvedValue([])
+  const status = vi
+    .spyOn(ipc, 'libraryStatus')
+    .mockResolvedValue({
+      ...off,
+      enabled: true,
+      firstSyncDone: true,
+      lastSync: 1,
+    })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <LibrarySync paid grace={false} />
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('Games from your other PCs (1)')).toBeTruthy()
+  // The scheduler syncs in the background; only the status is polled.
+  status.mockResolvedValue({
+    ...off,
+    enabled: true,
+    firstSyncDone: true,
+    lastSync: 2,
+  })
+  await client.refetchQueries({ queryKey: ['cloud', 'library'], exact: true })
+  await waitFor(() => expect(remote).toHaveBeenCalledTimes(2))
+  await waitFor(() =>
+    expect(screen.queryByText('Games from your other PCs (1)')).toBeNull(),
+  )
+})
