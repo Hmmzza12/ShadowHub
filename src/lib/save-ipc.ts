@@ -87,6 +87,46 @@ export interface SaveCandidate {
   message: string
   filters: SaveFilters
 }
+// Whole PC at a date (Step 3B): free from this PC's own history.
+export type RestoreChange = 'change' | 'same' | 'no_version' | 'running'
+export interface RestorePreviewItem {
+  profileId: string
+  gameId: string
+  gameTitle: string
+  profileName: string
+  currentAt: number | null
+  targetId: string | null
+  targetAt: number | null
+  change: RestoreChange
+}
+export interface RestoreBatchItem {
+  profileId: string
+  gameTitle: string
+  profileName: string
+  targetId: string
+  targetAt: number
+  safetyId: string | null
+  state: 'pending' | 'restored' | 'rolled_back' | 'failed'
+  errorCode: string | null
+}
+export interface RestoreBatch {
+  id: string
+  createdAt: number
+  targetAt: number
+  kind: 'restore' | 'undo'
+  undoes: string | null
+  state:
+    | 'preparing'
+    | 'applying'
+    | 'completed'
+    | 'rolled_back'
+    | 'undone'
+    | 'interrupted'
+    | 'failed'
+  errorCode: string | null
+  items: RestoreBatchItem[]
+  canUndo: boolean
+}
 export const saveIpc = {
   view: (gameId: string | null) => invoke<SaveView>('save_view', { gameId }),
   create: (
@@ -135,11 +175,34 @@ export const saveIpc = {
   verify: (snapshotId: string) => invoke<void>('save_verify', { snapshotId }),
   pin: (snapshotId: string, pinned: boolean) =>
     invoke<void>('save_pin', { snapshotId, pinned }),
+  restoreAtPreview: (at: number) =>
+    invoke<RestorePreviewItem[]>('save_restore_at_preview', { at }),
+  restoreAt: (at: number) =>
+    invoke<RestoreBatch>('save_restore_at', { at, confirmed: true }),
+  restoreBatches: () => invoke<RestoreBatch[]>('save_restore_batches'),
+  undoRestoreBatch: (batchId: string) =>
+    invoke<RestoreBatch>('save_restore_batch_undo', {
+      batchId,
+      confirmed: true,
+    }),
   discover: (gameId: string, definition: string | null) =>
     invoke<SaveCandidate[]>('save_discover', { gameId, definition }),
 }
 export function saveError(error: unknown): string {
   const code = String(error)
+  const exact: Record<string, string> = {
+    save_restore_nothing_to_change:
+      'Nothing to restore: every game is already at that date or has no version from before it.',
+    save_restore_batch_safety_failed:
+      'A safety copy of the current saves could not be made, so nothing was restored. Check free space and that the games are closed, then try again.',
+    save_restore_undo_unavailable:
+      'This restore can no longer be undone: its safety copies were removed or it was already undone.',
+    save_restore_batch_invalid:
+      'The saves changed since the preview. Preview again before restoring.',
+    save_game_still_running:
+      'A game in this restore is running. Close it, then try again.',
+  }
+  if (exact[code]) return exact[code]
   if (code.includes('cap_reached'))
     return 'Local backup cap reached. Existing versions were kept. Increase the cap in Save Management settings.'
   if (

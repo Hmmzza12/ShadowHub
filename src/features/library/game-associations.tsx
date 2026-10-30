@@ -11,6 +11,7 @@ import { LocalAchievements } from './local-achievements'
 import { ExtensionActions } from './extension-actions'
 import { SaveManagement } from '@/features/saves/save-management'
 import { CloudSaves } from '@/features/cloud/cloud-saves'
+import { RestorePoints } from '@/features/cloud/restore-points'
 
 export function GameAssociations({
   game,
@@ -108,6 +109,7 @@ export function GameAssociations({
       />
       <EmulationPanel sources={game.sources} />
       <CloudSaves gameId={game.id} />
+      <RestorePoints gameId={game.id} />
       <details className="source-management">
         <summary>Sources and identity management</summary>
         <p>{game.sources.length} source associations</p>

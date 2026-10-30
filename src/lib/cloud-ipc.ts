@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { RestoreBatch, RestorePreviewItem } from './save-ipc'
 import { billingError } from './billing-ipc'
 export interface CloudAccount {
   endpoint: string
@@ -158,6 +159,24 @@ export type LibraryOutcome =
       firstSync: boolean
       settingsDiffer: boolean
     }
+// Restore points (Plus): pinned Cloud versions with labels sealed on the PC.
+export interface CloudPin {
+  snapshotId: string
+  profileId: string | null
+  gameTitle: string | null
+  label: string | null
+  capturedAt: number
+  pinnedAt: number
+  thisPc: boolean
+}
+export interface CloudPins {
+  pins: CloudPin[]
+  readOnly: boolean
+}
+export interface CloudRestorePreview {
+  items: RestorePreviewItem[]
+  notOnThisPc: number
+}
 export const cloudIpc = {
   view: () => invoke<CloudView>('cloud_view'),
   status: () => invoke<CloudStatus>('cloud_status'),
@@ -181,6 +200,19 @@ export const cloudIpc = {
   libraryUndo: () => invoke<LibrarySummary>('cloud_library_undo'),
   libraryRemoteGames: () =>
     invoke<LibraryRemoteGame[]>('cloud_library_remote_games'),
+  pins: () => invoke<CloudPins>('cloud_pins'),
+  pinCreate: (profile: string, label: string, snapshot: string | null = null) =>
+    invoke<string>('cloud_pin_create', { profile, snapshot, label }),
+  pinRename: (snapshot: string, label: string) =>
+    invoke<void>('cloud_pin_rename', { snapshot, label }),
+  pinDelete: (snapshot: string) =>
+    invoke<void>('cloud_pin_delete', { snapshot, confirmed: true }),
+  pinRestore: (snapshot: string) =>
+    invoke<string>('cloud_pin_restore', { snapshot, confirmed: true }),
+  restoreAtPreview: (at: number) =>
+    invoke<CloudRestorePreview>('cloud_restore_at_preview', { at }),
+  restoreAt: (at: number) =>
+    invoke<RestoreBatch>('cloud_restore_at', { at, confirmed: true }),
 }
 // A sensitive Cloud action (recovery key, device revoke, data deletion) needs a
 // sign-in from the last 5 minutes. When it is refused for that, the Cloud view
@@ -300,6 +332,28 @@ export function cloudError(error: unknown): string {
       'Transfer cancelled. Local history is unchanged. Sync Now can resume it.',
     save_operation_busy:
       'A local save operation is busy. Try again after it finishes.',
+    cloud_pin_limit:
+      'You have reached the restore point limit: 10 per game and 200 in total. Delete one you no longer need, then try again.',
+    cloud_pin_plus_only:
+      'Creating and renaming restore points is part of Cloud Plus. Your existing restore points stay available to restore or delete.',
+    cloud_pin_over_quota:
+      'Your Cloud storage is full, so no new restore points can be created. Existing ones are kept. Delete old versions or restore points to free space.',
+    cloud_pin_unavailable:
+      'That restore point no longer exists. Refresh the list.',
+    cloud_pin_label_invalid:
+      'Give the restore point a name of 1 to 80 characters, without line breaks.',
+    cloud_pin_upload_pending:
+      'The new version is still uploading. Pin it from the Cloud history when the upload finishes.',
+    cloud_pin_upload_failed:
+      'The new version could not be uploaded, so no restore point was created. Check Cloud Saves for this game.',
+    cloud_pin_nothing_to_pin:
+      'There is no backup of this game yet. Back it up first.',
+    cloud_pin_not_on_this_pc:
+      'This restore point belongs to a game that is not set up on this PC.',
+    cloud_restore_plus_only:
+      'Restoring from Cloud history is part of Cloud Plus. You can still restore the whole PC from the history on this PC.',
+    cloud_restore_plan_outside_window:
+      "Pick a date within your plan's Cloud history.",
   }
   return (
     messages[code] ??

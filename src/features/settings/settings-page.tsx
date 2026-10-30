@@ -10,6 +10,7 @@ import { EmulationSettings } from './emulation-settings'
 import { ExtensionSettings } from './extension-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
 import { SaveManagement } from '@/features/saves/save-management'
+import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { CloudSettings } from '@/features/cloud/cloud-settings'
 
 const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
@@ -65,6 +66,7 @@ export function SettingsPage() {
 
       <AppearanceSettings />
       <SaveManagement />
+      <RestoreWholePc />
       <CloudSettings />
       <ExtensionSettings />
       <LocalAchievements />
