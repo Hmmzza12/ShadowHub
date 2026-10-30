@@ -6,6 +6,7 @@ pub mod identity;
 pub mod library;
 pub mod model;
 mod queue;
+pub mod restore_points;
 pub mod service;
 pub mod sync;
 mod transfer;

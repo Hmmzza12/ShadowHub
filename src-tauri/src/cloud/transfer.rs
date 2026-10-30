@@ -107,7 +107,7 @@ fn validate_object(object: &ObjectRef) -> Result<()> {
     }
     Ok(())
 }
-fn canonical_manifest(mut m: Manifest, binding: &Binding) -> Result<Manifest> {
+pub(super) fn canonical_manifest(mut m: Manifest, binding: &Binding) -> Result<Manifest> {
     let mapping: BTreeMap<String, String> =
         serde_json::from_str(&binding.root_map_json).map_err(|_| "cloud_root_mapping_invalid")?;
     for entry in &mut m.files {

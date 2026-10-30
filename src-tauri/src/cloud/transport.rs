@@ -188,6 +188,16 @@ fn error_code(status: u16, code: Option<&str>) -> String {
         Some("quota_or_entitlement") => "cloud_quota_or_entitlement",
         Some("entitlement_inactive") => "cloud_entitlement_inactive",
         Some("key_already_initialized") => "cloud_key_already_initialized",
+        // Restore points (Step 3B).
+        Some(
+            value @ ("cloud_pin_limit"
+            | "cloud_pin_plus_only"
+            | "cloud_pin_over_quota"
+            | "cloud_restore_plus_only"
+            | "cloud_restore_plan_outside_window"),
+        ) => value,
+        Some("pin_unavailable") => "cloud_pin_unavailable",
+        Some("invalid_label") => "cloud_pin_label_invalid",
         Some("identity_not_configured" | "billing_not_configured") => {
             "cloud_provider_not_configured"
         }
@@ -304,5 +314,22 @@ mod tests {
             "cloud_provider_not_configured"
         );
         assert_eq!(error_code(409, Some("head_changed")), "cloud_conflict");
+        for code in [
+            "cloud_pin_limit",
+            "cloud_pin_plus_only",
+            "cloud_pin_over_quota",
+            "cloud_restore_plus_only",
+            "cloud_restore_plan_outside_window",
+        ] {
+            assert_eq!(error_code(409, Some(code)), code);
+        }
+        assert_eq!(
+            error_code(404, Some("pin_unavailable")),
+            "cloud_pin_unavailable"
+        );
+        assert_eq!(
+            error_code(400, Some("invalid_label")),
+            "cloud_pin_label_invalid"
+        );
     }
 }

@@ -1,7 +1,9 @@
 use crate::cloud::{
     model::{History, RemoteAccount, View},
+    restore_points::{CloudPreview, Pins},
     service::CloudService,
 };
+use crate::saves::batch::Batch;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use tauri::State;
@@ -219,4 +221,59 @@ pub async fn cloud_library_remote_games(
     cloud: State<'_, CloudService>,
 ) -> Result<Vec<crate::cloud::library::collect::RemoteGame>> {
     cloud.library_remote_games().await
+}
+
+/// Restore points (Plus): pinned Cloud versions with encrypted labels.
+#[tauri::command]
+pub async fn cloud_pins(cloud: State<'_, CloudService>) -> Result<Pins> {
+    cloud.pins().await
+}
+#[tauri::command]
+pub async fn cloud_pin_create(
+    cloud: State<'_, CloudService>,
+    profile: String,
+    snapshot: Option<String>,
+    label: String,
+) -> Result<String> {
+    cloud.pin_create(&profile, snapshot, &label).await
+}
+#[tauri::command]
+pub async fn cloud_pin_rename(
+    cloud: State<'_, CloudService>,
+    snapshot: String,
+    label: String,
+) -> Result<()> {
+    cloud.pin_rename(&snapshot, &label).await
+}
+#[tauri::command]
+pub async fn cloud_pin_delete(
+    cloud: State<'_, CloudService>,
+    snapshot: String,
+    confirmed: bool,
+) -> Result<()> {
+    cloud.pin_delete(&snapshot, confirmed).await
+}
+#[tauri::command]
+pub async fn cloud_pin_restore(
+    cloud: State<'_, CloudService>,
+    snapshot: String,
+    confirmed: bool,
+) -> Result<String> {
+    cloud.pin_restore(&snapshot, confirmed).await
+}
+/// Whole PC at a date with Cloud history (Plus).
+#[tauri::command]
+pub async fn cloud_restore_at_preview(
+    cloud: State<'_, CloudService>,
+    at: i64,
+) -> Result<CloudPreview> {
+    cloud.restore_at_preview(at).await
+}
+#[tauri::command]
+pub async fn cloud_restore_at(
+    cloud: State<'_, CloudService>,
+    at: i64,
+    confirmed: bool,
+) -> Result<Batch> {
+    cloud.restore_at(at, confirmed).await
 }
