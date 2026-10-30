@@ -191,6 +191,7 @@ before(async () => {
     '0003_auth.sql',
     '0004_cloud_tiers.sql',
     '0005_library_sync.sql',
+    '0006_restore_points.sql',
   ]) {
     const sql = await readFile(
       new URL(`../migrations/${filename}`, import.meta.url),

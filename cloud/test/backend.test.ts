@@ -173,6 +173,11 @@ before(async () => {
     'utf8',
   )
   await env.DB.exec(librarySql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const restoreSql = await readFile(
+    new URL('../migrations/0006_restore_points.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(restoreSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')
@@ -938,5 +943,199 @@ test('library sync: one library profile per account, kind-checked objects, an ov
       )
     ).error,
     'entitlement_inactive',
+  )
+})
+
+test('restore points: Plus pins with limits survive pruning, the restore plan picks versions by date, and a downgrade makes pins read-only', async () => {
+  const pc = await signIn('fixture-erin', 'Erin desk')
+  const day = 86_400_000
+  const plus = (version: number, tier: 'plus' | 'cloud', historyDays: number) =>
+    call(
+      '/dev/entitlement',
+      'POST',
+      {
+        version,
+        state: 'active',
+        periodEnd: Date.now() + day,
+        quota: 1024 * 1024,
+        tier,
+        historyDays,
+      },
+      pc,
+    )
+  await result(await plus(1, 'plus', 365))
+  const objectId = (await upload(pc)).objectId
+  async function versions(profileId: string, ages: number[]) {
+    await result(await call('/v1/profiles', 'POST', { id: profileId }, pc))
+    const ids: string[] = []
+    let head: string | null = null
+    for (const age of ages) {
+      const body: { id: string } & Record<string, unknown> = {
+        ...snapshotBody(objectId, head),
+        profileId,
+        capturedAt: Date.now() - age * day,
+      }
+      await result(await call('/v1/snapshots', 'POST', body, pc))
+      ids.push(body.id)
+      head = body.id
+    }
+    return ids
+  }
+  const pin = (snapshot: string, labelCt: unknown = 'bGFiZWw') =>
+    call(`/v1/snapshots/${snapshot}/pin`, 'POST', { labelCt }, pc)
+  const game = crypto.randomUUID()
+  const saves = await versions(game, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+
+  // Ten per save profile.
+  for (const id of saves.slice(0, 10)) await result(await pin(id))
+  assert.equal(
+    (await result(await pin(saves[10]), 409)).error,
+    'cloud_pin_limit',
+  )
+  // Pinning a pinned version renames it; labels must be sealed text.
+  await result(await pin(saves[0], 'cmVuYW1lZA'))
+  assert.equal(
+    (await result(await pin(saves[1], 'not a label'), 400)).error,
+    'invalid_label',
+  )
+  await result(
+    await call(
+      `/v1/snapshots/${saves[1]}/pin`,
+      'PATCH',
+      { labelCt: 'bmV3' },
+      pc,
+    ),
+  )
+  assert.equal(
+    (
+      await result(
+        await call(
+          `/v1/snapshots/${saves[11]}/pin`,
+          'PATCH',
+          { labelCt: 'eA' },
+          pc,
+        ),
+        404,
+      )
+    ).error,
+    'pin_unavailable',
+  )
+
+  // 200 per account: 19 more profiles with 10 pins each fill the account.
+  await env.DB.batch(
+    Array.from({ length: 19 }, () => crypto.randomUUID()).flatMap((p) => [
+      env.DB.prepare('INSERT INTO profiles(account_id,id) VALUES(?,?)').bind(
+        pc.accountId,
+        p,
+      ),
+      ...Array.from({ length: 10 }, () =>
+        env.DB.prepare(
+          'INSERT INTO snapshots(account_id,id,profile_id,device_id,advance,preserved,manifest_object,content_id,captured_at,created_at,pinned_at) VALUES(?,?,?,?,0,0,?,?,1,1,1)',
+        ).bind(
+          pc.accountId,
+          crypto.randomUUID(),
+          p,
+          pc.deviceId,
+          objectId,
+          '3'.repeat(64),
+        ),
+      ),
+    ]),
+  )
+  const old = crypto.randomUUID()
+  const [ancient] = await versions(old, [400])
+  assert.equal((await result(await pin(ancient), 409)).error, 'cloud_pin_limit')
+  await result(
+    await call(`/v1/snapshots/${saves[9]}/pin`, 'DELETE', undefined, pc),
+  )
+  await result(await pin(ancient))
+  const listed = await result(await call('/v1/pins', 'GET', undefined, pc))
+  assert.equal((listed.pins as unknown[]).length, 200)
+  assert.equal(listed.read_only, false)
+  assert.equal(
+    (listed.pins as { id: string; label_ct: string }[]).find(
+      (x) => x.id === saves[0],
+    )?.label_ct,
+    'cmVuYW1lZA',
+  )
+
+  // Pruning keeps pins beyond the window; an unpinned old version goes.
+  await env.DB.prepare(
+    'UPDATE snapshots SET created_at=? WHERE account_id=? AND id IN(?,?,?)',
+  )
+    .bind(Date.now() - 400 * day, pc.accountId, saves[0], saves[9], ancient)
+    .run()
+  await maintain(env)
+  const state = async (id: string) =>
+    (
+      await env.DB.prepare(
+        'SELECT state FROM snapshots WHERE account_id=? AND id=?',
+      )
+        .bind(pc.accountId, id)
+        .first<{ state: string }>()
+    )?.state
+  assert.equal(await state(saves[0]), 'ready')
+  assert.equal(await state(ancient), 'ready')
+  assert.equal(await state(saves[9]), 'deleted')
+
+  // The restore plan: per profile, the newest version captured at or before
+  // the time; a pinned version older than the window is still eligible.
+  const plan = (at: number, profiles: string[]) =>
+    call('/v1/restore-plan', 'POST', { at, profiles }, pc)
+  const picked = (
+    (await result(await plan(Date.now() - 4.5 * day, [game, old])))
+      .versions as {
+      id: string
+      profile_id: string
+    }[]
+  ).map((x): [string, string] => [x.profile_id, x.id])
+  assert.deepEqual(
+    new Map(picked),
+    new Map([
+      [game, saves[7]],
+      [old, ancient],
+    ]),
+  )
+  assert.equal(
+    (await result(await plan(Date.now() - 366 * day, [game]), 400)).error,
+    'cloud_restore_plan_outside_window',
+  )
+  assert.equal(
+    (await result(await plan(Date.now() + day, [game]), 400)).error,
+    'cloud_restore_plan_outside_window',
+  )
+
+  // Downgrade to Cloud: pins stay, read-only; restore plans and new pins are Plus.
+  await result(await plus(2, 'cloud', 30))
+  assert.equal(
+    (await result(await pin(saves[11]), 403)).error,
+    'cloud_pin_plus_only',
+  )
+  assert.equal(
+    (
+      await result(
+        await call(
+          `/v1/snapshots/${saves[0]}/pin`,
+          'PATCH',
+          { labelCt: 'eA' },
+          pc,
+        ),
+        403,
+      )
+    ).error,
+    'cloud_pin_plus_only',
+  )
+  assert.equal(
+    (await result(await plan(Date.now() - day, [game]), 403)).error,
+    'cloud_restore_plus_only',
+  )
+  await maintain(env)
+  const after = await result(await call('/v1/pins', 'GET', undefined, pc))
+  assert.equal(after.read_only, true)
+  assert.equal((after.pins as unknown[]).length, 200)
+  assert.equal(await state(saves[0]), 'ready')
+  // Deleting a pin still works, to free space.
+  await result(
+    await call(`/v1/snapshots/${saves[1]}/pin`, 'DELETE', undefined, pc),
   )
 })

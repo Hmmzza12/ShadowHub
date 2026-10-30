@@ -178,7 +178,8 @@ export async function devicesInUse(
   return row?.n ?? 0
 }
 // Time-based history: snapshots older than the plan's window are pruned. The
-// head, preserved conflict branches and snapshots protected by a downgrade stay.
+// head, preserved conflict branches, pinned restore points and snapshots
+// protected by a downgrade stay.
 export function pruneHistory(
   env: Env,
   account: string,
@@ -187,7 +188,7 @@ export function pruneHistory(
   now = Date.now(),
 ): D1PreparedStatement {
   return env.DB.prepare(
-    "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND created_at<? AND created_at>=?",
+    "UPDATE snapshots SET state='deleting' WHERE account_id=? AND state='ready' AND preserved=0 AND pinned_at IS NULL AND id NOT IN(SELECT head FROM profiles WHERE account_id=? AND head IS NOT NULL) AND created_at<? AND created_at>=?",
   ).bind(account, account, now - days * 86_400_000, protectBefore)
 }
 // The library document changes often; versions older than a day are compacted
@@ -209,6 +210,22 @@ const LIBRARY_REQUESTS = 300
 const LIBRARY_COMMITS = 120
 // A library document is at most 16 MiB of plaintext; allow envelope overhead.
 const LIBRARY_SNAPSHOT_BYTES = 17 * 1024 * 1024
+// Restore points (D15): per save profile and per account. Pin and restore-plan
+// calls share one 15-minute window per account.
+const PINS_PER_PROFILE = 10
+const PINS_PER_ACCOUNT = 200
+const PIN_REQUESTS = 60
+const VERSION_FIELDS =
+  'id,profile_id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,preserved,state,pinned_at,label_ct'
+// An encrypted label: base64url text, sealed on the PC.
+function labelCt(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  requireValue(
+    typeof value === 'string' && /^[A-Za-z0-9_-]{1,512}$/.test(value),
+    'invalid_label',
+  )
+  return value
+}
 
 export async function api(
   request: Request,
@@ -434,6 +451,136 @@ export async function api(
       head_snapshot: headSnapshot,
     })
   }
+  const pinRoute = path.match(/^\/v1\/snapshots\/([^/]+)\/pin$/)
+  if (pinRoute && ['POST', 'PATCH', 'DELETE'].includes(method)) {
+    const snapshot = id(pinRoute[1])
+    await limitIdentity(
+      env,
+      `pins:${account}`,
+      PIN_REQUESTS,
+      'cloud_rate_limited',
+    )
+    if (method === 'DELETE') {
+      // Unpinning stays possible on every tier and in grace (to free space).
+      entitled(actor, 'download')
+      const changed = await env.DB.prepare(
+        'UPDATE snapshots SET pinned_at=NULL,label_ct=NULL,pinned_by=NULL WHERE account_id=? AND id=? AND pinned_at IS NOT NULL',
+      )
+        .bind(account, snapshot)
+        .run()
+      requireValue(changed.meta.changes === 1, 'pin_unavailable', 404)
+      // The version now follows normal pruning: at once if outside the window.
+      await pruneHistory(
+        env,
+        account,
+        actor.account.history_days,
+        actor.account.history_protect_before,
+      ).run()
+      return reply({ pinned: false })
+    }
+    // Creating and renaming need an active Plus plan. After a downgrade pins are
+    // read-only (restore and delete only) and never removed automatically (D3).
+    entitled(actor, 'upload')
+    requireValue(level(actor.account) === 'plus', 'cloud_pin_plus_only', 403)
+    const label = labelCt((await json(request)).labelCt)
+    if (method === 'PATCH') {
+      const changed = await env.DB.prepare(
+        "UPDATE snapshots SET label_ct=? WHERE account_id=? AND id=? AND pinned_at IS NOT NULL AND state='ready'",
+      )
+        .bind(label, account, snapshot)
+        .run()
+      requireValue(changed.meta.changes === 1, 'pin_unavailable', 404)
+      return reply({ pinned: true })
+    }
+    requireValue(
+      actor.account.used_bytes <= actor.account.quota_bytes,
+      'cloud_pin_over_quota',
+      409,
+    )
+    // The limits are checked in the statement that pins, so two PCs pinning at
+    // once cannot pass them together. Pinning a pinned version renames it.
+    const changed = await env.DB.prepare(
+      "UPDATE snapshots SET pinned_at=coalesce(pinned_at,?),label_ct=?,pinned_by=coalesce(pinned_by,?) WHERE account_id=? AND id=? AND state='ready' AND profile_id IN(SELECT id FROM profiles WHERE account_id=? AND kind='saves') AND (pinned_at IS NOT NULL OR ((SELECT count(*) FROM snapshots p WHERE p.account_id=snapshots.account_id AND p.profile_id=snapshots.profile_id AND p.pinned_at IS NOT NULL AND p.state='ready')<? AND (SELECT count(*) FROM snapshots p WHERE p.account_id=snapshots.account_id AND p.pinned_at IS NOT NULL AND p.state='ready')<?))",
+    )
+      .bind(
+        Date.now(),
+        label,
+        actor.device,
+        account,
+        snapshot,
+        account,
+        PINS_PER_PROFILE,
+        PINS_PER_ACCOUNT,
+      )
+      .run()
+    if (changed.meta.changes !== 1) {
+      const exists = await env.DB.prepare(
+        "SELECT 1 AS ok FROM snapshots s JOIN profiles p ON p.account_id=s.account_id AND p.id=s.profile_id WHERE s.account_id=? AND s.id=? AND s.state='ready' AND p.kind='saves'",
+      )
+        .bind(account, snapshot)
+        .first()
+      requireValue(exists, 'snapshot_unavailable', 404)
+      throw new Fault('cloud_pin_limit', 409)
+    }
+    return reply({ pinned: true })
+  }
+  if (method === 'GET' && path === '/v1/pins') {
+    entitled(actor, 'download')
+    const pins = (
+      await env.DB.prepare(
+        `SELECT ${VERSION_FIELDS} FROM snapshots WHERE account_id=? AND pinned_at IS NOT NULL AND state='ready' ORDER BY pinned_at DESC,id LIMIT ?`,
+      )
+        .bind(account, PINS_PER_ACCOUNT)
+        .all()
+    ).results
+    return reply({
+      pins,
+      // After a downgrade or in grace: restore and delete only.
+      read_only:
+        level(actor.account) !== 'plus' || access(actor.account) !== 'active',
+    })
+  }
+  if (method === 'POST' && path === '/v1/restore-plan') {
+    // "Whole PC at a date" from Cloud history is Plus (D16); history on the PC
+    // itself never needs the Cloud. It works in grace, like downloads.
+    entitled(actor, 'download')
+    requireValue(
+      level(actor.account) === 'plus',
+      'cloud_restore_plus_only',
+      403,
+    )
+    await limitIdentity(
+      env,
+      `pins:${account}`,
+      PIN_REQUESTS,
+      'cloud_rate_limited',
+    )
+    const body = await json(request)
+    const at = integer(body.at, 0, Number.MAX_SAFE_INTEGER)
+    const now = Date.now()
+    requireValue(
+      at <= now && at >= now - actor.account.history_days * 86_400_000,
+      'cloud_restore_plan_outside_window',
+    )
+    requireValue(Array.isArray(body.profiles) && body.profiles.length <= 1000)
+    const profiles = [...new Set((body.profiles as unknown[]).map(id))]
+    // Per profile, the newest version captured at or before the time. Pinned
+    // versions are always eligible: pruning never removes them.
+    const versions: unknown[] = []
+    for (let i = 0; i < profiles.length; i += 50) {
+      const rows = await env.DB.batch(
+        profiles
+          .slice(i, i + 50)
+          .map((profile) =>
+            env.DB.prepare(
+              `SELECT ${VERSION_FIELDS} FROM snapshots WHERE account_id=? AND profile_id=? AND state='ready' AND captured_at<=? AND profile_id IN(SELECT id FROM profiles WHERE account_id=? AND kind='saves') ORDER BY captured_at DESC,created_at DESC,id LIMIT 1`,
+            ).bind(account, profile, at, account),
+          ),
+      )
+      for (const row of rows) versions.push(...row.results)
+    }
+    return reply({ at, versions })
+  }
   const historyRoute = path.match(/^\/v1\/profiles\/([^/]+)\/history$/)
   const versionRoute = path.match(
     /^\/v1\/profiles\/([^/]+)\/snapshots\/([^/]+)$/,
@@ -441,7 +588,7 @@ export async function api(
   if (method === 'GET' && versionRoute) {
     entitled(actor, 'download')
     const snapshot = await env.DB.prepare(
-      'SELECT id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,preserved,state FROM snapshots WHERE account_id=? AND profile_id=? AND id=?',
+      `SELECT ${VERSION_FIELDS} FROM snapshots WHERE account_id=? AND profile_id=? AND id=?`,
     )
       .bind(account, id(versionRoute[1]), id(versionRoute[2]))
       .first()
@@ -473,7 +620,7 @@ export async function api(
     requireValue(cursor === null || before, 'invalid_cursor')
     const results = (
       await env.DB.prepare(
-        'SELECT id,device_id,parent_id,manifest_object,content_id,captured_at,created_at,preserved,state FROM snapshots WHERE account_id=? AND profile_id=? AND (created_at<? OR (created_at=? AND id>?)) ORDER BY created_at DESC,id LIMIT 100',
+        `SELECT ${VERSION_FIELDS} FROM snapshots WHERE account_id=? AND profile_id=? AND (created_at<? OR (created_at=? AND id>?)) ORDER BY created_at DESC,id LIMIT 100`,
       )
         .bind(
           account,
@@ -485,7 +632,7 @@ export async function api(
         .all()
     ).results
     const headSnapshot = await env.DB.prepare(
-      'SELECT s.id,s.device_id,s.parent_id,s.manifest_object,s.content_id,s.captured_at,s.created_at,s.preserved,s.state FROM snapshots s JOIN profiles p ON p.account_id=s.account_id AND p.id=s.profile_id AND p.head=s.id WHERE p.account_id=? AND p.id=?',
+      'SELECT s.id,s.profile_id,s.device_id,s.parent_id,s.manifest_object,s.content_id,s.captured_at,s.created_at,s.preserved,s.state,s.pinned_at,s.label_ct FROM snapshots s JOIN profiles p ON p.account_id=s.account_id AND p.id=s.profile_id AND p.head=s.id WHERE p.account_id=? AND p.id=?',
     )
       .bind(account, profile)
       .first()
