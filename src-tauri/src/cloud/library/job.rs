@@ -223,40 +223,76 @@ async fn marker(pool: &sqlx::SqlitePool) -> Option<(i64, i64, i64)> {
         .ok()
 }
 
-/// Background library sync after the first sync: 10 s after a local change (at
-/// most once a minute) and every 5 minutes for other PCs' changes. A first sync
+type Marker = Option<(i64, i64, i64)>;
+
+/// When the scheduler syncs: 10 s after a local change (at most once a minute)
+/// and every 5 minutes for other PCs' changes.
+#[derive(Debug, Default)]
+struct Pacing {
+    seen: Marker,
+    changed_at: Option<i64>,
+    last_run: i64,
+    /// The next local-change pass may skip the once-a-minute gap.
+    follow_up: bool,
+    running_follow_up: bool,
+}
+impl Pacing {
+    fn observe(&mut self, marker: Marker, now: i64) {
+        if marker != self.seen {
+            self.seen = marker;
+            self.changed_at = Some(now);
+        }
+    }
+    fn due(&self, now: i64) -> bool {
+        let local_due = self.changed_at.is_some_and(|at| now - at >= DEBOUNCE_MS);
+        local_due && (self.follow_up || now - self.last_run >= MIN_GAP_MS)
+            || now - self.last_run >= PULL_MS
+    }
+    fn started(&mut self, now: i64) {
+        self.last_run = now;
+        self.changed_at = None;
+        self.running_follow_up = std::mem::take(&mut self.follow_up);
+    }
+    /// The marker moved during the pass: either this pass applied changes or the
+    /// user edited while it ran. An edit made after the pass collected would wait
+    /// for the 5-minute pull (F29), so one follow-up pass runs after the debounce;
+    /// with nothing local it publishes nothing. Follow-ups never chain.
+    fn finished(&mut self, before: Marker, after: Marker, now: i64) {
+        self.seen = after;
+        if after != before {
+            self.changed_at = Some(now);
+            self.follow_up = !self.running_follow_up;
+        }
+    }
+}
+
+/// Background library sync after the first sync (see `Pacing`). A first sync
 /// or a large change is never applied here; it waits for the user's review.
 pub async fn run_scheduler(cloud: CloudService) {
-    let mut seen = marker(&cloud.pool).await;
-    let mut changed_at: Option<i64> = None;
-    let mut last_run = 0;
+    let mut pacing = Pacing {
+        seen: marker(&cloud.pool).await,
+        ..Default::default()
+    };
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;
         let Ok(status) = cloud.library_status().await else {
             continue;
         };
-        let now = now();
-        let current = marker(&cloud.pool).await;
-        if current != seen {
-            seen = current;
-            changed_at = Some(now);
-        }
+        pacing.observe(marker(&cloud.pool).await, now());
         if !status.enabled || !status.first_sync_done || status.pending_review {
             continue;
         }
-        let local_due = changed_at.is_some_and(|at| now - at >= DEBOUNCE_MS);
-        if !(local_due && now - last_run >= MIN_GAP_MS || now - last_run >= PULL_MS) {
+        if !pacing.due(now()) {
             continue;
         }
-        last_run = now;
-        changed_at = None;
+        let before = pacing.seen;
+        pacing.started(now());
         if let Err(code) = cloud.library_sync(None).await {
             if code != "cloud_busy" {
                 tracing::warn!(event = "cloud_library_sync_failed", code = %crate::infrastructure::diagnostics::safe_code(&code));
             }
         }
-        // This sync's own writes are not a new local change.
-        seen = marker(&cloud.pool).await;
+        pacing.finished(before, marker(&cloud.pool).await, now());
     }
 }
 
@@ -678,6 +714,60 @@ mod tests {
     use super::super::document::{Register, Stamp};
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn an_edit_made_during_a_sync_is_uploaded_after_the_debounce_not_the_pull() {
+        let m = |revision| Some((revision, 0, 0));
+        let start = 10_000_000;
+        let mut pacing = Pacing {
+            seen: m(1),
+            ..Default::default()
+        };
+        // The 5-minute pull runs; the user edits while it runs.
+        assert!(pacing.due(start));
+        let before = pacing.seen;
+        pacing.started(start);
+        pacing.finished(before, m(2), start + 2_000);
+        pacing.observe(m(2), start + 10_000);
+        assert!(!pacing.due(start + 10_000), "the debounce still applies");
+        assert!(
+            pacing.due(start + 12_000),
+            "due 10 s after the pass, not at the next pull"
+        );
+
+        // The follow-up does not chain: its own writes wait for the usual gap.
+        let before = pacing.seen;
+        pacing.started(start + 12_000);
+        pacing.finished(before, m(3), start + 13_000);
+        assert!(!pacing.due(start + 23_000));
+        assert!(pacing.due(start + 72_000));
+
+        // A pass that changed nothing leaves the next one to the pull.
+        let before = pacing.seen;
+        pacing.started(start + 72_000);
+        pacing.finished(before, m(3), start + 73_000);
+        assert!(!pacing.due(start + 300_000));
+        assert!(pacing.due(start + 372_000));
+    }
+
+    #[test]
+    fn a_local_edit_syncs_after_the_debounce_at_most_once_a_minute() {
+        let m = |revision| Some((revision, 0, 0));
+        let start = 10_000_000;
+        let mut pacing = Pacing {
+            seen: m(1),
+            ..Default::default()
+        };
+        pacing.started(start);
+        pacing.finished(m(1), m(1), start + 1_000);
+        pacing.observe(m(2), start + 20_000);
+        assert!(!pacing.due(start + 25_000));
+        assert!(
+            !pacing.due(start + 30_000),
+            "less than a minute since the last pass"
+        );
+        assert!(pacing.due(start + 60_000));
+    }
 
     #[test]
     fn documents_pack_into_sealed_chunks_and_unpack_only_when_intact() {
