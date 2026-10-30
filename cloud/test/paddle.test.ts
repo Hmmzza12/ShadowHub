@@ -16,6 +16,7 @@ import { SupabaseIdentityProvider } from '../src/identity/supabase.ts'
 import { generateKeyPair, exportJWK, SignJWT } from 'jose'
 import { api } from '../src/api.ts'
 import {
+  BELOW_MINIMUM_CHARGE,
   BillingService,
   billingRoute,
   billingScheduled,
@@ -63,6 +64,10 @@ const transactions = new Map<string, Data>(),
 const requests: { path: string; method: string; body: Data }[] = []
 let failCreate = false,
   failUpgrade = false,
+  // F33: Paddle refuses an immediate upgrade charge as below its minimum.
+  belowMinimum = false,
+  // Paddle accepts a change but its subscription does not show it yet.
+  keepItems = false,
   authFail = false,
   priceOverride: Data | null = null,
   // Replaces Paddle's answer to POST /transactions (it may also throw).
@@ -125,6 +130,16 @@ const fetcher: Fetcher = async (input, options) => {
     }
   else if (path.startsWith('/subscriptions/')) {
     const s = subscriptions.get(path.split('/')[2]!)
+    if (
+      s &&
+      belowMinimum &&
+      method === 'PATCH' &&
+      body.proration_billing_mode === 'prorated_immediately'
+    )
+      return Response.json(
+        { error: { code: BELOW_MINIMUM_CHARGE } },
+        { status: 400 },
+      )
     if (s && path.endsWith('/preview') && previewOverride)
       return previewOverride()
     if (s && path.endsWith('/preview'))
@@ -162,7 +177,7 @@ const fetcher: Fetcher = async (input, options) => {
         }
       else if ('scheduled_change' in body)
         s.scheduled_change = body.scheduled_change
-      else if (body.items)
+      else if (body.items && !keepItems)
         s.items = (body.items as Data[]).map((i) => ({
           quantity: 1,
           price: { id: i.price_id },
@@ -1930,4 +1945,92 @@ test('D7: monthly and yearly switches within a tier are charged or credited now,
   )
   assert.equal((await a.service.current(a.actor.account.id))?.plan, 'monthly')
   assert.deepEqual(await limits(), before)
+})
+
+test('F33: only the below-minimum refusal of an upgrade falls back to the next bill, and Plus applies only once Paddle shows it', async () => {
+  const a = await account(),
+    s = await purchased(a, 'cloud_monthly')
+  await receive(a, s)
+  const id = a.actor.account.id
+  const logs: Record<string, string>[] = []
+  a.service.log = (entry) => logs.push(entry)
+  const modes = (preview: boolean) =>
+    requests
+      .filter(
+        (r) => r.method === 'PATCH' && r.path.endsWith('/preview') === preview,
+      )
+      .map((r) => r.body.proration_billing_mode)
+  // Any other refusal of the upgrade is refused as before, with no second ask.
+  const asked = modes(true).length
+  previewOverride = () =>
+    Response.json(
+      { error: { code: 'subscription_payment_declined' } },
+      { status: 400 },
+    )
+  try {
+    await assert.rejects(
+      () => a.service.preview(id, 'plus_monthly'),
+      /billing_change_rejected/,
+    )
+  } finally {
+    previewOverride = null
+  }
+  assert.equal(modes(true).length, asked + 1)
+  assert.deepEqual(logs.at(-1)?.class, 'rejected')
+  belowMinimum = true
+  try {
+    // The exact code: asked again with next-period billing; the preview says so.
+    const up = await a.service.preview(id, 'plus_monthly')
+    assert.deepEqual(
+      [up.charge, up.creditCovers, up.amount],
+      ['next_billing_period', true, '3200'],
+    )
+    assert.deepEqual(modes(true).slice(-2), [
+      'prorated_immediately',
+      'prorated_next_billing_period',
+    ])
+    assert.deepEqual(
+      [
+        logs.at(-1)?.operation,
+        logs.at(-1)?.result,
+        logs.at(-1)?.class,
+        logs.at(-1)?.paddle_code,
+      ],
+      ['preview', 'ok', 'fallback', BELOW_MINIMUM_CHARGE],
+    )
+    assert.equal((await state(id)).tier, 'cloud')
+    // Paddle accepts the change but its subscription does not show Plus yet:
+    // no Plus limits from the request alone.
+    keepItems = true
+    await a.service.change(id, 'switch', 'plus_monthly', up.version)
+    assert.deepEqual(modes(false).slice(-2), [
+      'prorated_immediately',
+      'prorated_next_billing_period',
+    ])
+    const patch = requests
+      .filter((r) => r.method === 'PATCH' && !r.path.endsWith('/preview'))
+      .at(-1)!
+    assert.equal(patch.body.on_payment_failure, undefined)
+    assert.deepEqual(
+      [logs.at(-1)?.operation, logs.at(-1)?.class, logs.at(-1)?.paddle_code],
+      ['switch', 'fallback', BELOW_MINIMUM_CHARGE],
+    )
+    assert.deepEqual(
+      [(await state(id)).tier, (await state(id)).history_days],
+      ['cloud', 30],
+    )
+    // Once Paddle's subscription shows Plus, the backend reads it and applies it.
+    keepItems = false
+    const again = await a.service.preview(id, 'plus_monthly')
+    await a.service.change(id, 'switch', 'plus_monthly', again.version)
+    const row = await state(id)
+    assert.deepEqual(
+      [row.tier, row.device_limit, row.history_days],
+      ['plus', 5, 365],
+    )
+  } finally {
+    belowMinimum = false
+    keepItems = false
+  }
+  assert.ok(!/sub_|txn_|ctm_/.test(JSON.stringify(logs)))
 })

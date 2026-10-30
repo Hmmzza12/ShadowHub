@@ -444,6 +444,34 @@ it('upgrade to Cloud Plus previews the charge now and needs confirmation', async
     }),
   )
 })
+it('an upgrade covered by the credit balance says the difference is settled on the next bill', async () => {
+  vi.spyOn(ipc, 'action').mockResolvedValue({
+    plan: 'plus_monthly',
+    charge: 'next_billing_period',
+    creditCovers: true,
+    amount: '499',
+    currency: 'EUR',
+    version: '2026-10-25T12:00:00Z',
+    billingDate: '2026-11-25T00:00:00Z',
+  })
+  show({
+    ...free,
+    plan: 'cloud_monthly',
+    tier: 'cloud',
+    level: 'cloud',
+    status: 'active',
+    subscriptionReference: 'sub_fixture',
+  })
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Upgrade to Cloud Plus' }),
+  )
+  expect(
+    await screen.findByText(
+      'Upgrade to Cloud Plus monthly? Your credit balance covers this upgrade. Any difference is settled on your next bill.',
+    ),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/Paddle charges/)).toBeNull()
+})
 it('a downgrade preview says nothing is deleted and uploads pause above the limits', async () => {
   vi.spyOn(ipc, 'action').mockResolvedValue({
     plan: 'cloud_monthly',

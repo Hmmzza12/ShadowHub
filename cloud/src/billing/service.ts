@@ -71,6 +71,8 @@ export class BillingService {
   log: (entry: Record<string, string>) => void = console.warn
   // The Paddle call a preview or plan change is on, for its billing_change event.
   private stage = 'none'
+  // F33: the Paddle code that made an upgrade fall back to next-period billing.
+  private fallback: string | null = null
   private env: Env
   constructor(env: Env, fetcher?: Fetcher) {
     this.env = env
@@ -743,7 +745,9 @@ export class BillingService {
   }
   // Cloud to Plus is an upgrade, charged now and refused if that payment fails.
   // Every other change (downgrade or interval) is billed with the next period.
-  switchTerms(live: Data, target: PlanKey) {
+  // `nextPeriod` is the F33 fallback for an upgrade whose immediate charge
+  // Paddle refuses as below its minimum (a credit balance covers it).
+  switchTerms(live: Data, target: PlanKey, nextPeriod = false) {
     const items = Array.isArray(live.items) ? live.items : []
     const current =
       items.length === 1
@@ -755,7 +759,7 @@ export class BillingService {
     // when the billing interval changes, so an interval switch is charged (or
     // credited) now, like an upgrade. A same-interval downgrade stays next-period.
     const intervalChange = current.split('_')[1] !== target.split('_')[1]
-    const now = upgrade || intervalChange
+    const now = (upgrade || intervalChange) && !(nextPeriod && upgrade)
     return {
       current,
       upgrade,
@@ -790,12 +794,20 @@ export class BillingService {
       'billing_switch_unavailable',
       409,
     )
-    const terms = this.switchTerms(live, plan)
+    let terms = this.switchTerms(live, plan)
     this.stage = 'preview'
-    const result = await this.paddle.data(
-      `/subscriptions/${s.id}/preview`,
-      'PATCH',
-      terms.body,
+    const result = await this.belowMinimum(
+      terms.upgrade,
+      () =>
+        this.paddle.data(`/subscriptions/${s.id}/preview`, 'PATCH', terms.body),
+      () => {
+        terms = this.switchTerms(live, plan, true)
+        return this.paddle.data(
+          `/subscriptions/${s.id}/preview`,
+          'PATCH',
+          terms.body,
+        )
+      },
     )
     // A change billed now shows what is charged now; others show the next bill.
     const transaction = object(
@@ -813,6 +825,8 @@ export class BillingService {
     return {
       plan,
       charge: terms.now ? 'now' : 'next_billing_period',
+      // F33: the credit balance covers the upgrade; any difference is next bill.
+      ...(this.fallback ? { creditCovers: true } : {}),
       // Unused time Paddle credits to the customer balance (for example yearly to
       // monthly), in minor units; '0' when none.
       credit:
@@ -828,6 +842,29 @@ export class BillingService {
         !terms.now && transaction.billing_period
           ? object(transaction.billing_period).starts_at
           : null,
+    }
+  }
+  // F33: an upgrade whose immediate charge Paddle refuses as below its minimum
+  // charge (the customer's credit balance covers it) is asked again with
+  // next-period billing. Only that exact code on an upgrade falls back; every
+  // other answer is handled as before. The tier still follows the subscription
+  // the backend reads back from Paddle afterwards, never this request.
+  private async belowMinimum<T>(
+    upgrade: boolean,
+    first: () => Promise<T>,
+    fallback: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await first()
+    } catch (error) {
+      if (
+        !upgrade ||
+        !(error instanceof ProviderFault) ||
+        error.paddleCode !== BELOW_MINIMUM_CHARGE
+      )
+        throw error
+      this.fallback = error.paddleCode
+      return fallback()
     }
   }
   // One billing_change event per preview or plan change: operation, result, the
@@ -846,6 +883,7 @@ export class BillingService {
     }
     const started = Date.now()
     this.stage = 'none'
+    this.fallback = null
     try {
       const out = await work()
       entry.result = 'ok'
@@ -876,6 +914,9 @@ export class BillingService {
     } finally {
       entry.step = this.stage
       entry.duration_ms = String(Date.now() - started)
+      // F33: logged with the Paddle code that caused the fallback.
+      if (this.fallback && entry.result === 'ok')
+        Object.assign(entry, { class: 'fallback', paddle_code: this.fallback })
       this.log(entry)
     }
   }
@@ -954,7 +995,16 @@ export class BillingService {
         this.stage = 'price'
         await this.paddle.price(target)
         this.stage = 'switch'
-        await this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', terms.body)
+        await this.belowMinimum(
+          terms.upgrade,
+          () => this.paddle.data(`/subscriptions/${s.id}`, 'PATCH', terms.body),
+          () =>
+            this.paddle.data(
+              `/subscriptions/${s.id}`,
+              'PATCH',
+              this.switchTerms(live, target, true).body,
+            ),
+        )
       }
     })
     this.stage = 'reread'
@@ -984,6 +1034,10 @@ function checkoutIntent(
     return null
   }
 }
+
+// Paddle's answer when an immediate charge is below its minimum charge amount.
+export const BELOW_MINIMUM_CHARGE =
+  'subscription_update_transaction_balance_less_than_charge_limit'
 
 // Fixed fields for a failed create call: class, HTTP status (0 when Paddle never
 // answered) and the allowlisted Paddle error code.

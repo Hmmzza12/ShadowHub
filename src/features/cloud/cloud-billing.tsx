@@ -30,6 +30,8 @@ function previewText(preview: Preview, current: string): string {
     to = tierOf(preview.plan),
     lower =
       ' Your new limits apply now. Nothing in your Cloud is deleted: if you are above the new storage or PC limit, uploads pause until you are under it, and older history stays available to restore.'
+  if (from === 'cloud' && to === 'plus' && preview.creditCovers)
+    return `Upgrade to ${name}? Your credit balance covers this upgrade. Any difference is settled on your next bill.`
   if (from === 'cloud' && to === 'plus')
     return `Upgrade to ${name}? Paddle charges ${amount} now for the rest of this billing period, then renews at the ${name} price. If that payment fails, nothing changes.`
   // D7: an interval switch is charged or credited now; the tier's limits follow

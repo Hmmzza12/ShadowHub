@@ -35,6 +35,9 @@ export interface Preview {
   amount: string
   // Unused time Paddle credits to the balance, in minor units ('0' when none).
   credit?: string
+  // F33: Paddle refused the immediate charge as below its minimum because the
+  // credit balance covers it; any difference goes on the next bill.
+  creditCovers?: boolean
   currency: string
   version: string
   billingDate: string | null
