@@ -26,6 +26,7 @@ function summaryLines(s: LibrarySummary): string[] {
   return [
     s.favorites ? count(s.favorites, 'favorite', 'favorites') : '',
     s.hidden ? count(s.hidden, 'hidden game', 'hidden games') : '',
+    s.shown ? count(s.shown, 'game shown again', 'games shown again') : '',
     s.statuses ? count(s.statuses, 'status change', 'status changes') : '',
     s.editedFields
       ? count(

@@ -126,6 +126,8 @@ export interface LibrarySummary {
   gamesChanged: number
   favorites: number
   hidden: number
+  // Games shown again (no longer hidden) on this PC (F32).
+  shown: number
   statuses: number
   editedFields: number
   settings: number

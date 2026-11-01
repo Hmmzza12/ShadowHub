@@ -20,6 +20,7 @@ const summary: LibrarySummary = {
   gamesChanged: 3,
   favorites: 2,
   hidden: 1,
+  shown: 0,
   statuses: 0,
   editedFields: 1,
   settings: 0,
@@ -100,6 +101,24 @@ it('turning sync on starts a first sync that shows a preview and a settings choi
   expect(screen.queryByText('First sync on this PC')).toBeNull()
 })
 
+it('games shown again are named apart from games hidden (F32)', async () => {
+  show({
+    ...off,
+    enabled: true,
+    firstSyncDone: true,
+    pendingReview: true,
+    lastSync: 1,
+  })
+  vi.spyOn(ipc, 'librarySync').mockResolvedValue({
+    state: 'review',
+    summary: { ...summary, gamesChanged: 21, hidden: 1, shown: 20 },
+    firstSync: false,
+    settingsDiffer: false,
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+  expect(await screen.findByText('20 games shown again')).toBeTruthy()
+  expect(screen.getByText('1 hidden game')).toBeTruthy()
+})
 it('a large change waits for review, "Not now" changes nothing, and undo is offered', async () => {
   show({
     ...off,

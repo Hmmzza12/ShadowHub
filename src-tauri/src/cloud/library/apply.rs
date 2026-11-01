@@ -56,7 +56,10 @@ pub enum Write {
 pub struct Summary {
     pub games_changed: usize,
     pub favorites: usize,
+    /// Games that become hidden on this PC.
     pub hidden: usize,
+    /// Games that become visible again on this PC (F32).
+    pub shown: usize,
     pub statuses: usize,
     pub edited_fields: usize,
     pub settings: usize,
@@ -214,7 +217,8 @@ pub fn plan(
             .map_or(status.clone(), |r| r.value.clone());
         if (next_favorite, &next_status, next_hidden) != (favorite, &status, hidden) {
             plan.summary.favorites += usize::from(next_favorite != favorite);
-            plan.summary.hidden += usize::from(next_hidden != hidden);
+            plan.summary.hidden += usize::from(next_hidden && !hidden);
+            plan.summary.shown += usize::from(!next_hidden && hidden);
             plan.summary.statuses += usize::from(next_status != status);
             plan.writes.push(Write::Collection {
                 game: game.clone(),
@@ -621,6 +625,7 @@ mod tests {
                 games_changed: 1,
                 favorites: 1,
                 hidden: 0,
+                shown: 0,
                 statuses: 1,
                 edited_fields: 2,
                 settings: 1,
@@ -727,6 +732,48 @@ mod tests {
             &current(&pool).await.unwrap(),
         );
         assert_eq!(changed.summary.not_on_this_pc, 1);
+    }
+
+    #[tokio::test]
+    async fn games_shown_again_are_counted_apart_from_games_hidden() {
+        let (_dir, pool) = database().await;
+        let mut games = Vec::new();
+        for i in 0..4 {
+            games.push(game(&pool, &format!("Game {i}"), Some(&i.to_string())).await);
+        }
+        // Games 0-2 are hidden on this PC; game 3 is visible.
+        for g in &games[..3] {
+            sqlx::query("INSERT INTO collection_entries VALUES(?,0,NULL,1,10)")
+                .bind(g)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let local = collect(&pool, &Document::default(), "pc-a").await.unwrap();
+        let mut remote = Document::default();
+        for (i, hidden) in [(0, false), (1, false), (2, false), (3, true)] {
+            let key = format!("store:steam:{i}");
+            remote.games.insert(
+                key.clone(),
+                GameEntry {
+                    keys: [key].into(),
+                    hidden: Some(Register::new(hidden, at(20, "pc-b"))),
+                    ..Default::default()
+                },
+            );
+        }
+        let keys = local_keys(&pool).await.unwrap();
+        let changes = plan(
+            &local,
+            &merge(&local, &remote),
+            &keys,
+            &current(&pool).await.unwrap(),
+        );
+        assert_eq!(
+            (changes.summary.shown, changes.summary.hidden),
+            (3, 1),
+            "un-hiding is not reported as hiding"
+        );
     }
 
     #[tokio::test]
