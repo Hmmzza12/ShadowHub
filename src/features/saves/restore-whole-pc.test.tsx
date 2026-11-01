@@ -22,6 +22,7 @@ const item = (
   targetId: change === 'no_version' ? null : `s-${title}`,
   targetAt: change === 'no_version' ? null : Date.UTC(2026, 9, 12, 20, 15),
   change,
+  liveChanged: false,
 })
 const preview = [
   item('Hades', 'change'),
@@ -134,14 +135,14 @@ it('reports a failure part-way that was put back, and offers undo for a finished
   fireEvent.click(screen.getByRole('button', { name: 'Restore now' }))
   expect(
     await screen.findByText(
-      /Celeste could not be restored .*The games already restored were put back/,
+      /Celeste \(Default\) could not be restored .*The games already restored were put back/,
     ),
   ).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Undo this restore' }))
   await waitFor(() => expect(undo).toHaveBeenCalledWith('batch'))
   expect(
     await screen.findByText(
-      'Undone: 1 game is back as they were before the restore.',
+      'Undone: 1 game is back as it was before the restore.',
     ),
   ).toBeTruthy()
 })
@@ -162,6 +163,29 @@ it('uses the Cloud history only when Plus and asked, and lists games not on this
   ).toBeTruthy()
   expect(cloud).toHaveBeenCalled()
   expect(local).not.toHaveBeenCalled()
+})
+
+it('counts save profiles when a game has several, and marks unsaved changes (F31, F36)', async () => {
+  show(null)
+  vi.spyOn(ipc, 'restoreAtPreview').mockResolvedValue([
+    { ...item('Alpha', 'change'), profileId: 'p1', liveChanged: true },
+    { ...item('Alpha', 'change'), profileId: 'p2', profileName: 'Profile B' },
+  ])
+  pickDate()
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  const list = await screen.findByRole('list', { name: 'Restore preview' })
+  expect(list.textContent).toContain(
+    'Alpha (Default): will change, current save (changed since',
+  )
+  expect(list.textContent).toContain(
+    'Alpha (Profile B): will change, current from',
+  )
+  expect(
+    screen.getByText('2 save profiles will change; 0 save profiles unchanged.'),
+  ).toBeTruthy()
+  expect(
+    screen.getByRole('button', { name: 'Restore 2 save profiles…' }),
+  ).toBeTruthy()
 })
 
 it('shows why a restore had nothing to do', async () => {

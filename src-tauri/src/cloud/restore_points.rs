@@ -376,6 +376,7 @@ impl CloudService {
                         .is_none_or(|local_at| version.captured_at > local_at) =>
                 {
                     let live = self.saves.live_manifest(&item.profile_id).await?;
+                    let live_hash = live.as_ref().map(|m| m.content_hash.clone());
                     let same = match live {
                         Some(live) => canonical_manifest(live, binding)
                             .map(|m| key.content_identity(&m.content_hash) == version.content_id)
@@ -389,6 +390,7 @@ impl CloudService {
                             &profile,
                             Some((version.id.clone(), version.captured_at)),
                             same,
+                            live_hash.as_deref(),
                         )
                         .await?;
                     items.push((

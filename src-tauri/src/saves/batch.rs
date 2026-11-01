@@ -43,6 +43,8 @@ pub struct PreviewItem {
     pub profile_name: String,
     /// When the newest version of this profile was taken.
     pub current_at: Option<i64>,
+    /// The save on disk differs from that newest version (unsaved changes, F36).
+    pub live_changed: bool,
     pub target_id: Option<String>,
     pub target_at: Option<i64>,
     pub change: Change,
@@ -96,30 +98,40 @@ impl SaveEngine {
                 .fetch_optional(&self.store.0)
                 .await
                 .map_err(db)?;
+            let live = self.live_identity(&profile.id).await?;
             let same = match &target {
-                Some((_, _, hash)) => self.live_identity(&profile.id).await? == Some(hash.clone()),
+                Some((_, _, hash)) => live.as_ref() == Some(hash),
                 None => false,
             };
             items.push(
-                self.preview_item(&profile, target.map(|(id, at, _)| (id, at)), same)
-                    .await?,
+                self.preview_item(
+                    &profile,
+                    target.map(|(id, at, _)| (id, at)),
+                    same,
+                    live.as_deref(),
+                )
+                .await?,
             );
         }
         Ok(items)
     }
-    /// One preview line; `target` is the version and when it was taken.
+    /// One preview line; `target` is the version and when it was taken, `live`
+    /// the content identity of the save on disk now.
     pub async fn preview_item(
         &self,
         profile: &Profile,
         target: Option<(String, i64)>,
         same: bool,
+        live: Option<&str>,
     ) -> Result<PreviewItem> {
         let game_title: String = sqlx::query_scalar("SELECT title FROM games WHERE id=?")
             .bind(&profile.game_id)
             .fetch_one(&self.store.0)
             .await
             .map_err(db)?;
-        let current_at = self.store.latest(&profile.id).await?.map(|s| s.created_at);
+        let latest = self.store.latest(&profile.id).await?;
+        let live_changed = latest.as_ref().map(|s| s.content_hash.as_str()) != live;
+        let current_at = latest.map(|s| s.created_at);
         let change = match &target {
             None => Change::NoVersion,
             Some(_) if same => Change::Same,
@@ -132,6 +144,7 @@ impl SaveEngine {
             game_title,
             profile_name: profile.name.clone(),
             current_at,
+            live_changed,
             target_at: target.as_ref().map(|t| t.1),
             target_id: target.map(|t| t.0),
             change,

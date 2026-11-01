@@ -95,6 +95,8 @@ export interface RestorePreviewItem {
   gameTitle: string
   profileName: string
   currentAt: number | null
+  // The save on disk differs from its newest version (unsaved changes).
+  liveChanged: boolean
   targetId: string | null
   targetAt: number | null
   change: RestoreChange

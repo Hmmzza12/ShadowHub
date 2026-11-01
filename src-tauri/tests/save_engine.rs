@@ -749,6 +749,16 @@ async fn whole_pc_restore_previews_rolls_back_a_failure_part_way_and_undoes() {
     let preview = engine.restore_at_preview(at).await.unwrap();
     assert_eq!(preview.len(), 2);
     assert!(preview.iter().all(|i| i.change == Change::Change));
+    // F36: A has unsaved changes since its newest version; B does not.
+    let mut changed: Vec<_> = preview
+        .iter()
+        .map(|i| (i.game_title.as_str(), i.live_changed))
+        .collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        [("Beta Save Game", false), ("Synthetic Save Game", true)]
+    );
     assert_eq!((read(&root_a), read(&root_b)), ("a3".into(), "b2".into()));
     let early = engine.restore_at_preview(before_any).await.unwrap();
     assert!(early.iter().all(|i| i.change == Change::NoVersion));
