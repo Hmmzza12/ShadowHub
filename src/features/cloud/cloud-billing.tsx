@@ -38,13 +38,16 @@ function previewText(preview: Preview, current: string): string {
   // the tier, not the interval.
   if (preview.charge === 'now') {
     const limits = from === to ? ' Your limits stay the same.' : lower
-    if (preview.plan.endsWith('_yearly'))
-      return `Change to ${name}? Charged now: ${amount} (yearly price minus unused time). Your year starts today.${limits} If that payment fails, nothing changes.`
+    // F24: Paddle charges the new price and credits unused time separately, so
+    // the credit is named only when Paddle reports one.
     const credit =
       preview.credit && /^[1-9]\d*$/.test(preview.credit)
-        ? ` Credit: ${money(preview.credit, preview.currency)}.`
+        ? ` Unused time (${money(preview.credit, preview.currency)}) is credited to your Paddle balance.`
         : ''
-    return `Change to ${name}? Unused time is credited to your Paddle balance and used for your next bills.${credit} Charged now: ${amount}.${limits}`
+    const year = preview.plan.endsWith('_yearly')
+      ? ' Your year starts today.'
+      : ''
+    return `Change to ${name}? Charged now: ${amount}.${credit}${year}${limits} If that payment fails, nothing changes.`
   }
   if (from === 'plus' && to === 'cloud')
     return `Change to ${name}? Paddle settles the difference on your next bill, estimated at ${amount}${on}.${lower}`

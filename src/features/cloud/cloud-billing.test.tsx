@@ -142,8 +142,10 @@ it('requires a provider preview followed by confirmation for a plan switch', asy
     }),
   )
   const text = await screen.findByText(
-    /Charged now: .*27\.00 \(yearly price minus unused time\)\. Your year starts today\./,
+    /Charged now: .*27\.00\. Your year starts today\./,
   )
+  // F24: no credit from Paddle, so none is mentioned.
+  expect(text).not.toHaveTextContent(/unused time|minus/i)
   expect(text).toHaveTextContent('Your limits stay the same.')
   expect(text).toHaveTextContent('If that payment fails, nothing changes.')
   expect(action).toHaveBeenCalledTimes(1)
@@ -159,7 +161,7 @@ it('requires a provider preview followed by confirmation for a plan switch', asy
     }),
   )
 })
-it('yearly to monthly says unused time is credited and shows the provider amounts', async () => {
+it('yearly to monthly names the charge and the unused time Paddle credits', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({
     plan: 'cloud_monthly',
     charge: 'now',
@@ -183,10 +185,8 @@ it('yearly to monthly says unused time is credited and shows the provider amount
     }),
   )
   const text = await screen.findByText(
-    /Unused time is credited to your Paddle balance and used for your next bills\./,
+    /Charged now: .*0\.00\. Unused time \(.*24\.50\) is credited to your Paddle balance\./,
   )
-  expect(text).toHaveTextContent(/Credit: .*24\.50\./)
-  expect(text).toHaveTextContent(/Charged now: .*0\.00\./)
   expect(text).toHaveTextContent('Your limits stay the same.')
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm billing action' }),
@@ -199,6 +199,35 @@ it('yearly to monthly says unused time is credited and shows the provider amount
       confirmed: true,
     }),
   )
+})
+it('monthly to yearly names a credit only when Paddle reports one (F24)', async () => {
+  vi.spyOn(ipc, 'action').mockResolvedValue({
+    plan: 'cloud_yearly',
+    charge: 'now',
+    amount: '2940',
+    credit: '180',
+    currency: 'EUR',
+    version: '2026-10-03T12:00:00Z',
+    billingDate: null,
+  })
+  show({
+    ...free,
+    plan: 'cloud_monthly',
+    tier: 'cloud',
+    status: 'active',
+    subscriptionReference: 'sub_fixture',
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Preview change to Cloud yearly',
+    }),
+  )
+  expect(
+    await screen.findByText(
+      /Charged now: .*29\.40\. Unused time \(.*1\.80\) is credited to your Paddle balance\. Your year starts today\./,
+    ),
+  ).toBeInTheDocument()
 })
 it('Plus monthly to Cloud yearly is charged now and keeps the never-delete downgrade text', async () => {
   vi.spyOn(ipc, 'action').mockResolvedValue({
