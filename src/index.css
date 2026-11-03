@@ -20,6 +20,7 @@
   --color-on-accent: var(--sh-accent-foreground);
   --color-saves: var(--sh-saves);
   --color-problems: var(--sh-problems);
+  --color-warning: var(--sh-warning);
   --radius-xl: 0.75rem;
   --radius-card: var(--sh-radius-card);
   --radius-chip: var(--sh-radius-chip);
@@ -49,7 +50,9 @@
   --sh-accent-hover: #d9ff7a;
   --sh-accent-foreground: #07080a;
   --sh-saves: #9fe8ff;
+  /* Problems: errors and conflicts only. Warning: needs attention, not broken (offline, uploads paused, near quota). */
   --sh-problems: #ff6b4a;
+  --sh-warning: #ffc56e;
   --sh-art-scrim: rgb(7 8 10 / 88%);
   --sh-radius-chip: 6px;
   --sh-radius-card: 12px;
@@ -66,7 +69,6 @@
   --sh-input: var(--sh-line-2);
   --sh-ring: var(--sh-accent);
   --sh-success: var(--sh-saves);
-  --sh-warning: var(--sh-problems);
   --sh-danger: var(--sh-problems);
   --sh-radius-small: var(--sh-radius-chip);
   --sh-radius-medium: var(--sh-radius-card);
@@ -113,7 +115,7 @@
   --sh-leading-body: 1.5;
   --sh-leading-reading: 1.6;
   --sh-tv-leading-body: 1.55;
-  --sh-measure-reading: 680px;
+  --sh-measure-reading: 70ch;
 
   /* Spacing scale (4 px base) and layout sizes from the mockups. */
   --sh-gap-1: 4px;
@@ -167,7 +169,7 @@
   --danger-border: color-mix(in srgb, var(--sh-danger) 72%, var(--sh-border));
 }
 
-/* Palette: Aurora. The accent hover is derived (accent mixed 35% toward white, as in Obsidian). */
+/* Palette: Aurora. Accent hover #e8d7ff approved by the owner (2026-11-03). */
 :root[data-theme='aurora'] {
   --sh-background: #120f1c;
   --sh-sunk: #0c0a13;
@@ -182,6 +184,7 @@
   --sh-accent-foreground: #120f1c;
   --sh-saves: #86efac;
   --sh-problems: #ff8f7a;
+  --sh-warning: #ffd38a;
   --sh-art-scrim: rgb(18 15 28 / 88%);
   --sh-radius-chip: 9px;
   --sh-radius-card: 18px;

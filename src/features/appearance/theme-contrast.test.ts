@@ -27,6 +27,7 @@ const PALETTE = [
   '--sh-accent-foreground',
   '--sh-saves',
   '--sh-problems',
+  '--sh-warning',
   '--sh-art-scrim',
   '--sh-radius-chip',
   '--sh-radius-card',
