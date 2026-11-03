@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import { fallbackAppearance, type AppearanceState } from '@/lib/appearance-ipc'
+import { setMotionConditions } from '@/features/motion/motion'
 
 export const APPEARANCE_QUERY_KEY = ['appearance'] as const
 
@@ -31,6 +32,7 @@ export function applyAppearance(appearance: AppearanceState) {
   root.dataset.theme = theme.id
   root.dataset.libraryLayout = appearance.libraryLayout
   root.dataset.reduceMotion = String(appearance.reduceMotion)
+  setMotionConditions({ reduceMotion: appearance.reduceMotion })
   root.style.colorScheme = 'dark'
 
   for (const property of Array.from(root.style)) {
