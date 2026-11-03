@@ -142,7 +142,7 @@ async fn snapshot_round_trip_preserves_presentation_and_legacy_defaults() {
     legacy.as_object_mut().unwrap().remove("presentation");
     let parsed: shadow_hub_lib::persistence::LibrarySnapshot =
         serde_json::from_value(legacy.clone()).unwrap();
-    assert_eq!(parsed.presentation.theme_id, "shadow-dark");
+    assert_eq!(parsed.presentation.theme_id, "obsidian");
     assert!(service.preview_json(&legacy.to_string()).is_ok());
 
     let mut invalid = serde_json::to_value(&snapshot).unwrap();

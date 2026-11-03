@@ -12,14 +12,23 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const COMPATIBILITY_VERSION: u32 = 1;
-const DEFAULT_THEME: &str = "shadow-dark";
+const DEFAULT_THEME: &str = "obsidian";
 const MAX_FILES: usize = 128;
 const MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 128 * 1024;
 const MAX_CSS_BYTES: usize = 64 * 1024;
 const MAX_ASSET_BYTES: usize = 4 * 1024 * 1024;
 
-const TOKEN_NAMES: &[&str] = &[
+/// Phase 5 preset ids, still accepted wherever a stored or synced theme id is read (D43).
+const THEME_ALIASES: &[(&str, &str)] = &[
+    ("shadow-dark", "obsidian"),
+    ("shadow-light", "obsidian"),
+    ("console-blue", "aurora"),
+    ("console-green", "obsidian"),
+];
+
+/// A theme changes colours and corner radius only; custom themes may set these tokens.
+const THEME_TOKEN_NAMES: &[&str] = &[
     "--sh-background",
     "--sh-foreground",
     "--sh-surface",
@@ -30,6 +39,7 @@ const TOKEN_NAMES: &[&str] = &[
     "--sh-muted-foreground",
     "--sh-accent",
     "--sh-accent-foreground",
+    "--sh-accent-hover",
     "--sh-border",
     "--sh-input",
     "--sh-ring",
@@ -37,9 +47,25 @@ const TOKEN_NAMES: &[&str] = &[
     "--sh-warning",
     "--sh-danger",
     "--sh-scrim",
+    "--sh-sunk",
+    "--sh-raise",
+    "--sh-text-2",
+    "--sh-text-3",
+    "--sh-line",
+    "--sh-line-2",
+    "--sh-saves",
+    "--sh-problems",
     "--sh-radius-small",
     "--sh-radius-medium",
     "--sh-radius-large",
+    "--sh-radius-chip",
+    "--sh-radius-card",
+    "--sh-radius-pill",
+];
+
+/// Tokens older custom themes may still carry. They are accepted so those themes keep
+/// loading, and ignored because they would change more than colour and radius.
+const IGNORED_TOKEN_NAMES: &[&str] = &[
     "--sh-shadow-card",
     "--sh-shadow-overlay",
     "--sh-font-sans",
@@ -86,44 +112,6 @@ pub struct ThemeDefinition {
     pub compatibility_version: u32,
     pub builtin: bool,
     pub tokens: BTreeMap<String, String>,
-    pub layout: ThemeLayout,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ThemeLayout {
-    #[serde(default)]
-    pub density: Density,
-    #[serde(default)]
-    pub navigation: Navigation,
-    #[serde(default)]
-    pub cards: CardTreatment,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Density {
-    Compact,
-    #[default]
-    Comfortable,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Navigation {
-    #[default]
-    Top,
-    Rail,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CardTreatment {
-    Flat,
-    Sharp,
-    Framed,
-    #[default]
-    Soft,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -155,8 +143,10 @@ struct ThemeManifest {
     compatibility_version: u32,
     #[serde(default)]
     tokens: BTreeMap<String, String>,
+    /// Phase 5 layout overrides. Accepted so older packages still load, then ignored:
+    /// layouts are chosen separately from themes (D43).
     #[serde(default)]
-    layout: ThemeLayout,
+    layout: Option<serde_json::Value>,
 }
 
 #[derive(FromRow)]
@@ -187,11 +177,12 @@ impl AppearanceService {
         .await
         .map_err(|_| "Appearance preferences could not be read.".to_owned())?;
         let (themes, warnings) = self.load_themes();
-        let resolved = themes.iter().any(|theme| theme.id == stored.theme_id);
+        let active = canonical_theme_id(&stored.theme_id).to_owned();
+        let resolved = themes.iter().any(|theme| theme.id == active);
         Ok(AppearanceState {
-            active_theme_id: stored.theme_id.clone(),
+            active_theme_id: active.clone(),
             resolved_theme_id: if resolved {
-                stored.theme_id
+                active
             } else {
                 DEFAULT_THEME.to_owned()
             },
@@ -204,8 +195,9 @@ impl AppearanceService {
         })
     }
 
-    pub async fn update(&self, update: AppearanceUpdate) -> Result<AppearanceState, String> {
+    pub async fn update(&self, mut update: AppearanceUpdate) -> Result<AppearanceState, String> {
         validate_update(&update)?;
+        update.theme_id = canonical_theme_id(&update.theme_id).to_owned();
         let (themes, _) = self.load_themes();
         if !themes.iter().any(|theme| theme.id == update.theme_id) {
             return Err("The selected theme is not installed or is invalid.".into());
@@ -241,7 +233,7 @@ impl AppearanceService {
         let _guard = self.mutation.lock().await;
         let package = decode_package(files)?;
         let manifest = validate_package(&package)?;
-        if builtin_ids().contains(manifest.id.as_str()) {
+        if reserved_id(&manifest.id) {
             return Err("Built-in theme identifiers are reserved.".into());
         }
         let target = self.themes_dir.join(&manifest.id);
@@ -272,7 +264,7 @@ impl AppearanceService {
     pub async fn remove_theme(&self, id: &str) -> Result<AppearanceState, String> {
         let _guard = self.mutation.lock().await;
         validate_id(id)?;
-        if builtin_ids().contains(id) {
+        if reserved_id(id) {
             return Err("Built-in themes cannot be removed.".into());
         }
         let target = self.themes_dir.join(id);
@@ -322,7 +314,12 @@ impl AppearanceService {
                 continue;
             }
             match load_installed_theme(&path) {
-                Ok(theme) if theme.id == folder && !builtin_ids().contains(theme.id.as_str()) => {
+                Ok((theme, ignored)) if theme.id == folder && !reserved_id(&theme.id) => {
+                    if ignored {
+                        warnings.push(format!(
+                            "Theme '{folder}' sets more than colours and corner radius; the rest is ignored."
+                        ));
+                    }
                     themes.push(theme)
                 }
                 Ok(_) => warnings.push(format!(
@@ -499,7 +496,7 @@ fn validate_id(value: &str) -> Result<(), String> {
 }
 
 fn validate_token(name: &str, value: &str) -> Result<(), String> {
-    if !TOKEN_NAMES.contains(&name) {
+    if !THEME_TOKEN_NAMES.contains(&name) && !IGNORED_TOKEN_NAMES.contains(&name) {
         return Err(format!("Theme token '{name}' is not supported."));
     }
     let lower = value.to_ascii_lowercase();
@@ -613,7 +610,7 @@ fn write_package(root: &Path, package: &BTreeMap<PathBuf, Vec<u8>>) -> Result<()
     Ok(())
 }
 
-fn load_installed_theme(path: &Path) -> Result<ThemeDefinition, String> {
+fn load_installed_theme(path: &Path) -> Result<(ThemeDefinition, bool), String> {
     let metadata = fs::symlink_metadata(path).map_err(|_| "folder metadata is unavailable")?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err("the entry is not a regular directory".into());
@@ -624,7 +621,7 @@ fn load_installed_theme(path: &Path) -> Result<ThemeDefinition, String> {
         package.insert(entry.0, entry.1);
     }
     let manifest = validate_package(&package)?;
-    Ok(theme_definition(manifest, false))
+    Ok(theme_definition(manifest))
 }
 
 fn walk_theme_files(
@@ -678,53 +675,38 @@ fn walk_theme_files(
 }
 
 fn builtin_ids() -> HashSet<&'static str> {
-    [
-        "shadow-dark",
-        "shadow-light",
-        "console-blue",
-        "console-green",
-    ]
-    .into_iter()
-    .collect()
+    ["obsidian", "aurora"].into_iter().collect()
+}
+
+/// Built-in ids and the Phase 5 ids that now point at them; custom themes may not use them.
+fn reserved_id(id: &str) -> bool {
+    builtin_ids().contains(id) || THEME_ALIASES.iter().any(|(alias, _)| *alias == id)
+}
+
+/// Maps a Phase 5 preset id to its launch theme; any other id is returned unchanged.
+pub fn canonical_theme_id(id: &str) -> &str {
+    THEME_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == id)
+        .map_or(id, |(_, theme)| theme)
 }
 
 fn builtin_themes() -> Vec<ThemeDefinition> {
+    // Tokens for built-in themes live in the frontend stylesheet (src/index.css).
     [
         (
-            "shadow-dark",
-            "Shadow Dark",
-            "Dark neutral surfaces with a restrained violet accent.",
-            ThemeLayout::default(),
+            "obsidian",
+            "Obsidian",
+            "Near-black with a lime accent. Saves show in ice blue.",
         ),
         (
-            "shadow-light",
-            "Shadow Light",
-            "A high-clarity light workspace for bright environments.",
-            ThemeLayout::default(),
-        ),
-        (
-            "console-blue",
-            "Console Blue",
-            "A framed blue console preset with rail navigation.",
-            ThemeLayout {
-                density: Density::Comfortable,
-                navigation: Navigation::Rail,
-                cards: CardTreatment::Framed,
-            },
-        ),
-        (
-            "console-green",
-            "Console Green",
-            "A compact green console preset with sharp cards.",
-            ThemeLayout {
-                density: Density::Compact,
-                navigation: Navigation::Top,
-                cards: CardTreatment::Sharp,
-            },
+            "aurora",
+            "Aurora",
+            "Calm violet with soft corners. Saves show in green.",
         ),
     ]
     .into_iter()
-    .map(|(id, name, description, layout)| ThemeDefinition {
+    .map(|(id, name, description)| ThemeDefinition {
         id: id.into(),
         name: name.into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -733,23 +715,35 @@ fn builtin_themes() -> Vec<ThemeDefinition> {
         compatibility_version: COMPATIBILITY_VERSION,
         builtin: true,
         tokens: BTreeMap::new(),
-        layout,
     })
     .collect()
 }
 
-fn theme_definition(manifest: ThemeManifest, builtin: bool) -> ThemeDefinition {
-    ThemeDefinition {
-        id: manifest.id,
-        name: manifest.name,
-        version: manifest.version,
-        author: manifest.author,
-        description: manifest.description,
-        compatibility_version: manifest.compatibility_version,
-        builtin,
-        tokens: manifest.tokens,
-        layout: manifest.layout,
+/// Builds a custom theme from a validated manifest, keeping colour and radius tokens only.
+/// The flag reports whether anything else (layout, fonts, motion, spacing) was ignored.
+fn theme_definition(manifest: ThemeManifest) -> (ThemeDefinition, bool) {
+    let mut ignored = manifest.layout.is_some();
+    let mut tokens = BTreeMap::new();
+    for (name, value) in manifest.tokens {
+        if THEME_TOKEN_NAMES.contains(&name.as_str()) {
+            tokens.insert(name, value);
+        } else {
+            ignored = true;
+        }
     }
+    (
+        ThemeDefinition {
+            id: manifest.id,
+            name: manifest.name,
+            version: manifest.version,
+            author: manifest.author,
+            description: manifest.description,
+            compatibility_version: manifest.compatibility_version,
+            builtin: false,
+            tokens,
+        },
+        ignored,
+    )
 }
 
 fn unix_milliseconds() -> Result<i64, String> {
@@ -943,6 +937,92 @@ mod tests {
             assert!(service.update(update).await.is_err());
         }
         assert!(service.remove_theme(DEFAULT_THEME).await.is_err());
-        assert_eq!(service.state().await.unwrap().themes.len(), 4);
+        let state = service.state().await.unwrap();
+        assert_eq!(
+            state
+                .themes
+                .iter()
+                .map(|theme| theme.id.as_str())
+                .collect::<Vec<_>>(),
+            ["aurora", "obsidian"]
+        );
+        assert_eq!(state.active_theme_id, "obsidian");
+    }
+
+    #[tokio::test]
+    async fn phase_five_theme_ids_resolve_to_the_launch_themes_without_falling_back() {
+        let (_temporary, service) = fixture().await;
+        for (stored, expected) in [
+            ("shadow-dark", "obsidian"),
+            ("shadow-light", "obsidian"),
+            ("console-blue", "aurora"),
+            ("console-green", "obsidian"),
+            ("aurora", "aurora"),
+        ] {
+            // As a Cloud settings sync or a library restore would store it.
+            sqlx::query("UPDATE presentation_settings SET theme_id=? WHERE singleton=1")
+                .bind(stored)
+                .execute(&service.pool)
+                .await
+                .unwrap();
+            let state = service.state().await.unwrap();
+            assert_eq!(state.active_theme_id, expected, "{stored}");
+            assert_eq!(state.resolved_theme_id, expected, "{stored}");
+            assert!(!state.fell_back, "{stored}");
+        }
+
+        let selected = service
+            .update(AppearanceUpdate {
+                theme_id: "console-blue".into(),
+                library_layout: "cover_grid".into(),
+                tile_size: 180,
+                reduce_motion: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(selected.active_theme_id, "aurora");
+        let stored: String = sqlx::query_scalar("SELECT theme_id FROM presentation_settings")
+            .fetch_one(&service.pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, "aurora");
+        assert_eq!(canonical_theme_id("my-custom-theme"), "my-custom-theme");
+    }
+
+    #[tokio::test]
+    async fn custom_themes_keep_colours_and_radius_only_and_old_ids_stay_reserved() {
+        let (_temporary, service) = fixture().await;
+        let state = service
+            .import_theme(vec![
+                encoded(
+                    "theme.json",
+                    r##"{"id":"legacy-theme","name":"Legacy","version":"1","compatibilityVersion":1,"tokens":{"--sh-accent":"#2ad4a7","--sh-font-sans":"Arial","--sh-space-4":"2rem"},"layout":{"density":"compact","navigation":"rail","cards":"framed"}}"##,
+                ),
+                encoded("theme.css", ":root { --sh-radius-card: 4px; --sh-motion-fast: 10ms; }"),
+            ])
+            .await
+            .unwrap();
+        let custom = state
+            .themes
+            .iter()
+            .find(|theme| theme.id == "legacy-theme")
+            .unwrap();
+        assert_eq!(
+            custom.tokens.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["--sh-accent", "--sh-radius-card"]
+        );
+        assert_eq!(state.warnings.len(), 1);
+        assert!(state.warnings[0].contains("colours and corner radius"));
+
+        for reserved in ["obsidian", "aurora", "shadow-dark", "console-blue"] {
+            assert!(
+                service
+                    .import_theme(vec![encoded("theme.json", &manifest(reserved))])
+                    .await
+                    .is_err(),
+                "{reserved}"
+            );
+            assert!(service.remove_theme(reserved).await.is_err(), "{reserved}");
+        }
     }
 }

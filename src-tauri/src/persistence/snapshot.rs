@@ -508,7 +508,7 @@ pub struct PresentationSettingsSnapshot {
 impl Default for PresentationSettingsSnapshot {
     fn default() -> Self {
         Self {
-            theme_id: "shadow-dark".into(),
+            theme_id: "obsidian".into(),
             library_layout: "cover_grid".into(),
             tile_size: 180,
             reduce_motion: false,
