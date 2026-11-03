@@ -2,12 +2,6 @@ import { invoke } from '@tauri-apps/api/core'
 
 export type LibraryLayout = 'cover_grid' | 'detailed_list' | 'compact_list'
 
-export interface ThemeLayout {
-  density: 'compact' | 'comfortable'
-  navigation: 'top' | 'rail'
-  cards: 'flat' | 'sharp' | 'framed' | 'soft'
-}
-
 export interface ThemeDefinition {
   id: string
   name: string
@@ -17,7 +11,6 @@ export interface ThemeDefinition {
   compatibilityVersion: number
   builtin: boolean
   tokens: Record<string, string>
-  layout: ThemeLayout
 }
 
 export interface AppearanceState {
@@ -43,72 +36,33 @@ export interface ThemeImportFile {
   contentsBase64: string
 }
 
+/** Launch themes (D43). Their tokens live in src/index.css. */
 export const builtInThemes: ThemeDefinition[] = [
   {
-    id: 'shadow-dark',
-    name: 'Shadow Dark',
+    id: 'obsidian',
+    name: 'Obsidian',
     version: 'builtin',
     author: 'SHADOW HUB',
-    description: 'Dark neutral surfaces with a restrained violet accent.',
+    description: 'Near-black with a lime accent. Saves show in ice blue.',
     compatibilityVersion: 1,
     builtin: true,
     tokens: {},
-    layout: {
-      density: 'comfortable',
-      navigation: 'top',
-      cards: 'soft',
-    },
   },
   {
-    id: 'shadow-light',
-    name: 'Shadow Light',
+    id: 'aurora',
+    name: 'Aurora',
     version: 'builtin',
     author: 'SHADOW HUB',
-    description: 'A high-clarity light workspace for bright environments.',
+    description: 'Calm violet with soft corners. Saves show in green.',
     compatibilityVersion: 1,
     builtin: true,
     tokens: {},
-    layout: {
-      density: 'comfortable',
-      navigation: 'top',
-      cards: 'soft',
-    },
-  },
-  {
-    id: 'console-blue',
-    name: 'Console Blue',
-    version: 'builtin',
-    author: 'SHADOW HUB',
-    description: 'A framed blue console preset with rail navigation.',
-    compatibilityVersion: 1,
-    builtin: true,
-    tokens: {},
-    layout: {
-      density: 'comfortable',
-      navigation: 'rail',
-      cards: 'framed',
-    },
-  },
-  {
-    id: 'console-green',
-    name: 'Console Green',
-    version: 'builtin',
-    author: 'SHADOW HUB',
-    description: 'A compact green console preset with sharp cards.',
-    compatibilityVersion: 1,
-    builtin: true,
-    tokens: {},
-    layout: {
-      density: 'compact',
-      navigation: 'top',
-      cards: 'sharp',
-    },
   },
 ]
 
 export const fallbackAppearance: AppearanceState = {
-  activeThemeId: 'shadow-dark',
-  resolvedThemeId: 'shadow-dark',
+  activeThemeId: 'obsidian',
+  resolvedThemeId: 'obsidian',
   fellBack: false,
   libraryLayout: 'cover_grid',
   tileSize: 180,

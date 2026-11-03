@@ -10,37 +10,98 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-ring: var(--ring);
+  --color-sunk: var(--sh-sunk);
+  --color-raise: var(--sh-raise);
+  --color-text-2: var(--sh-text-2);
+  --color-text-3: var(--sh-text-3);
+  --color-line: var(--sh-line);
+  --color-line-2: var(--sh-line-2);
+  --color-accent: var(--sh-accent);
+  --color-on-accent: var(--sh-accent-foreground);
+  --color-saves: var(--sh-saves);
+  --color-problems: var(--sh-problems);
   --radius-xl: 0.75rem;
+  --radius-card: var(--sh-radius-card);
+  --radius-chip: var(--sh-radius-chip);
 }
 
+/*
+ * Launch themes (D43): Obsidian is the default and lives on :root; Aurora overrides the
+ * palette and radius only. Source of truth: docs/Design/reference/ui-reference/DesignSystem.html.
+ * A theme changes colours and corner radius only; every other token is shared.
+ * Older token names (surface, card, muted, success, danger...) are mapped onto the palette so
+ * existing screens follow the theme until they are redesigned. The contrast test in
+ * src/features/appearance/theme-contrast.test.ts checks every text/background pair below.
+ */
 :root {
   color-scheme: dark;
-  --sh-background: #090b10;
-  --sh-foreground: #f4f4f5;
-  --sh-surface: #10131a;
-  --sh-surface-raised: #171b24;
-  --sh-card: #12151d;
-  --sh-card-foreground: #f4f4f5;
-  --sh-muted: #20242e;
-  --sh-muted-foreground: #a6adbb;
-  --sh-accent: #8b5cf6;
-  --sh-accent-foreground: #ffffff;
-  --sh-border: #343947;
-  --sh-input: #2a2f3c;
-  --sh-ring: #a78bfa;
-  --sh-success: #4ade80;
-  --sh-warning: #fbbf24;
-  --sh-danger: #fb7185;
+
+  /* Palette: Obsidian */
+  --sh-background: #07080a;
+  --sh-sunk: #040405;
+  --sh-raise: #101114;
+  --sh-foreground: #f3f1ec;
+  --sh-text-2: #a9a7a2;
+  --sh-text-3: #8a8883;
+  --sh-line: #1b1c21;
+  --sh-line-2: #2a2c33;
+  --sh-accent: #c6ff3d;
+  --sh-accent-hover: #d9ff7a;
+  --sh-accent-foreground: #07080a;
+  --sh-saves: #9fe8ff;
+  --sh-problems: #ff6b4a;
+  --sh-art-scrim: rgb(7 8 10 / 88%);
+  --sh-radius-chip: 6px;
+  --sh-radius-card: 12px;
+  --sh-radius-pill: 999px;
+
+  /* Older names, mapped onto the palette */
+  --sh-surface: var(--sh-raise);
+  --sh-surface-raised: var(--sh-line);
+  --sh-card: var(--sh-raise);
+  --sh-card-foreground: var(--sh-foreground);
+  --sh-muted: var(--sh-line);
+  --sh-muted-foreground: var(--sh-text-2);
+  --sh-border: var(--sh-line);
+  --sh-input: var(--sh-line-2);
+  --sh-ring: var(--sh-accent);
+  --sh-success: var(--sh-saves);
+  --sh-warning: var(--sh-problems);
+  --sh-danger: var(--sh-problems);
+  --sh-radius-small: var(--sh-radius-chip);
+  --sh-radius-medium: var(--sh-radius-card);
+  --sh-radius-large: var(--sh-radius-card);
+
+  /* Shared by every theme */
   --sh-scrim: rgb(0 0 0 / 68%);
-  --sh-radius-small: 0.35rem;
-  --sh-radius-medium: 0.7rem;
-  --sh-radius-large: 1rem;
-  --sh-shadow-card: 0 8px 24px rgb(0 0 0 / 22%);
-  --sh-shadow-overlay: 0 24px 70px rgb(0 0 0 / 48%);
-  --sh-font-sans: 'Segoe UI', system-ui, sans-serif;
-  --sh-font-display: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  --sh-shadow-card: none;
+  --sh-shadow-overlay: 0 24px 70px rgb(0 0 0 / 55%);
+  --sh-focus-ring: 0 0 0 3px var(--sh-background), 0 0 0 6px var(--sh-accent);
+  --sh-focus-ring-grid:
+    0 0 0 2px var(--sh-background), 0 0 0 4px var(--sh-accent);
+  --sh-greyed-art: grayscale(1) brightness(0.7);
+  --sh-font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --sh-font-display:
+    'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --sh-motion-fast: 120ms;
   --sh-motion-normal: 180ms;
+
+  /* Type ramp (DesignSystem.html). TV sizes are on the 1280 x 720 reference canvas. */
+  --sh-size-label: 11px;
+  --sh-size-meta: 12px;
+  --sh-size-small: 13px;
+  --sh-size-body: 14px;
+  --sh-size-body-lg: 15px;
+  --sh-size-value: 18px;
+  --sh-size-pane-title: 22px;
+  --sh-size-page-title: 24px;
+  --sh-tv-size-meta: 15px;
+  --sh-tv-size-body: 17px;
+  --sh-tv-size-nav: 18px;
+  --sh-tv-size-value: 22px;
+  --sh-tv-size-value-lg: 24px;
+  --sh-tv-size-title: 28px;
+
   --sh-space-density: 1;
   --sh-space-1: 0.25rem;
   --sh-space-2: 0.5rem;
@@ -62,82 +123,24 @@
   --danger-border: color-mix(in srgb, var(--sh-danger) 72%, var(--sh-border));
 }
 
-:root[data-theme='shadow-light'] {
-  color-scheme: light;
-  --sh-background: #f5f6f8;
-  --sh-foreground: #171923;
-  --sh-surface: #eef0f4;
-  --sh-surface-raised: #ffffff;
-  --sh-card: #ffffff;
-  --sh-card-foreground: #171923;
-  --sh-muted: #e6e9ef;
-  --sh-muted-foreground: #596171;
-  --sh-accent: #5b3fd0;
-  --sh-accent-foreground: #ffffff;
-  --sh-border: #cbd0db;
-  --sh-input: #bcc3d0;
-  --sh-ring: #5b3fd0;
-  --sh-success: #167548;
-  --sh-warning: #986800;
-  --sh-danger: #b4233e;
-  --sh-scrim: rgb(15 23 42 / 48%);
-  --sh-shadow-card: 0 8px 24px rgb(30 41 59 / 10%);
-  --sh-shadow-overlay: 0 24px 70px rgb(30 41 59 / 22%);
-}
-
-:root[data-theme='console-blue'] {
-  color-scheme: dark;
-  --sh-background: #030b19;
-  --sh-foreground: #eef8ff;
-  --sh-surface: #07162b;
-  --sh-surface-raised: #0b203d;
-  --sh-card: #081a32;
-  --sh-card-foreground: #eef8ff;
-  --sh-muted: #102b4d;
-  --sh-muted-foreground: #9cc6e8;
-  --sh-accent: #27a7ff;
-  --sh-accent-foreground: #001424;
-  --sh-border: #245683;
-  --sh-input: #3370a3;
-  --sh-ring: #66c2ff;
-  --sh-success: #4fe0b0;
-  --sh-warning: #ffd166;
-  --sh-danger: #ff6b8a;
-  --sh-radius-small: 0.2rem;
-  --sh-radius-medium: 0.35rem;
-  --sh-radius-large: 0.5rem;
-  --sh-shadow-card: 0 0 0 1px rgb(39 167 255 / 18%);
-  --sh-font-display: 'Arial Narrow', 'Segoe UI', sans-serif;
-  --sh-space-5: 1.25rem;
-}
-
-:root[data-theme='console-green'] {
-  color-scheme: dark;
-  --sh-background: #06100c;
-  --sh-foreground: #ecfff3;
-  --sh-surface: #0a1912;
-  --sh-surface-raised: #10261b;
-  --sh-card: #0b1d14;
-  --sh-card-foreground: #ecfff3;
-  --sh-muted: #153524;
-  --sh-muted-foreground: #9bc9aa;
-  --sh-accent: #55d17c;
-  --sh-accent-foreground: #041009;
-  --sh-border: #2d6040;
-  --sh-input: #3a7950;
-  --sh-ring: #7aef9e;
-  --sh-success: #55d17c;
-  --sh-warning: #e9c35d;
-  --sh-danger: #ff7685;
-  --sh-radius-small: 0;
-  --sh-radius-medium: 0.2rem;
-  --sh-radius-large: 0.3rem;
-  --sh-motion-fast: 80ms;
-  --sh-motion-normal: 120ms;
-  --sh-space-density: 0.88;
-  --sh-font-display: 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif;
-  --sh-space-4: 0.8rem;
-  --sh-space-5: 1rem;
+/* Palette: Aurora. The accent hover is derived (accent mixed 35% toward white, as in Obsidian). */
+:root[data-theme='aurora'] {
+  --sh-background: #120f1c;
+  --sh-sunk: #0c0a13;
+  --sh-raise: #1c1729;
+  --sh-foreground: #f5eef9;
+  --sh-text-2: #c4b8d4;
+  --sh-text-3: #a597b8;
+  --sh-line: #261f36;
+  --sh-line-2: #3a3254;
+  --sh-accent: #dcc2ff;
+  --sh-accent-hover: #e8d7ff;
+  --sh-accent-foreground: #120f1c;
+  --sh-saves: #86efac;
+  --sh-problems: #ff8f7a;
+  --sh-art-scrim: rgb(18 15 28 / 88%);
+  --sh-radius-chip: 9px;
+  --sh-radius-card: 18px;
 }
 
 @layer base {
@@ -494,56 +497,6 @@
   }
 }
 
-/* Theme-managed shell and library presentation. */
-:root[data-theme-navigation='rail'] .app-shell {
-  display: grid;
-  grid-template-columns: 10.5rem minmax(0, 1fr);
-  grid-template-rows: 100dvh;
-}
-:root[data-theme-navigation='rail'] .app-bar {
-  height: 100%;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 2rem;
-  border-bottom: 0;
-  border-right: 1px solid var(--sh-border);
-  padding: 1.5rem 1rem;
-}
-:root[data-theme-navigation='rail'] .app-bar nav {
-  flex-direction: column;
-  align-items: stretch;
-}
-:root[data-theme-navigation='rail'] .app-bar nav a {
-  justify-content: flex-start;
-}
-:root[data-theme-navigation='rail'] #main-content {
-  min-width: 0;
-  overflow: auto;
-}
-:root[data-theme-navigation='rail'] .library-view {
-  height: 100dvh;
-}
-:root[data-theme-density='compact'] .library-view,
-:root[data-theme-density='compact'] .settings-view {
-  gap: 0.85rem;
-  padding-block: 1rem;
-}
-:root[data-theme-cards='flat'] .game-card,
-:root[data-theme-cards='flat'] .settings-panel {
-  border-color: transparent;
-  box-shadow: none;
-}
-:root[data-theme-cards='sharp'] .game-card,
-:root[data-theme-cards='sharp'] .settings-panel,
-:root[data-theme-cards='sharp'] .library-scroller {
-  border-radius: var(--sh-radius-small);
-}
-:root[data-theme-cards='framed'] .game-card {
-  border-width: 2px;
-  background: var(--sh-surface-raised);
-}
-
 .library-scroller[data-layout='detailed_list'] .game-card,
 .library-scroller[data-layout='compact_list'] .game-card {
   display: grid;
@@ -721,50 +674,20 @@
   max-width: 42rem;
 }
 
-[data-theme-preview='shadow-light'] {
-  --sh-background: #f5f6f8;
-  --sh-card: #ffffff;
-  --sh-muted: #e6e9ef;
-  --sh-accent: #5b3fd0;
+[data-theme-preview='obsidian'] {
+  --sh-background: #07080a;
+  --sh-card: #101114;
+  --sh-muted: #1b1c21;
+  --sh-accent: #c6ff3d;
 }
-[data-theme-preview='shadow-dark'] {
-  --sh-background: #090b10;
-  --sh-card: #12151d;
-  --sh-muted: #20242e;
-  --sh-accent: #8b5cf6;
-}
-[data-theme-preview='console-blue'] {
-  --sh-background: #030b19;
-  --sh-card: #081a32;
-  --sh-muted: #102b4d;
-  --sh-accent: #27a7ff;
-}
-[data-theme-preview='console-green'] {
-  --sh-background: #06100c;
-  --sh-card: #0b1d14;
-  --sh-muted: #153524;
-  --sh-accent: #55d17c;
+[data-theme-preview='aurora'] {
+  --sh-background: #120f1c;
+  --sh-card: #1c1729;
+  --sh-muted: #261f36;
+  --sh-accent: #dcc2ff;
 }
 
 @media (max-width: 720px) {
-  :root[data-theme-navigation='rail'] .app-shell {
-    display: flex;
-  }
-  :root[data-theme-navigation='rail'] .app-bar {
-    height: 4rem;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    border-right: 0;
-    border-bottom: 1px solid var(--sh-border);
-    padding: 0 1rem;
-  }
-  :root[data-theme-navigation='rail'] .app-bar nav {
-    flex-direction: row;
-  }
-  :root[data-theme-navigation='rail'] .library-view {
-    height: calc(100dvh - 4rem);
-  }
   .theme-options,
   .layout-options {
     grid-template-columns: 1fr;

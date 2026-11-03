@@ -27,13 +27,11 @@ export function applyAppearance(appearance: AppearanceState) {
       (candidate) => candidate.id === appearance.resolvedThemeId,
     ) ?? fallbackAppearance.themes[0]!
 
+  // A theme changes colours and corner radius only (D43); layout is chosen separately.
   root.dataset.theme = theme.id
-  root.dataset.themeDensity = theme.layout.density
-  root.dataset.themeNavigation = theme.layout.navigation
-  root.dataset.themeCards = theme.layout.cards
   root.dataset.libraryLayout = appearance.libraryLayout
   root.dataset.reduceMotion = String(appearance.reduceMotion)
-  root.style.colorScheme = theme.id === 'shadow-light' ? 'light' : 'dark'
+  root.style.colorScheme = 'dark'
 
   for (const property of Array.from(root.style)) {
     if (property.startsWith('--sh-')) root.style.removeProperty(property)

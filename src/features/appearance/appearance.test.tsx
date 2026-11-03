@@ -51,12 +51,12 @@ describe('appearance management', () => {
 
   it('hot-swaps theme and layout without refetching persistent state', async () => {
     renderSettings()
-    fireEvent.click(await screen.findByRole('radio', { name: /Console Blue/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /Aurora/ }))
     await waitFor(() =>
-      expect(document.documentElement.dataset.theme).toBe('console-blue'),
+      expect(document.documentElement.dataset.theme).toBe('aurora'),
     )
     expect(appearanceIpc.update).toHaveBeenCalledWith(
-      expect.objectContaining({ themeId: 'console-blue' }),
+      expect.objectContaining({ themeId: 'aurora' }),
       expect.anything(),
     )
     expect(appearanceIpc.state).toHaveBeenCalledOnce()
@@ -127,47 +127,27 @@ describe('appearance management', () => {
     )
   })
 
-  it('keeps a stable visual signature for every built-in preset', () => {
-    expect(builtInThemes.map(({ id, name, layout }) => ({ id, name, layout })))
+  it('ships the two launch themes, colour and radius only', () => {
+    expect(builtInThemes.map(({ id, name, tokens }) => ({ id, name, tokens })))
       .toMatchInlineSnapshot(`
       [
         {
-          "id": "shadow-dark",
-          "layout": {
-            "cards": "soft",
-            "density": "comfortable",
-            "navigation": "top",
-          },
-          "name": "Shadow Dark",
+          "id": "obsidian",
+          "name": "Obsidian",
+          "tokens": {},
         },
         {
-          "id": "shadow-light",
-          "layout": {
-            "cards": "soft",
-            "density": "comfortable",
-            "navigation": "top",
-          },
-          "name": "Shadow Light",
-        },
-        {
-          "id": "console-blue",
-          "layout": {
-            "cards": "framed",
-            "density": "comfortable",
-            "navigation": "rail",
-          },
-          "name": "Console Blue",
-        },
-        {
-          "id": "console-green",
-          "layout": {
-            "cards": "sharp",
-            "density": "compact",
-            "navigation": "top",
-          },
-          "name": "Console Green",
+          "id": "aurora",
+          "name": "Aurora",
+          "tokens": {},
         },
       ]
     `)
+    applyAppearance(fallbackAppearance)
+    const root = document.documentElement
+    expect(root.dataset.theme).toBe('obsidian')
+    expect(root.dataset.themeNavigation).toBeUndefined()
+    expect(root.dataset.themeDensity).toBeUndefined()
+    expect(root.style.colorScheme).toBe('dark')
   })
 })
