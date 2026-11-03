@@ -4,6 +4,7 @@ import { RouterProvider, type RouterHistory } from '@tanstack/react-router'
 import { createAppRouter } from './router'
 import { AppearanceProvider } from '@/features/appearance/appearance-provider'
 import { ControllerProvider } from '@/features/controller/controller-provider'
+import { LiveRegion } from '@/features/feedback/live-region'
 
 export function App({ history }: { history?: RouterHistory }) {
   const [queryClient] = useState(
@@ -23,6 +24,7 @@ export function App({ history }: { history?: RouterHistory }) {
       <AppearanceProvider>
         <ControllerProvider>
           <RouterProvider router={router} />
+          <LiveRegion />
         </ControllerProvider>
       </AppearanceProvider>
     </QueryClientProvider>
