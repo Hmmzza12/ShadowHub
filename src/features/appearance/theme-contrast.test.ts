@@ -216,3 +216,40 @@ describe('launch theme tokens', () => {
     }
   })
 })
+
+describe('type and spacing tokens', () => {
+  const px = (name: string) => {
+    const value = resolve(obsidian, name)
+    expect(value, name).toMatch(/^\d+px$/)
+    return Number.parseInt(value, 10)
+  }
+  const sizes = (prefix: string) =>
+    Object.keys(obsidian)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => [name, px(name)] as const)
+
+  it('matches the DesignSystem.html type ramp', () => {
+    expect(sizes('--sh-size-').map(([, size]) => size)).toEqual([
+      11, 12, 13, 14, 15, 18, 22, 24,
+    ])
+    expect(sizes('--sh-tv-size-').map(([, size]) => size)).toEqual([
+      15, 17, 18, 22, 24, 28,
+    ])
+  })
+
+  it('keeps every text size at or above its floor', () => {
+    for (const [name, size] of sizes('--sh-size-')) {
+      expect(size, name).toBeGreaterThanOrEqual(11)
+    }
+    // TV sizes are on the 1280 x 720 canvas; 12 px there is about 18 px at 1080p.
+    for (const [name, size] of sizes('--sh-tv-size-')) {
+      expect(size, name).toBeGreaterThanOrEqual(12)
+    }
+  })
+
+  it('builds spacing from a 4 px base', () => {
+    for (const [name, size] of sizes('--sh-gap-')) {
+      expect(size % 4, name).toBe(0)
+    }
+  })
+})

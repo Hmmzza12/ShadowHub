@@ -102,6 +102,50 @@
   --sh-tv-size-value-lg: 24px;
   --sh-tv-size-title: 28px;
 
+  /* Type roles. Light text on dark surfaces gets a little more leading for long text. */
+  --sh-weight-body: 400;
+  --sh-weight-strong: 600;
+  --sh-weight-label: 700;
+  --sh-weight-pane-title: 700;
+  --sh-tracking-label: 0.08em;
+  --sh-leading-tight: 1.2;
+  --sh-leading-ui: 1.4;
+  --sh-leading-body: 1.5;
+  --sh-leading-reading: 1.6;
+  --sh-tv-leading-body: 1.55;
+  --sh-measure-reading: 680px;
+
+  /* Spacing scale (4 px base) and layout sizes from the mockups. */
+  --sh-gap-1: 4px;
+  --sh-gap-2: 8px;
+  --sh-gap-3: 12px;
+  --sh-gap-4: 16px;
+  --sh-gap-5: 20px;
+  --sh-gap-6: 24px;
+  --sh-gap-8: 32px;
+  --sh-gap-10: 40px;
+  --sh-gap-14: 56px;
+  --sh-gap-16: 64px;
+  --sh-titlebar-height: 40px;
+  --sh-sidebar-width: 248px;
+  --sh-detail-pane-width: 340px;
+  --sh-detail-pane-max: 380px;
+  --sh-hero-height: 400px;
+  --sh-control-height-sm: 34px;
+  --sh-control-height: 40px;
+  --sh-control-height-lg: 48px;
+  --sh-hit-target-min: 24px;
+  --sh-cover-min: 150px;
+  --sh-cover-gap-row: 22px;
+  --sh-cover-gap-column: 18px;
+  --sh-window-min-width: 960px;
+  --sh-window-min-height: 600px;
+  --sh-tv-canvas-width: 1280px;
+  --sh-tv-canvas-height: 720px;
+  --sh-tv-gutter: 56px;
+  --sh-tv-gutter-details: 64px;
+  --sh-tv-control-height: 56px;
+
   --sh-space-density: 1;
   --sh-space-1: 0.25rem;
   --sh-space-2: 0.5rem;
