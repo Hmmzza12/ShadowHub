@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
 
@@ -8,11 +8,14 @@ export function CachedArtwork({
   preview,
   alt,
   className = '',
+  fallback,
 }: {
   id?: string | null
   preview?: string | null
   alt: string
   className?: string
+  /** Shown instead of the default letter while there is no image. */
+  fallback?: ReactNode
 }) {
   const container = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(
@@ -45,6 +48,8 @@ export function CachedArtwork({
     <span ref={container} className={`cached-artwork ${className}`}>
       {bytes.data ? (
         <Raster data={bytes.data} alt={alt} />
+      ) : fallback !== undefined ? (
+        fallback
       ) : (
         <span
           className="artwork-fallback"

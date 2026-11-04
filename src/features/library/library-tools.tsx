@@ -3,17 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataError, metadataIpc } from '@/lib/metadata-ipc'
 import { CatalogueAdd } from './catalogue-add'
 
-export function CollectionToolbar({
-  filter,
-  search,
-  onFilter,
-  onSearch,
-}: {
-  filter: string
-  search: string
-  onFilter: (value: string) => void
-  onSearch: (value: string) => void
-}) {
+/**
+ * Library tools behind the toolbar's "···": add a personal game, add from the catalogue, and
+ * refresh metadata and artwork. Unchanged from before the redesign; their own screens come later.
+ */
+export function LibraryTools() {
   const [title, setTitle] = useState('')
   const client = useQueryClient()
   const add = useMutation({
@@ -38,38 +32,7 @@ export function CollectionToolbar({
     onSuccess: () => client.invalidateQueries({ queryKey: ['metadata'] }),
   })
   return (
-    <div className="collection-toolbar">
-      <div className="collection-filters">
-        <label>
-          Collection
-          <select value={filter} onChange={(e) => onFilter(e.target.value)}>
-            {[
-              ['all', 'All'],
-              ['installed', 'Installed'],
-              ['owned', 'Owned'],
-              ['favorites', 'Favorites'],
-              ['wanted', 'Wishlist'],
-              ['backlog', 'Backlog'],
-              ['playing', 'Playing'],
-              ['completed', 'Completed'],
-              ['hidden', 'Hidden'],
-            ].map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Search library
-          <input
-            type="search"
-            maxLength={256}
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-          />
-        </label>
-      </div>
+    <div className="collection-toolbar sh-library-tools" id="sh-library-tools">
       <details>
         <summary>Add a personal collection game</summary>
         <form

@@ -37,6 +37,7 @@ const PALETTE = [
   '--sh-radius-chip',
   '--sh-radius-card',
   '--sh-radius-dialog',
+  '--sh-radius-tile',
 ] as const
 
 /** Every colour used for text, including the older names screens still use. */

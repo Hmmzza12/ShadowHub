@@ -61,4 +61,6 @@ export const DERIVED_TOKENS: Record<string, string> = {
   '--sh-problems-border':
     'color-mix(in srgb, var(--sh-problems) 40%, var(--sh-background))',
   '--sh-radius-dialog': 'calc(var(--sh-radius-card) + 4px)',
+  // Cover art corners: two thirds of the card radius (8 px on Obsidian, 12 px on Aurora).
+  '--sh-radius-tile': 'calc(var(--sh-radius-card) * 2 / 3)',
 }

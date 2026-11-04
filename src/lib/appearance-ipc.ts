@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { LibrarySort } from './ipc'
 
 export type LibraryLayout = 'cover_grid' | 'detailed_list' | 'compact_list'
 
@@ -22,6 +23,10 @@ export interface AppearanceState {
   reduceMotion: boolean
   /** Whether the desktop detail pane is open; per PC. */
   detailPaneOpen: boolean
+  /** The desktop library's sort; per PC. */
+  librarySort: LibrarySort
+  /** The desktop library's Installed toggle; per PC. */
+  libraryInstalledOnly: boolean
   themes: ThemeDefinition[]
   warnings: string[]
 }
@@ -70,6 +75,8 @@ export const fallbackAppearance: AppearanceState = {
   tileSize: 180,
   reduceMotion: false,
   detailPaneOpen: true,
+  librarySort: 'recent',
+  libraryInstalledOnly: false,
   themes: builtInThemes,
   warnings: [],
 }
@@ -81,6 +88,8 @@ export const appearanceIpc = {
   restoreDefaults: () => invoke<AppearanceState>('restore_appearance_defaults'),
   setDetailPaneOpen: (open: boolean) =>
     invoke<AppearanceState>('set_detail_pane_open', { open }),
+  setLibraryView: (sort: LibrarySort, installedOnly: boolean) =>
+    invoke<AppearanceState>('set_library_view', { sort, installedOnly }),
   importTheme: (files: ThemeImportFile[]) =>
     invoke<AppearanceState>('import_theme', { files }),
   removeTheme: (themeId: string) =>

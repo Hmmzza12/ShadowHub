@@ -91,7 +91,9 @@ describe('cached library route', () => {
       expect.stringContaining('Game 00008'),
       expect.stringContaining('Game 00011'),
     ])
-    expect(cards[0]).toHaveTextContent('Installed / Owned')
+    // One store and one save status per tile (Step 5.4).
+    expect(cards[0]).toHaveTextContent('Local source · Local only')
+    expect(cards[1]).toHaveTextContent('Local source · Local only')
   })
 
   it('shows cached games without waiting for a blocked source-status request', async () => {
@@ -100,7 +102,9 @@ describe('cached library route', () => {
       statuses: () => new Promise<SourceScanStatus[]>(() => undefined),
     })
     renderLibrary()
-    expect(await screen.findByText('Game 00001')).toBeVisible()
+    expect(
+      await screen.findByRole('article', { name: /Game 00001/ }),
+    ).toBeVisible()
   })
 
   it('shows a safe source warning while preserving cached games', async () => {
@@ -121,10 +125,11 @@ describe('cached library route', () => {
       ],
     })
     renderLibrary()
-    expect(await screen.findByText('Game 00001')).toBeVisible()
     expect(
-      screen.getByText('Some sources need attention.').parentElement,
-    ).toHaveTextContent('Some sources need attention')
+      await screen.findByRole('article', { name: /Game 00001/ }),
+    ).toBeVisible()
+    expect(await screen.findByText(/couldn’t be refreshed\./)).toBeVisible()
+    expect(screen.queryByText('The source scan failed.')).toBeNull()
   })
 
   it('renders a recoverable database error', async () => {
@@ -133,7 +138,7 @@ describe('cached library route', () => {
     })
     renderLibrary()
     expect(
-      await screen.findByRole('heading', { name: 'Library unavailable' }),
+      await screen.findByText('The library couldn’t be read.'),
     ).toBeVisible()
     expect(screen.queryByText('private SQL detail')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
@@ -150,7 +155,7 @@ describe('cached library route', () => {
         ),
     })
     renderLibrary()
-    await screen.findByText('Game 00000')
+    await screen.findByRole('article', { name: /Game 00000/ })
     expect(screen.getAllByRole('article').length).toBeLessThan(50)
   })
 
@@ -179,11 +184,14 @@ describe('cached library route', () => {
     const region = await screen.findByRole('region', { name: 'Game library' })
     Object.defineProperty(region, 'scrollHeight', { value: 10_000 })
     Object.defineProperty(region, 'clientHeight', { value: 640 })
-    // Near the end of 25 loaded rows at the current 372px row height.
+    // Near the end of the loaded rows.
     region.scrollTop = 9_000
     fireEvent.scroll(region)
     await waitFor(() =>
-      expect(pageSpy).toHaveBeenCalledWith(100, 100, 'all', ''),
+      expect(pageSpy).toHaveBeenCalledWith(100, 100, 'all', '', {
+        sort: 'recent',
+        installedOnly: false,
+      }),
     )
   })
 

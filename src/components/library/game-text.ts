@@ -1,0 +1,90 @@
+import type {
+  LaunchStatus,
+  LibraryItem,
+  LibrarySort,
+  SaveStatus,
+} from '@/lib/ipc'
+
+export const SORT_LABELS: Record<LibrarySort, string> = {
+  recent: 'Recently played',
+  name: 'Name',
+  added: 'Recently added',
+  playtime: 'Most played',
+}
+
+const SAVE_WORDS: Record<SaveStatus, string> = {
+  conflict: 'Save conflict',
+  cloud: 'Cloud synced',
+  backed_up: 'Backed up',
+  local: 'Local only',
+}
+
+export function saveStatusWords(status: SaveStatus) {
+  return SAVE_WORDS[status]
+}
+
+/** Up to two initials from the words that start with a letter or digit ("Dust & Echoes" → DE). */
+export function initials(title: string) {
+  return title
+    .split(/\s+/)
+    .filter((word) => /^[\p{L}\p{N}]/u.test(word))
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0]!.toLocaleUpperCase())
+    .join('')
+}
+
+/** "42 min" under an hour, then whole hours ("31 h"). */
+export function formatPlaytime(ms: number) {
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60).toLocaleString()} h`
+}
+
+export function isInstalled(game: LibraryItem) {
+  return game.installations.some(
+    (installation) => installation.state === 'installed',
+  )
+}
+
+/** The store a game shows first: the preferred one, else the first. */
+export function storeLabel(game: LibraryItem) {
+  const preferred = game.sources.find(
+    (source) => source.gameSourceId === game.preferredSourceId,
+  )
+  return (preferred ?? game.sources[0])?.sourceLabel ?? null
+}
+
+/** What a game is doing right now, from SHADOW HUB's own launches. */
+export type LaunchState =
+  | { kind: 'starting'; statusId: string }
+  | { kind: 'running'; statusId: string; startedAt: number | null }
+  | { kind: 'failed'; statusId: string; message: string }
+
+const STARTING = new Set(['launching', 'waiting'])
+const FAILED = new Set(['dispatch_failed', 'failed', 'timed_out'])
+
+/** The latest launch of this game that still matters (active first, then the newest finished). */
+export function launchStateFor(
+  gameId: string,
+  statuses: LaunchStatus[] | undefined,
+): LaunchState | null {
+  const status = statuses?.find((candidate) => candidate.gameId === gameId)
+  if (!status) return null
+  if (STARTING.has(status.state))
+    return { kind: 'starting', statusId: status.id }
+  if (status.state === 'running')
+    return {
+      kind: 'running',
+      statusId: status.id,
+      startedAt: status.startedAt ?? null,
+    }
+  if (FAILED.has(status.state))
+    return { kind: 'failed', statusId: status.id, message: status.message }
+  return null
+}
+
+export function minutesSince(startedAt: number | null, now: number) {
+  return startedAt === null
+    ? null
+    : Math.max(0, Math.floor((now - startedAt) / 60_000))
+}

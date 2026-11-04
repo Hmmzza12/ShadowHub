@@ -9,7 +9,7 @@ exports[`library presentation regressions > keeps compact_list virtualized for a
 
 exports[`library presentation regressions > keeps cover_grid virtualized for a large collection 1`] = `
 {
-  "firstRowColumns": "repeat(5, minmax(0, 1fr))",
+  "firstRowColumns": "repeat(4, minmax(0, 1fr))",
   "layout": "cover_grid",
 }
 `;

@@ -1,21 +1,54 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import type { LibraryItem } from '@/lib/ipc'
+import type { LaunchStatus, LibraryItem } from '@/lib/ipc'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
-import { CachedArtwork } from './cached-artwork'
+import { GameArt } from '@/components/library/game-art'
+import { SaveStatus } from '@/components/library/save-status'
+import {
+  formatPlaytime,
+  isInstalled,
+  launchStateFor,
+  minutesSince,
+  storeLabel,
+} from '@/components/library/game-text'
+import { ago } from '@/features/shell/shell-data'
+import '@/components/library/library.css'
 
 interface LibraryGridProps {
   layout?: LibraryLayout
+  /** Smallest tile width in the grid. */
   tileSize?: number
-  onInspect?: (game: LibraryItem) => void
-  selectedIds?: string[]
-  onSelect?: (game: LibraryItem) => void
   items: LibraryItem[]
   total: number
   hasNextPage: boolean
   isFetchingNextPage: boolean
   fetchNextPage: () => void
+  /** The game shown in the detail pane. */
+  selectedId?: string | null
+  /** Focus or a click shows a game in the detail pane. */
+  onSelect?: (game: LibraryItem) => void
+  /** Games picked for a merge (Ctrl+click or Space). */
+  checkedIds?: string[]
+  onToggleCheck?: (game: LibraryItem) => void
+  /** Enter or a double-click opens the full details. */
+  onOpen?: (game: LibraryItem) => void
+  launches?: LaunchStatus[]
+  now?: number
 }
+
+const GRID_GAP_COLUMN = 18
+const GRID_GAP_ROW = 22
+/** Title (20) + 2 + caption (17) under the 8 px gap below the art. */
+const TILE_TEXT = 8 + 20 + 2 + 17
+const LIST_GAP = 4
+const LIST_ROW = { detailed_list: 72, compact_list: 48 } as const
 
 export function LibraryGrid({
   layout = 'cover_grid',
@@ -25,37 +58,40 @@ export function LibraryGrid({
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
-  selectedIds = [],
+  selectedId = null,
   onSelect,
-  onInspect,
+  checkedIds = [],
+  onToggleCheck,
+  onOpen,
+  launches,
+  now = Date.now(),
 }: LibraryGridProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const [scrollerWidth, setScrollerWidth] = useState(960)
+  const grid = layout === 'cover_grid'
 
-  const availableWidth = Math.max(240, scrollerWidth - 24)
-  const columns =
-    layout === 'cover_grid'
-      ? Math.max(1, Math.floor(availableWidth / tileSize))
-      : 1
-  const cardWidth =
-    layout === 'cover_grid'
-      ? (availableWidth - (columns - 1) * 12) / columns
-      : availableWidth
-  const rowHeight =
-    layout === 'cover_grid'
-      ? // Include the optional achievement row and the 44px details action.
-        // A shorter fixed footer clipped the action once achievements were cached.
-        Math.round(cardWidth * 1.5) + 232
-      : layout === 'detailed_list'
-        ? 144
-        : 76
+  const availableWidth = Math.max(240, scrollerWidth)
+  const columns = grid
+    ? Math.max(
+        1,
+        Math.floor(
+          (availableWidth + GRID_GAP_COLUMN) / (tileSize + GRID_GAP_COLUMN),
+        ),
+      )
+    : 1
+  const tileWidth = grid
+    ? (availableWidth - (columns - 1) * GRID_GAP_COLUMN) / columns
+    : availableWidth
+  const gap = grid ? GRID_GAP_ROW : LIST_GAP
+  const rowHeight = grid
+    ? Math.round(tileWidth * 1.5) + TILE_TEXT + gap
+    : LIST_ROW[layout] + gap
 
   useEffect(() => {
     const element = scroller.current
     if (!element || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? 0
-      setScrollerWidth(width)
+      setScrollerWidth(entry?.contentRect.width ?? 0)
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -124,43 +160,47 @@ export function LibraryGrid({
 
   return (
     <div
-      className="library-scroller"
+      className="sh-library-scroller"
       ref={scroller}
       role="region"
       aria-label="Game library"
       data-layout={layout}
-      tabIndex={0}
     >
       <div
-        className="virtual-canvas"
+        className="sh-virtual-canvas"
         style={{ height: virtualizer.getTotalSize() }}
       >
         {rows.map((row) => (
           <div
-            className="virtual-row"
+            className="sh-virtual-row"
             key={row.key}
             style={{
               gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              columnGap: grid ? GRID_GAP_COLUMN : 0,
               transform: `translateY(${row.start}px)`,
-              height: row.size - 12,
+              height: row.size - gap,
             }}
           >
             {row.items.map((item) => (
               <GameCard
                 item={item}
                 key={item.id}
-                selected={selectedIds.includes(item.id)}
-                onSelect={onSelect}
-                onInspect={onInspect}
                 layout={layout}
                 columns={columns}
+                selected={item.id === selectedId}
+                checked={checkedIds.includes(item.id)}
+                onSelect={onSelect}
+                onToggleCheck={onToggleCheck}
+                onOpen={onOpen}
+                launches={launches}
+                now={now}
               />
             ))}
           </div>
         ))}
       </div>
       {isFetchingNextPage ? (
-        <span className="loading-more" role="status">
+        <span className="sr-only" role="status">
           Loading more games
         </span>
       ) : null}
@@ -168,121 +208,181 @@ export function LibraryGrid({
   )
 }
 
-function GameCard({
+/** The words under a tile: what is happening now, else install state, else the save status. */
+function Caption({
   item,
-  selected,
-  onSelect,
-  onInspect,
-  layout,
-  columns,
+  launches,
+  now,
+  inList,
 }: {
   item: LibraryItem
-  selected: boolean
-  onSelect?: (game: LibraryItem) => void
-  onInspect?: (game: LibraryItem) => void
+  launches?: LaunchStatus[]
+  now: number
+  inList: boolean
+}) {
+  const launch = launchStateFor(item.id, launches)
+  if (launch?.kind === 'running') {
+    const minutes = minutesSince(launch.startedAt, now)
+    return (
+      <span className="sh-caption sh-caption--now">
+        Playing now{minutes === null ? '' : ` · ${minutes} min`}
+      </span>
+    )
+  }
+  if (launch?.kind === 'starting')
+    return <span className="sh-caption sh-caption--now">Starting…</span>
+  if (!isInstalled(item)) {
+    const store = storeLabel(item)
+    return (
+      <span className="sh-caption">
+        {inList && store ? `${store} · ` : ''}Not installed
+      </span>
+    )
+  }
+  const store = storeLabel(item)
+  const more = item.sources.length > 1 ? ` +${item.sources.length - 1}` : ''
+  return (
+    <SaveStatus
+      className="sh-caption"
+      status={item.saveStatus ?? 'local'}
+      store={store ? `${store}${more}` : null}
+    />
+  )
+}
+
+function GameCard({
+  item,
+  layout,
+  columns,
+  selected,
+  checked,
+  onSelect,
+  onToggleCheck,
+  onOpen,
+  launches,
+  now,
+}: {
+  item: LibraryItem
   layout: LibraryLayout
   columns: number
+  selected: boolean
+  checked: boolean
+  onSelect?: (game: LibraryItem) => void
+  onToggleCheck?: (game: LibraryItem) => void
+  onOpen?: (game: LibraryItem) => void
+  launches?: LaunchStatus[]
+  now: number
 }) {
-  const installed = item.installations.some(
-    (installation) => installation.state === 'installed',
+  const grid = layout === 'cover_grid'
+  const installed = isInstalled(item)
+  const running = launchStateFor(item.id, launches)?.kind === 'running'
+  const store = storeLabel(item)
+  const status = running
+    ? 'Playing now'
+    : installed
+      ? `${store ? `${store}, ` : ''}installed`
+      : 'Not installed'
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      onOpen?.(item)
+      return
+    }
+    if (event.key === ' ') {
+      event.preventDefault()
+      onToggleCheck?.(item)
+      return
+    }
+    const offsets: Partial<Record<string, number>> = grid
+      ? { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }
+      : { ArrowDown: 1, ArrowUp: -1 }
+    const offset = offsets[event.key]
+    if (offset === undefined) return
+    event.preventDefault()
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-game-card]'),
+    )
+    cards[cards.indexOf(event.currentTarget) + offset]?.focus()
+  }
+  const onClick = (event: MouseEvent<HTMLElement>) => {
+    if (event.ctrlKey || event.metaKey) onToggleCheck?.(item)
+  }
+
+  const badge = (
+    <>
+      {running ? (
+        <span className="sh-art__badge">
+          <span className="sh-art__badge-dot" aria-hidden="true" />
+          Playing
+        </span>
+      ) : null}
+      {checked ? (
+        <span className="sh-art__check" aria-hidden="true">
+          ✓
+        </span>
+      ) : null}
+    </>
   )
-  const owned = item.sources.some((source) => source.ownership === 'owned')
 
   return (
     <article
-      className="game-card"
+      className={grid ? 'sh-tile' : 'sh-row'}
       data-game-card
       tabIndex={0}
-      aria-label={`${item.title}. ${installed ? 'Installed' : 'Not installed'}.`}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return
-        const offsets: Partial<Record<string, number>> =
-          layout === 'cover_grid'
-            ? {
-                ArrowRight: 1,
-                ArrowLeft: -1,
-                ArrowDown: columns,
-                ArrowUp: -columns,
-              }
-            : { ArrowDown: 1, ArrowUp: -1 }
-        const offset = offsets[event.key]
-        if (offset === undefined) return
-        event.preventDefault()
-        const cards = Array.from(
-          document.querySelectorAll<HTMLElement>('[data-game-card]'),
-        )
-        const index = cards.indexOf(event.currentTarget)
-        const next = index + offset
-        cards[next]?.focus()
-      }}
+      aria-label={`${item.title}. ${status}.${checked ? ' Picked for merging.' : ''}`}
+      aria-current={selected ? 'true' : undefined}
+      data-checked={checked || undefined}
+      onFocus={() => onSelect?.(item)}
+      onClick={onClick}
+      onDoubleClick={() => onOpen?.(item)}
+      onKeyDown={onKeyDown}
     >
-      <div className="cover-placeholder">
-        <CachedArtwork id={item.coverId} alt={item.title} />
-      </div>
-      <div className="game-card-body">
-        {onSelect ? (
-          <label className="game-select">
-            <input
-              type="checkbox"
-              checked={selected}
-              onChange={() => onSelect(item)}
-              aria-label={`Select ${item.title}`}
-            />{' '}
-            Select
-          </label>
-        ) : null}
-        <h2 title={item.title}>{item.title}</h2>
-        <div className="badge-row" aria-label="Sources">
-          {item.sources.slice(0, 2).map((source) => (
-            <span
-              className="source-badge"
-              key={source.gameSourceId}
-              title={source.sourceLabel}
-            >
-              {source.sourceLabel}
+      {grid ? (
+        <>
+          <GameArt
+            coverId={item.coverId}
+            title={item.title}
+            greyed={!installed}
+            badge={badge}
+          />
+          <div className="sh-tile__title" title={item.title}>
+            {item.title}
+          </div>
+          <Caption item={item} launches={launches} now={now} inList={false} />
+        </>
+      ) : (
+        <>
+          {layout === 'detailed_list' ? (
+            <GameArt
+              className="sh-row__art"
+              coverId={item.coverId}
+              title={item.title}
+              greyed={!installed}
+              badge={checked ? badge : null}
+            />
+          ) : (
+            <span className="sh-row__check" aria-hidden="true">
+              {checked ? '✓' : ''}
             </span>
-          ))}
-          {item.sources.length > 2 && onInspect ? (
-            <button
-              type="button"
-              className="source-badge"
-              onClick={() => onInspect(item)}
-              aria-label={`Show all ${item.sources.length} sources for ${item.title}`}
-            >
-              +{item.sources.length - 2}
-            </button>
-          ) : null}
-        </div>
-        <p className="game-state">
-          {item.favorite ? 'Favorite · ' : ''}
-          {installed ? 'Installed' : 'Not installed'}
-          {owned ? ' / Owned' : ''}
-          {item.collectionStatus
-            ? ` · ${item.collectionStatus === 'wanted' ? 'Wishlist' : item.collectionStatus}`
-            : ''}
-        </p>
-        {(item.achievementTotal ?? 0) > 0 ? (
-          <p className="game-achievement-progress">
-            Achievements {item.achievementUnlocked ?? 0} /{' '}
-            {item.achievementTotal} ·{' '}
-            {Math.round(
-              ((item.achievementUnlocked ?? 0) / item.achievementTotal!) * 100,
-            )}
-            %
-          </p>
-        ) : null}
-        {onInspect ? (
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => onInspect(item)}
-            aria-label={`Sources for ${item.title}`}
-          >
-            {item.sources.length}{' '}
-            {item.sources.length === 1 ? 'source' : 'sources'} / Details
-          </button>
-        ) : null}
-      </div>
+          )}
+          <div className="sh-row__main">
+            <div className="sh-row__title" title={item.title}>
+              {item.title}
+            </div>
+            <Caption item={item} launches={launches} now={now} inList />
+          </div>
+          <div className="sh-row__meta">
+            {item.lastPlayedAt
+              ? `Played ${ago(item.lastPlayedAt, now)}`
+              : 'Never played'}
+          </div>
+          <div className="sh-row__meta sh-row__meta--time">
+            {item.playedMs ? formatPlaytime(item.playedMs) : ''}
+          </div>
+        </>
+      )}
     </article>
   )
 }

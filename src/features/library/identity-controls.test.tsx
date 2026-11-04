@@ -8,11 +8,13 @@ import { LibraryGrid } from './virtual-library-grid'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('shows one generic multi-source tile with an operable overflow disclosure', () => {
-  const inspect = vi.fn()
+it('shows one tile per game, with one store and the count of the others', () => {
+  const open = vi.fn()
+  const check = vi.fn()
   const unified: LibraryItem = {
     id: 'combined',
     title: 'Combined game',
+    saveStatus: 'backed_up',
     installations: [
       {
         gameSourceId: 'association-0',
@@ -39,21 +41,18 @@ it('shows one generic multi-source tile with an operable overflow disclosure', (
       hasNextPage={false}
       isFetchingNextPage={false}
       fetchNextPage={vi.fn()}
-      onInspect={inspect}
+      onOpen={open}
+      onToggleCheck={check}
     />,
   )
+  const tile = screen.getByRole('article', { name: /Combined game/ })
   expect(screen.getAllByRole('article')).toHaveLength(1)
-  expect(screen.getByText('Store 0')).toBeVisible()
-  expect(screen.getByText('Store 1')).toBeVisible()
-  const more = screen.getByRole('button', {
-    name: 'Show all 3 sources for Combined game',
-  })
-  more.focus()
-  expect(more).toHaveFocus()
-  fireEvent.click(more)
-  expect(inspect).toHaveBeenCalledWith(unified)
-  expect(screen.getByText('3 sources / Details')).toBeVisible()
-  expect(screen.getByText('Installed / Owned')).toBeVisible()
+  expect(tile).toHaveTextContent('Store 0 +2 · Backed up')
+  // Every store stays one step away: Enter opens the details with all of them.
+  fireEvent.keyDown(tile, { key: 'Enter' })
+  expect(open).toHaveBeenCalledWith(unified)
+  fireEvent.keyDown(tile, { key: ' ' })
+  expect(check).toHaveBeenCalledWith(unified)
 })
 
 it('saves a preferred association without launching and exposes per-source installation state', async () => {

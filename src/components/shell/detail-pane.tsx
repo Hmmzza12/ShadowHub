@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useAppearance } from '@/features/appearance/appearance-context'
+import { GameSummary } from '@/features/library/game-summary'
+import { useLibrarySelection } from '@/features/library/selection'
 import { appearanceIpc } from '@/lib/appearance-ipc'
 import './shell.css'
 
@@ -52,11 +54,13 @@ const ChevronLeft = () => (
 /**
  * The right-hand detail pane (Batch C "nothing selected"). Wide windows show it in place and
  * remember whether it is open, per PC; from 1000 to 1279 px it is a drawer opened on demand (D33).
- * The game's details move in with phase 5.5.
+ * "Select a game" shows only until the first selection; then the pane keeps its last game. The
+ * rest of the game's details move in with phase 5.5.
  */
 export function DetailPane() {
   const { appearance, replace } = useAppearance()
   const drawer = useDrawerMode()
+  const { game } = useLibrarySelection()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const open = drawer ? drawerOpen : appearance.detailPaneOpen
 
@@ -113,18 +117,22 @@ export function DetailPane() {
         >
           <ChevronRight />
         </button>
-        <div className="sh-pane__empty">
-          <h2>Select a game</h2>
-          <p>Its saves, playtime and actions show here.</p>
-          <p style={{ marginTop: 6 }}>
-            <kbd className="sh-kbd">↑</kbd>
-            <kbd className="sh-kbd">↓</kbd>
-            <kbd className="sh-kbd">←</kbd>
-            <kbd className="sh-kbd">→</kbd> move ·{' '}
-            <kbd className="sh-kbd">Enter</kbd>
-            open · <kbd className="sh-kbd">Ctrl K</kbd> search
-          </p>
-        </div>
+        {game ? (
+          <GameSummary key={game.id} game={game} />
+        ) : (
+          <div className="sh-pane__empty">
+            <h2>Select a game</h2>
+            <p>Its saves, playtime and actions show here.</p>
+            <p style={{ marginTop: 6 }}>
+              <kbd className="sh-kbd">↑</kbd>
+              <kbd className="sh-kbd">↓</kbd>
+              <kbd className="sh-kbd">←</kbd>
+              <kbd className="sh-kbd">→</kbd> move ·{' '}
+              <kbd className="sh-kbd">Enter</kbd>
+              open · <kbd className="sh-kbd">Ctrl K</kbd> search
+            </p>
+          </div>
+        )}
       </aside>
     </>
   )

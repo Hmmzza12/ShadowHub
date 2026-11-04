@@ -86,7 +86,17 @@ export interface LibraryInstallation {
   state: InstallationState
 }
 
+/** Where a game's saves stand: one status line everywhere (SaveStatus). */
+export type SaveStatus = 'conflict' | 'cloud' | 'backed_up' | 'local'
+
+export type LibrarySort = 'name' | 'recent' | 'added' | 'playtime'
+
 export interface LibraryItem {
+  /** Unix ms of the latest session start. */
+  lastPlayedAt?: number | null
+  /** Sessions plus corrections, in ms. */
+  playedMs?: number
+  saveStatus?: SaveStatus
   favorite?: boolean
   collectionStatus?: string | null
   hidden?: boolean
@@ -115,8 +125,18 @@ export interface LibraryCounts {
 
 export interface LibraryPage {
   revision: number
+  /** Games in this view after the Installed toggle. */
   total: number
+  /** Games in this view without the Installed toggle. */
+  unfilteredTotal?: number
+  /** Installed games in this view. */
+  installedTotal?: number
   items: LibraryItem[]
+}
+
+export interface LibraryView {
+  sort?: LibrarySort
+  installedOnly?: boolean
 }
 
 export interface SourceScanStatus {
@@ -226,12 +246,19 @@ export const libraryIpc = {
       confirmed,
     })
   },
-  page(offset: number, limit: number, filter = 'all', search = '') {
+  page(
+    offset: number,
+    limit: number,
+    filter = 'all',
+    search = '',
+    view?: LibraryView,
+  ) {
     return invoke<LibraryPage>('list_library', {
       offset,
       limit,
       filter,
       search,
+      ...view,
     })
   },
   revision() {

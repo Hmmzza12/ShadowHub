@@ -13,30 +13,26 @@ const items: LibraryItem[] = Array.from({ length: 100 }, (_, index) => ({
 }))
 
 describe('library presentation regressions', () => {
-  it('reserves footer space for achievement progress and details controls', () => {
+  it('reserves room under the art for the title and one caption line', () => {
     const { container } = render(
       <QueryClientProvider client={new QueryClient()}>
         <LibraryGrid
-          items={[
-            { ...items[0]!, achievementTotal: 10, achievementUnlocked: 7 },
-          ]}
+          tileSize={180}
+          items={[items[0]!]}
           total={1}
           hasNextPage={false}
           isFetchingNextPage={false}
           fetchNextPage={vi.fn()}
-          onSelect={vi.fn()}
-          onInspect={vi.fn()}
         />
       </QueryClientProvider>,
     )
-    const row = container.querySelector<HTMLElement>('.virtual-row')!
-    expect(Number.parseFloat(row.style.height)).toBeGreaterThan(450)
-    expect(
-      container.querySelector('.game-achievement-progress'),
-    ).toHaveTextContent('7 / 10')
-    expect(
-      container.querySelector('button[aria-label="Sources for Game 0"]'),
-    ).toBeInTheDocument()
+    const row = container.querySelector<HTMLElement>('.sh-virtual-row')!
+    // 4 columns of 226.5 px at the 960 px test width: 2:3 art (340) + 47 for the text.
+    expect(Number.parseFloat(row.style.height)).toBe(387)
+    expect(container.querySelector('.sh-tile__title')).toHaveAttribute(
+      'title',
+      'Game 0',
+    )
   })
   it.each<LibraryLayout>(['cover_grid', 'detailed_list', 'compact_list'])(
     'keeps %s virtualized for a large collection',
@@ -54,7 +50,7 @@ describe('library presentation regressions', () => {
           />
         </QueryClientProvider>,
       )
-      const scroller = container.querySelector('.library-scroller')
+      const scroller = container.querySelector('.sh-library-scroller')
       const cards = container.querySelectorAll('[data-game-card]')
       expect(scroller).toHaveAttribute('data-layout', layout)
       expect(cards.length).toBeGreaterThan(0)
@@ -62,7 +58,7 @@ describe('library presentation regressions', () => {
       expect({
         layout,
         firstRowColumns:
-          container.querySelector<HTMLElement>('.virtual-row')?.style
+          container.querySelector<HTMLElement>('.sh-virtual-row')?.style
             .gridTemplateColumns,
       }).toMatchSnapshot()
     },

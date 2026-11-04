@@ -4,55 +4,87 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { LibraryGrid } from './virtual-library-grid'
-import { libraryIpc } from '@/lib/ipc'
-import type { LibraryItem } from '@/lib/ipc'
-import { MergeControls } from './merge-controls'
-import { GameAssociations } from './game-associations'
-import { CollectionToolbar } from './collection-toolbar'
-import { useAppearance } from '@/features/appearance/appearance-context'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { useAppearance } from '@/features/appearance/appearance-context'
+import { useCollections, useLibraryCounts } from '@/features/shell/shell-data'
+import { appearanceIpc, type LibraryLayout } from '@/lib/appearance-ipc'
+import { libraryIpc, type LibraryItem, type LibrarySort } from '@/lib/ipc'
+import { GameAssociations } from './game-associations'
+import {
+  useLaunchStatuses,
+  useNow,
+  useScanStatuses,
+  useSourceDescriptors,
+} from './library-data'
+import {
+  FilterEmpty,
+  FirstRunEmpty,
+  LibrarySkeleton,
+  ScanProgress,
+  StoreProblems,
+} from './library-states'
+import { LibraryToolbar } from './library-toolbar'
+import { LibraryTools } from './library-tools'
+import { MergeControls } from './merge-controls'
+import { librarySelection, useLibrarySelection } from './selection'
+import { LibraryGrid } from './virtual-library-grid'
+import '@/components/library/library.css'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 
+const LIST_TITLES: Record<string, string> = {
+  all: 'All games',
+  recent: 'Recently played',
+  favorites: 'Favorites',
+  installed: 'Installed',
+  owned: 'Owned',
+  wanted: 'Wanted',
+  backlog: 'Backlog',
+  playing: 'Playing',
+  completed: 'Completed',
+  hidden: 'Hidden games',
+}
+
 /**
- * The filter lives in the URL (?filter=…) so the sidebar and Ctrl K can set it; a search can be
- * handed in the same way (?q=…), and the route remounts the page when it changes.
+ * The library (N-DesktopLibrary, Batch C states). The list lives in the URL (?filter=…) so the
+ * sidebar and Ctrl K can set it; a search can be handed in the same way (?q=…), and the route
+ * remounts the page when it changes. Sort, the Installed toggle and grid or list are remembered
+ * per PC.
  */
 export function LibraryPage({
   initialSearch = '',
 }: {
   initialSearch?: string
 }) {
-  const { appearance } = useAppearance()
+  const { appearance, replace } = useAppearance()
   const navigate = useNavigate()
   const params = useSearch({ strict: false }) as { filter?: string }
   const filter = params.filter ?? 'all'
-  const setFilter = (value: string) =>
-    void navigate({
-      to: '/library',
-      search: value === 'all' ? {} : { filter: value },
-    })
+  const sort = appearance.librarySort
+  const installedOnly = appearance.libraryInstalledOnly
   const [search, setSearch] = useState(initialSearch)
   const [searchTerm, setSearchTerm] = useState(initialSearch)
   useEffect(() => {
     const timer = setTimeout(() => setSearchTerm(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  const [selected, setSelected] = useState<LibraryItem[]>([])
-  const [selectionRevision, setSelectionRevision] = useState(0)
-  const [inspected, setInspected] = useState<{
-    game: LibraryItem
-    revision: number
-  } | null>(null)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [checked, setChecked] = useState<LibraryItem[]>([])
+  const [checkedRevision, setCheckedRevision] = useState(0)
+  const selection = useLibrarySelection()
   const queryClient = useQueryClient()
   const previousRevision = useRef<number | undefined>(undefined)
+
   const library = useInfiniteQuery({
-    queryKey: [...LIBRARY_QUERY_KEY, filter, searchTerm],
+    queryKey: [...LIBRARY_QUERY_KEY, filter, searchTerm, sort, installedOnly],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      libraryIpc.page(pageParam, PAGE_SIZE, filter, searchTerm),
+      libraryIpc.page(pageParam, PAGE_SIZE, filter, searchTerm, {
+        sort,
+        installedOnly,
+      }),
     getNextPageParam: (lastPage, pages) => {
       const loaded = pages.reduce((total, page) => total + page.items.length, 0)
       return loaded < lastPage.total ? loaded : undefined
@@ -65,12 +97,14 @@ export function LibraryPage({
     refetchInterval: 1_000,
     retry: false,
   })
-  const sourceStatuses = useQuery({
-    queryKey: ['sources', 'scan-statuses'],
-    queryFn: libraryIpc.sourceStatuses,
-    refetchInterval: 1_000,
-    retry: false,
-  })
+  const counts = useLibraryCounts()
+  const collections = useCollections()
+  const descriptors = useSourceDescriptors()
+  const scans = useScanStatuses()
+  const launches = useLaunchStatuses()
+  const now = useNow(
+    launches.data?.some((status) => status.state === 'running') ?? false,
+  )
 
   useEffect(() => {
     if (revision.data === undefined) return
@@ -87,131 +121,194 @@ export function LibraryPage({
     () => library.data?.pages.flatMap((page) => page.items) ?? [],
     [library.data],
   )
-  const total = library.data?.pages[0]?.total ?? 0
-  const sourceProblems =
-    sourceStatuses.data?.filter(
-      (status) => status.state === 'failed' || status.state === 'partial',
-    ) ?? []
+  useEffect(() => librarySelection.refresh(items), [items])
+
+  const firstPage = library.data?.pages[0]
+  const total = firstPage?.total ?? 0
+  const unfilteredTotal = firstPage?.unfilteredTotal ?? total
+  const installedTotal = firstPage?.installedTotal ?? 0
+
+  const names = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const source of descriptors.data ?? [])
+      map.set(source.sourceInstanceId, source.displayName)
+    for (const source of counts.data?.sources ?? [])
+      map.set(source.sourceInstanceId, source.displayName)
+    return map
+  }, [counts.data, descriptors.data])
+
+  const sourceId = filter.startsWith('source:') ? filter.slice(7) : null
+  const collectionId = filter.startsWith('collection:')
+    ? filter.slice(11)
+    : null
+  const title =
+    LIST_TITLES[filter] ??
+    (sourceId ? names.get(sourceId) : undefined) ??
+    (collectionId
+      ? collections.data?.find((collection) => collection.id === collectionId)
+          ?.name
+      : undefined) ??
+    'Library'
+
+  const scanStatuses = scans.data ?? []
+  const scanning = scanStatuses.some(
+    (status) => status.state === 'queued' || status.state === 'running',
+  )
+  const problems = scanStatuses.filter(
+    (status) =>
+      (status.state === 'failed' || status.state === 'partial') &&
+      (sourceId === null || status.sourceInstanceId === sourceId),
+  )
+
+  const saveView = (nextSort: LibrarySort, nextInstalled: boolean) => {
+    const previous = appearance
+    replace({
+      ...appearance,
+      librarySort: nextSort,
+      libraryInstalledOnly: nextInstalled,
+    })
+    appearanceIpc
+      .setLibraryView(nextSort, nextInstalled)
+      .then(replace)
+      .catch(() => replace(previous))
+  }
+  const setLayout = (libraryLayout: LibraryLayout) => {
+    const previous = appearance
+    replace({ ...appearance, libraryLayout })
+    appearanceIpc
+      .update({
+        themeId: appearance.resolvedThemeId,
+        libraryLayout,
+        tileSize: appearance.tileSize,
+        reduceMotion: appearance.reduceMotion,
+      })
+      .then(replace)
+      .catch(() => replace(previous))
+  }
+
+  const firstRun =
+    filter === 'all' &&
+    !searchTerm.trim() &&
+    !library.isPending &&
+    !library.isError &&
+    unfilteredTotal === 0 &&
+    !scanning
+  const meta = installedOnly
+    ? `${installedTotal.toLocaleString()} installed of ${unfilteredTotal.toLocaleString()}`
+    : `${total.toLocaleString()} ${total === 1 ? 'game' : 'games'} · ${installedTotal.toLocaleString()} installed`
+  const grid = appearance.libraryLayout === 'cover_grid'
 
   return (
-    <section className="library-view" aria-labelledby="library-title">
-      <header className="library-header">
-        <div>
-          <h1 id="library-title">Library</h1>
-          <p>
-            {total === 0
-              ? 'Your cached collection is ready when a source is refreshed.'
-              : `${total.toLocaleString()} ${total === 1 ? 'game' : 'games'} cached locally`}
-          </p>
-        </div>
-      </header>
-      <CollectionToolbar
-        filter={filter}
+    <section className="sh-library" aria-labelledby="library-title">
+      <LibraryToolbar
         search={search}
-        onFilter={(value) => {
-          setFilter(value)
-          setSelected([])
-        }}
         onSearch={setSearch}
+        sort={sort}
+        onSort={(value) => saveView(value, installedOnly)}
+        installedOnly={installedOnly}
+        onInstalledOnly={(value) => saveView(sort, value)}
+        layout={appearance.libraryLayout}
+        onLayout={setLayout}
+        toolsOpen={toolsOpen}
+        onTools={() => setToolsOpen(!toolsOpen)}
       />
+      {toolsOpen ? <LibraryTools /> : null}
+      <header className="sh-library__head">
+        <h1 id="library-title">{title}</h1>
+        {firstPage && !firstRun ? (
+          <span className="sh-library__meta">{meta}</span>
+        ) : null}
+      </header>
       <MergeControls
-        selected={selected}
-        revision={selectionRevision}
-        onClear={() => setSelected([])}
+        selected={checked}
+        revision={checkedRevision}
+        onClear={() => setChecked([])}
       />
-      {inspected ? (
+      {selection.details ? (
         <GameAssociations
-          key={inspected.game.id}
-          game={inspected.game}
-          revision={inspected.revision}
-          onClose={() => setInspected(null)}
+          key={selection.details.id}
+          game={selection.details}
+          revision={firstPage?.revision ?? 0}
+          onClose={() => librarySelection.closeDetails()}
         />
       ) : null}
+      {scanning ? (
+        <ScanProgress
+          statuses={scanStatuses}
+          names={names}
+          counts={counts.data}
+        />
+      ) : null}
+      {problems.length > 0 ? (
+        <StoreProblems statuses={problems} names={names} counts={counts.data} />
+      ) : null}
 
-      {sourceProblems.length > 0 ? (
-        <div className="source-warning" role="status">
-          <strong>Some sources need attention.</strong>
+      {library.isPending ? (
+        <LibrarySkeleton layout={grid ? 'grid' : 'list'} />
+      ) : library.isError && items.length === 0 ? (
+        <div className="sh-problem-row" role="alert">
+          <span className="sh-problem-row__dot" aria-hidden="true" />
           <span>
-            Cached games remain available. {sourceProblems[0]?.errorMessage}
+            <b>The library couldn’t be read.</b> Your games are still on this
+            PC. Try again, or restart SHADOW HUB.
+          </span>
+          <span className="sh-problem-row__actions">
+            <Button variant="secondary" onClick={() => void library.refetch()}>
+              Try again
+            </Button>
           </span>
         </div>
-      ) : null}
-
-      {library.isPending ? <LibrarySkeleton /> : null}
-      {library.isError && items.length === 0 ? (
-        <div className="library-state" role="alert">
-          <h2>Library unavailable</h2>
-          <p>
-            The local database could not be read. Restart SHADOW HUB and try
-            again.
-          </p>
-          <button type="button" onClick={() => void library.refetch()}>
-            Try again
-          </button>
-        </div>
-      ) : null}
-      {!library.isPending && !library.isError && total === 0 ? (
-        <div className="library-state">
-          <h2>
-            {filter === 'all' && !searchTerm
-              ? 'No games yet'
-              : 'No matching games'}
-          </h2>
-          <p>
-            Add a personal game, change your filters, or configure a source in
-            Settings and refresh.
-          </p>
-        </div>
-      ) : null}
-      {items.length > 0 ? (
+      ) : firstRun ? (
+        <FirstRunEmpty />
+      ) : total === 0 ? (
+        <FilterEmpty
+          title={title}
+          search={searchTerm}
+          installedOnly={installedOnly}
+          unfilteredTotal={unfilteredTotal}
+          onShowAll={() => saveView(sort, false)}
+          onClearSearch={() => {
+            setSearch('')
+            setSearchTerm('')
+            void navigate({
+              to: '/library',
+              search: filter === 'all' ? {} : { filter },
+            })
+          }}
+        />
+      ) : (
         <>
           {library.isRefetchError ? (
-            <p className="inline-error" role="status">
-              The cached library is shown, but the latest database refresh
-              failed.
+            <p className="sh-why" role="status">
+              Showing the last loaded games; the latest refresh didn’t finish.
             </p>
           ) : null}
           <LibraryGrid
             layout={appearance.libraryLayout}
             tileSize={appearance.tileSize}
-            onInspect={(game) =>
-              setInspected({
-                game,
-                revision: library.data?.pages[0]?.revision ?? 0,
-              })
-            }
-            selectedIds={selected.map((game) => game.id)}
-            onSelect={(game) => {
-              if (selected.length === 0)
-                setSelectionRevision(library.data?.pages[0]?.revision ?? 0)
-              setSelected((current) =>
-                current.some((item) => item.id === game.id)
-                  ? current.filter((item) => item.id !== game.id)
-                  : [...current, game],
-              )
-            }}
             items={items}
             total={total}
             hasNextPage={library.hasNextPage}
             isFetchingNextPage={library.isFetchingNextPage}
             fetchNextPage={() => void library.fetchNextPage()}
+            selectedId={selection.game?.id ?? null}
+            onSelect={(game) => librarySelection.select(game)}
+            onOpen={(game) => librarySelection.openDetails(game)}
+            checkedIds={checked.map((game) => game.id)}
+            onToggleCheck={(game) => {
+              if (checked.length === 0)
+                setCheckedRevision(firstPage?.revision ?? 0)
+              setChecked((current) =>
+                current.some((item) => item.id === game.id)
+                  ? current.filter((item) => item.id !== game.id)
+                  : [...current, game],
+              )
+            }}
+            launches={launches.data}
+            now={now}
           />
         </>
-      ) : null}
+      )}
     </section>
-  )
-}
-
-function LibrarySkeleton() {
-  return (
-    <div
-      className="library-skeleton"
-      aria-label="Loading library"
-      role="status"
-    >
-      {Array.from({ length: 8 }, (_, index) => (
-        <div className="skeleton-card" key={index} />
-      ))}
-    </div>
   )
 }

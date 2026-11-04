@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { MetadataPanel } from './metadata-panel'
 import { MetadataEditor } from './metadata-editor'
-import { CollectionToolbar } from './collection-toolbar'
+import { LibraryTools } from './library-tools'
 import { CatalogueAdd } from './catalogue-add'
 
 afterEach(() => vi.restoreAllMocks())
@@ -164,14 +164,7 @@ it('shows provider failure safely and permits manual title addition', async () =
     errorCode: 'credentials_missing',
   })
   const add = vi.spyOn(metadataIpc, 'add').mockResolvedValue('g')
-  wrap(
-    <CollectionToolbar
-      filter="all"
-      search=""
-      onFilter={vi.fn()}
-      onSearch={vi.fn()}
-    />,
-  )
+  wrap(<LibraryTools />)
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'credentials_missing',
   )
