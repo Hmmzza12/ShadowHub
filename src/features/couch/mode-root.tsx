@@ -5,6 +5,7 @@ import { couchIpc } from '@/lib/couch-ipc'
 import { ACTION_EVENT, type Action } from '@/features/controller/input'
 
 import { MODE_EVENT } from './navigation'
+import { ToastViewport } from '@/components/feedback/toast-viewport'
 export function ModeRoot() {
   const navigate = useNavigate()
   const couch = useRouterState({
@@ -71,6 +72,7 @@ export function ModeRoot() {
         </aside>
       )}
       <Outlet />
+      <ToastViewport tv={couch} />
     </>
   )
 }

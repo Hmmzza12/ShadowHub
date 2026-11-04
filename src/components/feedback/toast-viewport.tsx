@@ -1,0 +1,105 @@
+import { cn } from '@/lib/utils'
+import {
+  toasts as appToasts,
+  useToasts,
+  type Toast,
+  type ToastQueue,
+} from '@/features/feedback/toast-queue'
+import './feedback.css'
+
+/**
+ * Where toasts appear: bottom right on desktop, top right and larger in TV mode, never covering
+ * the focused tile. A toast stays while it is hovered or focused; Esc dismisses the focused one.
+ * The live region announces each toast, so this list is not itself a live region.
+ */
+export function ToastViewport({
+  tv = false,
+  queue = appToasts,
+  inline = false,
+}: {
+  tv?: boolean
+  queue?: ToastQueue
+  /** In normal flow instead of fixed to a corner (design preview). */
+  inline?: boolean
+}) {
+  const items = useToasts(queue)
+  if (items.length === 0) return null
+  return (
+    <ol
+      className={cn(
+        'sh-toasts',
+        tv && 'sh-toasts--tv',
+        inline && 'sh-toasts--inline',
+      )}
+      aria-label="Notifications"
+    >
+      {items.map((toast) => (
+        <ToastItem key={toast.id} toast={toast} queue={queue} tv={tv} />
+      ))}
+    </ol>
+  )
+}
+
+function ToastItem({
+  toast,
+  queue,
+  tv,
+}: {
+  toast: Toast
+  queue: ToastQueue
+  tv: boolean
+}) {
+  return (
+    <li
+      className="sh-toast"
+      onMouseEnter={() => queue.hold(toast.id)}
+      onMouseLeave={() => queue.release(toast.id)}
+      onFocus={() => queue.hold(toast.id)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          queue.release(toast.id)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          queue.dismiss(toast.id)
+        }
+      }}
+    >
+      <span
+        className={cn('sh-dot', toast.tone === 'saves' && 'sh-dot--saves')}
+        aria-hidden="true"
+      />
+      <div>
+        <div className="sh-toast__title">{toast.title}</div>
+        {toast.detail ? (
+          <div className="sh-toast__detail">{toast.detail}</div>
+        ) : null}
+      </div>
+      <div className="sh-toast__actions">
+        {toast.action ? (
+          <button
+            type="button"
+            className="sh-link-button"
+            onClick={() => {
+              toast.action?.run()
+              queue.dismiss(toast.id)
+            }}
+          >
+            {toast.action.label}
+          </button>
+        ) : null}
+        {tv ? null : (
+          <button
+            type="button"
+            className="sh-icon-button"
+            aria-label={`Dismiss: ${toast.title}`}
+            onClick={() => queue.dismiss(toast.id)}
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
