@@ -53,9 +53,16 @@
   /* Problems: errors and conflicts only. Warning: needs attention, not broken (offline, uploads paused, near quota). */
   --sh-problems: #ff6b4a;
   --sh-warning: #ffc56e;
+  --sh-on-problems: #07080a;
+  /* Banner tints: warning or problems mixed into bg (10% fill; 35% / 40% border). */
+  --sh-warning-surface: #201b14;
+  --sh-warning-border: #5e4a2d;
+  --sh-problems-surface: #201210;
+  --sh-problems-border: #6a3024;
   --sh-art-scrim: rgb(7 8 10 / 88%);
   --sh-radius-chip: 6px;
   --sh-radius-card: 12px;
+  --sh-radius-dialog: 16px;
   --sh-radius-pill: 999px;
 
   /* Older names, mapped onto the palette */
@@ -77,7 +84,8 @@
   /* Shared by every theme */
   --sh-scrim: rgb(0 0 0 / 68%);
   --sh-shadow-card: none;
-  --sh-shadow-overlay: 0 24px 70px rgb(0 0 0 / 55%);
+  /* The one overlay shadow (toasts, dialogs); Batch B. */
+  --sh-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
   --sh-focus-ring: 0 0 0 3px var(--sh-background), 0 0 0 6px var(--sh-accent);
   --sh-focus-ring-grid:
     0 0 0 2px var(--sh-background), 0 0 0 4px var(--sh-accent);
@@ -185,9 +193,15 @@
   --sh-saves: #86efac;
   --sh-problems: #ff8f7a;
   --sh-warning: #ffd38a;
+  --sh-on-problems: #120f1c;
+  --sh-warning-surface: #2a2327;
+  --sh-warning-border: #655443;
+  --sh-problems-surface: #2a1c25;
+  --sh-problems-border: #714242;
   --sh-art-scrim: rgb(18 15 28 / 88%);
   --sh-radius-chip: 9px;
   --sh-radius-card: 18px;
+  --sh-radius-dialog: 22px;
 }
 
 @layer base {

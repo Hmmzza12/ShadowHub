@@ -41,4 +41,24 @@ export function applyAppearance(appearance: AppearanceState) {
   for (const [property, value] of Object.entries(theme.tokens)) {
     root.style.setProperty(property, value)
   }
+  // Custom themes get the Batch B tokens worked out from their own colours, the same way the
+  // built-in values were mixed; colours a theme does not set fall back to Obsidian's (:root).
+  if (!theme.builtin) {
+    for (const [property, value] of Object.entries(DERIVED_TOKENS)) {
+      if (!(property in theme.tokens)) root.style.setProperty(property, value)
+    }
+  }
+}
+
+export const DERIVED_TOKENS: Record<string, string> = {
+  '--sh-on-problems': 'var(--sh-background)',
+  '--sh-warning-surface':
+    'color-mix(in srgb, var(--sh-warning) 10%, var(--sh-background))',
+  '--sh-warning-border':
+    'color-mix(in srgb, var(--sh-warning) 35%, var(--sh-background))',
+  '--sh-problems-surface':
+    'color-mix(in srgb, var(--sh-problems) 10%, var(--sh-background))',
+  '--sh-problems-border':
+    'color-mix(in srgb, var(--sh-problems) 40%, var(--sh-background))',
+  '--sh-radius-dialog': 'calc(var(--sh-radius-card) + 4px)',
 }

@@ -150,4 +150,34 @@ describe('appearance management', () => {
     expect(root.dataset.themeDensity).toBeUndefined()
     expect(root.style.colorScheme).toBe('dark')
   })
+
+  it('derives the Batch B tokens from a custom theme and clears them on a built-in theme', () => {
+    const root = document.documentElement
+    const custom = {
+      ...builtInThemes[0]!,
+      id: 'custom-safe',
+      name: 'Custom',
+      builtin: false,
+      tokens: { '--sh-problems': '#ff0000', '--sh-radius-dialog': '8px' },
+    }
+    applyAppearance(
+      state({
+        activeThemeId: 'custom-safe',
+        resolvedThemeId: 'custom-safe',
+        themes: [...builtInThemes, custom],
+      }),
+    )
+    expect(root.style.getPropertyValue('--sh-problems-surface')).toBe(
+      'color-mix(in srgb, var(--sh-problems) 10%, var(--sh-background))',
+    )
+    expect(root.style.getPropertyValue('--sh-on-problems')).toBe(
+      'var(--sh-background)',
+    )
+    // A token the theme sets itself wins over the derived one.
+    expect(root.style.getPropertyValue('--sh-radius-dialog')).toBe('8px')
+
+    applyAppearance(fallbackAppearance)
+    expect(root.style.getPropertyValue('--sh-problems-surface')).toBe('')
+    expect(root.style.getPropertyValue('--sh-radius-dialog')).toBe('')
+  })
 })

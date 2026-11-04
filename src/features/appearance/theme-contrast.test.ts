@@ -28,9 +28,15 @@ const PALETTE = [
   '--sh-saves',
   '--sh-problems',
   '--sh-warning',
+  '--sh-on-problems',
+  '--sh-warning-surface',
+  '--sh-warning-border',
+  '--sh-problems-surface',
+  '--sh-problems-border',
   '--sh-art-scrim',
   '--sh-radius-chip',
   '--sh-radius-card',
+  '--sh-radius-dialog',
 ] as const
 
 /** Every colour used for text, including the older names screens still use. */
@@ -142,6 +148,22 @@ describe.each(Object.entries(themes))('%s theme', (_name, tokens) => {
     expect(contrast(onAccent, c('--sh-accent-hover'))).toBeGreaterThanOrEqual(
       4.5,
     )
+  })
+
+  it('keeps text on the problems colour readable (danger buttons)', () => {
+    expect(
+      contrast(c('--sh-on-problems'), c('--sh-problems')),
+    ).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it.each([
+    ['--sh-warning-surface', '--sh-warning'],
+    ['--sh-problems-surface', '--sh-problems'],
+  ])('keeps banner text readable on %s and its dot visible', (surface, dot) => {
+    for (const text of ['--sh-foreground', '--sh-text-2']) {
+      expect(contrast(c(text), c(surface!)), text).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(contrast(c(dot!), c(surface!))).toBeGreaterThanOrEqual(3)
   })
 
   it.each(SURFACES)('shows the focus ring at least 3:1 on %s', (surface) => {

@@ -44,6 +44,14 @@ const running = new Set<Running>()
 
 export function setMotionConditions(next: Partial<MotionConditions>) {
   conditions = { ...conditions, ...next }
+  // CSS animations (spinners) follow the same guard through this attribute; the OS preference
+  // is handled in CSS with a media query.
+  document.documentElement.dataset.motion =
+    conditions.reduceMotion ||
+    conditions.performanceMode ||
+    conditions.gameRunning
+      ? 'off'
+      : 'on'
   if (!motionAllowed()) {
     for (const animation of [...running]) animation.complete()
   }
