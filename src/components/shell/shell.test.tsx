@@ -394,7 +394,7 @@ describe('title bar', () => {
     fireEvent.click(within(bar).getByRole('button', { name: 'Close' }))
     expect(windowIpc.close).toHaveBeenCalled()
 
-    fireEvent.mouseDown(within(bar).getByText('SHADOW HUB'), {
+    fireEvent.mouseDown(within(bar).getByRole('img', { name: 'SHADOW HUB' }), {
       button: 0,
       detail: 1,
     })

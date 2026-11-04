@@ -53,14 +53,6 @@
 .sh-titlebar__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: var(--sh-size-small);
-  font-weight: var(--sh-weight-strong);
-  letter-spacing: 0.08em;
-}
-.sh-titlebar__brand img {
-  width: 18px;
-  height: 18px;
 }
 .sh-titlebar__end {
   display: flex;

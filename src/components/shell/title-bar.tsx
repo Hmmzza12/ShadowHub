@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import appIcon from '../../../src-tauri/icons/app-icon.svg'
+import { BrandMark } from '@/components/brand/brand-mark'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { useRunningGame } from '@/features/shell/shell-data'
 import { windowIpc } from '@/lib/window-ipc'
@@ -53,8 +53,7 @@ export function TitleBar() {
       }}
     >
       <div className="sh-titlebar__brand">
-        <img src={appIcon} alt="" />
-        SHADOW HUB
+        <BrandMark />
       </div>
       <div>
         {running ? (

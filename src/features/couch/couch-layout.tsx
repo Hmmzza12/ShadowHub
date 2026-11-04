@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { BrandMark } from '@/components/brand/brand-mark'
 import {
   Link,
   Outlet,
@@ -132,7 +133,7 @@ export function CouchLayout() {
     <div className="couch-shell" data-couch-scope>
       <header className="couch-header">
         <Link to="/couch" className="wordmark">
-          SHADOW HUB
+          <BrandMark size="large" />
         </Link>
         <nav aria-label="Couch navigation">
           <Link to="/couch">Library</Link>

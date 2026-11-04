@@ -1,0 +1,27 @@
+.sh-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 0;
+}
+.sh-brand img {
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* The icon art is 232 × 237 and the wordmark 638 × 49; heights keep their proportions. */
+.sh-brand--small .sh-brand__icon {
+  height: 20px;
+}
+.sh-brand--small .sh-brand__word {
+  height: 11px;
+}
+.sh-brand--large {
+  gap: 14px;
+}
+.sh-brand--large .sh-brand__icon {
+  height: 32px;
+}
+.sh-brand--large .sh-brand__word {
+  height: 17px;
+}
