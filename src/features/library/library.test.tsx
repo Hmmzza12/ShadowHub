@@ -462,6 +462,11 @@ describe('library tiles', () => {
     ).toBeVisible()
     expect(tile).toHaveAttribute('aria-current', 'true')
 
+    // A plain click selects as well, even when focus does not move.
+    fireEvent.click(screen.getByRole('article', { name: /Ash & Ember/ }))
+    expect(
+      await within(pane).findByRole('heading', { name: 'Ash & Ember' }),
+    ).toBeVisible()
     fireEvent.click(screen.getByRole('article', { name: /Ash & Ember/ }), {
       ctrlKey: true,
     })

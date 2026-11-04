@@ -306,8 +306,10 @@ function GameCard({
     )
     cards[cards.indexOf(event.currentTarget) + offset]?.focus()
   }
+  // A click selects too: focus does not always move (for example while the window is inactive).
   const onClick = (event: MouseEvent<HTMLElement>) => {
     if (event.ctrlKey || event.metaKey) onToggleCheck?.(item)
+    else onSelect?.(item)
   }
 
   const badge = (
