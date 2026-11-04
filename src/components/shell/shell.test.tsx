@@ -205,6 +205,7 @@ describe('sidebar', () => {
         within(nav).getByRole('link', { name: 'Favorites, 29' }),
       ).toHaveAttribute('aria-current', 'page'),
     )
+    expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
   })
 
   it('follows the list in the URL and leaves out stores with no games', async () => {
@@ -228,6 +229,9 @@ describe('sidebar', () => {
     expect(
       within(nav).getByRole('link', { name: 'Installed, 96' }),
     ).toHaveAttribute('aria-current', 'page')
+    expect(
+      within(nav).getByRole('link', { name: 'All games, 1,248' }),
+    ).not.toHaveAttribute('aria-current')
     const stores = within(nav).getByRole('region', { name: 'Platforms' })
     expect(within(stores).queryByRole('link', { name: /EA App/ })).toBeNull()
     // A store that failed stays visible so the problem can be seen.

@@ -54,6 +54,9 @@ function NavItem({
     <Link
       to="/library"
       search={filter === 'all' ? {} : { filter }}
+      // The router's own match treats {} as part of every search, which would mark "All games"
+      // current on every list; an exact match keeps its marking in line with ours.
+      activeOptions={{ exact: true, includeSearch: true }}
       className={error ? 'sh-nav-item sh-nav-item--error' : 'sh-nav-item'}
       aria-current={active ? 'page' : undefined}
       aria-label={error ? `${label}, couldn't read` : `${label}, ${value}`}
