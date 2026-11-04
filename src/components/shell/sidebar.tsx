@@ -1,10 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import {
-  Link,
-  useNavigate,
-  useRouterState,
-  useSearch,
-} from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
@@ -30,10 +25,15 @@ const VISIBLE_ITEMS = 5
 const count = (value: number | undefined) =>
   value === undefined ? '…' : value.toLocaleString()
 
+/**
+ * The list the library shows. Read from the router's location: the shell sits above the library
+ * route, so the route's own validated search is not visible here.
+ */
 function useActiveFilter() {
-  const path = useRouterState({ select: (state) => state.location.pathname })
-  const search = useSearch({ strict: false }) as { filter?: string }
-  return path === '/library' ? (search.filter ?? 'all') : null
+  const location = useRouterState({ select: (state) => state.location })
+  if (location.pathname !== '/library') return null
+  const filter = (location.search as { filter?: unknown }).filter
+  return typeof filter === 'string' ? filter : 'all'
 }
 
 function NavItem({
@@ -137,6 +137,10 @@ export function Sidebar() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<UserCollection | null>(null)
   const c = counts.data
+  // One entry per store that has games, plus any store that failed to read (D33 sidebar).
+  const stores = (c?.sources ?? []).filter(
+    (source) => source.count > 0 || failing.has(source.sourceInstanceId),
+  )
 
   return (
     <nav className="sh-sidebar" aria-label="Library">
@@ -195,11 +199,11 @@ export function Sidebar() {
           />
         </Section>
 
-        {c && c.sources.length > 0 ? (
+        {stores.length > 0 ? (
           <Section title="Platforms">
             <Overflowing
               noun="stores"
-              items={c.sources}
+              items={stores}
               render={(source) => (
                 <NavItem
                   key={source.sourceInstanceId}

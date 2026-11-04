@@ -207,6 +207,35 @@ describe('sidebar', () => {
     )
   })
 
+  it('follows the list in the URL and leaves out stores with no games', async () => {
+    configure({
+      counts: {
+        ...baseCounts,
+        sources: [
+          ...baseCounts.sources,
+          { sourceInstanceId: 'ea-local', displayName: 'EA App', count: 0 },
+          {
+            sourceInstanceId: 'gog-local',
+            displayName: 'GOG Galaxy',
+            count: 0,
+          },
+        ],
+      },
+      failing: ['gog-local'],
+    })
+    await renderApp('/library?filter=installed')
+    const nav = await screen.findByRole('navigation', { name: 'Library' })
+    expect(
+      within(nav).getByRole('link', { name: 'Installed, 96' }),
+    ).toHaveAttribute('aria-current', 'page')
+    const stores = within(nav).getByRole('region', { name: 'Platforms' })
+    expect(within(stores).queryByRole('link', { name: /EA App/ })).toBeNull()
+    // A store that failed stays visible so the problem can be seen.
+    expect(
+      within(stores).getByRole('link', { name: "GOG Galaxy, couldn't read" }),
+    ).toBeVisible()
+  })
+
   it('shows the first stores and "Show all", and marks a store that failed', async () => {
     configure({
       counts: {
