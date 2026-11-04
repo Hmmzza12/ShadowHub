@@ -1,35 +1,36 @@
-import { Link, Outlet } from '@tanstack/react-router'
-import { requestCouchMode } from '@/features/couch/navigation'
+import { Outlet, useRouterState } from '@tanstack/react-router'
 import { BannerArea } from '@/components/feedback/banner'
+import { CommandPalette } from '@/components/shell/command-palette'
+import { DetailPane } from '@/components/shell/detail-pane'
+import { Sidebar } from '@/components/shell/sidebar'
+import { TitleBar } from '@/components/shell/title-bar'
 
+/**
+ * Desktop shell (Step 5.3, NDesktopLibrary.html + States.html): the app's own title bar, the
+ * banner slot, then sidebar | content | detail pane on the library. Other pages (Settings, the
+ * design preview) use the full width; Settings gets its own list in 5.7 (Batch E).
+ */
 export function Shell() {
+  const path = useRouterState({ select: (state) => state.location.pathname })
+  const library = path === '/library'
   return (
-    <div className="app-shell">
-      <header className="app-bar">
-        <Link className="wordmark" to="/library">
-          SHADOW HUB
-        </Link>
-        <nav aria-label="Primary navigation">
-          <button onClick={() => requestCouchMode(true)}>
-            Couch mode · F11
-          </button>
-          <Link activeProps={{ 'aria-current': 'page' }} to="/library">
-            Library
-          </Link>
-          <Link activeProps={{ 'aria-current': 'page' }} to="/settings">
-            Settings
-          </Link>
-          {__DESIGN_PREVIEW__ ? (
-            <Link activeProps={{ 'aria-current': 'page' }} to="/dev/feedback">
-              Design preview
-            </Link>
-          ) : null}
-        </nav>
-      </header>
+    <div className="sh-shell">
+      <TitleBar />
       <BannerArea />
-      <main id="main-content">
-        <Outlet />
-      </main>
+      {library ? (
+        <div className="sh-shell__body">
+          <Sidebar />
+          <main id="main-content" className="sh-shell__main">
+            <Outlet />
+          </main>
+          <DetailPane />
+        </div>
+      ) : (
+        <main id="main-content" className="sh-shell__main">
+          <Outlet />
+        </main>
+      )}
+      <CommandPalette />
     </div>
   )
 }

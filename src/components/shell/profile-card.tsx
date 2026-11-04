@@ -1,0 +1,68 @@
+import { Link } from '@tanstack/react-router'
+import {
+  ago,
+  useProfileState,
+  type ProfileState,
+} from '@/features/shell/shell-data'
+import './shell.css'
+
+function describe(state: ProfileState): {
+  name: string
+  status: string
+  dot: 'saves' | 'warning' | null
+} {
+  switch (state.kind) {
+    case 'local':
+      return { name: 'This PC', status: 'Local only', dot: null }
+    case 'free':
+      return { name: state.name, status: 'Free account · Cloud off', dot: null }
+    case 'offline':
+      return {
+        name: state.name,
+        status: 'Cloud paused · offline',
+        dot: 'warning',
+      }
+    case 'cloud':
+    case 'plus': {
+      const plan = state.kind === 'plus' ? 'Cloud Plus' : 'Cloud'
+      return {
+        name: state.name,
+        status: state.lastSync
+          ? `${plan} · Synced ${ago(state.lastSync)}`
+          : `${plan} · Not synced yet`,
+        dot: 'saves',
+      }
+    }
+  }
+}
+
+/**
+ * Pinned at the bottom of the sidebar (Batch C). Signed out is a complete state: every local
+ * feature works and the only Cloud mention is "Sign in".
+ */
+export function ProfileCard({ state: given }: { state?: ProfileState }) {
+  const live = useProfileState()
+  const state = given ?? live
+  const { name, status, dot } = describe(state)
+  return (
+    <div className="sh-profile" title={`${name} · ${status}`}>
+      <span className="sh-profile__avatar" aria-hidden="true">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="sh-profile__text">
+        <div className="sh-profile__name">{name}</div>
+        <div className="sh-profile__status">
+          {dot ? (
+            <span className={`sh-dot sh-dot--${dot}`} aria-hidden="true" />
+          ) : null}
+          {status}
+        </div>
+      </div>
+      {state.kind === 'local' ? (
+        <Link to="/settings" className="sh-profile__action">
+          Sign in
+        </Link>
+      ) : null}
+    </div>
+  )
+}

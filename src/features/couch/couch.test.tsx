@@ -70,13 +70,11 @@ it('virtual keyboard submits search and cancels without changing it', async () =
 it('fullscreen failure preserves a usable desktop and F11 can retry', async () => {
   vi.mocked(couchIpc.fullscreen).mockRejectedValueOnce('Fullscreen unavailable')
   open('/library')
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Couch mode · F11' }),
-  )
+  fireEvent.click(await screen.findByRole('button', { name: 'TV mode (F11)' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Fullscreen unavailable',
   )
-  expect(screen.getByRole('button', { name: 'Couch mode · F11' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'TV mode (F11)' })).toBeVisible()
   fireEvent.keyDown(window, { key: 'F11' })
   expect(
     await screen.findByRole('heading', { name: 'Your collection' }),

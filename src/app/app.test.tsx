@@ -75,7 +75,8 @@ describe('cached library route', () => {
     expect(
       await screen.findByRole('heading', { name: 'No games yet' }),
     ).toBeVisible()
-    expect(screen.getAllByRole('link', { name: 'Library' })[0]).toHaveAttribute(
+    // The sidebar marks the current list (Step 5.3 shell).
+    expect(screen.getByRole('link', { name: /^All games/ })).toHaveAttribute(
       'aria-current',
       'page',
     )
