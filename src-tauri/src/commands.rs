@@ -28,6 +28,34 @@ pub async fn launch_choices(
     launches.choices(&game_id).await
 }
 #[tauri::command]
+pub async fn store_handoff_choices(
+    game_id: String,
+    action: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Vec<crate::application::launch_service::LaunchChoice>, String> {
+    let action = crate::plugins::StoreHandoff::parse(&action)
+        .ok_or("That store action is not available.")?;
+    launches.handoff_choices(&game_id, action).await
+}
+#[tauri::command]
+pub async fn store_handoff(
+    game_id: String,
+    association_id: String,
+    action: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<(), String> {
+    let action = crate::plugins::StoreHandoff::parse(&action)
+        .ok_or("That store action is not available.")?;
+    launches.handoff(&game_id, &association_id, action).await
+}
+#[tauri::command]
+pub async fn open_install_folder(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<(), String> {
+    launches.open_install_folder(&game_id).await
+}
+#[tauri::command]
 pub async fn launch_game(
     game_id: String,
     association_id: Option<String>,
@@ -682,6 +710,17 @@ pub async fn delete_collection(
     collections: State<'_, crate::persistence::collections::CollectionStore>,
 ) -> Result<(), String> {
     collections.delete(&id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn game_collection_ids(
+    game_id: String,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<Vec<String>, String> {
+    collections
+        .of_game(&game_id)
+        .await
+        .map_err(|_| "The game's collections could not be read.".to_owned())
 }
 
 #[tauri::command]

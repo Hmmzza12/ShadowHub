@@ -144,6 +144,11 @@ async fn members_filter_the_library_and_hidden_games_are_not_counted() {
     // game-3 is hidden: it is a member but not counted or listed.
     assert_eq!(added.game_count, 1);
     assert_eq!(
+        f.collections.of_game("game-1").await.unwrap(),
+        [list.id.clone()]
+    );
+    assert!(f.collections.of_game("game-2").await.unwrap().is_empty());
+    assert_eq!(
         f.titles(&format!("collection:{}", list.id)).await,
         ["Ashen Gate"]
     );

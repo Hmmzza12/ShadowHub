@@ -80,6 +80,18 @@ impl LibrarySource for GogSource {
             "goggalaxy://openGameView/{id}"
         )))
     }
+
+    /// GOG Galaxy installs and uninstalls from the game's own page.
+    fn store_handoff(
+        &self,
+        game: &crate::domain::SourceGameRef,
+        _action: crate::plugins::StoreHandoff,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = super::local_support::launch_id(game, self.instance_id(), true)?;
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "goggalaxy://openGameView/{id}"
+        )))
+    }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self
             .database

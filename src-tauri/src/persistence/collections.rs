@@ -183,6 +183,17 @@ impl CollectionStore {
         self.get(id).await
     }
 
+    /// The collections a game is in, for the details page's Collections menu.
+    pub async fn of_game(&self, game_id: &str) -> Result<Vec<String>, CollectionError> {
+        sqlx::query_scalar(
+            "SELECT collection_id FROM user_collection_members WHERE game_id=? ORDER BY collection_id",
+        )
+        .bind(game_id)
+        .fetch_all(&self.0)
+        .await
+        .map_err(db)
+    }
+
     pub async fn remove_games(
         &self,
         id: &str,

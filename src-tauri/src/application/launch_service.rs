@@ -4,9 +4,9 @@ use super::{
 };
 use crate::{
     domain::{Availability, LaunchTarget, SourceGameRef},
-    infrastructure::launch::{candidates, Launcher, ProcessEnumerator},
+    infrastructure::launch::{candidates, reparse, Launcher, ProcessEnumerator},
     persistence::playtime::{now_ms, PlaytimeStore},
-    plugins::LibrarySourceRegistry,
+    plugins::{LibrarySourceRegistry, StoreHandoff},
 };
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
@@ -330,6 +330,107 @@ impl LaunchService {
             "Request dispatched. Waiting up to 120 seconds for a verified game process.".into();
         Ok(active.status.clone())
     }
+    /// Which of the game's stores can take an install or uninstall hand-off, preferred first.
+    /// Nothing is installed or removed here: the store's own client does that.
+    pub async fn handoff_choices(
+        &self,
+        game: &str,
+        action: StoreHandoff,
+    ) -> Result<Vec<LaunchChoice>, String> {
+        let preferred: Option<String> =
+            sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
+                .bind(game)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "Could not read preferred source.")?;
+        let mut choices = vec![];
+        for a in self.associations(game).await? {
+            let result = self.handoff_target(&a, action);
+            choices.push(LaunchChoice {
+                preferred: preferred.as_deref() == Some(&a.id),
+                association_id: a.id,
+                label: a.display_name,
+                available: result.is_ok(),
+                message: result.err().unwrap_or_default(),
+            });
+        }
+        choices.sort_by_key(|choice| !choice.preferred);
+        Ok(choices)
+    }
+
+    /// Opens the store's own install or uninstall page for one of the game's stores.
+    pub async fn handoff(
+        &self,
+        game: &str,
+        association: &str,
+        action: StoreHandoff,
+    ) -> Result<(), String> {
+        let associations = self.associations(game).await?;
+        let a = associations
+            .iter()
+            .find(|a| a.id == association)
+            .ok_or("Selected source does not belong to this game.")?;
+        let target = self.handoff_target(a, action)?;
+        let launcher = self.launcher.clone();
+        tokio::task::spawn_blocking(move || launcher.dispatch(&target).map(|_| ()))
+            .await
+            .map_err(|_| "The store could not be opened.")?
+    }
+
+    fn handoff_target(
+        &self,
+        a: &Association,
+        action: StoreHandoff,
+    ) -> Result<LaunchTarget, String> {
+        if !a.enabled {
+            return Err("This store is turned off in Settings.".into());
+        }
+        let source = self
+            .registry
+            .get(&a.source_instance_id.as_str().into())
+            .ok_or("This store is not available on this PC.")?;
+        let game = SourceGameRef {
+            source_instance_id: a.source_instance_id.as_str().into(),
+            source_game_id: a.external_id.clone(),
+        };
+        let target = source.store_handoff(&game, action).map_err(|_| {
+            format!(
+                "{} can't take this from SHADOW HUB yet. Open it to {} the game.",
+                a.display_name,
+                match action {
+                    StoreHandoff::Install => "install",
+                    StoreHandoff::Uninstall => "uninstall",
+                }
+            )
+        })?;
+        self.launcher.validate(&target)?;
+        Ok(target)
+    }
+
+    /// Opens the game's installed folder in File Explorer. Only a verified installed directory
+    /// that is not a link or junction is opened.
+    pub async fn open_install_folder(&self, game: &str) -> Result<(), String> {
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT i.install_path FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id \
+             WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL \
+             ORDER BY i.location_key LIMIT 16",
+        )
+        .bind(game)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "Could not read the install folder.")?;
+        let folder = paths
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_absolute() && path.is_dir() && !path.ancestors().any(reparse))
+            .ok_or("The install folder was not found. Refresh the store, then try again.")?;
+        std::process::Command::new("explorer.exe")
+            .arg(&folder)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "File Explorer could not be opened.".into())
+    }
+
     pub async fn statuses(&self) -> Vec<LaunchStatus> {
         let state = self.state.lock().await;
         state

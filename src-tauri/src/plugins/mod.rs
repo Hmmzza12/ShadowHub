@@ -6,7 +6,7 @@ mod registries;
 pub use achievement_provider::AchievementProvider;
 pub use library_source::{
     ConfigurationFieldDescriptor, ConfigurationFieldKind, LibrarySource, ScanSink,
-    SourceCapabilities, SourceDescriptor,
+    SourceCapabilities, SourceDescriptor, StoreHandoff,
 };
 pub use metadata_provider::MetadataProvider;
 pub use registries::{

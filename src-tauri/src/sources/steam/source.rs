@@ -130,6 +130,21 @@ impl LibrarySource for SteamSource {
             "steam://rungameid/{id}"
         )))
     }
+
+    fn store_handoff(
+        &self,
+        game: &crate::domain::SourceGameRef,
+        action: crate::plugins::StoreHandoff,
+    ) -> Result<crate::domain::LaunchTarget, SourceError> {
+        let id = crate::sources::local_support::launch_id(game, self.instance_id(), true)?;
+        let verb = match action {
+            crate::plugins::StoreHandoff::Install => "install",
+            crate::plugins::StoreHandoff::Uninstall => "uninstall",
+        };
+        Ok(crate::domain::LaunchTarget::Uri(format!(
+            "steam://{verb}/{id}"
+        )))
+    }
     async fn availability(&self) -> Result<Availability, SourceError> {
         let local_available = self
             .local
@@ -309,5 +324,33 @@ mod tests {
             }),
             Ok(crate::domain::LaunchTarget::Uri(_))
         ));
+    }
+
+    #[test]
+    fn install_and_uninstall_hand_off_to_the_steam_client() {
+        use crate::{domain::LaunchTarget, plugins::StoreHandoff};
+        let source = SteamSource::new(Arc::new(MissingCredentials));
+        let game = SourceGameRef {
+            source_instance_id: source.instance_id().clone(),
+            source_game_id: "440".into(),
+        };
+        assert_eq!(
+            source.store_handoff(&game, StoreHandoff::Install).unwrap(),
+            LaunchTarget::Uri("steam://install/440".into())
+        );
+        assert_eq!(
+            source
+                .store_handoff(&game, StoreHandoff::Uninstall)
+                .unwrap(),
+            LaunchTarget::Uri("steam://uninstall/440".into())
+        );
+        // Only plain app ids reach the URI.
+        let unsafe_id = SourceGameRef {
+            source_game_id: "440/../x".into(),
+            ..game
+        };
+        assert!(source
+            .store_handoff(&unsafe_id, StoreHandoff::Install)
+            .is_err());
     }
 }

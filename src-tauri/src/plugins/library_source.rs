@@ -5,6 +5,23 @@ use crate::domain::{
     SourceGameRef, SourceInstanceId, SourceTypeId,
 };
 
+/// What a store hand-off asks the store to do. SHADOW HUB never installs or removes games itself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StoreHandoff {
+    Install,
+    Uninstall,
+}
+
+impl StoreHandoff {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "install" => Some(Self::Install),
+            "uninstall" => Some(Self::Uninstall),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceCapabilities {
     pub library_scan: bool,
@@ -66,6 +83,18 @@ pub trait LibrarySource: Send + Sync {
     fn launch_target(&self, _game: &SourceGameRef) -> Result<LaunchTarget, SourceError> {
         Err(SourceError::UnsupportedOperation {
             operation: "launch_target",
+        })
+    }
+
+    /// Where the store's own client installs or uninstalls this game. Sources that cannot hand
+    /// off keep the default, and the app says so instead of offering the action.
+    fn store_handoff(
+        &self,
+        _game: &SourceGameRef,
+        _action: StoreHandoff,
+    ) -> Result<LaunchTarget, SourceError> {
+        Err(SourceError::UnsupportedOperation {
+            operation: "store_handoff",
         })
     }
 }
