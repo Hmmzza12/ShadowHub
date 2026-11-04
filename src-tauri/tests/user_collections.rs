@@ -145,7 +145,7 @@ async fn members_filter_the_library_and_hidden_games_are_not_counted() {
     assert_eq!(added.game_count, 1);
     assert_eq!(
         f.collections.of_game("game-1").await.unwrap(),
-        [list.id.clone()]
+        std::slice::from_ref(&list.id)
     );
     assert!(f.collections.of_game("game-2").await.unwrap().is_empty());
     assert_eq!(
