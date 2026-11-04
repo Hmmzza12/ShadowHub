@@ -112,6 +112,12 @@ export function buttonHint(
   return names[index] ?? `Button ${index}`
 }
 
+/** A pad went from idle to in use (any button), even when the press is not acted on. */
+export const ACTIVITY_EVENT = 'shadow-controller-activity'
+export function emitActivity() {
+  window.dispatchEvent(new Event(ACTIVITY_EVENT))
+}
+
 export const ACTION_EVENT = 'shadow-controller-action'
 export function emitAction(action: Action) {
   window.dispatchEvent(

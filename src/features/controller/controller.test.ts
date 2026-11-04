@@ -106,12 +106,20 @@ describe('poll lifecycle', () => {
     }
     const emit = vi.fn()
     const report = vi.fn()
-    const runtime = new ControllerRuntime(host, settings, emit, report)
+    const activity = vi.fn()
+    const runtime = new ControllerRuntime(
+      host,
+      settings,
+      emit,
+      report,
+      activity,
+    )
     return {
       host,
       runtime,
       emit,
       report,
+      activity,
       devices: (next: (Pad | null)[]) => {
         devices = next
       },
@@ -167,6 +175,94 @@ describe('poll lifecycle', () => {
     f.tick(50)
     expect(f.emit).toHaveBeenCalledTimes(1)
     f.runtime.stop()
+  })
+})
+describe('one pad seen twice', () => {
+  function fixture() {
+    let devices: (Pad | null)[] = []
+    let callback: ((now: number) => void) | undefined
+    const host: ControllerHost = {
+      read: () => devices,
+      frame: vi.fn((fn) => {
+        callback = fn
+        return 1
+      }),
+      cancelFrame: vi.fn(),
+      delay: vi.fn(() => 2),
+      cancelDelay: vi.fn(),
+      now: () => 0,
+    }
+    const emit = vi.fn()
+    const activity = vi.fn()
+    const runtime = new ControllerRuntime(
+      host,
+      settings,
+      emit,
+      vi.fn(),
+      activity,
+    )
+    return {
+      runtime,
+      emit,
+      activity,
+      at: (now: number, next: (Pad | null)[]) => {
+        devices = next
+        callback?.(now)
+      },
+      start: (next: (Pad | null)[]) => {
+        devices = next
+        runtime.start()
+      },
+    }
+  }
+  const real = (buttons: number[] = []) =>
+    pad(buttons, [0, 0], {
+      index: 0,
+      id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c)',
+    })
+  const mirror = (buttons: number[] = []) =>
+    pad(buttons, [0, 0], {
+      index: 1,
+      id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)',
+    })
+
+  it('acts once when a real pad and its virtual copy press together', () => {
+    const f = fixture()
+    f.start([real(), mirror()])
+    f.at(16, [real([1]), mirror([1])])
+    f.at(32, [real(), mirror()])
+    expect(f.emit.mock.calls).toEqual([['back']])
+  })
+  it('ignores a copy that lags a frame behind', () => {
+    const f = fixture()
+    f.start([real(), mirror()])
+    f.at(16, [real([1]), mirror()])
+    f.at(32, [real(), mirror([1])])
+    f.at(48, [real(), mirror()])
+    expect(f.emit.mock.calls).toEqual([['back']])
+  })
+  it('follows the pad in use when the first one listed stays idle (a hidden or dead copy)', () => {
+    const f = fixture()
+    f.start([mirror(), { ...real(), index: 2 }])
+    // The first press only moves to the pad in use; it is not acted on.
+    f.at(16, [mirror(), { ...real([9]), index: 2 }])
+    expect(f.emit).not.toHaveBeenCalled()
+    f.at(700, [mirror(), { ...real(), index: 2 }])
+    f.at(716, [mirror(), { ...real([9]), index: 2 }])
+    expect(f.emit.mock.calls).toEqual([['menu']])
+  })
+  it('reports use once per press, including the press that reveals a pad', () => {
+    const f = fixture()
+    f.start([])
+    // Chromium reveals a pad on its first press; gamepadconnected wakes the runtime.
+    f.start([real([3])])
+    f.runtime.wake()
+    f.at(32, [real([3])])
+    expect(f.activity).toHaveBeenCalledTimes(1)
+    expect(f.emit).not.toHaveBeenCalled()
+    f.at(48, [real()])
+    f.at(64, [real([0])])
+    expect(f.activity).toHaveBeenCalledTimes(2)
   })
 })
 describe('geometry and search text', () => {

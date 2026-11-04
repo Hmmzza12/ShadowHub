@@ -5,7 +5,7 @@ import {
   defaultCouchSettings,
   type CouchSettings,
 } from '@/lib/couch-ipc'
-import { emitAction, type Pad } from './input'
+import { emitAction, emitActivity, type Pad } from './input'
 import { ControllerRuntime } from './runtime'
 import { ControllerContext } from './controller-context'
 
@@ -36,6 +36,7 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
       defaultCouchSettings,
       emitAction,
       (pads, active) => setDevices({ pads, active }),
+      emitActivity,
     )
     runtime.current = instance
     const resume = () => {

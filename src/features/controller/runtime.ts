@@ -1,6 +1,22 @@
 import type { CouchSettings } from '@/lib/couch-ipc'
 import { actionsFor, InputGate, type Action, type Pad } from './input'
 
+/** Any button or stick past half travel: someone is using this pad. */
+function inUse(pad: Pad) {
+  return (
+    pad.buttons.some((button) => button.pressed || button.value > 0.6) ||
+    pad.axes.some((axis) => Math.abs(axis) > 0.6)
+  )
+}
+
+/**
+ * A pad may appear twice (a DualSense plus a DS4Windows or Steam Input virtual Xbox pad), and the
+ * copy can lag a frame behind. The runtime follows one pad: it moves to another pad only while
+ * the followed one is idle, never within this long of a switch or an action, and the press that
+ * moves it is not acted on (the new pad must be released first).
+ */
+const SWITCH_QUIET_MS = 600
+
 export interface ControllerHost {
   read: () => readonly (Pad | null)[]
   frame: (callback: (now: number) => void) => number
@@ -17,11 +33,15 @@ export class ControllerRuntime {
   private identity = ''
   private deviceList = ''
   private selected: number | null = null
+  private lastChange = -Infinity
+  private busy = false
   constructor(
     private host: ControllerHost,
     private settings: CouchSettings,
     private emit: (action: Action) => void,
     private report: (pads: Pad[], active: number | null) => void,
+    /** Called when the followed pad goes from idle to in use, even for a press not acted on. */
+    private activity: () => void = () => {},
   ) {}
   configure(settings: CouchSettings) {
     this.settings = settings
@@ -61,7 +81,16 @@ export class ControllerRuntime {
     } catch {
       /* API unavailable; keyboard stays usable. */
     }
-    const active = pads.find((p) => p.index === this.selected) ?? pads[0]
+    const usable = (p: Pad) =>
+      p.mapping === 'standard' || this.settings.allowUnmapped
+    let active = pads.find((p) => p.index === this.selected) ?? pads[0]
+    if (active && !inUse(active) && now - this.lastChange >= SWITCH_QUIET_MS) {
+      const other = pads.find((p) => p !== active && usable(p) && inUse(p))
+      if (other) {
+        active = other
+        this.lastChange = now
+      }
+    }
     this.selected = active?.index ?? null
     const identity = active
       ? `${active.index}:${active.id}:${active.mapping}`
@@ -78,10 +107,14 @@ export class ControllerRuntime {
       this.deviceList = list
       this.report(pads, this.selected)
     }
-    if (active)
-      this.gate
-        .sample(actionsFor(active, this.settings), now)
-        .forEach((action) => this.emit(action))
+    const busy = !!active && inUse(active)
+    if (busy && !this.busy) this.activity()
+    this.busy = busy
+    if (active) {
+      const actions = this.gate.sample(actionsFor(active, this.settings), now)
+      if (actions.length) this.lastChange = now
+      actions.forEach((action) => this.emit(action))
+    }
     if (pads.length) this.frame = this.host.frame(this.poll)
     else this.timer = this.host.delay(() => this.poll(this.host.now()), 1000)
   }
