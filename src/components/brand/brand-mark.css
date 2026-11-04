@@ -9,7 +9,7 @@
   user-select: none;
   -webkit-user-drag: none;
 }
-/* The icon art is 232 × 237 and the wordmark 638 × 49; heights keep their proportions. */
+/* The icon art is 512 × 512 and the wordmark 638 × 49; heights keep their proportions. */
 .sh-brand--small .sh-brand__icon {
   height: 20px;
 }
