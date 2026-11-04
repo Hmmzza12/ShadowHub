@@ -354,13 +354,18 @@ describe('library states', () => {
   it('shows a store that failed on its own row, keeps its games and retries it', async () => {
     configure({
       page: () => ({ items: [game('g-1', 'Ashen Gate')] }),
-      statuses: [status('steam-main', 'failed')],
+      statuses: [
+        {
+          ...status('steam-main', 'failed'),
+          lastCompletedAt: Date.now() - 2 * 24 * 3_600_000,
+        },
+      ],
     })
     await renderLibrary('/library?filter=source%3Asteam-main')
     const row = await screen.findByText('Steam games couldn’t be refreshed.')
     const problem = row.closest('.sh-problem-row') as HTMLElement
     expect(problem).toHaveTextContent(
-      'Showing the 142 games from the last scan.',
+      'Showing the 142 games from the last scan, 2 days ago.',
     )
     expect(screen.getByRole('article', { name: /Ashen Gate/ })).toBeVisible()
     fireEvent.click(within(problem).getByRole('button', { name: 'Retry' }))

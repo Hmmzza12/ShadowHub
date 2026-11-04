@@ -140,6 +140,7 @@ pub struct SourceScanStatusDto {
     cancellation_requested: bool,
     error_code: Option<String>,
     error_message: Option<String>,
+    last_completed_at: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -579,6 +580,7 @@ impl From<ScanProgress> for SourceScanStatusDto {
             cancellation_requested: status.cancellation_requested,
             error_code,
             error_message,
+            last_completed_at: status.last_completed_at,
         }
     }
 }

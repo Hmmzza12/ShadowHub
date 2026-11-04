@@ -8,6 +8,7 @@ import {
   type SourceDescriptor,
   type SourceScanStatus,
 } from '@/lib/ipc'
+import { ago } from '@/features/shell/shell-data'
 import { useSourceDescriptors } from './library-data'
 import '@/components/library/library.css'
 
@@ -203,7 +204,7 @@ export function StoreProblems({
                     : `${name} games couldn’t be refreshed.`}
               </b>{' '}
               {kept
-                ? `Showing the ${kept.toLocaleString()} ${kept === 1 ? 'game' : 'games'} from the last scan.`
+                ? `Showing the ${kept.toLocaleString()} ${kept === 1 ? 'game' : 'games'} from the last scan${status.lastCompletedAt ? `, ${ago(status.lastCompletedAt)}` : ''}.`
                 : 'The last scan’s games stay.'}
             </span>
             <span className="sh-problem-row__actions">

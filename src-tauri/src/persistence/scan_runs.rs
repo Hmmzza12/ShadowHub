@@ -149,7 +149,10 @@ impl ScanRunStore {
         let row = sqlx::query(
             "SELECT id, source_instance_id, status, scope, completeness, \
                     committed_observations, committed_batches, cancellation_requested, \
-                    error_code, error_message \
+                    error_code, error_message, \
+                    (SELECT MAX(done.finished_at) FROM scan_runs AS done \
+                     WHERE done.source_instance_id = scan_runs.source_instance_id \
+                       AND done.status IN ('completed', 'partial')) AS last_completed_at \
              FROM scan_runs WHERE id = ?",
         )
         .bind(run_id.as_str())
@@ -163,7 +166,10 @@ impl ScanRunStore {
         let rows = sqlx::query(
             "SELECT id, source_instance_id, status, scope, completeness, \
                     committed_observations, committed_batches, cancellation_requested, \
-                    error_code, error_message \
+                    error_code, error_message, \
+                    (SELECT MAX(done.finished_at) FROM scan_runs AS done \
+                     WHERE done.source_instance_id = scan_runs.source_instance_id \
+                       AND done.status IN ('completed', 'partial')) AS last_completed_at \
              FROM scan_runs WHERE status IN ('queued', 'running') \
              ORDER BY created_at, id",
         )
@@ -176,7 +182,10 @@ impl ScanRunStore {
         let rows = sqlx::query(
             "SELECT id, source_instance_id, status, scope, completeness, \
                     committed_observations, committed_batches, cancellation_requested, \
-                    error_code, error_message \
+                    error_code, error_message, \
+                    (SELECT MAX(done.finished_at) FROM scan_runs AS done \
+                     WHERE done.source_instance_id = current.source_instance_id \
+                       AND done.status IN ('completed', 'partial')) AS last_completed_at \
              FROM scan_runs AS current \
              WHERE NOT EXISTS ( \
                  SELECT 1 FROM scan_runs AS newer \
@@ -236,6 +245,7 @@ fn progress_from_row(
             .map_err(|_| ScanRunPersistenceError::CorruptData("committed batches"))?,
         cancellation_requested: row.try_get("cancellation_requested")?,
         error,
+        last_completed_at: row.try_get("last_completed_at")?,
     })
 }
 

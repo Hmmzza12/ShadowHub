@@ -84,6 +84,9 @@ pub struct ScanProgress {
     pub committed_batches: u64,
     pub cancellation_requested: bool,
     pub error: Option<SafeScanError>,
+    /// Unix ms when this store's last completed (or partial) scan finished, so a failed store
+    /// can say how old the games it keeps showing are.
+    pub last_completed_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

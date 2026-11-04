@@ -156,6 +156,8 @@ export interface SourceScanStatus {
   cancellationRequested: boolean
   errorCode: string | null
   errorMessage: string | null
+  /** Unix ms when this store's last completed scan finished. */
+  lastCompletedAt?: number | null
 }
 
 export interface SteamSettingsStatus {
