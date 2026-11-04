@@ -592,6 +592,8 @@ fn create_main_window(
         .min_inner_size(960.0, 600.0)
         .data_directory(webview_data)
         .build()?;
+    #[cfg(windows)]
+    window_commands::set_large_window_icon(&window);
     if fullscreen {
         if let Err(error) = window.set_fullscreen(true) {
             tracing::warn!(event="fullscreen_start_failed",error=%error,"Starting in desktop mode");
