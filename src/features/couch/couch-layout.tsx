@@ -150,17 +150,22 @@ export function CouchLayout() {
           {pad
             ? `${pad.id.slice(0, 70)}${pad.mapping === 'standard' ? '' : ' · Unmapped: configure in Settings'}`
             : available
-              ? 'Connect a controller and press a button · Keyboard available'
+              ? // Chromium only reveals a pad after its first button press.
+                'Press any button on your controller'
               : 'Gamepad API unavailable · Keyboard available'}
         </span>
-        <span>
-          {buttonHint(pad, binding[0]!)} / Enter · Select |{' '}
-          {buttonHint(pad, binding[1]!)} / Esc · Back | D-pad / arrows ·
-          Navigate | {buttonHint(pad, binding[2]!)} · Settings
-          {path.includes('/game/')
-            ? ` | ${buttonHint(pad, binding[3]!)} · Favorite`
-            : ` | ${buttonHint(pad, binding[9]!)} · Search`}
-        </span>
+        {pad ? (
+          <span>
+            {buttonHint(pad, binding[0]!)} / Enter · Select |{' '}
+            {buttonHint(pad, binding[1]!)} / Esc · Back | D-pad / arrows ·
+            Navigate | {buttonHint(pad, binding[2]!)} · Settings
+            {path.includes('/game/')
+              ? ` | ${buttonHint(pad, binding[3]!)} · Favorite`
+              : ` | ${buttonHint(pad, binding[9]!)} · Search`}
+          </span>
+        ) : (
+          <span>Enter · Select | Esc · Back | Arrows · Navigate</span>
+        )}
       </footer>
     </div>
   )

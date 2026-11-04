@@ -290,3 +290,19 @@ it('requires explicit selection when the preferred source is unavailable and fol
   fireEvent(window, new Event('focus'))
   expect(favorite).toHaveFocus()
 })
+
+it('asks for a button press until a controller is seen, with keyboard hints meanwhile', async () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    getGamepads: () => [],
+  })
+  open()
+  expect(
+    await screen.findByText('Press any button on your controller'),
+  ).toBeVisible()
+  expect(
+    screen.getByText('Enter · Select | Esc · Back | Arrows · Navigate'),
+  ).toBeVisible()
+  expect(screen.queryByText(/Button 0/)).toBeNull()
+  vi.unstubAllGlobals()
+})
