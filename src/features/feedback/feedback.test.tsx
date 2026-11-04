@@ -44,91 +44,101 @@ describe('live region', () => {
 
 describe('toast queue', () => {
   let queue: ToastQueue
-  const messages = () => queue.getSnapshot().map((toast) => toast.message)
+  const titles = () => queue.getSnapshot().map((toast) => toast.title)
 
   beforeEach(() => {
     vi.useFakeTimers()
-    queue = createToastQueue({ maxVisible: 2, duration: 1000 })
+    queue = createToastQueue({ maxVisible: 2 })
   })
   afterEach(() => {
     vi.useRealTimers()
     act(() => clearAnnouncements())
   })
 
-  it('shows up to the limit, queues the rest and expires each on its own', () => {
-    queue.done('Saved')
-    queue.done('Snapshot created')
-    queue.done('Sync done')
-    expect(messages()).toEqual(['Saved', 'Snapshot created'])
+  it('shows up to the limit, queues the rest and expires after 5 s', () => {
+    queue.done({ title: 'Saved' })
+    queue.done({ title: 'Snapshot created' })
+    queue.done({ title: 'Sync done' })
+    expect(titles()).toEqual(['Saved', 'Snapshot created'])
+    vi.advanceTimersByTime(5000)
+    expect(titles()).toEqual(['Sync done'])
+  })
 
+  it('keeps toasts with an action for 10 s', () => {
+    queue.done({
+      title: '20 games hidden',
+      action: { label: 'Undo', run: () => {} },
+    })
+    vi.advanceTimersByTime(9999)
+    expect(titles()).toEqual(['20 games hidden'])
+    vi.advanceTimersByTime(1)
+    expect(titles()).toEqual([])
+  })
+
+  it('treats a repeat as the same toast only when title and detail match', () => {
+    const id = queue.done({ title: 'Added to Favorites', detail: 'Ashen Gate' })
+    expect(
+      queue.done({ title: 'Added to Favorites', detail: 'Ashen Gate' }),
+    ).toBe(id)
+    queue.done({ title: 'Added to Favorites', detail: 'Neon Harbor' })
+    expect(queue.getSnapshot().map((toast) => toast.detail)).toEqual([
+      'Ashen Gate',
+      'Neon Harbor',
+    ])
+  })
+
+  it('holds one toast while hovered or focused', () => {
+    const id = queue.done({ title: 'Saved' })
+    vi.advanceTimersByTime(4000)
+    queue.hold(id)
+    vi.advanceTimersByTime(60_000)
+    expect(titles()).toEqual(['Saved'])
+    queue.release(id)
     vi.advanceTimersByTime(1000)
-    expect(messages()).toEqual(['Sync done'])
-    vi.advanceTimersByTime(1000)
-    expect(messages()).toEqual([])
+    expect(titles()).toEqual([])
   })
 
-  it('restarts a repeated message instead of stacking it', () => {
-    const id = queue.done('Saved')
-    vi.advanceTimersByTime(800)
-    expect(queue.done('Saved')).toBe(id)
-    vi.advanceTimersByTime(800)
-    expect(messages()).toEqual(['Saved'])
-    vi.advanceTimersByTime(200)
-    expect(messages()).toEqual([])
-  })
-
-  it('dismisses by id and promotes the next waiting toast', () => {
-    const first = queue.done('One')
-    queue.done('Two')
-    queue.done('Three')
-    queue.dismiss(first)
-    expect(messages()).toEqual(['Two', 'Three'])
-  })
-
-  it('holds everything while paused and keeps the remaining time', () => {
-    queue.done('Saved')
-    vi.advanceTimersByTime(600)
+  it('holds toasts during a game and shows one summary after', () => {
     queue.pause()
-    queue.done('Sync done')
-    queue.done('Restored')
-    vi.advanceTimersByTime(10_000)
-    expect(messages()).toEqual(['Saved'])
-
+    queue.done({ title: 'Backup complete', tone: 'saves' })
+    queue.done({ title: 'Sync done', tone: 'saves' })
+    queue.done({ title: 'Added to Favorites' })
+    expect(titles()).toEqual([])
     queue.resume()
-    expect(messages()).toEqual(['Saved', 'Sync done'])
-    vi.advanceTimersByTime(400)
-    expect(messages()).toEqual(['Sync done', 'Restored'])
+    expect(queue.getSnapshot()).toEqual([
+      expect.objectContaining({
+        title: '3 updates while you played',
+        detail: 'Backup complete · Sync done and 1 more',
+        tone: 'neutral',
+      }),
+    ])
   })
 
-  it('announces each toast politely when it appears', () => {
+  it('announces title and detail politely when a toast appears', () => {
     render(<LiveRegion />)
     act(() => {
-      queue.done('One')
-      queue.done('Two')
-      queue.done('Three')
+      queue.done({ title: 'Backup complete', detail: 'Ashen Gate' })
     })
-    expect(region('polite')).toHaveTextContent('Two')
-    act(() => vi.advanceTimersByTime(1000))
-    expect(region('polite')).toHaveTextContent('Three')
+    expect(region('polite')).toHaveTextContent('Backup complete. Ashen Gate')
   })
 
   it('feeds components through useToasts', () => {
     function List() {
-      const toasts = useToasts(queue)
+      const items = useToasts(queue)
       return (
         <ul>
-          {toasts.map((toast) => (
-            <li key={toast.id}>{toast.message}</li>
+          {items.map((toast) => (
+            <li key={toast.id}>{toast.title}</li>
           ))}
         </ul>
       )
     }
     render(<List />)
     act(() => {
-      queue.done('Saved')
+      queue.done({ title: 'Saved' })
     })
     expect(screen.getByText('Saved')).toBeInTheDocument()
-    act(() => vi.advanceTimersByTime(1000))
+    act(() => vi.advanceTimersByTime(5000))
     expect(screen.queryByText('Saved')).toBeNull()
   })
 })

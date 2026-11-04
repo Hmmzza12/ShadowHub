@@ -2,57 +2,97 @@ import { useSyncExternalStore } from 'react'
 import { announce } from './announce'
 
 /**
- * Toasts confirm completed async actions only ("Snapshot created", "Sync done"). Errors that need
- * action stay inline or in a banner, so there is deliberately no error toast.
+ * Toasts confirm finished actions only ("Backup complete", "20 games hidden"). Problems never use
+ * a toast: they stay as a banner or on the item, so there is deliberately no error toast.
+ * Batch B (Feedback.html, locked 2026-11-03).
  */
+
+/** Dot colour: the saves colour for "your saves are safe", the text colour otherwise. */
+export type ToastTone = 'saves' | 'neutral'
+
+export interface ToastAction {
+  label: string
+  run: () => void
+}
+
+export interface ToastInput {
+  title: string
+  detail?: string
+  tone?: ToastTone
+  /** For example Undo. Toasts with an action stay longer; the same action is also on the item. */
+  action?: ToastAction
+  /** Milliseconds; defaults to 5 s, or 10 s with an action. */
+  duration?: number
+}
 
 export interface Toast {
   id: number
-  message: string
+  title: string
+  detail?: string
+  tone: ToastTone
+  action?: ToastAction
 }
 
 export interface ToastQueueOptions {
   /** How many toasts show at once; the rest wait. */
   maxVisible?: number
-  /** Milliseconds a toast stays before it leaves on its own. */
   duration?: number
+  actionDuration?: number
 }
 
 export interface ToastQueue {
-  done: (message: string, options?: { duration?: number }) => number
+  done: (toast: ToastInput) => number
   dismiss: (id: number) => void
-  /** Holds the queue: nothing new shows and nothing expires (used while a game runs). */
+  /** Keeps one toast on screen while it is hovered or focused. */
+  hold: (id: number) => void
+  release: (id: number) => void
+  /** Holds the whole queue while a game runs: nothing shows and nothing expires. */
   pause: () => void
+  /** Ends the hold. Toasts that arrived meanwhile come back as one summary. */
   resume: () => void
   subscribe: (listener: () => void) => () => void
   getSnapshot: () => readonly Toast[]
 }
 
 interface Entry extends Toast {
+  key: string
   duration: number
   remaining: number
   startedAt: number | null
   timer: ReturnType<typeof setTimeout> | null
+  held: boolean
+}
+
+export function toastText(toast: Pick<Toast, 'title' | 'detail'>) {
+  return toast.detail ? `${toast.title}. ${toast.detail}` : toast.title
 }
 
 export function createToastQueue({
   maxVisible = 3,
   duration = 5000,
+  actionDuration = 10_000,
 }: ToastQueueOptions = {}): ToastQueue {
   let visible: Entry[] = []
   let waiting: Entry[] = []
+  let heldForGame: Entry[] = []
   let snapshot: readonly Toast[] = []
   let paused = false
   let nextId = 1
   const listeners = new Set<() => void>()
 
   function publish() {
-    snapshot = visible.map(({ id, message }) => ({ id, message }))
+    snapshot = visible.map(({ id, title, detail, tone, action }) => ({
+      id,
+      title,
+      detail,
+      tone,
+      action,
+    }))
     for (const listener of listeners) listener()
   }
 
   function start(entry: Entry) {
-    if (paused) return
+    if (paused || entry.held || entry.timer) return
     entry.startedAt = Date.now()
     entry.timer = setTimeout(() => dismiss(entry.id), entry.remaining)
   }
@@ -73,47 +113,73 @@ export function createToastQueue({
     while (!paused && visible.length < maxVisible && waiting.length > 0) {
       const entry = waiting.shift()!
       visible = [...visible, entry]
-      announce(entry.message)
+      announce(toastText(entry))
       start(entry)
     }
   }
 
-  function done(message: string, options: { duration?: number } = {}) {
-    const text = message.trim()
-    const same = [...visible, ...waiting].find(
-      (entry) => entry.message === text,
-    )
+  function entry(toast: ToastInput): Entry {
+    const title = toast.title.trim()
+    const detail = toast.detail?.trim() || undefined
+    const ms = toast.duration ?? (toast.action ? actionDuration : duration)
+    return {
+      id: nextId++,
+      key: `${title}\u0000${detail ?? ''}`,
+      title,
+      detail,
+      tone: toast.tone ?? 'neutral',
+      action: toast.action,
+      duration: ms,
+      remaining: ms,
+      startedAt: null,
+      timer: null,
+      held: false,
+    }
+  }
+
+  function done(toast: ToastInput) {
+    const next = entry(toast)
+    if (paused) {
+      heldForGame = [...heldForGame, next]
+      return next.id
+    }
+    const same = [...visible, ...waiting].find((e) => e.key === next.key)
     if (same) {
       stop(same)
       same.remaining = same.duration
       if (visible.includes(same)) start(same)
       return same.id
     }
-    const ms = options.duration ?? duration
-    const entry: Entry = {
-      id: nextId++,
-      message: text,
-      duration: ms,
-      remaining: ms,
-      startedAt: null,
-      timer: null,
-    }
-    waiting = [...waiting, entry]
+    waiting = [...waiting, next]
     fill()
     publish()
-    return entry.id
+    return next.id
   }
 
   function dismiss(id: number) {
-    const shown = visible.find((entry) => entry.id === id)
+    const shown = visible.find((e) => e.id === id)
     if (shown) {
       stop(shown)
-      visible = visible.filter((entry) => entry !== shown)
+      visible = visible.filter((e) => e !== shown)
     } else {
-      waiting = waiting.filter((entry) => entry.id !== id)
+      waiting = waiting.filter((e) => e.id !== id)
     }
     fill()
     publish()
+  }
+
+  function hold(id: number) {
+    const shown = visible.find((e) => e.id === id)
+    if (!shown || shown.held) return
+    stop(shown)
+    shown.held = true
+  }
+
+  function release(id: number) {
+    const shown = visible.find((e) => e.id === id)
+    if (!shown || !shown.held) return
+    shown.held = false
+    start(shown)
   }
 
   function pause() {
@@ -126,6 +192,25 @@ export function createToastQueue({
     if (!paused) return
     paused = false
     visible.forEach(start)
+    const held = heldForGame
+    heldForGame = []
+    if (held.length === 1) {
+      waiting = [...waiting, held[0]!]
+    } else if (held.length > 1) {
+      const titles = [...new Set(held.map((e) => e.title))]
+      const shown = titles.slice(0, 2).join(' · ')
+      waiting = [
+        ...waiting,
+        entry({
+          title: `${held.length} updates while you played`,
+          detail:
+            titles.length > 2
+              ? `${shown} and ${titles.length - 2} more`
+              : shown,
+          tone: held.every((e) => e.tone === 'saves') ? 'saves' : 'neutral',
+        }),
+      ]
+    }
     fill()
     publish()
   }
@@ -133,6 +218,8 @@ export function createToastQueue({
   return {
     done,
     dismiss,
+    hold,
+    release,
     pause,
     resume,
     subscribe: (listener) => {
@@ -143,7 +230,7 @@ export function createToastQueue({
   }
 }
 
-/** The app's queue. Screens call `toasts.done("Snapshot created")`. */
+/** The app's queue. Screens call `toasts.done({ title: 'Backup complete', ... })`. */
 export const toasts = createToastQueue()
 
 export function useToasts(queue: ToastQueue = toasts) {
