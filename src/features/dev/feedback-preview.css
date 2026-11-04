@@ -1,0 +1,110 @@
+/* Design preview page only (dev and test builds). Mirrors Feedback.html's board layout. */
+.preview {
+  padding: 28px 32px 120px;
+  color: var(--sh-foreground);
+}
+.preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.preview__head h1 {
+  margin: 0;
+  font-size: var(--sh-size-page-title);
+  font-weight: var(--sh-weight-strong);
+}
+.preview__head p {
+  margin: 6px 0 0;
+  font-size: var(--sh-size-body);
+  color: var(--sh-text-2);
+}
+.preview__switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.preview__switch {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--sh-line-2);
+  border-radius: var(--sh-radius-chip);
+  font-size: var(--sh-size-small);
+}
+.preview__switch legend {
+  padding: 0 4px;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: var(--sh-tracking-label);
+  text-transform: uppercase;
+  color: var(--sh-text-3);
+}
+.preview__switch label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.preview__switch input {
+  accent-color: var(--sh-accent);
+}
+.preview__grid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 20px;
+  align-items: start;
+}
+.preview__block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: var(--sh-sunk);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+}
+.preview__block--wide {
+  grid-column: span 2;
+}
+.preview__block h2 {
+  margin: 0;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: var(--sh-tracking-label);
+  text-transform: uppercase;
+  color: var(--sh-text-3);
+}
+.preview__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.preview__note,
+.preview__why {
+  margin: 0;
+  font-size: var(--sh-size-meta);
+  line-height: var(--sh-leading-body);
+  color: var(--sh-text-3);
+}
+.preview__why {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.preview__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+@media (max-width: 1100px) {
+  .preview__grid {
+    grid-template-columns: 1fr;
+  }
+  .preview__block--wide {
+    grid-column: auto;
+  }
+}

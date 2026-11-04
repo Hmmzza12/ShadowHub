@@ -4,6 +4,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Navigate,
   type RouterHistory,
 } from '@tanstack/react-router'
@@ -36,6 +37,17 @@ const settingsRoute = createRoute({
   path: '/settings',
   component: SettingsPage,
 })
+// Dev and test builds only (VITE_DESIGN_PREVIEW=1); release builds drop the preview code.
+const designPreviewRoute = createRoute({
+  getParentRoute: () => desktopRoute,
+  path: '/dev/feedback',
+  component: __DESIGN_PREVIEW__
+    ? lazyRouteComponent(
+        () => import('@/features/dev/feedback-preview'),
+        'FeedbackPreview',
+      )
+    : NotFound,
+})
 const desktopRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'desktop',
@@ -63,7 +75,7 @@ const couchSettings = createRoute({
 })
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  desktopRoute.addChildren([libraryRoute, settingsRoute]),
+  desktopRoute.addChildren([libraryRoute, settingsRoute, designPreviewRoute]),
   couchRoute.addChildren([couchLibrary, couchGame, couchSettings]),
 ])
 

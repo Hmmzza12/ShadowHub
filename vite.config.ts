@@ -3,8 +3,15 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  // The design preview route (/dev/feedback) is compiled in for development and for test
+  // builds made with VITE_DESIGN_PREVIEW=1; release builds fold it away entirely.
+  define: {
+    __DESIGN_PREVIEW__: JSON.stringify(
+      mode === 'development' || process.env.VITE_DESIGN_PREVIEW === '1',
+    ),
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   clearScreen: false,
   server: {
@@ -14,4 +21,4 @@ export default defineConfig({
     watch: { ignored: ['**/src-tauri/**', '**/.agents/**', '**/.codex/**'] },
   },
   build: { target: 'chrome111' },
-})
+}))
