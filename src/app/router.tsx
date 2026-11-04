@@ -10,13 +10,18 @@ import {
 } from '@tanstack/react-router'
 import { Shell } from './shell'
 import { NotFound } from './not-found'
-import { LibraryPage } from '@/features/library/library-page'
+import { LibraryRoute } from '@/features/library/library-route'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { ModeRoot } from '@/features/couch/mode-root'
 import { CouchLayout } from '@/features/couch/couch-layout'
 import { CouchLibrary } from '@/features/couch/couch-library'
 import { CouchDetails } from '@/features/couch/couch-details'
 import { CouchSettingsPage } from '@/features/couch/couch-settings'
+
+export interface LibrarySearch {
+  filter?: string
+  q?: string
+}
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: ModeRoot,
@@ -30,7 +35,12 @@ const indexRoute = createRoute({
 const libraryRoute = createRoute({
   getParentRoute: () => desktopRoute,
   path: '/library',
-  component: LibraryPage,
+  // ?filter=favorites | installed | wanted | collection:<id> | source:<id> …, ?q=search text
+  validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
+    filter: typeof search.filter === 'string' ? search.filter : undefined,
+    q: typeof search.q === 'string' ? search.q : undefined,
+  }),
+  component: LibraryRoute,
 })
 const settingsRoute = createRoute({
   getParentRoute: () => desktopRoute,

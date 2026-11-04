@@ -20,6 +20,8 @@ export interface AppearanceState {
   libraryLayout: LibraryLayout
   tileSize: number
   reduceMotion: boolean
+  /** Whether the desktop detail pane is open; per PC. */
+  detailPaneOpen: boolean
   themes: ThemeDefinition[]
   warnings: string[]
 }
@@ -67,6 +69,7 @@ export const fallbackAppearance: AppearanceState = {
   libraryLayout: 'cover_grid',
   tileSize: 180,
   reduceMotion: false,
+  detailPaneOpen: true,
   themes: builtInThemes,
   warnings: [],
 }
@@ -76,6 +79,8 @@ export const appearanceIpc = {
   update: (update: AppearanceUpdate) =>
     invoke<AppearanceState>('update_appearance', { update }),
   restoreDefaults: () => invoke<AppearanceState>('restore_appearance_defaults'),
+  setDetailPaneOpen: (open: boolean) =>
+    invoke<AppearanceState>('set_detail_pane_open', { open }),
   importTheme: (files: ThemeImportFile[]) =>
     invoke<AppearanceState>('import_theme', { files }),
   removeTheme: (themeId: string) =>

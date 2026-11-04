@@ -11,15 +11,31 @@ import { MergeControls } from './merge-controls'
 import { GameAssociations } from './game-associations'
 import { CollectionToolbar } from './collection-toolbar'
 import { useAppearance } from '@/features/appearance/appearance-context'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
 
-export function LibraryPage() {
+/**
+ * The filter lives in the URL (?filter=…) so the sidebar and Ctrl K can set it; a search can be
+ * handed in the same way (?q=…), and the route remounts the page when it changes.
+ */
+export function LibraryPage({
+  initialSearch = '',
+}: {
+  initialSearch?: string
+}) {
   const { appearance } = useAppearance()
-  const [filter, setFilter] = useState('all')
-  const [search, setSearch] = useState('')
-  const [searchTerm, setSearchTerm] = useState('')
+  const navigate = useNavigate()
+  const params = useSearch({ strict: false }) as { filter?: string }
+  const filter = params.filter ?? 'all'
+  const setFilter = (value: string) =>
+    void navigate({
+      to: '/library',
+      search: value === 'all' ? {} : { filter: value },
+    })
+  const [search, setSearch] = useState(initialSearch)
+  const [searchTerm, setSearchTerm] = useState(initialSearch)
   useEffect(() => {
     const timer = setTimeout(() => setSearchTerm(search), 250)
     return () => clearTimeout(timer)

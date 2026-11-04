@@ -15,6 +15,8 @@ export interface LaunchStatus {
   message: string
   candidates: string[]
   sessionId: string | null
+  /** Unix ms when the verified session started; set while running. */
+  startedAt?: number | null
 }
 export interface PlaytimeCorrection {
   id: string
@@ -96,6 +98,19 @@ export interface LibraryItem {
   title: string
   sources: LibrarySource[]
   installations: LibraryInstallation[]
+}
+
+/** Sidebar counts; hidden games are never counted. */
+export interface LibraryCounts {
+  all: number
+  recent: number
+  favorites: number
+  installed: number
+  wanted: number
+  backlog: number
+  playing: number
+  completed: number
+  sources: { sourceInstanceId: string; displayName: string; count: number }[]
 }
 
 export interface LibraryPage {
@@ -221,6 +236,9 @@ export const libraryIpc = {
   },
   revision() {
     return invoke<number>('library_revision')
+  },
+  counts() {
+    return invoke<LibraryCounts>('library_counts')
   },
   sourceStatuses() {
     return invoke<SourceScanStatus[]>('source_scan_statuses')
