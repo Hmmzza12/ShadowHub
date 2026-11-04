@@ -109,6 +109,23 @@ impl Igdb {
         });
         Ok(output)
     }
+    /// IGDB's time-to-beat averages for one game (seconds), labelled "IGDB" when shown.
+    async fn time_to_beat(&self, id: u64) -> Result<Vec<TimeToBeat>, ProviderError> {
+        let (client, token) = self.credentials().await?;
+        self.http
+            .json(
+                self.http
+                    .client
+                    .post("https://api.igdb.com/v4/game_time_to_beats")
+                    .header("Client-ID", client)
+                    .bearer_auth(token)
+                    .body(format!(
+                        "fields game_id,hastily,normally,completely; where game_id = {id}; limit 1;"
+                    )),
+            )
+            .await
+    }
+
     async fn games(&self, clause: &str) -> Result<Vec<Game>, ProviderError> {
         let (client, token) = self.credentials().await?;
         let result = self
@@ -187,6 +204,42 @@ struct Game {
     external_games: Option<Vec<External>>,
     language_supports: Option<Vec<LanguageSupport>>,
 }
+#[derive(Debug, Deserialize)]
+struct TimeToBeat {
+    hastily: Option<u64>,
+    normally: Option<u64>,
+    completely: Option<u64>,
+}
+
+/// IGDB's averages, in minutes: main story (hastily), main plus extras (normally) and 100 %
+/// (completely). None when IGDB has no usable number, so the row stays hidden.
+fn completion_times(rows: &[TimeToBeat], observed_at: i64) -> Option<String> {
+    let row = rows.first()?;
+    let minutes = |seconds: Option<u64>| {
+        seconds
+            .map(|s| s.div_ceil(60))
+            .filter(|m| (1..=6_000_000).contains(m))
+    };
+    let (main, extras, all) = (
+        minutes(row.hastily),
+        minutes(row.normally),
+        minutes(row.completely),
+    );
+    if main.is_none() && extras.is_none() && all.is_none() {
+        return None;
+    }
+    Some(
+        serde_json::json!({
+            "mainMinutes": main,
+            "extrasMinutes": extras,
+            "completionistMinutes": all,
+            "source": "IGDB",
+            "observedAt": observed_at,
+        })
+        .to_string(),
+    )
+}
+
 fn image_url(id: &str, size: &str) -> Option<String> {
     if id.is_empty()
         || id.len() > 128
@@ -393,7 +446,19 @@ impl MetadataProvider for Igdb {
             .into_iter()
             .find(|g| g.id == id)
             .ok_or(failure("not_found"))?;
-        patch(g)
+        let mut patch = patch(g)?;
+        // Time to beat is optional (D30): a failed or empty answer leaves the field untouched.
+        if let Ok(rows) = self.time_to_beat(id).await {
+            let now = crate::persistence::metadata::now().map_err(|_| failure("invalid_clock"))?;
+            if let Some(value) = completion_times(&rows, now) {
+                crate::domain::metadata::validate_field("completion_times", Some(&value))
+                    .map_err(|_| failure("invalid_response"))?;
+                patch
+                    .fields
+                    .insert("completion_times".into(), FieldUpdate::Set(value));
+            }
+        }
+        Ok(patch)
     }
 }
 
@@ -420,6 +485,25 @@ mod tests {
         assert!(p.fields.contains_key("languages"));
         assert!(p.fields.contains_key("metrics"));
     }
+    #[test]
+    fn time_to_beat_becomes_minutes_or_nothing() {
+        let rows: Vec<TimeToBeat> = serde_json::from_str(
+            r#"[{"game_id":1,"hastily":79200,"normally":122400,"completely":208801}]"#,
+        )
+        .unwrap();
+        let value = completion_times(&rows, 5).unwrap();
+        assert!(crate::domain::metadata::validate_field("completion_times", Some(&value)).is_ok());
+        let parsed: serde_json::Value = serde_json::from_str(&value).unwrap();
+        assert_eq!(parsed["mainMinutes"], 1320);
+        assert_eq!(parsed["extrasMinutes"], 2040);
+        assert_eq!(parsed["completionistMinutes"], 3481);
+        assert_eq!(parsed["source"], "IGDB");
+        let empty: Vec<TimeToBeat> =
+            serde_json::from_str(r#"[{"game_id":1,"hastily":0}]"#).unwrap();
+        assert_eq!(completion_times(&empty, 5), None);
+        assert_eq!(completion_times(&[], 5), None);
+    }
+
     #[test]
     fn query_injection_is_escaped_not_executed() {
         assert_eq!(
