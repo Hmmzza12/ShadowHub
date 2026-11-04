@@ -41,3 +41,11 @@ pub async fn remove_theme(
 ) -> Result<AppearanceState, String> {
     appearance.remove_theme(&theme_id).await
 }
+
+#[tauri::command]
+pub async fn set_detail_pane_open(
+    open: bool,
+    appearance: State<'_, AppearanceService>,
+) -> Result<AppearanceState, String> {
+    appearance.set_detail_pane_open(open).await
+}

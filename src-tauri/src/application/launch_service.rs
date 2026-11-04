@@ -31,6 +31,8 @@ pub struct LaunchStatus {
     pub message: String,
     pub candidates: Vec<PathBuf>,
     pub session_id: Option<String>,
+    /// When the verified session started (Unix ms), for the title bar's "Playing · 42 min".
+    pub started_at: Option<i64>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -259,6 +261,7 @@ impl LaunchService {
             message: "Dispatching launch request; this is not proof the game started.".into(),
             candidates: paths,
             session_id: None,
+            started_at: None,
         };
         state.active.insert(
             status.id.clone(),
@@ -371,7 +374,7 @@ impl LaunchService {
                 }
             };
             let result=match action {
-                WatchAction::Start=>match now_ms() {Ok(at)=>self.store.start(&active.status.association_id,at).await.map(|session|{active.session_clock=Some((at,Instant::now()));active.status.session_id=Some(session);active.status.state="running".into();active.status.message="Game process verified; local tracking is active.".into();}),Err(e)=>Err(e)},
+                WatchAction::Start=>match now_ms() {Ok(at)=>self.store.start(&active.status.association_id,at).await.map(|session|{active.session_clock=Some((at,Instant::now()));active.status.session_id=Some(session);active.status.started_at=Some(at);active.status.state="running".into();active.status.message="Game process verified; local tracking is active.".into();}),Err(e)=>Err(e)},
                 WatchAction::Observe=>{
                     let (start, clock)=active.session_clock.ok_or("Missing session clock.")?;
                     let elapsed=i64::try_from(clock.elapsed().as_millis()).map_err(|_|"Session duration overflow.")?;

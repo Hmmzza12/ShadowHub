@@ -28,6 +28,7 @@ pub mod providers;
 mod save_commands;
 pub mod saves;
 pub mod sources;
+mod window_commands;
 
 #[derive(Debug, Error)]
 pub enum StartupError {
@@ -79,6 +80,7 @@ pub fn run() -> Result<(), StartupError> {
     }
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
+    let collections = persistence::collections::CollectionStore(database.pool().clone());
     let snapshots = application::LibrarySnapshotService::new(&database);
     let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
@@ -378,6 +380,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(display_commands::DisplayRuntime::default())
         .manage(database)
         .manage(library)
+        .manage(collections)
         .manage(snapshots)
         .manage(identities)
         .manage(restore)
@@ -468,6 +471,12 @@ pub fn run() -> Result<(), StartupError> {
             appearance_commands::appearance_state,
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,
+            appearance_commands::set_detail_pane_open,
+            window_commands::window_minimize,
+            window_commands::window_toggle_maximize,
+            window_commands::window_is_maximized,
+            window_commands::window_close,
+            window_commands::window_start_drag,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
             emulation_commands::emulator_presets,
@@ -506,6 +515,13 @@ pub fn run() -> Result<(), StartupError> {
             commands::split_library_game,
             commands::set_preferred_source,
             commands::library_revision,
+            commands::library_counts,
+            commands::list_collections,
+            commands::create_collection,
+            commands::rename_collection,
+            commands::delete_collection,
+            commands::add_to_collection,
+            commands::remove_from_collection,
             commands::source_scan_statuses,
             commands::source_descriptors,
             commands::source_scan_paths,
@@ -567,8 +583,12 @@ fn create_main_window(
 ) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("SHADOW HUB")
-        .inner_size(1000.0, 700.0)
-        .min_inner_size(480.0, 360.0)
+        // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
+        // borders, shadow and Windows snapping. Minimum 960 x 600 (D33).
+        .decorations(false)
+        .shadow(true)
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(960.0, 600.0)
         .data_directory(webview_data)
         .build()?;
     if fullscreen {

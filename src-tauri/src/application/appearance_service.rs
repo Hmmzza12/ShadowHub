@@ -97,6 +97,8 @@ pub struct AppearanceState {
     pub library_layout: String,
     pub tile_size: i64,
     pub reduce_motion: bool,
+    /// Whether the desktop detail pane is open; per PC, not synced.
+    pub detail_pane_open: bool,
     pub themes: Vec<ThemeDefinition>,
     pub warnings: Vec<String>,
 }
@@ -155,6 +157,7 @@ struct StoredAppearance {
     library_layout: String,
     tile_size: i64,
     reduce_motion: bool,
+    detail_pane_open: bool,
 }
 
 impl AppearanceService {
@@ -171,7 +174,7 @@ impl AppearanceService {
 
     pub async fn state(&self) -> Result<AppearanceState, String> {
         let stored = sqlx::query_as::<_, StoredAppearance>(
-            "SELECT theme_id,library_layout,tile_size,reduce_motion FROM presentation_settings WHERE singleton=1",
+            "SELECT theme_id,library_layout,tile_size,reduce_motion,detail_pane_open FROM presentation_settings WHERE singleton=1",
         )
         .fetch_one(&self.pool)
         .await
@@ -190,6 +193,7 @@ impl AppearanceService {
             library_layout: stored.library_layout,
             tile_size: stored.tile_size,
             reduce_motion: stored.reduce_motion,
+            detail_pane_open: stored.detail_pane_open,
             themes,
             warnings,
         })
@@ -213,6 +217,17 @@ impl AppearanceService {
         .execute(&self.pool)
         .await
         .map_err(|_| "Appearance preferences could not be saved.".to_owned())?;
+        self.state().await
+    }
+
+    /// Remembers whether the detail pane is open. Leaves `updated_at` alone so this per-PC
+    /// choice never counts as a settings change for Cloud sync.
+    pub async fn set_detail_pane_open(&self, open: bool) -> Result<AppearanceState, String> {
+        sqlx::query("UPDATE presentation_settings SET detail_pane_open=? WHERE singleton=1")
+            .bind(open)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| "The detail pane setting could not be saved.".to_owned())?;
         self.state().await
     }
 
@@ -1024,5 +1039,29 @@ mod tests {
             );
             assert!(service.remove_theme(reserved).await.is_err(), "{reserved}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_detail_pane_state_is_remembered_without_counting_as_a_synced_change() {
+        let (temporary, service) = fixture().await;
+        assert!(service.state().await.unwrap().detail_pane_open);
+        let before: i64 = sqlx::query_scalar("SELECT updated_at FROM presentation_settings")
+            .fetch_one(&service.pool)
+            .await
+            .unwrap();
+        assert!(
+            !service
+                .set_detail_pane_open(false)
+                .await
+                .unwrap()
+                .detail_pane_open
+        );
+        let restarted = AppearanceService::new(service.pool.clone(), temporary.path()).unwrap();
+        assert!(!restarted.state().await.unwrap().detail_pane_open);
+        let after: i64 = sqlx::query_scalar("SELECT updated_at FROM presentation_settings")
+            .fetch_one(&service.pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
     }
 }
