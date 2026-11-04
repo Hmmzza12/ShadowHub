@@ -50,11 +50,12 @@ export function CouchLayout() {
           focused.click()
         else focusables(scope)[0]?.focus()
       } else if (action === 'back') {
+        // Back goes back one step and never leaves TV mode; on the TV home it does nothing.
+        // TV mode is left with F11 or "Desktop" (the power menu's "Exit TV mode" in 5.6).
         const close = scope.querySelector<HTMLElement>('[data-couch-back]')
         if (scope.tagName === 'DIALOG') close?.click()
         else if (path !== '/couch' && path !== '/couch/')
           void navigate({ to: '/couch' })
-        else requestCouchMode(false)
       } else if (scope.tagName !== 'DIALOG') {
         if (action === 'pageUp' || action === 'pageDown') {
           scope.querySelector('.couch-grid')?.dispatchEvent(

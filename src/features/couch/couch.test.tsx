@@ -79,7 +79,8 @@ it('fullscreen failure preserves a usable desktop and F11 can retry', async () =
   expect(
     await screen.findByRole('heading', { name: 'Your collection' }),
   ).toBeVisible()
-  fireEvent.keyDown(window, { key: 'Escape' })
+  // Esc is Back and stays in TV mode; F11 leaves.
+  fireEvent.keyDown(window, { key: 'F11' })
   await waitFor(() =>
     expect(couchIpc.fullscreen).toHaveBeenLastCalledWith(false),
   )
@@ -194,7 +195,7 @@ it('persists startup preference without a connected controller and reports save 
   ).toBeEnabled()
 })
 
-it('restores a fullscreen startup to the couch route with keyboard escape', async () => {
+it('restores a fullscreen startup to the couch route; Back never leaves TV mode, F11 does', async () => {
   vi.mocked(couchIpc.state).mockResolvedValue({
     preferences: { ...defaultCouchSettings, startupFullscreen: true },
     fullscreen: true,
@@ -203,7 +204,13 @@ it('restores a fullscreen startup to the couch route with keyboard escape', asyn
   expect(
     await screen.findByRole('heading', { name: 'Your collection' }),
   ).toBeVisible()
+  // On the TV home, B (and Esc) do nothing.
   act(() => emitAction('back'))
+  fireEvent.keyDown(window, { key: 'Escape' })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(couchIpc.fullscreen).not.toHaveBeenCalledWith(false)
+  expect(screen.getByRole('heading', { name: 'Your collection' })).toBeVisible()
+  fireEvent.keyDown(window, { key: 'F11' })
   await waitFor(() => expect(couchIpc.fullscreen).toHaveBeenCalledWith(false))
 })
 
