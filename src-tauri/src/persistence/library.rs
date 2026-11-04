@@ -195,7 +195,8 @@ impl LibraryStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
-        let visibility = if request.filter == "hidden" {
+        // One game by id (details page) shows even when hidden.
+        let visibility = if request.filter == "hidden" || request.filter.starts_with("game:") {
             "1=1"
         } else {
             VISIBLE
@@ -880,6 +881,7 @@ impl LibraryPageRequest {
         let scoped = filter
             .strip_prefix("collection:")
             .or_else(|| filter.strip_prefix("source:"))
+            .or_else(|| filter.strip_prefix("game:"))
             .is_some_and(|id| {
                 (1..=64).contains(&id.len())
                     && id.bytes().all(|b| {
@@ -1030,6 +1032,8 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             .push("EXISTS(SELECT 1 FROM user_collection_members m WHERE m.game_id=games.id AND m.collection_id=")
             .push_bind(id.to_owned())
             .push(")");
+    } else if let Some(id) = filter.strip_prefix("game:") {
+        builder.push("games.id=").push_bind(id.to_owned());
     } else if let Some(id) = filter.strip_prefix("source:") {
         builder
             .push("EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.source_instance_id=")

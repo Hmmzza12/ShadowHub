@@ -149,6 +149,16 @@ async fn the_installed_toggle_narrows_the_list_and_keeps_both_counts() {
 }
 
 #[tokio::test]
+async fn one_game_can_be_read_by_id_for_its_details_page() {
+    let fixture = Fixture::new().await;
+    let page = fixture.page("game:g-iron", LibrarySort::Name, false).await;
+    assert_eq!(titles(&page), ["Iron Orchard"]);
+    assert_eq!(page.items[0].played_ms, 6000);
+    let none = fixture.page("game:missing", LibrarySort::Name, false).await;
+    assert!(none.items.is_empty());
+}
+
+#[tokio::test]
 async fn each_game_reports_one_save_status() {
     let fixture = Fixture::new().await;
     let page = fixture.page("all", LibrarySort::Name, false).await;
