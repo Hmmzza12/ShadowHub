@@ -1,11 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useController } from '@/features/controller/controller-context'
-import {
-  ACTION_EVENT,
-  buttonHint,
-  type Action,
-} from '@/features/controller/input'
+import { buttonHint } from '@/features/controller/input'
 import { focusables } from '@/features/controller/spatial'
 import './feedback.css'
 
@@ -14,8 +10,8 @@ export type DialogSize = 'desktop' | 'tv'
 /**
  * The shared modal (Batch B). Focus starts on the element marked `data-safe-choice`, Tab stays
  * inside, Esc or the controller's Back cancels, and focus returns to whatever opened it.
- * In TV mode the couch layout already treats an open <dialog> as its focus scope and presses its
- * `[data-couch-back]` element on Back, so the dialog carries a hidden one that cancels.
+ * On Back, the TV layout and the desktop's `desktopBack` both press the topmost dialog's hidden
+ * `[data-couch-back]` button, so only one dialog closes per press.
  */
 export function ModalDialog({
   open,
@@ -58,19 +54,6 @@ export function ModalDialog({
       opener.current = null
     }
   }, [open])
-
-  // Outside TV mode the controller's Back cancels here; inside it, the couch layout presses the
-  // hidden [data-couch-back] button instead, so the two never both fire.
-  useEffect(() => {
-    if (!open) return
-    const back = (event: Event) => {
-      if ((event as CustomEvent<Action>).detail !== 'back') return
-      if (document.querySelector('[data-couch-scope]')) return
-      onCancel()
-    }
-    window.addEventListener(ACTION_EVENT, back)
-    return () => window.removeEventListener(ACTION_EVENT, back)
-  }, [open, onCancel])
 
   return (
     <dialog

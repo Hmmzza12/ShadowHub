@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { couchIpc } from '@/lib/couch-ipc'
-import { ACTION_EVENT, type Action } from '@/features/controller/input'
+import {
+  ACTION_EVENT,
+  ACTIVITY_EVENT,
+  type Action,
+} from '@/features/controller/input'
+import {
+  announceController,
+  desktopBack,
+} from '@/features/controller/desktop-controller'
 
 import { MODE_EVENT } from './navigation'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
@@ -51,14 +59,22 @@ export function ModeRoot() {
         if (!event.repeat) void change(!couch)
       }
     }
+    // On the desktop the pad only switches to TV mode (≡) and goes back like Esc (B).
     const controller = (event: Event) => {
-      if (!couch && (event as CustomEvent<Action>).detail === 'menu')
-        void change(true)
+      if (couch) return
+      const action = (event as CustomEvent<Action>).detail
+      if (action === 'menu') void change(true)
+      else if (action === 'back') desktopBack()
+    }
+    const activity = () => {
+      if (!couch) announceController()
     }
     window.addEventListener(MODE_EVENT, mode)
     window.addEventListener('keydown', keyboard)
     window.addEventListener(ACTION_EVENT, controller)
+    window.addEventListener(ACTIVITY_EVENT, activity)
     return () => {
+      window.removeEventListener(ACTIVITY_EVENT, activity)
       window.removeEventListener(MODE_EVENT, mode)
       window.removeEventListener('keydown', keyboard)
       window.removeEventListener(ACTION_EVENT, controller)

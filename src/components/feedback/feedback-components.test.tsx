@@ -1,3 +1,4 @@
+import { desktopBack } from '@/features/controller/desktop-controller'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -301,7 +302,8 @@ describe('confirm dialog', () => {
     const onCancel = vi.fn()
     render(<Harness onCancel={onCancel} />)
     open()
-    act(() => emitAction('back'))
+    // ModeRoot routes the desktop's Back here (features/controller/desktop-controller).
+    act(() => desktopBack())
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
@@ -312,6 +314,7 @@ describe('confirm dialog', () => {
     document.body.append(scope)
     render(<Harness onCancel={onCancel} />)
     open()
+    // The dialog does not listen to Back itself, so nothing fires twice.
     act(() => emitAction('back'))
     expect(onCancel).not.toHaveBeenCalled()
     // The TV layout presses this on Back.
