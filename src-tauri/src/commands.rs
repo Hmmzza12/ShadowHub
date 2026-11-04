@@ -55,6 +55,30 @@ pub async fn open_install_folder(
 ) -> Result<(), String> {
     launches.open_install_folder(&game_id).await
 }
+/// Steam reviews and news for one game's details (D30). Never asks Steam while a game runs.
+#[tauri::command]
+pub async fn game_extras(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    steam: State<'_, crate::application::steam_store::SteamStoreService>,
+) -> Result<crate::application::steam_store::GameExtras, String> {
+    let playing = launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running");
+    steam.extras(&game_id, !playing).await
+}
+#[tauri::command]
+pub async fn open_steam_news(
+    game_id: String,
+    gid: String,
+    steam: State<'_, crate::application::steam_store::SteamStoreService>,
+) -> Result<(), String> {
+    let link = steam.news_link(&game_id, &gid).await?;
+    let url = reqwest::Url::parse(&link).map_err(|_| "That news post can't be opened.")?;
+    crate::infrastructure::billing_browser::open(&url)
+}
 #[tauri::command]
 pub async fn launch_game(
     game_id: String,

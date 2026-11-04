@@ -81,6 +81,11 @@ pub fn run() -> Result<(), StartupError> {
     let dataset_id = tauri::async_runtime::block_on(database.dataset_id())?;
     let library = application::LibraryService::new(&database);
     let collections = persistence::collections::CollectionStore(database.pool().clone());
+    let steam_store = application::steam_store::SteamStoreService::new(
+        database.pool().clone(),
+        Arc::new(application::steam_store::HttpSteamStore::new().map_err(StartupError::Metadata)?),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
     let snapshots = application::LibrarySnapshotService::new(&database);
     let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
@@ -381,6 +386,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(database)
         .manage(library)
         .manage(collections)
+        .manage(steam_store)
         .manage(snapshots)
         .manage(identities)
         .manage(restore)
@@ -511,6 +517,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::store_handoff_choices,
             commands::store_handoff,
             commands::open_install_folder,
+            commands::game_extras,
+            commands::open_steam_news,
             commands::launch_statuses,
             commands::cancel_launch,
             commands::game_playtime,
