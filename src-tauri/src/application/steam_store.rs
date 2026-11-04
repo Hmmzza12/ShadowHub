@@ -70,12 +70,23 @@ impl SteamStoreClient for HttpSteamStore {
         let url = format!(
             "https://store.steampowered.com/appreviews/{app_id}?json=1&language=all&purchase_type=all&num_per_page=0&filter=summary"
         );
+        if let Ok(value) = self
+            .http
+            .json::<serde_json::Value>(self.http.client.get(url))
+            .await
+        {
+            return Ok(parse_reviews(&value));
+        }
+        // Some networks get only a redirect from appreviews; the histogram still answers.
+        let url = format!(
+            "https://store.steampowered.com/appreviewhistogram/{app_id}?l=english&review_score_preference=0"
+        );
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
             .await
             .map_err(|_| "Steam reviews could not be read.")?;
-        Ok(parse_reviews(&value))
+        Ok(parse_histogram(&value))
     }
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String> {
         let url = format!(
@@ -108,6 +119,45 @@ pub fn parse_reviews(value: &serde_json::Value) -> Option<ReviewSummary> {
     Some(ReviewSummary {
         description,
         percent: ((positive * 100 + total / 2) / total) as u8,
+        total,
+    })
+}
+
+/// Steam's published review labels, from the share of positive reviews and their number.
+/// Fewer than 10 reviews get no label, as on Steam.
+pub fn steam_label(percent: u8, total: u64) -> Option<&'static str> {
+    if total < 10 {
+        return None;
+    }
+    Some(match percent {
+        95..=100 if total >= 500 => "Overwhelmingly Positive",
+        80..=100 if total >= 50 => "Very Positive",
+        80..=100 => "Positive",
+        70..=79 => "Mostly Positive",
+        40..=69 => "Mixed",
+        20..=39 => "Mostly Negative",
+        0..=19 if total >= 500 => "Overwhelmingly Negative",
+        0..=19 if total >= 50 => "Very Negative",
+        _ => "Negative",
+    })
+}
+
+/// The review histogram's rollups summed into one summary, labelled like Steam.
+pub fn parse_histogram(value: &serde_json::Value) -> Option<ReviewSummary> {
+    let rollups = value.get("results")?.get("rollups")?.as_array()?;
+    let (mut up, mut down) = (0u64, 0u64);
+    for rollup in rollups {
+        up = up.saturating_add(rollup.get("recommendations_up")?.as_u64()?);
+        down = down.saturating_add(rollup.get("recommendations_down")?.as_u64()?);
+    }
+    let total = up.checked_add(down)?;
+    if total == 0 {
+        return None;
+    }
+    let percent = ((up * 100 + total / 2) / total) as u8;
+    Some(ReviewSummary {
+        description: steam_label(percent, total)?.to_owned(),
+        percent,
         total,
     })
 }

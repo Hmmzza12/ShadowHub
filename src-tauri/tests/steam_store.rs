@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use shadow_hub_lib::{
     application::steam_store::{
-        parse_news, parse_reviews, steam_link, NewsItem, ReviewSummary, SteamStoreClient,
-        SteamStoreService, NEWS_TTL_MS, REVIEWS_TTL_MS,
+        parse_histogram, parse_news, parse_reviews, steam_label, steam_link, NewsItem,
+        ReviewSummary, SteamStoreClient, SteamStoreService, NEWS_TTL_MS, REVIEWS_TTL_MS,
     },
     infrastructure::storage::StoragePaths,
     persistence::Database,
@@ -184,4 +184,27 @@ fn steam_answers_are_parsed_and_checked() {
     ));
     assert!(!steam_link("https://store.steampowered.com.evil.test/x"));
     assert!(!steam_link("https://store.steampowered.com:8443/x"));
+}
+
+#[test]
+fn the_histogram_fallback_sums_counts_and_uses_steams_labels() {
+    let value = serde_json::json!({"success":1,"results":{"rollups":[
+        {"date":1,"recommendations_up":9000,"recommendations_down":300},
+        {"date":2,"recommendations_up":2358,"recommendations_down":687}
+    ]}});
+    assert_eq!(
+        parse_histogram(&value),
+        Some(ReviewSummary {
+            description: "Very Positive".into(),
+            percent: 92,
+            total: 12_345
+        })
+    );
+    assert_eq!(steam_label(97, 600), Some("Overwhelmingly Positive"));
+    assert_eq!(steam_label(85, 30), Some("Positive"));
+    assert_eq!(steam_label(55, 100), Some("Mixed"));
+    assert_eq!(steam_label(10, 600), Some("Overwhelmingly Negative"));
+    assert_eq!(steam_label(90, 9), None);
+    let few = serde_json::json!({"results":{"rollups":[{"recommendations_up":3,"recommendations_down":1}]}});
+    assert_eq!(parse_histogram(&few), None);
 }
