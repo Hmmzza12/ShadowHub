@@ -10,6 +10,8 @@ import {
   type ConflictChoice,
 } from '@/components/feedback/save-conflict'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
+import { GameArt } from '@/components/library/game-art'
+import { SaveStatus } from '@/components/library/save-status'
 import { banners, type BannerInput } from '@/features/feedback/banners'
 import { useBusyAction } from '@/features/feedback/busy'
 import { useFormFields } from '@/features/feedback/fields'
@@ -249,6 +251,15 @@ export function FeedbackPreview() {
             for the detected controller.
           </Note>
         </Block>
+
+        <Block title="Library tiles · installing and other PC (5.4)" wide>
+          <LibraryTilePreview />
+          <Note>
+            Built and styled, but no live data feeds them yet: stores do not
+            report install progress to SHADOW HUB, and other PCs' libraries
+            arrive with Cloud devices. Only the art is greyed.
+          </Note>
+        </Block>
       </div>
     </div>
   )
@@ -486,6 +497,86 @@ function ConflictDemo({ size }: { size: 'desktop' | 'tv' }) {
         onPlay={() => setOpen(null)}
         onCancel={() => setOpen(null)}
       />
+    </>
+  )
+}
+
+function PreviewTile({
+  title,
+  greyed = false,
+  progress,
+  caption,
+}: {
+  title: string
+  greyed?: boolean
+  progress?: number
+  caption: ReactNode
+}) {
+  return (
+    <div className="sh-tile preview__tile">
+      <GameArt title={title} greyed={greyed} progress={progress} />
+      <div className="sh-tile__title" title={title}>
+        {title}
+      </div>
+      {caption}
+    </div>
+  )
+}
+
+function LibraryTilePreview() {
+  return (
+    <>
+      <div className="preview__tiles">
+        <PreviewTile
+          title="Neon Harbor"
+          greyed
+          progress={42}
+          caption={
+            <span className="sh-caption sh-caption--now">Installing · 42%</span>
+          }
+        />
+        <PreviewTile
+          title="Ash & Ember"
+          greyed
+          caption={
+            <span className="sh-caption sh-caption--now">
+              Installing in GOG…
+            </span>
+          }
+        />
+        <PreviewTile
+          title="Pale Signal"
+          greyed
+          caption={
+            <span className="sh-caption">
+              <span className="sh-save-status__dot preview__dot-off" />
+              On Desk PC
+            </span>
+          }
+        />
+        <PreviewTile
+          title="Iron Orchard"
+          caption={
+            <span className="sh-caption sh-caption--now">
+              <span className="sh-save-status__dot" />
+              Ready to play
+            </span>
+          }
+        />
+        <PreviewTile
+          title="Star Drift"
+          caption={
+            <SaveStatus className="sh-caption" status="cloud" store="Steam" />
+          }
+        />
+      </div>
+      <div className="sh-state-pane preview__install">
+        <div>
+          <strong>Installing in Steam · 42%</strong>
+          <p className="sh-why">6.1 of 14.5 GB · about 8 min left</p>
+        </div>
+        <Button variant="ghost">Open Steam ↗</Button>
+      </div>
     </>
   )
 }
