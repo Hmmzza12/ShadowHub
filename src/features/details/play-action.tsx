@@ -1,0 +1,228 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button, UnavailableButton } from '@/components/feedback/button'
+import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
+import {
+  isInstalled,
+  launchStateFor,
+  minutesSince,
+  storeLabel,
+} from '@/components/library/game-text'
+import {
+  LAUNCH_STATUSES_QUERY_KEY,
+  useLaunchStatuses,
+  useNow,
+} from '@/features/library/library-data'
+import { useRunningGame } from '@/features/shell/shell-data'
+import { playIpc, type LibraryItem } from '@/lib/ipc'
+import { cn } from '@/lib/utils'
+import './details.css'
+
+const PlayIcon = () => (
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24">
+    <path d="M7 5l12 7-12 7z" fill="currentColor" />
+  </svg>
+)
+
+/**
+ * The primary action for a game, shared by the detail pane and the details hero: Play with its
+ * launching states (Batch C), or, for a game that isn't installed, the hand-off to its store.
+ */
+export function PlayAction({
+  game,
+  size = 'pane',
+}: {
+  game: LibraryItem
+  size?: 'pane' | 'hero'
+}) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const launches = useLaunchStatuses()
+  const runningGame = useRunningGame()
+  const launch = launchStateFor(game.id, launches.data)
+  const now = useNow(launch?.kind === 'running')
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const [confirmAlongside, setConfirmAlongside] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const installed = isInstalled(game)
+  const store = storeLabel(game)
+  const openDetails = () =>
+    void navigate({ to: '/game/$gameId', params: { gameId: game.id } })
+
+  const play = useMutation({
+    mutationFn: async () => {
+      const usable = (await playIpc.choices(game.id)).filter(
+        (choice) => choice.available,
+      )
+      if (usable.length === 1) {
+        await playIpc.launch(game.id, usable[0]!.associationId)
+        return 'started' as const
+      }
+      return usable.length === 0 ? ('none' as const) : ('choose' as const)
+    },
+    onSuccess: (outcome) => {
+      setNotice(
+        outcome === 'none'
+          ? 'No way to start this game was found. Check its stores in Properties.'
+          : outcome === 'choose'
+            ? 'This game has more than one way to start. Choose one in Properties.'
+            : null,
+      )
+    },
+    onError: () => setNotice('The game couldn’t be started. Try again.'),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: LAUNCH_STATUSES_QUERY_KEY }),
+  })
+
+  const start = () => {
+    setDismissed(launch?.statusId ?? null)
+    setNotice(null)
+    // Another game is running: its Play asks first (Batch C game running).
+    if (runningGame && runningGame.gameId !== game.id) setConfirmAlongside(true)
+    else play.mutate()
+  }
+
+  const failure =
+    launch?.kind === 'failed' && launch.statusId !== dismissed ? launch : null
+  const minutes =
+    launch?.kind === 'running' ? minutesSince(launch.startedAt, now) : null
+
+  return (
+    <div className={cn('sh-play-action', `sh-play-action--${size}`)}>
+      <div className="sh-play-action__row">
+        {launch?.kind === 'running' ? (
+          <UnavailableButton
+            className="sh-play-action__running"
+            reason="Saves back up when you close the game."
+          >
+            <span className="sh-play-action__dot" aria-hidden="true" />
+            Running{minutes === null ? '' : ` · ${minutes} min`}
+          </UnavailableButton>
+        ) : installed ? (
+          <Button
+            variant="primary"
+            className="sh-play-action__play"
+            busy={launch?.kind === 'starting' || play.isPending}
+            busyLabel="Starting…"
+            onClick={start}
+          >
+            <PlayIcon />
+            Play
+          </Button>
+        ) : (
+          <InstallAction game={game} />
+        )}
+      </div>
+      {launch?.kind === 'starting' ? (
+        <p className="sh-why" role="status">
+          {store ?? 'The store'} is opening {game.title}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="sh-why" role="status">
+          {notice}{' '}
+          {size === 'pane' ? (
+            <button type="button" className="sh-link" onClick={openDetails}>
+              Open details
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {failure ? (
+        <div className="sh-problem-row sh-problem-row--stacked" role="alert">
+          <span className="sh-problem-row__text">
+            <span className="sh-problem-row__dot" aria-hidden="true" />
+            <span>
+              <b>Couldn’t start {game.title}.</b> {failure.message}
+            </span>
+          </span>
+          <span className="sh-problem-row__actions">
+            <Button
+              variant="ghost"
+              onClick={() => setDismissed(failure.statusId)}
+            >
+              Dismiss
+            </Button>
+            <Button variant="secondary" onClick={start}>
+              Try again
+            </Button>
+          </span>
+        </div>
+      ) : null}
+      <ConfirmDialog
+        open={confirmAlongside}
+        title={`${runningGame?.title ?? 'Another game'} is still running`}
+        description={`Start ${game.title} as well? Both games keep running, and each one's saves back up when it closes.`}
+        confirmLabel={`Start ${game.title}`}
+        onConfirm={() => {
+          setConfirmAlongside(false)
+          play.mutate()
+        }}
+        onCancel={() => setConfirmAlongside(false)}
+      />
+    </div>
+  )
+}
+
+/** "Install" replaces Play: it opens the store's own install page (Batch C, D10). */
+function InstallAction({ game }: { game: LibraryItem }) {
+  const choices = useQuery({
+    queryKey: ['handoff', 'install', game.id],
+    queryFn: () => playIpc.handoffChoices(game.id, 'install'),
+    retry: false,
+  })
+  const [error, setError] = useState<string | null>(null)
+  const handoff = useMutation({
+    mutationFn: (associationId: string) =>
+      playIpc.handoff(game.id, associationId, 'install'),
+    onSuccess: () => setError(null),
+    onError: (cause) =>
+      setError(
+        typeof cause === 'string' ? cause : 'The store could not be opened.',
+      ),
+  })
+  const usable = (choices.data ?? []).find((choice) => choice.available)
+  const store = storeLabel(game) ?? 'its store'
+  if (choices.isPending)
+    return (
+      <Button
+        variant="primary"
+        className="sh-play-action__play"
+        busy
+        busyLabel="Checking…"
+      >
+        Install
+      </Button>
+    )
+  if (!usable)
+    return (
+      <UnavailableButton
+        className="sh-play-action__running"
+        reason={
+          choices.data?.[0]?.message ||
+          `Install it in ${store}; it shows here once it’s installed.`
+        }
+      >
+        Install on {store}
+      </UnavailableButton>
+    )
+  return (
+    <span className="sh-play-action__install">
+      <Button
+        variant="primary"
+        className="sh-play-action__play"
+        busy={handoff.isPending}
+        busyLabel="Opening…"
+        aria-describedby={`install-why-${game.id}`}
+        onClick={() => handoff.mutate(usable.associationId)}
+      >
+        Install on {usable.label} <span aria-hidden="true">↗</span>
+      </Button>
+      <span id={`install-why-${game.id}`} className="sh-why">
+        {error ??
+          `Opens ${usable.label} to install. SHADOW HUB never installs games itself.`}
+      </span>
+    </span>
+  )
+}

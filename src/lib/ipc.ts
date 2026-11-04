@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
+export type StoreHandoff = 'install' | 'uninstall'
+
 export interface LaunchChoice {
   associationId: string
   label: string
@@ -48,6 +50,14 @@ export interface PlaytimeView {
 export const playIpc = {
   choices: (gameId: string) =>
     invoke<LaunchChoice[]>('launch_choices', { gameId }),
+  /** Which stores can install or uninstall the game in their own client, preferred first. */
+  handoffChoices: (gameId: string, action: StoreHandoff) =>
+    invoke<LaunchChoice[]>('store_handoff_choices', { gameId, action }),
+  /** Opens the store's install or uninstall page; SHADOW HUB never does either itself. */
+  handoff: (gameId: string, associationId: string, action: StoreHandoff) =>
+    invoke<void>('store_handoff', { gameId, associationId, action }),
+  openFolder: (gameId: string) =>
+    invoke<void>('open_install_folder', { gameId }),
   launch: (gameId: string, associationId: string | null) =>
     invoke<LaunchStatus>('launch_game', { gameId, associationId }),
   statuses: () => invoke<LaunchStatus[]>('launch_statuses'),

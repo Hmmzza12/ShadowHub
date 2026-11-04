@@ -452,7 +452,7 @@ describe('library tiles', () => {
     ).toHaveTextContent('Starting…')
   })
 
-  it('shows a focused game in the pane, opens details with Enter and picks games for merging', async () => {
+  it('shows a focused game in the pane, picks games for merging and opens details with Enter', async () => {
     configure({
       page: () => ({
         items: [game('g-1', 'Ashen Gate'), game('g-2', 'Ash & Ember')],
@@ -482,10 +482,15 @@ describe('library tiles', () => {
       }),
     ).toBeVisible()
 
+    // Enter opens the full details page.
     fireEvent.keyDown(tile, { key: 'Enter' })
     expect(
-      await screen.findByText('Sources and identity management'),
+      await screen.findByRole('heading', { level: 1, name: 'Ashen Gate' }),
     ).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
 })
 

@@ -1,0 +1,277 @@
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { SaveStatus } from '@/components/library/save-status'
+import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import { AchievementPanel } from '@/features/library/achievement-panel'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import { SaveManagement } from '@/features/saves/save-management'
+import { libraryIpc, type LibraryItem } from '@/lib/ipc'
+import { CollectionsMenu, FavoriteButton, MoreMenu } from './details-actions'
+import { InformationCard, ProgressCard, SavesCard } from './details-cards'
+import { NewsCard } from './news-card'
+import {
+  gameFacts,
+  useGame,
+  useGameMetadata,
+  type GameFacts,
+} from './details-data'
+import { PlayAction } from './play-action'
+import './details.css'
+
+export type DetailsTab = 'overview' | 'achievements' | 'saves' | 'news'
+const TABS: [DetailsTab, string][] = [
+  ['overview', 'Overview'],
+  ['achievements', 'Achievements'],
+  ['saves', 'Saves'],
+  ['news', 'News'],
+]
+
+/**
+ * Game details (N-DesktopDetails): hero with Play, ★, Collections and ··· (D31), tabs, and the
+ * Saves, Achievements and Information cards. Prose keeps to about 70 characters a line.
+ */
+export function DetailsPage() {
+  const { gameId } = useParams({ strict: false }) as { gameId: string }
+  const search = useSearch({ strict: false }) as { tab?: DetailsTab }
+  const navigate = useNavigate()
+  const game = useGame(gameId)
+  const metadata = useGameMetadata(gameId)
+  const revision = useQuery({
+    queryKey: ['library', 'revision'],
+    queryFn: libraryIpc.revision,
+    retry: false,
+  })
+  const back = () => void navigate({ to: '/library' })
+
+  if (game.isPending)
+    return (
+      <div className="sh-details" aria-busy="true">
+        <div className="sh-hero sh-hero--loading" />
+      </div>
+    )
+  if (!game.data)
+    return (
+      <div className="sh-details sh-details--missing">
+        <h1>This game isn’t in your library</h1>
+        <p className="sh-why">
+          It may have been merged with another entry or removed by a store scan.
+        </p>
+        <Button variant="secondary" onClick={back}>
+          Back to the library
+        </Button>
+      </div>
+    )
+
+  const item = game.data
+  const facts = gameFacts(metadata.data)
+  const tab = TABS.some(([id]) => id === search.tab) ? search.tab! : 'overview'
+  return (
+    <article className="sh-details" aria-labelledby="details-title">
+      <Hero
+        game={item}
+        facts={facts}
+        onBack={back}
+        actions={
+          <>
+            <PlayAction game={item} size="hero" />
+            <FavoriteButton game={item} details={metadata.data} />
+            <CollectionsMenu game={item} />
+            <MoreMenu
+              game={item}
+              details={metadata.data}
+              revision={revision.data ?? 0}
+            />
+          </>
+        }
+      />
+      <div className="sh-details__body">
+        <div className="sh-details__main">
+          <Tabs
+            tab={tab}
+            onTab={(next) =>
+              void navigate({
+                to: '/game/$gameId',
+                params: { gameId },
+                search: next === 'overview' ? {} : { tab: next },
+                replace: true,
+              })
+            }
+          />
+          <div
+            role="tabpanel"
+            id={`details-panel-${tab}`}
+            aria-labelledby={`details-tab-${tab}`}
+            className="sh-details__panel"
+          >
+            {tab === 'overview' ? (
+              <Overview game={item} facts={facts} />
+            ) : tab === 'achievements' ? (
+              <AchievementPanel gameId={gameId} />
+            ) : tab === 'saves' ? (
+              <SaveManagement
+                gameId={gameId}
+                gameTitle={item.title}
+                sources={item.sources}
+              />
+            ) : (
+              <NewsCard game={item} />
+            )}
+          </div>
+        </div>
+        <aside className="sh-details__side" aria-label="At a glance">
+          <SavesCard game={item} />
+          <ProgressCard game={item} facts={facts} />
+          <InformationCard game={item} facts={facts} />
+        </aside>
+      </div>
+    </article>
+  )
+}
+
+function Hero({
+  game,
+  facts,
+  onBack,
+  actions,
+}: {
+  game: LibraryItem
+  facts: GameFacts
+  onBack: () => void
+  actions: ReactNode
+}) {
+  const store = storeLabel(game)
+  const meta = [
+    store,
+    facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
+    facts.genres[0] ?? null,
+    game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
+  ].filter(Boolean)
+  const art = facts.heroId ?? facts.coverId ?? game.coverId
+  return (
+    <section className="sh-hero">
+      <div className="sh-hero__art" aria-hidden="true">
+        {art ? (
+          <CachedArtwork
+            id={art}
+            alt=""
+            className="sh-hero__image"
+            fallback={<span className="sh-hero__plain" />}
+          />
+        ) : (
+          <span className="sh-hero__plain" />
+        )}
+      </div>
+      <button type="button" className="sh-hero__back" onClick={onBack}>
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        >
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
+        Library
+      </button>
+      <div className="sh-hero__content">
+        <h1 id="details-title" className="sh-hero__title">
+          {facts.logoId ? (
+            <CachedArtwork
+              id={facts.logoId}
+              alt={game.title}
+              className="sh-hero__logo"
+              fallback={<>{game.title}</>}
+            />
+          ) : (
+            game.title
+          )}
+        </h1>
+        <div className="sh-hero__meta">
+          {meta.join(' · ')}
+          {facts.review ? (
+            <span className="sh-review-chip">
+              {facts.review.percent}% positive · {facts.review.provider}
+            </span>
+          ) : null}
+          <span className="sh-pill-chip">
+            <SaveStatus status={game.saveStatus ?? 'local'} />
+          </span>
+        </div>
+        <div className="sh-hero__actions">{actions}</div>
+      </div>
+    </section>
+  )
+}
+
+function Tabs({
+  tab,
+  onTab,
+}: {
+  tab: DetailsTab
+  onTab: (tab: DetailsTab) => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const at = TABS.findIndex(([id]) => id === tab)
+    const step =
+      event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    event.preventDefault()
+    const next = TABS[(at + step + TABS.length) % TABS.length]![0]
+    onTab(next)
+    requestAnimationFrame(() =>
+      list.current?.querySelector<HTMLElement>(`#details-tab-${next}`)?.focus(),
+    )
+  }
+  return (
+    <div
+      ref={list}
+      role="tablist"
+      aria-label="Game details"
+      className="sh-tabs"
+      onKeyDown={onKeyDown}
+    >
+      {TABS.map(([id, label]) => (
+        <button
+          key={id}
+          id={`details-tab-${id}`}
+          type="button"
+          role="tab"
+          aria-selected={id === tab}
+          aria-controls={`details-panel-${id}`}
+          tabIndex={id === tab ? 0 : -1}
+          className="sh-tab"
+          onClick={() => onTab(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Overview({ game, facts }: { game: LibraryItem; facts: GameFacts }) {
+  return (
+    <>
+      <h2 className="sh-section-label">ABOUT</h2>
+      {facts.summary ? (
+        <p className="sh-prose">{facts.summary}</p>
+      ) : (
+        <p className="sh-prose sh-prose--muted">
+          No description yet. Refresh metadata to fetch one.
+        </p>
+      )}
+      <h2 className="sh-section-label">RECENT NEWS</h2>
+      <NewsCard game={game} compact />
+      {/*
+        Reserved for pre-launch features I ("Will it run on this PC") and J ("More from this
+        series"), built in Step 5C. No data and no code for them yet.
+      */}
+    </>
+  )
+}

@@ -1,0 +1,525 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { App } from '@/app/app'
+import { achievementIpc, type AchievementDetails } from '@/lib/achievement-ipc'
+import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { authIpc } from '@/lib/auth-ipc'
+import { cloudIpc, type CloudView } from '@/lib/cloud-ipc'
+import { collectionsIpc, type UserCollection } from '@/lib/collections-ipc'
+import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
+import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
+import { saveIpc, type SaveView } from '@/lib/save-ipc'
+import { windowIpc } from '@/lib/window-ipc'
+
+const HOUR = 3_600_000
+
+function game(
+  extra: Partial<LibraryItem> = {},
+  options: { installed?: boolean; store?: 'steam' | 'gog' } = {},
+): LibraryItem {
+  const store = options.store ?? 'steam'
+  return {
+    id: 'g-1',
+    title: 'Star Drift',
+    saveStatus: 'backed_up',
+    playedMs: 31 * HOUR,
+    lastPlayedAt: Date.now() - 24 * HOUR,
+    sources: [
+      {
+        gameSourceId: 'g-1-source',
+        externalId: '440',
+        sourceInstanceId: `${store}-main`,
+        sourceTypeId: store,
+        sourceLabel: store === 'steam' ? 'Steam' : 'GOG',
+        ownership: 'owned',
+      },
+    ],
+    installations: [
+      {
+        gameSourceId: 'g-1-source',
+        locationKey: 'default',
+        state: options.installed === false ? 'notInstalled' : 'installed',
+      },
+    ],
+    ...extra,
+  }
+}
+
+function details(fields: Record<string, unknown> = {}): GameDetails {
+  return {
+    gameId: 'g-1',
+    title: 'Star Drift',
+    revision: 7,
+    collection: null,
+    fields: Object.entries(fields).map(([fieldName, value]) => ({
+      fieldName,
+      valueJson: JSON.stringify(value),
+      provenanceKind: 'provider',
+      providerId: 'igdb',
+      updatedAt: 1,
+    })),
+    artwork: [],
+    matches: [],
+    refresh: [],
+    audit: [],
+  }
+}
+
+const richFields = {
+  summary: 'Drift between quiet stars and map what is left.',
+  developers: ['Night Studio'],
+  publishers: ['Orbit Press'],
+  release_date: Date.UTC(2024, 4, 2) / 1000,
+  genres: ['Exploration'],
+  completion_times: {
+    mainMinutes: 22 * 60,
+    extrasMinutes: 34 * 60,
+    completionistMinutes: 58 * 60,
+    source: 'IGDB',
+    observedAt: 1,
+  },
+}
+
+function saves(snapshots: number, bytes = 48 * 1024 * 1024): SaveView {
+  return {
+    profiles:
+      snapshots < 0
+        ? []
+        : [
+            {
+              profile: {
+                id: 'p-1',
+                gameId: 'g-1',
+                gameSourceId: null,
+                name: 'Main',
+                active: true,
+                autoBackup: true,
+                createdAt: 1,
+              },
+              roots: [],
+              history: Array.from({ length: snapshots }, (_, index) => ({
+                id: `s-${index}`,
+                profileId: 'p-1',
+                createdAt: Date.now() - (2 + index) * HOUR,
+                reason: 'manual',
+                parentId: null,
+                totalBytes: 1,
+                changedFiles: 1,
+                pinned: false,
+                state: 'available',
+                contentHash: 'x',
+              })),
+              bytes,
+            },
+          ],
+    jobs: [],
+    settings: {
+      autoBackup: true,
+      keepLatest: 10,
+      dailyDays: 30,
+      capBytes: null,
+    },
+    totalBytes: bytes,
+    busy: false,
+    gameTitles: {},
+  }
+}
+
+function achievements(
+  extra: Partial<AchievementDetails> = {},
+): AchievementDetails {
+  return {
+    gameId: 'g-1',
+    selectionMode: 'auto',
+    providerId: 'steam',
+    providerName: 'Steam',
+    providerKind: 'official',
+    providers: [
+      {
+        id: 'steam',
+        name: 'Steam',
+        kind: 'official',
+        availability: 'available',
+        message: '',
+        cached: true,
+      },
+    ],
+    sync: null,
+    total: 40,
+    unlocked: 18,
+    completionPercent: 45,
+    items: [],
+    message: '',
+    ...extra,
+  }
+}
+
+const cloudView = (extra: Partial<CloudView> = {}): CloudView => ({
+  account: null,
+  bindings: [],
+  busy: false,
+  productionReady: false,
+  localHeads: {},
+  ...extra,
+})
+
+let collections: UserCollection[]
+let member: string[]
+
+function configure(
+  options: {
+    item?: LibraryItem
+    fields?: Record<string, unknown>
+    saves?: SaveView
+    achievements?: AchievementDetails
+    cloud?: CloudView
+    signedIn?: boolean
+  } = {},
+) {
+  collections = [
+    {
+      id: 'c-1',
+      name: 'After hours',
+      gameCount: 5,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    { id: 'c-2', name: 'Next up', gameCount: 3, createdAt: 1, updatedAt: 1 },
+  ]
+  member = ['c-1']
+  vi.spyOn(appearanceIpc, 'state').mockResolvedValue(fallbackAppearance)
+  vi.spyOn(libraryIpc, 'page').mockResolvedValue({
+    revision: 3,
+    total: 1,
+    items: [options.item ?? game()],
+  })
+  vi.spyOn(libraryIpc, 'revision').mockResolvedValue(3)
+  vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([])
+  vi.spyOn(metadataIpc, 'details').mockResolvedValue(
+    details(options.fields ?? richFields),
+  )
+  vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
+  vi.spyOn(saveIpc, 'view').mockResolvedValue(options.saves ?? saves(6))
+  vi.spyOn(saveIpc, 'backup').mockResolvedValue({
+    snapshotId: 's-new',
+    changedFiles: 1,
+    message: '',
+  })
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue(
+    options.achievements ?? achievements(),
+  )
+  vi.spyOn(collectionsIpc, 'list').mockImplementation(async () => collections)
+  vi.spyOn(collectionsIpc, 'ofGame').mockImplementation(async () => member)
+  vi.spyOn(collectionsIpc, 'addGames').mockImplementation(async (id) => {
+    member = [...member, id]
+    return collections.find((c) => c.id === id)!
+  })
+  vi.spyOn(collectionsIpc, 'removeGames').mockImplementation(async (id) => {
+    member = member.filter((m) => m !== id)
+    return collections.find((c) => c.id === id)!
+  })
+  vi.spyOn(collectionsIpc, 'create').mockImplementation(async (name) => {
+    const made = { id: 'c-3', name, gameCount: 0, createdAt: 1, updatedAt: 1 }
+    collections = [...collections, made]
+    return made
+  })
+  vi.spyOn(authIpc, 'state').mockResolvedValue({
+    status: options.signedIn ? 'signed_in' : 'signed_out',
+    error: null,
+    email: options.signedIn ? 'player@example.test' : null,
+    methods: [],
+    factors: [],
+    recovery: false,
+  })
+  vi.spyOn(cloudIpc, 'view').mockResolvedValue(options.cloud ?? cloudView())
+  vi.spyOn(playIpc, 'statuses').mockResolvedValue([])
+  vi.spyOn(playIpc, 'choices').mockResolvedValue([])
+  vi.spyOn(playIpc, 'handoffChoices').mockImplementation(
+    async (_gameId, action) => [
+      {
+        associationId: 'g-1-source',
+        label: 'Steam',
+        preferred: true,
+        available: true,
+        message: action,
+      },
+    ],
+  )
+  vi.spyOn(playIpc, 'handoff').mockResolvedValue()
+  vi.spyOn(playIpc, 'openFolder').mockResolvedValue()
+  vi.spyOn(windowIpc, 'isMaximized').mockResolvedValue(false)
+}
+
+async function renderDetails(path = '/game/g-1') {
+  const view = render(
+    <App history={createMemoryHistory({ initialEntries: [path] })} />,
+  )
+  await screen.findByRole('heading', { level: 1, name: 'Star Drift' })
+  return view
+}
+
+const side = () => screen.getByRole('complementary', { name: 'At a glance' })
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('details hero', () => {
+  it('shows the title, meta line and the D31 actions', async () => {
+    configure()
+    await renderDetails()
+    expect(
+      await screen.findByText(/Steam · 2024 · Exploration · 31 h played/),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Play' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Favorite' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Collections' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    const menu = screen.getByRole('menu', { name: 'More actions' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Artwork…',
+      'Open folder',
+      'Properties…',
+      'Hide from library',
+      'Uninstall in Steam ↗',
+    ])
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Uninstall/ }))
+    await waitFor(() =>
+      expect(playIpc.handoff).toHaveBeenCalledWith(
+        'g-1',
+        'g-1-source',
+        'uninstall',
+      ),
+    )
+  })
+
+  it('hands a game that is not installed to its store instead of Play', async () => {
+    configure({ item: game({}, { installed: false }) })
+    await renderDetails()
+    const install = await screen.findByRole('button', {
+      name: 'Install on Steam',
+    })
+    expect(install).toHaveAccessibleDescription(
+      'Opens Steam to install. SHADOW HUB never installs games itself.',
+    )
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull()
+    fireEvent.click(install)
+    await waitFor(() =>
+      expect(playIpc.handoff).toHaveBeenCalledWith(
+        'g-1',
+        'g-1-source',
+        'install',
+      ),
+    )
+  })
+
+  it('adds the game to collections and to a new one', async () => {
+    configure()
+    await renderDetails()
+    fireEvent.click(screen.getByRole('button', { name: 'Collections' }))
+    const menu = screen.getByRole('menu', { name: 'Collections' })
+    expect(
+      await within(menu).findByRole('menuitemcheckbox', {
+        name: 'After hours',
+        checked: true,
+      }),
+    ).toBeVisible()
+    fireEvent.click(
+      within(menu).getByRole('menuitemcheckbox', { name: 'Next up' }),
+    )
+    await waitFor(() =>
+      expect(collectionsIpc.addGames).toHaveBeenCalledWith('c-2', ['g-1']),
+    )
+    fireEvent.click(
+      within(menu).getByRole('menuitem', { name: 'Add to a new collection…' }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Add to a new collection',
+    })
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
+      target: { value: 'Couch co-op' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+    await waitFor(() =>
+      expect(collectionsIpc.addGames).toHaveBeenCalledWith('c-3', ['g-1']),
+    )
+  })
+
+  it('marks the game as a favorite', async () => {
+    configure()
+    await renderDetails()
+    const favorite = await screen.findByRole('button', { name: 'Favorite' })
+    await waitFor(() => expect(favorite).toBeEnabled())
+    fireEvent.click(favorite)
+    await waitFor(() =>
+      expect(metadataIpc.collection).toHaveBeenCalledWith(
+        expect.objectContaining({ gameId: 'g-1', favorite: true }),
+        7,
+      ),
+    )
+  })
+})
+
+describe('details tabs and cards', () => {
+  it('moves between tabs with the arrow keys and keeps the tab in the URL', async () => {
+    configure()
+    await renderDetails()
+    const overview = screen.getByRole('tab', { name: 'Overview' })
+    expect(overview).toHaveAttribute('aria-selected', 'true')
+    expect(
+      screen.getByText('Drift between quiet stars and map what is left.'),
+    ).toBeVisible()
+    fireEvent.keyDown(overview, { key: 'ArrowLeft' })
+    expect(
+      await screen.findByRole('tab', { name: 'News', selected: true }),
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('tabpanel')).getByText('No news yet'),
+    ).toBeVisible()
+  })
+
+  it('shows achievements and time to beat, and hides the time row without data', async () => {
+    configure()
+    const view = await renderDetails()
+    const progress = within(side()).getByRole('region', { name: 'Progress' })
+    expect(await within(progress).findByText('18 / 40')).toBeVisible()
+    expect(within(progress).getByRole('meter')).toHaveAttribute(
+      'aria-valuenow',
+      '18',
+    )
+    expect(progress).toHaveTextContent('MAIN STORYavg 22 h')
+    expect(progress).toHaveTextContent(
+      'Main + extras 34 h · Completionist 58 h · Time to beat · IGDB',
+    )
+    view.unmount()
+
+    configure({ fields: { summary: 'Short.' } })
+    await renderDetails()
+    expect(await within(side()).findByText('18 / 40')).toBeVisible()
+    expect(side()).not.toHaveTextContent('MAIN STORY')
+    // Information rows from missing data disappear; nothing says N/A.
+    const info = within(side()).getByRole('region', { name: 'INFORMATION' })
+    expect(info).not.toHaveTextContent('Developer')
+    expect(info).toHaveTextContent('Last played')
+  })
+
+  it('names achievements that a store does not offer or that a game has none of', async () => {
+    configure({
+      item: game({}, { store: 'gog' }),
+      achievements: achievements({ providers: [], total: 0, unlocked: 0 }),
+    })
+    const first = await renderDetails()
+    expect(
+      await within(side()).findByText('Not available for GOG games yet'),
+    ).toBeVisible()
+    first.unmount()
+    configure({
+      achievements: achievements({
+        total: 0,
+        unlocked: 0,
+        sync: {
+          state: 'completed',
+          completeness: 'complete',
+          errorCode: null,
+          errorMessage: null,
+          lastAttemptAt: 1,
+          lastSuccessAt: 1,
+        },
+      }),
+    })
+    await renderDetails()
+    expect(
+      await within(side()).findByText('This game has no achievements'),
+    ).toBeVisible()
+    expect(side()).toHaveTextContent('Steam lists none for Star Drift.')
+  })
+
+  it('shows the saves card for each account state', async () => {
+    configure()
+    const signedOut = await renderDetails()
+    const card = () =>
+      within(side()).getByRole('region', {
+        name: /SAVES|Backed|Synced|No save|Save conflict|Not backed/,
+      })
+    expect(
+      await within(side()).findByText('Backed up on this PC · 2 h ago'),
+    ).toBeVisible()
+    expect(card()).toHaveTextContent('6 snapshots · 48 MB')
+    expect(
+      within(card()).getByRole('button', { name: 'View history' }),
+    ).toBeVisible()
+    fireEvent.click(within(card()).getByRole('button', { name: 'Back up now' }))
+    await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p-1'))
+    signedOut.unmount()
+
+    configure({ signedIn: true })
+    const free = await renderDetails()
+    expect(
+      await within(side()).findByText(
+        'Cloud would keep these on your other PCs too.',
+      ),
+    ).toBeVisible()
+    expect(
+      within(card()).getByRole('button', { name: 'See plans' }),
+    ).toBeVisible()
+    free.unmount()
+
+    configure({ saves: saves(-1) })
+    const none = await renderDetails()
+    expect(await within(side()).findByText('No save backups yet')).toBeVisible()
+    expect(
+      within(card()).getByRole('button', { name: 'Set up backups' }),
+    ).toBeVisible()
+    none.unmount()
+
+    configure({
+      cloud: cloudView({
+        bindings: [
+          {
+            profileId: 'p-1',
+            remoteProfileId: 'r-1',
+            rootMapJson: '{}',
+            enabled: true,
+            baselineLocalId: null,
+            baselineRemoteId: null,
+            remoteHead: null,
+            lastSync: 1,
+            state: 'conflict',
+            errorCode: null,
+          },
+        ],
+      }),
+    })
+    await renderDetails()
+    expect(await within(side()).findByText('Save conflict')).toBeVisible()
+    expect(
+      within(card()).getByRole('button', { name: 'Resolve…' }),
+    ).toBeVisible()
+  })
+
+  it('says when a game is not in the library', async () => {
+    configure()
+    vi.spyOn(libraryIpc, 'page').mockResolvedValue({
+      revision: 3,
+      total: 0,
+      items: [],
+    })
+    render(
+      <App history={createMemoryHistory({ initialEntries: ['/game/nope'] })} />,
+    )
+    expect(
+      await screen.findByRole('heading', {
+        name: 'This game isn’t in your library',
+      }),
+    ).toBeVisible()
+  })
+})

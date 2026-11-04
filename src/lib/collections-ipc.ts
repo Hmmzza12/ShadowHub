@@ -15,6 +15,9 @@ export const LIBRARY_COUNTS_QUERY_KEY = ['library-counts'] as const
 
 export const collectionsIpc = {
   list: () => invoke<UserCollection[]>('list_collections'),
+  /** The ids of the collections a game is in. */
+  ofGame: (gameId: string) =>
+    invoke<string[]>('game_collection_ids', { gameId }),
   create: (name: string) =>
     invoke<UserCollection>('create_collection', { name }),
   rename: (id: string, name: string) =>

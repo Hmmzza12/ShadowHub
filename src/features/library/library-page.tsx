@@ -10,7 +10,6 @@ import { useAppearance } from '@/features/appearance/appearance-context'
 import { useCollections, useLibraryCounts } from '@/features/shell/shell-data'
 import { appearanceIpc, type LibraryLayout } from '@/lib/appearance-ipc'
 import { libraryIpc, type LibraryItem, type LibrarySort } from '@/lib/ipc'
-import { GameAssociations } from './game-associations'
 import {
   useLaunchStatuses,
   useNow,
@@ -224,14 +223,6 @@ export function LibraryPage({
         revision={checkedRevision}
         onClear={() => setChecked([])}
       />
-      {selection.details ? (
-        <GameAssociations
-          key={selection.details.id}
-          game={selection.details}
-          revision={firstPage?.revision ?? 0}
-          onClose={() => librarySelection.closeDetails()}
-        />
-      ) : null}
       {scanning ? (
         <ScanProgress
           statuses={scanStatuses}
@@ -293,7 +284,12 @@ export function LibraryPage({
             fetchNextPage={() => void library.fetchNextPage()}
             selectedId={selection.game?.id ?? null}
             onSelect={(game) => librarySelection.select(game)}
-            onOpen={(game) => librarySelection.openDetails(game)}
+            onOpen={(game) =>
+              void navigate({
+                to: '/game/$gameId',
+                params: { gameId: game.id },
+              })
+            }
             checkedIds={checked.map((game) => game.id)}
             onToggleCheck={(game) => {
               if (checked.length === 0)

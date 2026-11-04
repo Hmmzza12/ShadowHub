@@ -11,6 +11,7 @@ import {
 import { Shell } from './shell'
 import { NotFound } from './not-found'
 import { LibraryRoute } from '@/features/library/library-route'
+import { DetailsPage, type DetailsTab } from '@/features/details/details-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { ModeRoot } from '@/features/couch/mode-root'
 import { CouchLayout } from '@/features/couch/couch-layout'
@@ -41,6 +42,20 @@ const libraryRoute = createRoute({
     q: typeof search.q === 'string' ? search.q : undefined,
   }),
   component: LibraryRoute,
+})
+const gameRoute = createRoute({
+  getParentRoute: () => desktopRoute,
+  path: '/game/$gameId',
+  // ?tab=achievements | saves | news (Overview when absent)
+  validateSearch: (search: Record<string, unknown>): { tab?: DetailsTab } => ({
+    tab:
+      search.tab === 'achievements' ||
+      search.tab === 'saves' ||
+      search.tab === 'news'
+        ? search.tab
+        : undefined,
+  }),
+  component: DetailsPage,
 })
 const settingsRoute = createRoute({
   getParentRoute: () => desktopRoute,
@@ -85,7 +100,12 @@ const couchSettings = createRoute({
 })
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  desktopRoute.addChildren([libraryRoute, settingsRoute, designPreviewRoute]),
+  desktopRoute.addChildren([
+    libraryRoute,
+    gameRoute,
+    settingsRoute,
+    designPreviewRoute,
+  ]),
   couchRoute.addChildren([couchLibrary, couchGame, couchSettings]),
 ])
 

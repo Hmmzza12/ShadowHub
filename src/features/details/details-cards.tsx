@@ -1,0 +1,293 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import { toasts } from '@/features/feedback/toast-queue'
+import { ago, useProfileState } from '@/features/shell/shell-data'
+import type { LibraryItem } from '@/lib/ipc'
+import { saveIpc } from '@/lib/save-ipc'
+import { cn } from '@/lib/utils'
+import {
+  formatBytes,
+  useAchievements,
+  useSaveSummary,
+  type GameFacts,
+} from './details-data'
+import './details.css'
+
+function useOpenTab(gameId: string) {
+  const navigate = useNavigate()
+  return (tab: 'saves' | 'achievements' | 'news' | 'overview') =>
+    void navigate({
+      to: '/game/$gameId',
+      params: { gameId },
+      search: tab === 'overview' ? {} : { tab },
+    })
+}
+
+/**
+ * Saves card per account state (States.html): signed out, free, Cloud and offline. Free accounts
+ * see one honest "See plans"; a conflict shows in problems colour with one way to resolve it.
+ */
+export function SavesCard({
+  game,
+  compact = false,
+}: {
+  game: LibraryItem
+  compact?: boolean
+}) {
+  const saves = useSaveSummary(game.id)
+  const profile = useProfileState()
+  const openTab = useOpenTab(game.id)
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const backup = useMutation({
+    mutationFn: () => saveIpc.backup(saves.activeProfile!.id),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['saves'] })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      toasts.done({
+        title: result.snapshotId ? 'Saves backed up' : 'Saves unchanged',
+        detail: game.title,
+      })
+    },
+  })
+
+  if (saves.isPending)
+    return <section className="sh-card" aria-label="Saves" aria-busy="true" />
+
+  let dot: 'saves' | 'off' | 'problems' = 'saves'
+  let title: string
+  let line: string
+  if (saves.conflict) {
+    dot = 'problems'
+    title = 'Save conflict'
+    line = 'This PC and Cloud have different saves. Choose which to keep.'
+  } else if (saves.profiles.length === 0) {
+    dot = 'off'
+    title = 'No save backups yet'
+    line = 'Find where this game keeps its saves to start backing them up.'
+  } else if (saves.lastBackupAt === null) {
+    dot = 'off'
+    title = 'Not backed up yet'
+    line = 'Back up now to keep a copy on this PC.'
+  } else if (
+    (profile.kind === 'cloud' || profile.kind === 'plus') &&
+    saves.lastSyncAt !== null
+  ) {
+    title = `Synced to Cloud · ${ago(saves.lastSyncAt)}`
+    line = `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'snapshot' : 'snapshots'} · backed up on this PC ${ago(saves.lastBackupAt)}`
+  } else if (profile.kind === 'offline') {
+    title = 'Backed up on this PC · uploads paused'
+    line = 'Uploads resume when you’re back online. Nothing is lost.'
+  } else {
+    title = `Backed up on this PC · ${ago(saves.lastBackupAt)}`
+    line =
+      profile.kind === 'free'
+        ? 'Cloud would keep these on your other PCs too.'
+        : `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'snapshot' : 'snapshots'} · ${formatBytes(saves.bytes)}`
+  }
+
+  return (
+    <section
+      className={cn('sh-card', compact && 'sh-card--compact')}
+      aria-labelledby={`saves-${game.id}`}
+    >
+      <div className="sh-card__head">
+        <span className="sh-card__label">SAVES</span>
+      </div>
+      <div className="sh-card__value" id={`saves-${game.id}`}>
+        <span
+          className={`sh-status-dot sh-status-dot--${dot}`}
+          aria-hidden="true"
+        />
+        {title}
+      </div>
+      <p className="sh-card__text">{line}</p>
+      <div className="sh-card__actions">
+        {saves.conflict ? (
+          <Button variant="secondary" onClick={() => openTab('saves')}>
+            Resolve…
+          </Button>
+        ) : saves.activeProfile ? (
+          <Button
+            variant="secondary"
+            busy={backup.isPending}
+            busyLabel="Backing up…"
+            onClick={() => backup.mutate()}
+          >
+            Back up now
+          </Button>
+        ) : (
+          <Button variant="secondary" onClick={() => openTab('saves')}>
+            Set up backups
+          </Button>
+        )}
+        {saves.lastBackupAt !== null && !saves.conflict ? (
+          compact ? null : (
+            <button
+              type="button"
+              className="sh-link"
+              onClick={() => openTab('saves')}
+            >
+              Restore…
+            </button>
+          )
+        ) : null}
+        {saves.lastBackupAt !== null && !saves.conflict ? (
+          profile.kind === 'free' ? (
+            <button
+              type="button"
+              className="sh-link"
+              onClick={() => void navigate({ to: '/settings' })}
+            >
+              See plans
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="sh-link"
+              onClick={() => openTab('saves')}
+            >
+              View history
+            </button>
+          )
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
+/** Achievements and time to beat (D30: IGDB, labelled; the rows hide when there is no data). */
+export function ProgressCard({
+  game,
+  facts,
+}: {
+  game: LibraryItem
+  facts: GameFacts
+}) {
+  const achievements = useAchievements(game.id)
+  const data = achievements.data
+  const store = storeLabel(game) ?? 'this store'
+  const completion = facts.completion
+  return (
+    <section className="sh-card" aria-label="Progress">
+      <div className="sh-card__head">
+        <span className="sh-card__label">ACHIEVEMENTS</span>
+        {data && data.total > 0 ? (
+          <span className="sh-card__count">
+            {data.unlocked} / {data.total}
+          </span>
+        ) : null}
+      </div>
+      {data && data.total > 0 ? (
+        <div
+          className="sh-meter"
+          role="meter"
+          aria-label="Achievements unlocked"
+          aria-valuemin={0}
+          aria-valuemax={data.total}
+          aria-valuenow={data.unlocked}
+        >
+          <div style={{ width: `${(data.unlocked / data.total) * 100}%` }} />
+        </div>
+      ) : data && data.providers.length === 0 ? (
+        <EmptyLine
+          title={`Not available for ${store} games yet`}
+          text="Your progress is still saved in the game itself."
+        />
+      ) : data?.sync?.lastSuccessAt ? (
+        <EmptyLine
+          title="This game has no achievements"
+          text={`${data.providerName ?? store} lists none for ${game.title}.`}
+        />
+      ) : (
+        <EmptyLine
+          title="No achievements loaded yet"
+          text="Load them from the Achievements tab."
+        />
+      )}
+      {completion?.mainMinutes ? (
+        <>
+          <div className="sh-card__head sh-card__head--spaced">
+            <span className="sh-card__label">MAIN STORY</span>
+            <span className="sh-card__count">
+              avg {formatPlaytime(completion.mainMinutes * 60_000)}
+            </span>
+          </div>
+          <p className="sh-card__meta">
+            {[
+              completion.extrasMinutes
+                ? `Main + extras ${formatPlaytime(completion.extrasMinutes * 60_000)}`
+                : null,
+              completion.completionistMinutes
+                ? `Completionist ${formatPlaytime(completion.completionistMinutes * 60_000)}`
+                : null,
+              `Time to beat · ${completion.source}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+export function EmptyLine({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="sh-empty-line">
+      <strong>{title}</strong>
+      <span>{text}</span>
+    </div>
+  )
+}
+
+/** Information: rows from optional data disappear instead of showing a blank (Batch C). */
+export function InformationCard({
+  game,
+  facts,
+}: {
+  game: LibraryItem
+  facts: GameFacts
+}) {
+  const rows: [string, string][] = []
+  if (facts.developers.length)
+    rows.push(['Developer', facts.developers.join(', ')])
+  if (facts.publishers.length)
+    rows.push(['Publisher', facts.publishers.join(', ')])
+  if (facts.releaseDate)
+    rows.push([
+      'Release date',
+      facts.releaseDate.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }),
+    ])
+  if (facts.genres.length) rows.push(['Genre', facts.genres.join(', ')])
+  if (game.lastPlayedAt) rows.push(['Last played', ago(game.lastPlayedAt)])
+  if (game.playedMs) rows.push(['Play time', formatPlaytime(game.playedMs)])
+  return (
+    <section className="sh-card" aria-labelledby={`info-${game.id}`}>
+      <div className="sh-card__label" id={`info-${game.id}`}>
+        INFORMATION
+      </div>
+      {rows.length ? (
+        <dl className="sh-facts">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <EmptyLine
+          title="No information yet"
+          text="Refresh metadata to fill in the developer and release date."
+        />
+      )}
+    </section>
+  )
+}
