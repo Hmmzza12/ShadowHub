@@ -12,7 +12,8 @@ use crate::{
     },
     infrastructure::diagnostics::{DiagnosticLogPage, DiagnosticsLogReader},
     persistence::{
-        LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest, LibrarySourceState,
+        LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest, LibrarySort,
+        LibrarySourceState,
     },
     plugins::{ConfigurationFieldKind, LibrarySourceRegistry},
 };
@@ -84,6 +85,8 @@ pub async fn correct_playtime(
 pub struct LibraryPageDto {
     revision: u64,
     total: u64,
+    unfiltered_total: u64,
+    installed_total: u64,
     items: Vec<LibraryItemDto>,
 }
 
@@ -97,6 +100,9 @@ struct LibraryItemDto {
     achievement_total: u64,
     achievement_unlocked: u64,
     preferred_source_id: Option<String>,
+    last_played_at: Option<i64>,
+    played_ms: i64,
+    save_status: &'static str,
     id: String,
     title: String,
     sources: Vec<LibrarySourceDto>,
@@ -236,16 +242,27 @@ pub async fn list_library(
     limit: u32,
     filter: Option<String>,
     search: Option<String>,
+    sort: Option<String>,
+    installed_only: Option<bool>,
     library: State<'_, LibraryService>,
 ) -> Result<LibraryPageDto, String> {
-    let request = LibraryPageRequest::new(offset, limit)
+    let invalid = || "The requested library page is invalid.".to_owned();
+    let mut request = LibraryPageRequest::new(offset, limit)
         .and_then(|r| {
             r.filtered(
                 filter.as_deref().unwrap_or("all"),
                 search.as_deref().unwrap_or(""),
             )
         })
-        .map_err(|_| "The requested library page is invalid.".to_owned())?;
+        .map_err(|_| invalid())?;
+    // Without a sort, "Recently played" keeps its own order and every other list is by name.
+    if sort.is_some() || installed_only.is_some() {
+        let sort = match sort.as_deref() {
+            Some(value) => LibrarySort::parse(value).ok_or_else(invalid)?,
+            None => request.sort(),
+        };
+        request = request.arranged(sort, installed_only.unwrap_or(false));
+    }
     library
         .library_page(request)
         .await
@@ -487,6 +504,8 @@ impl From<LibraryPage> for LibraryPageDto {
         Self {
             revision: page.revision,
             total: page.total,
+            unfiltered_total: page.unfiltered_total,
+            installed_total: page.installed_total,
             items: page.items.into_iter().map(Into::into).collect(),
         }
     }
@@ -502,6 +521,9 @@ impl From<LibraryItem> for LibraryItemDto {
             achievement_total: item.achievement_total,
             achievement_unlocked: item.achievement_unlocked,
             preferred_source_id: item.preferred_source_id,
+            last_played_at: item.last_played_at,
+            played_ms: item.played_ms,
+            save_status: item.save_status.as_str(),
             id: item.id.to_string(),
             title: item.title,
             sources: item.sources.into_iter().map(Into::into).collect(),

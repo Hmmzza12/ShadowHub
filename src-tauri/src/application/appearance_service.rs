@@ -99,6 +99,10 @@ pub struct AppearanceState {
     pub reduce_motion: bool,
     /// Whether the desktop detail pane is open; per PC, not synced.
     pub detail_pane_open: bool,
+    /// The desktop library's sort (`name`, `recent`, `added`, `playtime`); per PC, not synced.
+    pub library_sort: String,
+    /// Whether the desktop library shows installed games only; per PC, not synced.
+    pub library_installed_only: bool,
     pub themes: Vec<ThemeDefinition>,
     pub warnings: Vec<String>,
 }
@@ -158,6 +162,8 @@ struct StoredAppearance {
     tile_size: i64,
     reduce_motion: bool,
     detail_pane_open: bool,
+    library_sort: String,
+    library_installed_only: bool,
 }
 
 impl AppearanceService {
@@ -174,7 +180,7 @@ impl AppearanceService {
 
     pub async fn state(&self) -> Result<AppearanceState, String> {
         let stored = sqlx::query_as::<_, StoredAppearance>(
-            "SELECT theme_id,library_layout,tile_size,reduce_motion,detail_pane_open FROM presentation_settings WHERE singleton=1",
+            "SELECT theme_id,library_layout,tile_size,reduce_motion,detail_pane_open,library_sort,library_installed_only FROM presentation_settings WHERE singleton=1",
         )
         .fetch_one(&self.pool)
         .await
@@ -194,6 +200,8 @@ impl AppearanceService {
             tile_size: stored.tile_size,
             reduce_motion: stored.reduce_motion,
             detail_pane_open: stored.detail_pane_open,
+            library_sort: stored.library_sort,
+            library_installed_only: stored.library_installed_only,
             themes,
             warnings,
         })
@@ -222,6 +230,26 @@ impl AppearanceService {
 
     /// Remembers whether the detail pane is open. Leaves `updated_at` alone so this per-PC
     /// choice never counts as a settings change for Cloud sync.
+    /// Remembers the library's sort and Installed toggle, per PC like the detail pane.
+    pub async fn set_library_view(
+        &self,
+        sort: &str,
+        installed_only: bool,
+    ) -> Result<AppearanceState, String> {
+        if !matches!(sort, "name" | "recent" | "added" | "playtime") {
+            return Err("That library sort is not available.".into());
+        }
+        sqlx::query(
+            "UPDATE presentation_settings SET library_sort=?,library_installed_only=? WHERE singleton=1",
+        )
+        .bind(sort)
+        .bind(installed_only)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| "The library view could not be saved.".to_owned())?;
+        self.state().await
+    }
+
     pub async fn set_detail_pane_open(&self, open: bool) -> Result<AppearanceState, String> {
         sqlx::query("UPDATE presentation_settings SET detail_pane_open=? WHERE singleton=1")
             .bind(open)
@@ -1063,5 +1091,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(before, after);
+    }
+
+    #[tokio::test]
+    async fn the_library_view_is_remembered_and_checked() {
+        let (temporary, service) = fixture().await;
+        let first = service.state().await.unwrap();
+        assert_eq!(first.library_sort, "recent");
+        assert!(!first.library_installed_only);
+        let saved = service.set_library_view("playtime", true).await.unwrap();
+        assert_eq!(saved.library_sort, "playtime");
+        assert!(saved.library_installed_only);
+        assert!(service.set_library_view("rating", false).await.is_err());
+        let restarted = AppearanceService::new(service.pool.clone(), temporary.path()).unwrap();
+        let state = restarted.state().await.unwrap();
+        assert_eq!(state.library_sort, "playtime");
+        assert!(state.library_installed_only);
     }
 }

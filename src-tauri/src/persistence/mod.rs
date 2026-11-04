@@ -18,7 +18,8 @@ mod snapshot;
 pub use database::{Database, DatabaseError};
 pub use library::{
     IngestResult, LibraryCounts, LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest,
-    LibraryPersistenceError, LibrarySourceState, LibraryStore, PageRequestError, SourceCount,
+    LibraryPersistenceError, LibrarySort, LibrarySourceState, LibraryStore, PageRequestError,
+    SaveStatus, SourceCount,
 };
 pub use scan_runs::{ScanRunPersistenceError, ScanRunStore};
 pub use snapshot::{

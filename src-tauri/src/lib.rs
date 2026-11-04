@@ -472,6 +472,7 @@ pub fn run() -> Result<(), StartupError> {
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,
             appearance_commands::set_detail_pane_open,
+            appearance_commands::set_library_view,
             window_commands::window_minimize,
             window_commands::window_toggle_maximize,
             window_commands::window_is_maximized,

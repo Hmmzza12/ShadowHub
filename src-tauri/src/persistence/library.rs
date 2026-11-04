@@ -200,8 +200,12 @@ impl LibraryStore {
         } else {
             VISIBLE
         };
+        // One pass counts the list with and without the Installed toggle.
         let mut count =
-            sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM games WHERE ");
+            sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*), COALESCE(SUM(CASE WHEN ");
+        count
+            .push(INSTALLED)
+            .push(" THEN 1 ELSE 0 END),0) FROM games WHERE ");
         push_filter(&mut count, &request.filter);
         count
             .push(" AND ")
@@ -209,19 +213,27 @@ impl LibraryStore {
             .push(" AND instr(title_sort,")
             .push_bind(&request.search)
             .push(")>0");
-        let total: i64 = count
-            .build_query_scalar()
-            .fetch_one(&mut *transaction)
-            .await?;
-        let mut page = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "WITH requested_games AS (SELECT id, title, title_sort, (SELECT MAX(started_at) FROM play_sessions p WHERE p.game_id=games.id) AS last_played FROM games WHERE ",
-        );
-        let ordering = if request.filter == "recent" {
-            "last_played DESC,title_sort,id"
+        let (unfiltered_total, installed_total): (i64, i64) =
+            count.build_query_as().fetch_one(&mut *transaction).await?;
+        let total = if request.installed_only {
+            installed_total
         } else {
-            "title_sort,id"
+            unfiltered_total
         };
+        let mut page = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "WITH requested_games AS (SELECT id, title, title_sort, created_at, \
+             (SELECT MAX(started_at) FROM play_sessions p WHERE p.game_id=games.id) AS last_played, \
+             (SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
+                FROM play_sessions p LEFT JOIN session_tracking t ON t.session_id=p.id WHERE p.game_id=games.id) \
+              + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=games.id) AS played_ms, ",
+        );
+        page.push(SAVE_STATUS)
+            .push(" AS save_status FROM games WHERE ");
+        let (ordering, outer_ordering) = request.sort.ordering();
         push_filter(&mut page, &request.filter);
+        if request.installed_only {
+            page.push(" AND ").push(INSTALLED);
+        }
         page.push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY ").push(ordering).push(" LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
              ), achievement_selection AS ( \
                SELECT rg.id AS game_id, COALESCE(pref.provider_id, ( \
@@ -250,7 +262,7 @@ impl LibraryStore {
                  AND observation.evidence_kind=provider.provider_kind \
                GROUP BY selected.game_id \
              ) \
-             SELECT g.id AS game_id, g.title, g.title_sort, \
+             SELECT g.id AS game_id, g.title, g.title_sort, g.last_played, g.played_ms, g.save_status, \
                     COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, \
                     COALESCE(achievement_totals.achievement_total,0) AS achievement_total, COALESCE(achievement_totals.achievement_unlocked,0) AS achievement_unlocked, \
                     preference.game_source_id AS preferred_source_id, \
@@ -266,10 +278,8 @@ impl LibraryStore {
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
              LEFT JOIN installations i ON i.game_source_id = gs.id \
              ORDER BY ");
-        if request.filter == "recent" {
-            page.push("g.last_played DESC,");
-        }
-        page.push("g.title_sort, g.id, si.source_type_id, si.id, gs.id, i.location_key");
+        page.push(outer_ordering)
+            .push(", si.source_type_id, si.id, gs.id, i.location_key");
         let rows = page.build().fetch_all(&mut *transaction).await?;
         transaction.commit().await?;
 
@@ -300,6 +310,9 @@ impl LibraryStore {
                     id: CanonicalGameId::new(game_id.clone()),
                     title: row.try_get("title")?,
                     preferred_source_id: row.try_get("preferred_source_id")?,
+                    last_played_at: row.try_get("last_played")?,
+                    played_ms: row.try_get::<i64, _>("played_ms")?.max(0),
+                    save_status: SaveStatus::parse(&row.try_get::<String, _>("save_status")?)?,
                     sources: Vec::new(),
                     installations: Vec::new(),
                 });
@@ -349,6 +362,8 @@ impl LibraryStore {
         Ok(LibraryPage {
             revision: to_u64("library revision", revision)?,
             total: to_u64("library count", total)?,
+            unfiltered_total: to_u64("library count", unfiltered_total)?,
+            installed_total: to_u64("installed count", installed_total)?,
             items,
         })
     }
@@ -741,6 +756,95 @@ pub struct LibraryPageRequest {
     search: String,
     offset: i64,
     limit: u32,
+    sort: LibrarySort,
+    installed_only: bool,
+}
+
+/// How a library page is ordered. Every order ends on the title and id, so pages are stable.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LibrarySort {
+    #[default]
+    Name,
+    /// Last played first; games never played follow by name.
+    Recent,
+    /// Newest in the library first.
+    Added,
+    /// Most played first (sessions plus corrections).
+    Playtime,
+}
+
+impl LibrarySort {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "name" => Some(Self::Name),
+            "recent" => Some(Self::Recent),
+            "added" => Some(Self::Added),
+            "playtime" => Some(Self::Playtime),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Recent => "recent",
+            Self::Added => "added",
+            Self::Playtime => "playtime",
+        }
+    }
+
+    /// The order inside the page query, and the same order on its joined rows.
+    fn ordering(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Name => ("title_sort,id", "g.title_sort, g.id"),
+            Self::Recent => (
+                "last_played IS NULL,last_played DESC,title_sort,id",
+                "g.last_played IS NULL, g.last_played DESC, g.title_sort, g.id",
+            ),
+            Self::Added => (
+                "created_at DESC,title_sort,id",
+                "g.created_at DESC, g.title_sort, g.id",
+            ),
+            Self::Playtime => (
+                "played_ms DESC,title_sort,id",
+                "g.played_ms DESC, g.title_sort, g.id",
+            ),
+        }
+    }
+}
+
+/// Where a game's saves stand, for the library's one save status line.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SaveStatus {
+    /// A Cloud copy and this PC disagree.
+    Conflict,
+    /// Synced to Cloud.
+    Cloud,
+    /// At least one backup on this PC.
+    BackedUp,
+    /// No backup yet: the saves exist only where the game keeps them.
+    Local,
+}
+
+impl SaveStatus {
+    fn parse(value: &str) -> Result<Self, LibraryPersistenceError> {
+        match value {
+            "conflict" => Ok(Self::Conflict),
+            "cloud" => Ok(Self::Cloud),
+            "backed_up" => Ok(Self::BackedUp),
+            "local" => Ok(Self::Local),
+            _ => Err(LibraryPersistenceError::CorruptData("save status")),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Conflict => "conflict",
+            Self::Cloud => "cloud",
+            Self::BackedUp => "backed_up",
+            Self::Local => "local",
+        }
+    }
 }
 
 impl LibraryPageRequest {
@@ -757,7 +861,20 @@ impl LibraryPageRequest {
             limit,
             filter: "all".into(),
             search: String::new(),
+            sort: LibrarySort::Name,
+            installed_only: false,
         })
+    }
+
+    pub fn sort(&self) -> LibrarySort {
+        self.sort
+    }
+
+    /// Orders the page and, when asked, keeps only installed games.
+    pub fn arranged(mut self, sort: LibrarySort, installed_only: bool) -> Self {
+        self.sort = sort;
+        self.installed_only = installed_only;
+        self
     }
     pub fn filtered(mut self, filter: &str, search: &str) -> Result<Self, PageRequestError> {
         let scoped = filter
@@ -787,6 +904,10 @@ impl LibraryPageRequest {
         {
             return Err(PageRequestError::InvalidFilter);
         }
+        // "Recently played" keeps its own order unless a sort is chosen with `arranged`.
+        if filter == "recent" {
+            self.sort = LibrarySort::Recent;
+        }
         self.filter = filter.into();
         self.search = search.trim().to_lowercase();
         Ok(self)
@@ -796,7 +917,12 @@ impl LibraryPageRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibraryPage {
     pub revision: u64,
+    /// Games in this view, after the Installed toggle.
     pub total: u64,
+    /// Games in this view without the Installed toggle.
+    pub unfiltered_total: u64,
+    /// Installed games in this view.
+    pub installed_total: u64,
     pub items: Vec<LibraryItem>,
 }
 
@@ -809,6 +935,11 @@ pub struct LibraryItem {
     pub achievement_total: u64,
     pub achievement_unlocked: u64,
     pub preferred_source_id: Option<String>,
+    /// Unix ms of the latest session start, if the game was ever played.
+    pub last_played_at: Option<i64>,
+    /// Total play time in ms: sessions plus corrections.
+    pub played_ms: i64,
+    pub save_status: SaveStatus,
     pub id: CanonicalGameId,
     pub title: String,
     pub sources: Vec<LibrarySourceState>,
@@ -876,6 +1007,17 @@ pub enum LibraryPersistenceError {
     Database(#[from] sqlx::Error),
 }
 
+/// Games with at least one installed copy on this PC.
+const INSTALLED: &str = "EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')";
+
+/// The save status of `games.id`: a Cloud conflict first, then Cloud synced, then a backup on
+/// this PC; otherwise the saves are local only.
+const SAVE_STATUS: &str = "CASE \
+    WHEN EXISTS(SELECT 1 FROM save_profiles sp JOIN cloud_bindings b ON b.profile_id=sp.id WHERE sp.game_id=games.id AND b.state='conflict') THEN 'conflict' \
+    WHEN EXISTS(SELECT 1 FROM save_profiles sp JOIN cloud_bindings b ON b.profile_id=sp.id WHERE sp.game_id=games.id AND b.enabled=1 AND b.state='synced') THEN 'cloud' \
+    WHEN EXISTS(SELECT 1 FROM save_profiles sp JOIN save_snapshots ss ON ss.profile_id=sp.id WHERE sp.game_id=games.id AND ss.state='available') THEN 'backed_up' \
+    ELSE 'local' END";
+
 /// Games the user has not hidden.
 const VISIBLE: &str =
     "NOT EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)";
@@ -898,7 +1040,7 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             "hidden" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)",
             "favorites" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
             "owned" => "EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
-            "installed" => "EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')",
+            "installed" => INSTALLED,
             "wanted" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='wanted')",
             "backlog" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
             "playing" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",

@@ -43,6 +43,15 @@ pub async fn remove_theme(
 }
 
 #[tauri::command]
+pub async fn set_library_view(
+    sort: String,
+    installed_only: bool,
+    appearance: State<'_, AppearanceService>,
+) -> Result<AppearanceState, String> {
+    appearance.set_library_view(&sort, installed_only).await
+}
+
+#[tauri::command]
 pub async fn set_detail_pane_open(
     open: bool,
     appearance: State<'_, AppearanceService>,
