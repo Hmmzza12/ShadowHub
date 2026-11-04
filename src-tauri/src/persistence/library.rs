@@ -195,27 +195,15 @@ impl LibraryStore {
         )
         .fetch_one(&mut *transaction)
         .await?;
-        let condition=match request.filter.as_str() {
-            "hidden"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)",
-            "favorites"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
-            "owned"=>"EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
-            "installed"=>"EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')",
-            "wanted"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='wanted')",
-            "backlog"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
-            "playing"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
-            "completed"=>"EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
-            "recent"=>"EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id)",
-            _=>"1=1",
-        };
         let visibility = if request.filter == "hidden" {
             "1=1"
         } else {
-            "NOT EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)"
+            VISIBLE
         };
         let mut count =
             sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM games WHERE ");
+        push_filter(&mut count, &request.filter);
         count
-            .push(condition)
             .push(" AND ")
             .push(visibility)
             .push(" AND instr(title_sort,")
@@ -233,7 +221,8 @@ impl LibraryStore {
         } else {
             "title_sort,id"
         };
-        page.push(condition).push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY ").push(ordering).push(" LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
+        push_filter(&mut page, &request.filter);
+        page.push(" AND ").push(visibility).push(" AND instr(title_sort,").push_bind(&request.search).push(")>0 ORDER BY ").push(ordering).push(" LIMIT ").push_bind(i64::from(request.limit)).push(" OFFSET ").push_bind(request.offset).push(" \
              ), achievement_selection AS ( \
                SELECT rg.id AS game_id, COALESCE(pref.provider_id, ( \
                  SELECT d.provider_id FROM achievement_definitions d \
@@ -771,19 +760,30 @@ impl LibraryPageRequest {
         })
     }
     pub fn filtered(mut self, filter: &str, search: &str) -> Result<Self, PageRequestError> {
-        if !matches!(
-            filter,
-            "all"
-                | "hidden"
-                | "favorites"
-                | "owned"
-                | "installed"
-                | "wanted"
-                | "backlog"
-                | "playing"
-                | "completed"
-                | "recent"
-        ) || search.len() > 256
+        let scoped = filter
+            .strip_prefix("collection:")
+            .or_else(|| filter.strip_prefix("source:"))
+            .is_some_and(|id| {
+                (1..=64).contains(&id.len())
+                    && id.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')
+                    })
+            });
+        if !(scoped
+            || matches!(
+                filter,
+                "all"
+                    | "hidden"
+                    | "favorites"
+                    | "owned"
+                    | "installed"
+                    | "wanted"
+                    | "backlog"
+                    | "playing"
+                    | "completed"
+                    | "recent"
+            ))
+            || search.len() > 256
         {
             return Err(PageRequestError::InvalidFilter);
         }
@@ -874,4 +874,93 @@ pub enum LibraryPersistenceError {
     TimestampOverflow,
     #[error("the library database operation failed")]
     Database(#[from] sqlx::Error),
+}
+
+/// Games the user has not hidden.
+const VISIBLE: &str =
+    "NOT EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)";
+
+/// Writes the condition for a validated filter. Collection and store filters bind their id;
+/// stores are matched by source instance, so no store is special-cased.
+fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
+    if let Some(id) = filter.strip_prefix("collection:") {
+        builder
+            .push("EXISTS(SELECT 1 FROM user_collection_members m WHERE m.game_id=games.id AND m.collection_id=")
+            .push_bind(id.to_owned())
+            .push(")");
+    } else if let Some(id) = filter.strip_prefix("source:") {
+        builder
+            .push("EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.source_instance_id=")
+            .push_bind(id.to_owned())
+            .push(")");
+    } else {
+        builder.push(match filter {
+            "hidden" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)",
+            "favorites" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
+            "owned" => "EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
+            "installed" => "EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')",
+            "wanted" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='wanted')",
+            "backlog" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
+            "playing" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
+            "completed" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
+            "recent" => "EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id)",
+            _ => "1=1",
+        });
+    }
+}
+
+/// Sidebar counts: every count leaves hidden games out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryCounts {
+    pub all: i64,
+    pub recent: i64,
+    pub favorites: i64,
+    pub installed: i64,
+    pub wanted: i64,
+    pub backlog: i64,
+    pub playing: i64,
+    pub completed: i64,
+    pub sources: Vec<SourceCount>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceCount {
+    pub source_instance_id: String,
+    pub display_name: String,
+    pub count: i64,
+}
+
+impl LibraryStore {
+    pub async fn counts(&self) -> Result<LibraryCounts, LibraryPersistenceError> {
+        let mut totals = LibraryCounts::default();
+        let mut tx = self.pool.begin().await?;
+        for (filter, slot) in [
+            ("all", &mut totals.all),
+            ("recent", &mut totals.recent),
+            ("favorites", &mut totals.favorites),
+            ("installed", &mut totals.installed),
+            ("wanted", &mut totals.wanted),
+            ("backlog", &mut totals.backlog),
+            ("playing", &mut totals.playing),
+            ("completed", &mut totals.completed),
+        ] {
+            let mut query =
+                sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM games WHERE ");
+            push_filter(&mut query, filter);
+            query.push(" AND ").push(VISIBLE);
+            *slot = query.build_query_scalar().fetch_one(&mut *tx).await?;
+        }
+        totals.sources = sqlx::query_as::<_, SourceCount>(
+            "SELECT si.id AS source_instance_id, si.display_name, \
+             (SELECT COUNT(DISTINCT s.game_id) FROM game_sources s JOIN games ON games.id=s.game_id \
+              WHERE s.source_instance_id=si.id AND NOT EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1)) AS count \
+             FROM source_instances si WHERE si.enabled=1 ORDER BY si.display_name COLLATE NOCASE, si.id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(totals)
+    }
 }

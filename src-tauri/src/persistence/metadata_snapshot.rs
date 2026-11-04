@@ -87,10 +87,32 @@ pub struct MetadataAudit {
     pub recorded_at: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserCollectionRow {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserCollectionMember {
+    pub collection_id: String,
+    pub game_id: String,
+    pub added_at: i64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MetadataSnapshot {
     pub collection_entries: Vec<CollectionEntry>,
+    /// User collections (schema 18). Older snapshots have none.
+    #[serde(default)]
+    pub user_collections: Vec<UserCollectionRow>,
+    #[serde(default)]
+    pub user_collection_members: Vec<UserCollectionMember>,
     pub provider_matches: Vec<ProviderMatch>,
     pub catalogue_identifiers: Vec<CatalogueIdentifier>,
     pub metadata_values: Vec<MetadataValue>,
@@ -107,6 +129,29 @@ impl MetadataSnapshot {
             |s: &str, max: usize| !s.trim().is_empty() && s.len() <= max && !s.contains('\0');
         let game = |s: &str| games.contains(s);
         let mut keys = HashSet::new();
+        let mut collection_ids = HashSet::new();
+        let mut collection_names = HashSet::new();
+        for r in &self.user_collections {
+            if !valid_text(&r.id, 64)
+                || super::collections::clean_name(&r.name).as_deref() != Ok(r.name.as_str())
+                || !collection_ids.insert(r.id.as_str())
+                || !collection_names.insert(r.name.to_lowercase())
+                || r.created_at < 0
+                || r.updated_at < r.created_at
+            {
+                return Err("user collection");
+            }
+        }
+        let mut members = HashSet::new();
+        for r in &self.user_collection_members {
+            if !game(&r.game_id)
+                || !collection_ids.contains(r.collection_id.as_str())
+                || !members.insert((r.collection_id.as_str(), r.game_id.as_str()))
+                || r.added_at < 0
+            {
+                return Err("user collection member");
+            }
+        }
         for r in &self.collection_entries {
             if !game(&r.game_id)
                 || !keys.insert((&r.game_id, "collection", ""))
@@ -224,6 +269,8 @@ impl MetadataSnapshot {
     }
     pub fn record_count(&self) -> usize {
         self.collection_entries.len()
+            + self.user_collections.len()
+            + self.user_collection_members.len()
             + self.provider_matches.len()
             + self.catalogue_identifiers.len()
             + self.metadata_values.len()
@@ -236,6 +283,16 @@ impl MetadataSnapshot {
         Ok(Self {
             collection_entries: sqlx::query_as::<_, CollectionEntry>(
                 "SELECT * FROM collection_entries ORDER BY game_id",
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+            user_collections: sqlx::query_as::<_, UserCollectionRow>(
+                "SELECT id,name,created_at,updated_at FROM user_collections ORDER BY id",
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+            user_collection_members: sqlx::query_as::<_, UserCollectionMember>(
+                "SELECT collection_id,game_id,added_at FROM user_collection_members ORDER BY collection_id,game_id",
             )
             .fetch_all(&mut **tx)
             .await?,
@@ -277,6 +334,12 @@ impl MetadataSnapshot {
         })
     }
     pub async fn clear(tx: &mut Transaction<'_, Sqlite>) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM user_collection_members")
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM user_collections")
+            .execute(&mut **tx)
+            .await?;
         sqlx::query("DELETE FROM collection_entries")
             .execute(&mut **tx)
             .await?;
@@ -311,6 +374,23 @@ impl MetadataSnapshot {
                 .bind(&r.status)
                 .bind(r.hidden)
                 .bind(r.updated_at)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for r in &self.user_collections {
+            sqlx::query("INSERT INTO user_collections VALUES(?,?,?,?)")
+                .bind(&r.id)
+                .bind(&r.name)
+                .bind(r.created_at)
+                .bind(r.updated_at)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for r in &self.user_collection_members {
+            sqlx::query("INSERT INTO user_collection_members VALUES(?,?,?)")
+                .bind(&r.collection_id)
+                .bind(&r.game_id)
+                .bind(r.added_at)
                 .execute(&mut **tx)
                 .await?;
         }

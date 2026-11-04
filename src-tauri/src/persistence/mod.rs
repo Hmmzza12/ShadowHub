@@ -2,6 +2,7 @@ mod achievement_identity;
 pub mod achievement_snapshot;
 pub mod achievements;
 mod backup;
+pub mod collections;
 mod database;
 pub mod emulation_snapshot;
 pub mod identity;
@@ -16,8 +17,8 @@ mod snapshot;
 
 pub use database::{Database, DatabaseError};
 pub use library::{
-    IngestResult, LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest,
-    LibraryPersistenceError, LibrarySourceState, LibraryStore, PageRequestError,
+    IngestResult, LibraryCounts, LibraryInstallation, LibraryItem, LibraryPage, LibraryPageRequest,
+    LibraryPersistenceError, LibrarySourceState, LibraryStore, PageRequestError, SourceCount,
 };
 pub use scan_runs::{ScanRunPersistenceError, ScanRunStore};
 pub use snapshot::{

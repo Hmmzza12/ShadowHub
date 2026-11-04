@@ -614,3 +614,78 @@ fn safe_settings_error(error: SteamSettingsError) -> String {
         }
     }
 }
+
+#[tauri::command]
+pub async fn library_counts(
+    library: State<'_, LibraryService>,
+) -> Result<crate::persistence::LibraryCounts, String> {
+    library
+        .counts()
+        .await
+        .map_err(|_| "Library counts could not be read.".to_owned())
+}
+
+#[tauri::command]
+pub async fn list_collections(
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<Vec<crate::persistence::collections::UserCollection>, String> {
+    collections.list().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_collection(
+    name: String,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<crate::persistence::collections::UserCollection, String> {
+    collections.create(&name).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn rename_collection(
+    id: String,
+    name: String,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<crate::persistence::collections::UserCollection, String> {
+    collections
+        .rename(&id, &name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_collection(
+    id: String,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<(), String> {
+    collections.delete(&id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn add_to_collection(
+    id: String,
+    game_ids: Vec<String>,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<crate::persistence::collections::UserCollection, String> {
+    if game_ids.len() > 5_000 {
+        return Err("Add at most 5,000 games at once.".into());
+    }
+    collections
+        .add_games(&id, &game_ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remove_from_collection(
+    id: String,
+    game_ids: Vec<String>,
+    collections: State<'_, crate::persistence::collections::CollectionStore>,
+) -> Result<crate::persistence::collections::UserCollection, String> {
+    if game_ids.len() > 5_000 {
+        return Err("Remove at most 5,000 games at once.".into());
+    }
+    collections
+        .remove_games(&id, &game_ids)
+        .await
+        .map_err(|e| e.to_string())
+}

@@ -3,8 +3,8 @@ use thiserror::Error;
 use crate::{
     domain::ScanBatch,
     persistence::{
-        Database, IngestResult, LibraryPage, LibraryPageRequest, LibraryPersistenceError,
-        LibraryStore,
+        Database, IngestResult, LibraryCounts, LibraryPage, LibraryPageRequest,
+        LibraryPersistenceError, LibraryStore,
     },
     plugins::LibrarySource,
 };
@@ -51,6 +51,11 @@ impl LibraryService {
 
     pub async fn revision(&self) -> Result<u64, LibraryServiceError> {
         self.store.revision().await.map_err(Into::into)
+    }
+
+    /// Counts for the sidebar (library lists, statuses, stores); hidden games are left out.
+    pub async fn counts(&self) -> Result<LibraryCounts, LibraryServiceError> {
+        self.store.counts().await.map_err(Into::into)
     }
 }
 
