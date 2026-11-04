@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import { libraryIpc } from '@/lib/ipc'
+import { extrasIpc, libraryIpc } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc } from '@/lib/save-ipc'
 
@@ -48,27 +48,11 @@ export interface CompletionTimes {
   source: string
 }
 
-/** A review score from the store's own data (D30); none is fetched yet, so rows stay hidden. */
-export interface ReviewScore {
-  percent: number
-  provider: string
-}
-
 /** The facts the details screens read from metadata; anything missing is simply absent. */
 export function gameFacts(details: GameDetails | undefined) {
   const release = field(details, 'release_date')
   const times = field(details, 'completion_times') as
     CompletionTimes | undefined
-  const metrics = field(details, 'metrics')
-  const review = Array.isArray(metrics)
-    ? (metrics as { kind: string; provider: string; value: number }[]).find(
-        (metric) =>
-          metric.kind === 'review_percent' &&
-          Number.isFinite(metric.value) &&
-          metric.value >= 0 &&
-          metric.value <= 100,
-      )
-    : undefined
   const summary = field(details, 'summary')
   const art = (kind: string) =>
     details?.artwork?.find(
@@ -83,9 +67,6 @@ export function gameFacts(details: GameDetails | undefined) {
     // IGDB stores the release as Unix seconds.
     releaseDate: typeof release === 'number' ? new Date(release * 1000) : null,
     completion: times && typeof times.source === 'string' ? times : null,
-    review: review
-      ? { percent: review.value, provider: review.provider }
-      : null,
     heroId: art('hero'),
     logoId: art('logo'),
     coverId: art('cover'),
@@ -159,4 +140,19 @@ export function useAchievements(gameId: string) {
     queryFn: () => achievementIpc.details(gameId),
     retry: false,
   })
+}
+
+/** Steam reviews and news (D30), cached by the backend; only the details page asks. */
+export function useGameExtras(gameId: string) {
+  return useQuery({
+    queryKey: ['extras', gameId],
+    queryFn: () => extrasIpc.get(gameId),
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
+}
+
+/** "Very Positive" → "Very positive". */
+export function sentenceCase(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
 }

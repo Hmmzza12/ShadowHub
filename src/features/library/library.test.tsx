@@ -18,6 +18,7 @@ import { authIpc } from '@/lib/auth-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { collectionsIpc } from '@/lib/collections-ipc'
 import {
+  extrasIpc,
   libraryIpc,
   playIpc,
   sourceIpc,
@@ -186,6 +187,11 @@ function configure(
     },
   ] as never)
   vi.spyOn(playIpc, 'launch').mockResolvedValue({} as never)
+  vi.spyOn(extrasIpc, 'get').mockResolvedValue({
+    steam: true,
+    reviews: null,
+    news: [],
+  })
   vi.spyOn(metadataIpc, 'details').mockResolvedValue({
     gameId: 'g-1',
     title: 'Ashen Gate',
@@ -466,6 +472,8 @@ describe('library tiles', () => {
       await within(pane).findByRole('heading', { name: 'Ashen Gate' }),
     ).toBeVisible()
     expect(tile).toHaveAttribute('aria-current', 'true')
+    // The pane never asks Steam; only the details page does.
+    expect(extrasIpc.get).not.toHaveBeenCalled()
 
     // A plain click selects as well, even when focus does not move.
     fireEvent.click(screen.getByRole('article', { name: /Ash & Ember/ }))

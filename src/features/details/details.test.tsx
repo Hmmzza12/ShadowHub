@@ -13,7 +13,13 @@ import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
 import { authIpc } from '@/lib/auth-ipc'
 import { cloudIpc, type CloudView } from '@/lib/cloud-ipc'
 import { collectionsIpc, type UserCollection } from '@/lib/collections-ipc'
-import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
+import {
+  extrasIpc,
+  libraryIpc,
+  playIpc,
+  type GameExtras,
+  type LibraryItem,
+} from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
 import { windowIpc } from '@/lib/window-ipc'
@@ -181,6 +187,7 @@ function configure(
     achievements?: AchievementDetails
     cloud?: CloudView
     signedIn?: boolean
+    extras?: GameExtras
   } = {},
 ) {
   collections = [
@@ -254,6 +261,10 @@ function configure(
   )
   vi.spyOn(playIpc, 'handoff').mockResolvedValue()
   vi.spyOn(playIpc, 'openFolder').mockResolvedValue()
+  vi.spyOn(extrasIpc, 'get').mockResolvedValue(
+    options.extras ?? { steam: true, reviews: null, news: [] },
+  )
+  vi.spyOn(extrasIpc, 'openNews').mockResolvedValue()
   vi.spyOn(windowIpc, 'isMaximized').mockResolvedValue(false)
 }
 
@@ -366,6 +377,58 @@ describe('details hero', () => {
         7,
       ),
     )
+  })
+})
+
+describe('Steam reviews and news (D30)', () => {
+  const extras: GameExtras = {
+    steam: true,
+    reviews: { description: 'Very Positive', percent: 92, total: 12_345 },
+    news: [
+      {
+        gid: '5120',
+        title: 'Patch 1.2',
+        feedLabel: 'Community Announcements',
+        publishedAt: Date.now() - 3 * 24 * HOUR,
+      },
+    ],
+  }
+
+  it('labels the review score with its source', async () => {
+    configure({ extras })
+    await renderDetails()
+    expect(
+      await screen.findByText('Very positive · 92% of 12,345 reviews · Steam'),
+    ).toBeVisible()
+  })
+
+  it('lists the newest posts and opens one by its id', async () => {
+    configure({ extras })
+    await renderDetails()
+    const post = await screen.findByRole('button', { name: /Patch 1.2/ })
+    expect(post).toHaveTextContent('Steam news · 3 days ago')
+    fireEvent.click(post)
+    await waitFor(() =>
+      expect(extrasIpc.openNews).toHaveBeenCalledWith('g-1', '5120'),
+    )
+  })
+
+  it('keeps the empty states with no data, and for other stores', async () => {
+    configure()
+    const first = await renderDetails()
+    expect(await screen.findByText('No news yet')).toBeVisible()
+    expect(screen.queryByText(/reviews · Steam/)).toBeNull()
+    first.unmount()
+    configure({
+      item: game({}, { store: 'gog' }),
+      extras: { steam: false, reviews: null, news: [] },
+    })
+    await renderDetails()
+    expect(
+      await screen.findByText('Not available for GOG games yet', {
+        selector: 'strong',
+      }),
+    ).toBeVisible()
   })
 })
 

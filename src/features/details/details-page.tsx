@@ -7,13 +7,15 @@ import { formatPlaytime, storeLabel } from '@/components/library/game-text'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { SaveManagement } from '@/features/saves/save-management'
-import { libraryIpc, type LibraryItem } from '@/lib/ipc'
+import { libraryIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { CollectionsMenu, FavoriteButton, MoreMenu } from './details-actions'
 import { InformationCard, ProgressCard, SavesCard } from './details-cards'
 import { NewsCard } from './news-card'
 import {
   gameFacts,
+  sentenceCase,
   useGame,
+  useGameExtras,
   useGameMetadata,
   type GameFacts,
 } from './details-data'
@@ -38,6 +40,8 @@ export function DetailsPage() {
   const navigate = useNavigate()
   const game = useGame(gameId)
   const metadata = useGameMetadata(gameId)
+  // Steam reviews and news are asked for here only, not from the pane or the grid.
+  const extras = useGameExtras(gameId)
   const revision = useQuery({
     queryKey: ['library', 'revision'],
     queryFn: libraryIpc.revision,
@@ -72,6 +76,7 @@ export function DetailsPage() {
       <Hero
         game={item}
         facts={facts}
+        extras={extras.data}
         onBack={back}
         actions={
           <>
@@ -106,7 +111,7 @@ export function DetailsPage() {
             className="sh-details__panel"
           >
             {tab === 'overview' ? (
-              <Overview game={item} facts={facts} />
+              <Overview game={item} facts={facts} extras={extras.data} />
             ) : tab === 'achievements' ? (
               <AchievementPanel gameId={gameId} />
             ) : tab === 'saves' ? (
@@ -116,7 +121,7 @@ export function DetailsPage() {
                 sources={item.sources}
               />
             ) : (
-              <NewsCard game={item} />
+              <NewsCard game={item} extras={extras.data} />
             )}
           </div>
         </div>
@@ -133,11 +138,13 @@ export function DetailsPage() {
 function Hero({
   game,
   facts,
+  extras,
   onBack,
   actions,
 }: {
   game: LibraryItem
   facts: GameFacts
+  extras: GameExtras | undefined
   onBack: () => void
   actions: ReactNode
 }) {
@@ -193,9 +200,12 @@ function Hero({
         </h1>
         <div className="sh-hero__meta">
           {meta.join(' · ')}
-          {facts.review ? (
+          {extras?.reviews ? (
             <span className="sh-review-chip">
-              {facts.review.percent}% positive · {facts.review.provider}
+              {sentenceCase(extras.reviews.description)} ·{' '}
+              {extras.reviews.percent}% of{' '}
+              {extras.reviews.total.toLocaleString()}{' '}
+              {extras.reviews.total === 1 ? 'review' : 'reviews'} · Steam
             </span>
           ) : null}
           <span className="sh-pill-chip">
@@ -255,7 +265,15 @@ function Tabs({
   )
 }
 
-function Overview({ game, facts }: { game: LibraryItem; facts: GameFacts }) {
+function Overview({
+  game,
+  facts,
+  extras,
+}: {
+  game: LibraryItem
+  facts: GameFacts
+  extras: GameExtras | undefined
+}) {
   return (
     <>
       <h2 className="sh-section-label">ABOUT</h2>
@@ -267,7 +285,7 @@ function Overview({ game, facts }: { game: LibraryItem; facts: GameFacts }) {
         </p>
       )}
       <h2 className="sh-section-label">RECENT NEWS</h2>
-      <NewsCard game={game} compact />
+      <NewsCard game={game} extras={extras} compact />
       {/*
         Reserved for pre-launch features I ("Will it run on this PC") and J ("More from this
         series"), built in Step 5C. No data and no code for them yet.

@@ -585,3 +585,50 @@
 .sh-summary > .sh-summary__body > .sh-btn {
   align-self: flex-start;
 }
+
+/* News: the game's own Steam announcements */
+.sh-news {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-card:not(.sh-card--flat) .sh-news {
+  margin-top: 10px;
+}
+.sh-news__item {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--sh-foreground) 7%, transparent);
+  border-radius: var(--sh-radius-card);
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--sh-motion-fast) ease-out;
+}
+.sh-news__item:hover {
+  background: color-mix(in srgb, var(--sh-foreground) 5%, transparent);
+}
+.sh-news__item:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-ring);
+}
+.sh-news__title {
+  max-width: 70ch;
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-news__meta {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-3);
+}

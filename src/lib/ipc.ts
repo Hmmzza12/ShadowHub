@@ -340,3 +340,30 @@ export const recoveryIpc = {
     })
   },
 }
+
+/** Steam's review summary for a Steam game (D30). */
+export interface ReviewSummary {
+  description: string
+  percent: number
+  total: number
+}
+export interface NewsItem {
+  gid: string
+  title: string
+  feedLabel: string
+  /** Unix ms. */
+  publishedAt: number
+}
+export interface GameExtras {
+  /** False for games without a Steam copy: their cards keep the empty states. */
+  steam: boolean
+  reviews: ReviewSummary | null
+  news: NewsItem[]
+}
+
+/** Asked only when a game's details open; Steam is never asked while a game runs. */
+export const extrasIpc = {
+  get: (gameId: string) => invoke<GameExtras>('game_extras', { gameId }),
+  openNews: (gameId: string, gid: string) =>
+    invoke<void>('open_steam_news', { gameId, gid }),
+}
