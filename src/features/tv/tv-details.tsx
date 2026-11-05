@@ -240,7 +240,8 @@ export function TvDetails() {
   )
 }
 
-function Card({
+/** One stat card (label, value, and a meter or a line). */
+export function TvStatCard({
   label,
   value,
   line,
@@ -280,7 +281,7 @@ function Overview({
   const main = facts.completion?.mainMinutes
   const cards = [
     achievements.data && achievements.data.total > 0 ? (
-      <Card
+      <TvStatCard
         key="a"
         label="ACHIEVEMENTS"
         value={`${achievements.data.unlocked} / ${achievements.data.total}`}
@@ -288,14 +289,14 @@ function Overview({
       />
     ) : null,
     main ? (
-      <Card
+      <TvStatCard
         key="m"
         label="MAIN STORY"
         value={`${formatPlaytime(item.playedMs ?? 0)} of ${formatPlaytime(main * 60_000)}`}
         ratio={(item.playedMs ?? 0) / (main * 60_000)}
       />
     ) : null,
-    <Card
+    <TvStatCard
       key="s"
       label="SAVES"
       value={
@@ -313,7 +314,7 @@ function Overview({
               : undefined
       }
     />,
-    <Card
+    <TvStatCard
       key="l"
       label="LAST PLAYED"
       value={item.lastPlayedAt ? ago(item.lastPlayedAt) : 'Never'}

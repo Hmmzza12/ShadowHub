@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import { formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
@@ -8,11 +8,13 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import {
   openQuickMenu,
-  quickPlay,
   useArt,
+  useHeroFacts,
+  usePlayFocused,
   useTvGames,
   useTvSettings,
 } from './tv-data'
+import { Inspector, Shelf, Wall } from './tv-home-layouts'
 import { TvHints, type TvHint } from './tv-hints'
 import { TvCover, TvLandscape } from './tv-tiles'
 import './tv.css'
@@ -23,7 +25,10 @@ const HINTS: TvHint[] = [
   { action: 'menu', label: 'Menu' },
 ]
 
-/** Home (D44): Spotlight on Obsidian, Rows on Aurora, or the layout chosen in the quick menu. */
+/**
+ * Home (D44): Spotlight on Obsidian, Rows on Aurora, or the layout chosen in the quick menu
+ * (Inspector, Shelf or Wall).
+ */
 export function TvHome() {
   const { layout } = useTvSettings()
   const recent = useTvGames('recent', 12)
@@ -38,21 +43,13 @@ export function TvHome() {
   const open = (item: LibraryItem) =>
     void navigate({ to: '/tv/game/$gameId', params: { gameId: item.id } })
 
-  // X on a focused game plays it (the hint bar says so).
-  useEffect(() => {
-    const play = (event: Event) => {
-      if ((event as CustomEvent).detail !== 'options') return
-      const id = (document.activeElement as HTMLElement | null)?.dataset.gameId
-      const target = [...continuing, ...(favorites.data?.items ?? [])].find(
-        (item) => item.id === id,
-      )
-      if (!target) return
-      event.preventDefault()
-      void quickPlay(target, () => open(target))
-    }
-    window.addEventListener('tv-action', play)
-    return () => window.removeEventListener('tv-action', play)
-  })
+  // Inspector and Wall play from their own lists.
+  usePlayFocused(
+    layout === 'inspector' || layout === 'wall'
+      ? []
+      : [...continuing, ...(favorites.data?.items ?? [])],
+    open,
+  )
 
   if (!recent.isPending && !all.isPending && !continuing.length)
     return (
@@ -71,6 +68,22 @@ export function TvHome() {
       </section>
     )
 
+  const continuingLabel = recent.data?.items.length
+    ? 'Continue playing'
+    : 'Your games'
+  if (layout === 'inspector') return <Inspector open={open} />
+  if (layout === 'wall') return <Wall open={open} />
+  if (layout === 'shelf')
+    return (
+      <Shelf
+        game={game}
+        continuing={continuing}
+        continuingLabel={continuingLabel}
+        favorites={favorites.data?.items ?? []}
+        onFocusGame={setFocused}
+        open={open}
+      />
+    )
   return layout === 'rows' ? (
     <Rows
       game={game}
@@ -93,19 +106,6 @@ export function TvHome() {
       open={open}
     />
   )
-}
-
-function useHeroFacts(game: LibraryItem | null) {
-  const metadata = useGameMetadata(game?.id ?? '')
-  const facts = gameFacts(game ? metadata.data : undefined)
-  const meta = game
-    ? [
-        storeLabel(game),
-        facts.genres[0] ?? null,
-        game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
-      ].filter(Boolean)
-    : []
-  return { facts, meta: meta.join(' · ') }
 }
 
 function Backdrop({ game }: { game: LibraryItem | null }) {

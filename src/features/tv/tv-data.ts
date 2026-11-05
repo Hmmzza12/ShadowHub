@@ -7,7 +7,27 @@ import type { CouchSettings, TvLayout, TvLibraryStyle } from '@/lib/couch-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { emitAction } from '@/features/controller/input'
+import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { pulse } from './rumble'
+
+/** The five Home layouts, in the order the quick menu steps through them. */
+export const TV_LAYOUTS: readonly (readonly [TvLayout, string])[] = [
+  ['spotlight', 'Spotlight'],
+  ['rows', 'Rows'],
+  ['inspector', 'Inspector'],
+  ['shelf', 'Shelf'],
+  ['wall', 'Wall'],
+]
+
+export function layoutName(layout: TvLayout) {
+  return TV_LAYOUTS.find(([id]) => id === layout)![1]
+}
+
+export function nextLayout(layout: TvLayout): TvLayout {
+  const index = TV_LAYOUTS.findIndex(([id]) => id === layout)
+  return TV_LAYOUTS[(index + 1) % TV_LAYOUTS.length]![0]
+}
 
 /** D44: each theme sets its own TV defaults; custom themes use Obsidian's. */
 export function useTvDefaults(): {
@@ -26,10 +46,7 @@ export function useTvSettings() {
   const defaults = useTvDefaults()
   return {
     settings,
-    // Part A builds Spotlight and Rows; the other layouts arrive in part B.
-    layout: (settings.tvLayout === 'rows' || settings.tvLayout === 'spotlight'
-      ? settings.tvLayout
-      : defaults.layout) as 'spotlight' | 'rows',
+    layout: settings.tvLayout ?? defaults.layout,
     libraryStyle: settings.tvLibraryStyle ?? defaults.libraryStyle,
     save: (changes: Partial<CouchSettings>) =>
       save({ ...settings, ...changes }),
@@ -61,7 +78,11 @@ export function useSavesBadge() {
 }
 
 /** A short list of games for a TV row (newest data on each library revision). */
-export function useTvGames(filter: string, limit = 24) {
+export function useTvGames(
+  filter: string,
+  limit = 24,
+  sort: 'name' | 'recent' = filter === 'recent' ? 'recent' : 'name',
+) {
   const client = useQueryClient()
   const revision = useQuery({
     queryKey: ['library', 'revision'],
@@ -74,10 +95,10 @@ export function useTvGames(filter: string, limit = 24) {
       void client.invalidateQueries({ queryKey: ['library', 'tv'] })
   }, [client, revision.data])
   return useQuery({
-    queryKey: ['library', 'tv', filter, limit],
+    queryKey: ['library', 'tv', filter, limit, sort],
     queryFn: () =>
       libraryIpc.page(0, limit, filter, '', {
-        sort: filter === 'recent' ? 'recent' : 'name',
+        sort,
         installedOnly: false,
       }),
     retry: false,
@@ -118,6 +139,57 @@ export function useArt(gameId: string | undefined, kind: 'hero' | 'logo') {
       (art) => art.kind === kind && art.selected && art.relativePath,
     )?.id ?? null
   )
+}
+
+/** X on a focused game in `items` plays it (the hint bar says so). */
+export function usePlayFocused(
+  items: LibraryItem[],
+  open: (game: LibraryItem) => void,
+) {
+  useEffect(() => {
+    const play = (event: Event) => {
+      if ((event as CustomEvent).detail !== 'options') return
+      const id = (document.activeElement as HTMLElement | null)?.dataset.gameId
+      const target = items.find((item) => item.id === id)
+      if (!target) return
+      event.preventDefault()
+      void quickPlay(target, () => open(target))
+    }
+    window.addEventListener('tv-action', play)
+    return () => window.removeEventListener('tv-action', play)
+  })
+}
+
+/** LB/RB step through a screen's filters instead of the nav tabs. */
+export function useFilterCycle<T extends string>(
+  filters: readonly (readonly [T, string])[],
+  filter: T,
+  setFilter: (filter: T) => void,
+) {
+  useEffect(() => {
+    const onTab = (event: Event) => {
+      event.preventDefault()
+      const step = (event as CustomEvent<1 | -1>).detail
+      const index = filters.findIndex(([id]) => id === filter)
+      setFilter(filters[(index + step + filters.length) % filters.length]![0])
+    }
+    window.addEventListener('tv-tab', onTab)
+    return () => window.removeEventListener('tv-tab', onTab)
+  })
+}
+
+/** Store, first genre and playtime for a game's hero line. */
+export function useHeroFacts(game: LibraryItem | null) {
+  const metadata = useGameMetadata(game?.id ?? '')
+  const facts = gameFacts(game ? metadata.data : undefined)
+  const meta = game
+    ? [
+        storeLabel(game),
+        facts.genres[0] ?? null,
+        game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
+      ].filter(Boolean)
+    : []
+  return { facts, meta: meta.join(' · ') }
 }
 
 /** Starts a game that has one way to launch; otherwise opens its details to choose. */

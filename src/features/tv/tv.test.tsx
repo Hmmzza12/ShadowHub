@@ -24,7 +24,10 @@ import {
   defaultCouchSettings,
   type CouchSettings,
 } from '@/lib/couch-ipc'
+import { cloudIpc } from '@/lib/cloud-ipc'
+import { collectionsIpc } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
+import { saveIpc, type SaveSnapshot, type SaveView } from '@/lib/save-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { configureRumble, pulse } from './rumble'
@@ -463,5 +466,291 @@ describe('rumble', () => {
     expect(pulse('confirm')).toBe(false)
     setMotionConditions({ gameRunning: false })
     vi.unstubAllGlobals()
+  })
+})
+
+describe('TV Home layouts (part B)', () => {
+  it('shows Inspector, Shelf and Wall when chosen; the quick menu steps through all five', async () => {
+    for (const [layout, selector] of [
+      ['inspector', '.tv-inspector'],
+      ['shelf', '.tv-shelf'],
+      ['wall', '.tv-wall'],
+    ] as const) {
+      configure({ settings: { tvLayout: layout } })
+      const view = open()
+      await waitFor(() =>
+        expect(document.querySelector(selector)).not.toBeNull(),
+      )
+      view.unmount()
+    }
+    configure({ settings: { tvLayout: 'wall' } })
+    open()
+    await waitFor(() =>
+      expect(document.querySelector('.tv-wall')).not.toBeNull(),
+    )
+    act(() => emitAction('menu'))
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    const item = within(menu).getByRole('button', { name: /Home layout/ })
+    expect(item).toHaveTextContent('Wall')
+    fireEvent.click(item)
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenCalledWith(
+        expect.objectContaining({ tvLayout: 'spotlight' }),
+      ),
+    )
+  })
+
+  it('Inspector lists games beside the focused one; LB/RB switch its filters', async () => {
+    configure({ settings: { tvLayout: 'inspector' } })
+    open()
+    const list = await screen.findByRole('list', { name: 'Games' })
+    await waitFor(() =>
+      expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(1),
+    )
+    fireEvent.focus(within(list).getAllByRole('listitem')[1]!)
+    await waitFor(() =>
+      expect(document.querySelector('.tv-inspector__name')).toHaveTextContent(
+        'B Game 1',
+      ),
+    )
+    act(() => emitAction('next'))
+    await waitFor(() =>
+      expect(libraryIpc.page).toHaveBeenCalledWith(
+        0,
+        60,
+        'installed',
+        '',
+        expect.objectContaining({ sort: 'recent' }),
+      ),
+    )
+    // The nav tabs stay where they were.
+    expect(
+      within(screen.getByRole('navigation', { name: 'TV' })).getByRole('link', {
+        name: 'Home',
+      }),
+    ).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('Y on the Wall and View anywhere open search', async () => {
+    configure({ settings: { tvLayout: 'wall' } })
+    const view = open()
+    await waitFor(() =>
+      expect(document.querySelector('.tv-wall__grid .tv-cover')).not.toBeNull(),
+    )
+    act(() => emitAction('favorite'))
+    expect(
+      await screen.findByRole('textbox', { name: 'Search text' }),
+    ).toBeVisible()
+    view.unmount()
+    configure()
+    open()
+    await screen.findByText('Continue playing')
+    act(() => emitAction('search'))
+    expect(
+      await screen.findByRole('textbox', { name: 'Search text' }),
+    ).toBeVisible()
+  })
+})
+
+describe('TV search (D3)', () => {
+  it('types on the on-screen keyboard, shows live results, and keeps the keyboard open on no match', async () => {
+    configure()
+    vi.spyOn(collectionsIpc, 'list').mockResolvedValue([
+      { id: 'c1', name: 'Racing', gameCount: 3, createdAt: 0, updatedAt: 0 },
+    ])
+    vi.mocked(libraryIpc.page).mockImplementation(
+      async (_offset, _limit, _filter, query) => {
+        const items = query?.includes('zz') ? [] : [game(1), game(2)]
+        return {
+          revision: 1,
+          total: items.length,
+          unfilteredTotal: 5000,
+          installedTotal: 5000,
+          items,
+        }
+      },
+    )
+    open('/tv/search')
+    const field = await screen.findByRole('textbox', { name: 'Search text' })
+    fireEvent.click(screen.getByRole('button', { name: 'r' }))
+    expect(field.textContent).toBe('r')
+    // Y types a space, X deletes it again.
+    act(() => emitAction('favorite'))
+    expect(field.textContent).toBe('r ')
+    act(() => emitAction('options'))
+    expect(field.textContent).toBe('r')
+    expect(await screen.findByText('2 games · 1 collection')).toBeVisible()
+    expect(document.querySelector('.tv-search__name')).toHaveTextContent(
+      'B Game 1',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    fireEvent.click(screen.getByRole('button', { name: 'z' }))
+    fireEvent.click(screen.getByRole('button', { name: 'z' }))
+    expect(await screen.findByText(/Nothing matches/)).toHaveTextContent('zz')
+    expect(field).toBeVisible()
+  })
+})
+
+describe('TV collections (D4)', () => {
+  it('opens a collection, and creates, renames and deletes one', async () => {
+    configure()
+    const racing = {
+      id: 'c1',
+      name: 'Racing',
+      gameCount: 3,
+      createdAt: 0,
+      updatedAt: 0,
+    }
+    vi.spyOn(collectionsIpc, 'list').mockResolvedValue([racing])
+    vi.spyOn(collectionsIpc, 'create').mockResolvedValue({
+      ...racing,
+      id: 'c2',
+      name: 'rpg',
+    })
+    vi.spyOn(collectionsIpc, 'rename').mockResolvedValue(racing)
+    vi.spyOn(collectionsIpc, 'remove').mockResolvedValue()
+    open('/tv/collections')
+    const lists = await screen.findByRole('list', { name: 'Your collections' })
+    const item = (await within(lists).findByText('Racing')).closest('button')!
+    fireEvent.focus(item)
+    await waitFor(() =>
+      expect(libraryIpc.page).toHaveBeenCalledWith(
+        0,
+        60,
+        'collection:c1',
+        '',
+        expect.anything(),
+      ),
+    )
+    // Rename on the keyboard: B cancels, Done saves.
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
+    const field = await screen.findByRole('textbox', {
+      name: 'Collection name',
+    })
+    expect(field.textContent).toBe('Racing')
+    act(() => emitAction('back'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
+    fireEvent.click(await screen.findByRole('button', { name: 's' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(collectionsIpc.rename).toHaveBeenCalledWith('c1', 'Racings'),
+    )
+    // Delete asks first; Cancel is the first choice.
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete collection…' }),
+    )
+    const question = screen.getByRole('alertdialog', {
+      name: 'Delete collection',
+    })
+    expect(
+      within(question).getByRole('button', { name: 'Cancel' }),
+    ).toHaveFocus()
+    fireEvent.click(
+      within(question).getByRole('button', { name: 'Delete collection' }),
+    )
+    await waitFor(() =>
+      expect(collectionsIpc.remove).toHaveBeenCalledWith('c1'),
+    )
+    // A new collection.
+    fireEvent.click(screen.getByRole('button', { name: '+ New collection' }))
+    for (const key of ['r', 'p', 'g'])
+      fireEvent.click(await screen.findByRole('button', { name: key }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(collectionsIpc.create).toHaveBeenCalledWith('rpg'),
+    )
+  })
+})
+
+function snapshot(id: string, createdAt: number): SaveSnapshot {
+  return {
+    id,
+    profileId: 'p1',
+    createdAt,
+    reason: 'post_session',
+    parentId: null,
+    totalBytes: 4096,
+    changedFiles: 1,
+    pinned: false,
+    state: 'available',
+    contentHash: 'hash',
+  }
+}
+
+function saveView(history: SaveSnapshot[]): SaveView {
+  return {
+    profiles: history.length
+      ? [
+          {
+            profile: {
+              id: 'p1',
+              gameId: 'game-1',
+              gameSourceId: null,
+              name: 'Saves',
+              active: true,
+              autoBackup: true,
+              createdAt: 0,
+            },
+            roots: [],
+            history,
+            bytes: 8192,
+          },
+        ]
+      : [],
+    jobs: [],
+    settings: {
+      autoBackup: true,
+      keepLatest: 10,
+      dailyDays: 7,
+      capBytes: null,
+    },
+    totalBytes: 8192,
+    busy: false,
+    gameTitles: { 'game-1': 'B Game 1' },
+  }
+}
+
+describe('TV saves (D5)', () => {
+  it('lists games with saves; restores after asking, pins with Y and backs up with X', async () => {
+    configure()
+    const now = Date.now()
+    vi.spyOn(saveIpc, 'view').mockResolvedValue(
+      saveView([snapshot('s1', now - 60_000), snapshot('s2', now - 3_600_000)]),
+    )
+    vi.spyOn(cloudIpc, 'view').mockRejectedValue(new Error('offline'))
+    vi.spyOn(saveIpc, 'restore').mockResolvedValue('job')
+    vi.spyOn(saveIpc, 'pin').mockResolvedValue()
+    vi.spyOn(saveIpc, 'backup').mockResolvedValue({
+      snapshotId: 's3',
+      changedFiles: 1,
+      message: '',
+    })
+    open('/tv/saves')
+    const games = await screen.findByRole('list', { name: 'Games with saves' })
+    expect(within(games).getByText('B Game 1')).toBeVisible()
+    expect(await screen.findByText(/2 snapshots/)).toBeVisible()
+    const older = document.querySelector<HTMLElement>(
+      '[data-snapshot-id="s2"]',
+    )!
+    act(() => older.focus())
+    act(() => emitAction('favorite'))
+    await waitFor(() => expect(saveIpc.pin).toHaveBeenCalledWith('s2', true))
+    act(() => emitAction('options'))
+    await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p1'))
+    fireEvent.click(older)
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Restore this snapshot',
+    })
+    expect(question).toHaveTextContent('kept as a safety copy')
+    expect(saveIpc.restore).not.toHaveBeenCalled()
+    fireEvent.click(within(question).getByRole('button', { name: 'Restore' }))
+    await waitFor(() => expect(saveIpc.restore).toHaveBeenCalledWith('s2'))
+  })
+
+  it('says how to start when nothing is backed up yet', async () => {
+    configure()
+    vi.spyOn(saveIpc, 'view').mockResolvedValue(saveView([]))
+    open('/tv/saves')
+    expect(await screen.findByText('No save backups yet')).toBeVisible()
   })
 })

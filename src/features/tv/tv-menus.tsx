@@ -12,7 +12,7 @@ import { storeLabel, formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { TvHints } from './tv-hints'
-import { useTvSettings } from './tv-data'
+import { layoutName, nextLayout, useTvSettings } from './tv-data'
 import './tv.css'
 
 /** A TV sheet (Obsidian: right edge; Aurora: centred card), modal, closed by B or Esc. */
@@ -230,11 +230,9 @@ export function QuickMenu({
         <Item
           icon="▦"
           label="Home layout"
-          detail={layout === 'rows' ? 'Rows ›' : 'Spotlight ›'}
+          detail={`${layoutName(layout)} ›`}
           first={!game}
-          onSelect={() =>
-            void save({ tvLayout: layout === 'rows' ? 'spotlight' : 'rows' })
-          }
+          onSelect={() => void save({ tvLayout: nextLayout(layout) })}
         />
         <Item
           icon="⚙"

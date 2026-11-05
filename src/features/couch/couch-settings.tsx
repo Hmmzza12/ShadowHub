@@ -5,6 +5,7 @@ import { defaultCouchSettings } from '@/lib/couch-ipc'
 import { appearanceIpc } from '@/lib/appearance-ipc'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { metadataError } from '@/lib/metadata-ipc'
+import { TV_LAYOUTS } from '@/features/tv/tv-data'
 import { requestCouchMode } from './navigation'
 import './couch.css'
 
@@ -69,7 +70,7 @@ export function CouchSettingsPage() {
       </div>
       <h2>Layout</h2>
       <div className="couch-actions">
-        {(['spotlight', 'rows'] as const).map((layout) => (
+        {TV_LAYOUTS.map(([layout, name]) => (
           <button
             key={layout}
             disabled={busy}
@@ -78,7 +79,7 @@ export function CouchSettingsPage() {
               void update(() => save({ ...settings, tvLayout: layout }))
             }
           >
-            Home: {layout === 'spotlight' ? 'Spotlight' : 'Rows'}
+            Home: {name}
           </button>
         ))}
         {(['portrait', 'landscape'] as const).map((style) => (
