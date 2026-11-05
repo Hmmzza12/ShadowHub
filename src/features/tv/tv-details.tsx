@@ -16,7 +16,14 @@ import {
 import { PlayAction } from '@/features/details/play-action'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { saveIpc } from '@/lib/save-ipc'
-import { openQuickMenu, useArt, useClock, useSavesBadge } from './tv-data'
+import {
+  FAVORITE_HINT,
+  SEARCH_HINT,
+  openQuickMenu,
+  useArt,
+  useClock,
+  useSavesBadge,
+} from './tv-data'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
 import { PadKey } from '@/components/controller/pad-key'
@@ -227,6 +234,8 @@ export function TvDetails() {
       <TvHints
         hints={[
           { action: 'confirm', label: 'Select' },
+          FAVORITE_HINT,
+          SEARCH_HINT,
           { action: 'back', label: 'Back' },
           { action: 'menu', label: 'Menu' },
           {

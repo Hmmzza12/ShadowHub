@@ -7,6 +7,8 @@ import { PlayAction } from '@/features/details/play-action'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import {
+  FAVORITE_HINT,
+  SEARCH_HINT,
   openQuickMenu,
   useArt,
   useHeroFacts,
@@ -22,6 +24,8 @@ import './tv.css'
 const HINTS: TvHint[] = [
   { action: 'confirm', label: 'Details' },
   { action: 'options', label: 'Play' },
+  FAVORITE_HINT,
+  SEARCH_HINT,
   { action: 'menu', label: 'Menu' },
 ]
 
@@ -64,7 +68,7 @@ export function TvHome() {
             stores on this PC.
           </p>
         </div>
-        <TvHints hints={[{ action: 'menu', label: 'Menu' }]} />
+        <TvHints hints={[SEARCH_HINT, { action: 'menu', label: 'Menu' }]} />
       </section>
     )
 

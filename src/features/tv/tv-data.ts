@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
@@ -9,7 +9,14 @@ import { metadataIpc } from '@/lib/metadata-ipc'
 import { emitAction } from '@/features/controller/input'
 import { formatPlaytime, storeLabel } from '@/components/library/game-text'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
+import { toasts } from '@/features/feedback/toast-queue'
+import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import { pulse } from './rumble'
+import type { TvHint } from './tv-hints'
+
+/** Y on a focused game is Favorite on every TV screen; View / Create opens search. */
+export const FAVORITE_HINT: TvHint = { action: 'favorite', label: 'Favorite' }
+export const SEARCH_HINT: TvHint = { action: 'search', label: 'Search' }
 
 /** The five Home layouts, in the order the quick menu steps through them. */
 export const TV_LAYOUTS: readonly (readonly [TvLayout, string])[] = [
@@ -190,6 +197,51 @@ export function useHeroFacts(game: LibraryItem | null) {
       ].filter(Boolean)
     : []
   return { facts, meta: meta.join(' · ') }
+}
+
+/** Y on a focused game anywhere in TV mode adds it to Favorites or takes it out. */
+export function useToggleFavorite() {
+  const client = useQueryClient()
+  return useCallback(
+    async (gameId: string) => {
+      const details = await client.fetchQuery({
+        queryKey: ['metadata', 'details', gameId],
+        queryFn: () => metadataIpc.details(gameId),
+        staleTime: 0,
+      })
+      const favorite = !(details.collection?.favorite ?? false)
+      await metadataIpc.collection(
+        {
+          gameId,
+          favorite,
+          status: details.collection?.status ?? null,
+          hidden: details.collection?.hidden ?? false,
+          updatedAt: details.collection?.updatedAt ?? 0,
+        },
+        details.revision,
+      )
+      void client.invalidateQueries({ queryKey: ['metadata'] })
+      void client.invalidateQueries({ queryKey: ['library'] })
+      void client.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
+      toasts.done({
+        title: favorite ? 'Added to Favorites' : 'Removed from Favorites',
+        detail: details.title,
+      })
+    },
+    [client],
+  )
+}
+
+/** Whether focus is inside the elements matching `selector` (for hints that follow focus). */
+export function useFocusWithin(selector: string) {
+  const [inside, setInside] = useState(false)
+  useEffect(() => {
+    const update = () => setInside(!!document.activeElement?.closest(selector))
+    queueMicrotask(update)
+    document.addEventListener('focusin', update)
+    return () => document.removeEventListener('focusin', update)
+  }, [selector])
+  return inside
 }
 
 /** Starts a game that has one way to launch; otherwise opens its details to choose. */

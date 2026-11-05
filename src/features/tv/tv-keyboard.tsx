@@ -37,6 +37,7 @@ export function TvKeyboard({
   useEffect(() => {
     const onAction = (event: Event) => {
       const action = (event as CustomEvent).detail
+      if (!document.activeElement?.closest('.tv-kb')) return
       if (action === 'options') {
         event.preventDefault()
         onChange(eraseLast(value))

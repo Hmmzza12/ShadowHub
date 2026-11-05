@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   formatPlaytime,
@@ -13,6 +13,8 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import { ago, useLibraryCounts } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
 import {
+  FAVORITE_HINT,
+  SEARCH_HINT,
   playedFor,
   useArt,
   useFilterCycle,
@@ -191,11 +193,13 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
         hints={[
           { action: 'confirm', label: 'Details' },
           { action: 'options', label: 'Play' },
+          FAVORITE_HINT,
           {
             action: 'previous',
             label: 'Filters',
             buttons: ['leftBumper', 'rightBumper'],
           },
+          SEARCH_HINT,
           { action: 'menu', label: 'Menu' },
         ]}
       />
@@ -358,6 +362,8 @@ export function Shelf({
         hints={[
           { action: 'confirm', label: 'Details' },
           { action: 'options', label: 'Play' },
+          FAVORITE_HINT,
+          SEARCH_HINT,
           { action: 'menu', label: 'Menu' },
         ]}
       />
@@ -376,15 +382,6 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
   const game = items.find((item) => item.id === focusedId) ?? items[0] ?? null
   useFilterCycle(WALL_FILTERS, filter, setFilter)
   usePlayFocused(items, open)
-  useEffect(() => {
-    const onAction = (event: Event) => {
-      if ((event as CustomEvent).detail !== 'favorite') return
-      event.preventDefault()
-      void navigate({ to: '/tv/search' })
-    }
-    window.addEventListener('tv-action', onAction)
-    return () => window.removeEventListener('tv-action', onAction)
-  }, [navigate])
   return (
     <section className="tv-screen tv-home tv-wall" aria-label="Home">
       <div className="tv-wall__bar">
@@ -444,7 +441,8 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
             label: 'Filters',
             buttons: ['leftBumper', 'rightBumper'],
           },
-          { action: 'favorite', label: 'Search' },
+          FAVORITE_HINT,
+          SEARCH_HINT,
         ]}
       />
     </section>

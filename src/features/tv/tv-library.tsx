@@ -4,7 +4,13 @@ import { useNavigate } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useLibraryCounts } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
-import { jumpIndex, quickPlay, useTvSettings } from './tv-data'
+import {
+  FAVORITE_HINT,
+  SEARCH_HINT,
+  jumpIndex,
+  quickPlay,
+  useTvSettings,
+} from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
 import { TvCover, TvLandscape } from './tv-tiles'
 import './tv.css'
@@ -21,7 +27,7 @@ type Filter = (typeof FILTERS)[number][0]
 const HINTS: TvHint[] = [
   { action: 'confirm', label: 'Details' },
   { action: 'options', label: 'Play' },
-  { action: 'move', label: 'Move' },
+  FAVORITE_HINT,
   {
     action: 'previous',
     label: 'Filters',
@@ -32,6 +38,7 @@ const HINTS: TvHint[] = [
     label: 'Jump A–Z',
     buttons: ['leftTrigger', 'rightTrigger'],
   },
+  SEARCH_HINT,
   { action: 'back', label: 'Back' },
 ]
 

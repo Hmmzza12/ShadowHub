@@ -10,6 +10,7 @@ import {
   LIBRARY_COUNTS_QUERY_KEY,
 } from '@/lib/collections-ipc'
 import { libraryIpc } from '@/lib/ipc'
+import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
 import { TvCover } from './tv-tiles'
@@ -42,6 +43,7 @@ export function TvCollections() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   // The list item to focus once the list is back (after naming, deleting or cancelling).
   const refocus = useRef<string | null>(null)
+  const onGame = useFocusWithin('.tv-collections__games')
   const current = lists.find((list) => list.id === open) ?? lists[0]!
   const games = useQuery({
     queryKey: ['library', 'tv-collection', current.id],
@@ -92,6 +94,7 @@ export function TvCollections() {
     const onAction = (event: Event) => {
       if ((event as CustomEvent).detail !== 'favorite' || naming || !userList)
         return
+      if (!document.activeElement?.closest('[data-collection-id]')) return
       event.preventDefault()
       setNaming({ mode: 'rename', value: current.name })
     }
@@ -329,12 +332,24 @@ export function TvCollections() {
         ) : null}
       </div>
       <TvHints
-        hints={[
-          { action: 'confirm', label: 'Open' },
-          { action: 'move', label: 'Games' },
-          { action: 'favorite', label: 'Edit' },
-          { action: 'back', label: 'Back' },
-        ]}
+        hints={
+          onGame
+            ? [
+                { action: 'confirm', label: 'Details' },
+                FAVORITE_HINT,
+                SEARCH_HINT,
+                { action: 'back', label: 'Back' },
+              ]
+            : [
+                { action: 'confirm', label: 'Open' },
+                { action: 'move', label: 'Games' },
+                ...(userList
+                  ? [{ action: 'favorite' as const, label: 'Edit' }]
+                  : []),
+                SEARCH_HINT,
+                { action: 'back', label: 'Back' },
+              ]
+        }
       />
     </section>
   )

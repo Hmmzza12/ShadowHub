@@ -443,7 +443,8 @@ describe('controller hints and names (D27)', () => {
     ).toBeVisible()
     expect(view.container.textContent).toContain('EnterSelect')
     expect(view.container.textContent).toContain('EscBack')
-    expect(view.container.textContent).not.toContain('Favorite')
+    // F stands in for Y (Favorite) on the keyboard.
+    expect(view.container.textContent).toContain('FFavorite')
   })
 })
 
@@ -531,16 +532,30 @@ describe('TV Home layouts (part B)', () => {
     ).toHaveAttribute('aria-current', 'page')
   })
 
-  it('Y on the Wall and View anywhere open search', async () => {
+  it('Y on a game is Favorite everywhere, Wall included; View opens search', async () => {
     configure({ settings: { tvLayout: 'wall' } })
+    vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
     const view = open()
     await waitFor(() =>
       expect(document.querySelector('.tv-wall__grid .tv-cover')).not.toBeNull(),
     )
+    const cover = document.querySelector<HTMLElement>(
+      '.tv-wall__grid .tv-cover',
+    )!
+    act(() => cover.focus())
     act(() => emitAction('favorite'))
-    expect(
-      await screen.findByRole('textbox', { name: 'Search text' }),
-    ).toBeVisible()
+    await waitFor(() =>
+      expect(metadataIpc.collection).toHaveBeenCalledWith(
+        expect.objectContaining({ gameId: 'game-0', favorite: true }),
+        1,
+      ),
+    )
+    expect(await screen.findByText('Added to Favorites')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Search text' })).toBeNull()
+    // The hint bar says so, and F does the same without a controller.
+    expect(screen.getByLabelText('Controls')).toHaveTextContent('Favorite')
+    fireEvent.keyDown(window, { key: 'f' })
+    await waitFor(() => expect(metadataIpc.collection).toHaveBeenCalledTimes(2))
     view.unmount()
     configure()
     open()
@@ -579,6 +594,7 @@ describe('TV search (D3)', () => {
     open('/tv/search')
     const field = await screen.findByRole('textbox', { name: 'Search text' })
     fireEvent.click(screen.getByRole('button', { name: 'r' }))
+    act(() => screen.getByRole('button', { name: 'r' }).focus())
     expect(field.textContent).toBe('r')
     // Y types a space, X deletes it again.
     act(() => emitAction('favorite'))

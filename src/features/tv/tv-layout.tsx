@@ -21,7 +21,7 @@ import {
 import { useBanner } from '@/features/feedback/banners'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { TvCanvas } from './tv-canvas'
-import { useClock, useSavesBadge } from './tv-data'
+import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { PowerMenu, QuickMenu } from './tv-menus'
 import { configureRumble, pulse } from './rumble'
@@ -52,6 +52,7 @@ export function TvLayout() {
   const navigate = useNavigate()
   const router = useRouter()
   const { pads, active, settings } = useController()
+  const toggleFavorite = useToggleFavorite()
   const clock = useClock()
   const badge = useSavesBadge()
   const banner = useBanner()
@@ -175,7 +176,16 @@ export function TvLayout() {
           void navigate({ to: '/tv/search' })
         return
       }
-      if (!send('tv-action', action))
+      if (send('tv-action', action)) return
+      // Y on any focused game is Favorite; otherwise the screen's own button for the action.
+      const gameId =
+        action === 'favorite'
+          ? (
+              document.activeElement as HTMLElement | null
+            )?.closest<HTMLElement>('[data-game-id]')?.dataset.gameId
+          : undefined
+      if (gameId) void toggleFavorite(gameId)
+      else
         scope.querySelector<HTMLElement>(`[data-action="${action}"]`)?.click()
     }
 
@@ -193,6 +203,15 @@ export function TvLayout() {
         ArrowLeft: 'left',
         ArrowRight: 'right',
         Escape: 'back',
+      }
+      // F and / stand in for Y (Favorite) and View (Search) without a controller.
+      if (
+        (event.key === 'f' || event.key === 'F' || event.key === '/') &&
+        !editing(event.target)
+      ) {
+        event.preventDefault()
+        if (!event.repeat) act(event.key === '/' ? 'search' : 'favorite')
+        return
       }
       if ((event.key === 'm' || event.key === 'M') && !editing(event.target)) {
         event.preventDefault()
@@ -244,7 +263,15 @@ export function TvLayout() {
       window.removeEventListener('blur', remember)
       window.removeEventListener('focus', restore)
     }
-  }, [active, navigate, path, router, settings.bindingsJson, pads])
+  }, [
+    active,
+    navigate,
+    path,
+    router,
+    settings.bindingsJson,
+    pads,
+    toggleFavorite,
+  ])
 
   const current = tabOf(path)
   const initial =

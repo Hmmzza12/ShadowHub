@@ -6,6 +6,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
+import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
 import './tv.css'
 
@@ -50,6 +51,7 @@ export function TvSaves() {
   })
   const [selected, setSelected] = useState<string | null>(null)
   const [restoring, setRestoring] = useState<SaveSnapshot | null>(null)
+  const onSnapshot = useFocusWithin('.tv-saves__timeline')
 
   const games = useMemo(() => {
     const byGame = new Map<
@@ -170,7 +172,7 @@ export function TvSaves() {
             here once they exist.
           </p>
         </div>
-        <TvHints hints={[{ action: 'back', label: 'Back' }]} />
+        <TvHints hints={[SEARCH_HINT, { action: 'back', label: 'Back' }]} />
       </section>
     )
 
@@ -196,6 +198,7 @@ export function TvSaves() {
               type="button"
               role="listitem"
               className="tv-collection"
+              data-game-id={game.gameId}
               aria-current={
                 game.gameId === current?.gameId ? 'true' : undefined
               }
@@ -317,12 +320,23 @@ export function TvSaves() {
         </div>
       ) : null}
       <TvHints
-        hints={[
-          { action: 'confirm', label: 'Restore…' },
-          { action: 'favorite', label: 'Pin' },
-          { action: 'options', label: 'Back up now' },
-          { action: 'back', label: 'Back' },
-        ]}
+        hints={
+          onSnapshot
+            ? [
+                { action: 'confirm', label: 'Restore…' },
+                { action: 'favorite', label: 'Pin' },
+                { action: 'options', label: 'Back up now' },
+                SEARCH_HINT,
+                { action: 'back', label: 'Back' },
+              ]
+            : [
+                { action: 'confirm', label: 'Snapshots' },
+                FAVORITE_HINT,
+                { action: 'options', label: 'Back up now' },
+                SEARCH_HINT,
+                { action: 'back', label: 'Back' },
+              ]
+        }
       />
     </section>
   )

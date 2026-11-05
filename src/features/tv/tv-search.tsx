@@ -5,6 +5,7 @@ import { isInstalled, storeLabel } from '@/components/library/game-text'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useCollections } from '@/features/shell/shell-data'
 import { libraryIpc } from '@/lib/ipc'
+import { FAVORITE_HINT, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
 import { TvCover } from './tv-tiles'
@@ -32,6 +33,7 @@ export function TvSearch() {
         collection.name.toLowerCase().includes(term.toLowerCase()),
       )
     : []
+  const onKeyboard = useFocusWithin('.tv-kb')
   const items = games.data?.items ?? []
   const total = games.data?.total ?? 0
   const nothing =
@@ -149,13 +151,26 @@ export function TvSearch() {
         ) : null}
       </div>
       <TvHints
-        hints={[
-          { action: 'confirm', label: 'Type' },
-          { action: 'options', label: 'Delete' },
-          { action: 'favorite', label: 'Space' },
-          { action: 'next', label: 'Results', buttons: ['rightBumper'] },
-          { action: 'back', label: 'Close keyboard' },
-        ]}
+        hints={
+          onKeyboard
+            ? [
+                { action: 'confirm', label: 'Type' },
+                { action: 'options', label: 'Delete' },
+                { action: 'favorite', label: 'Space' },
+                { action: 'next', label: 'Results', buttons: ['rightBumper'] },
+                { action: 'back', label: 'Close keyboard' },
+              ]
+            : [
+                { action: 'confirm', label: 'Open' },
+                FAVORITE_HINT,
+                {
+                  action: 'previous',
+                  label: 'Keyboard',
+                  buttons: ['leftBumper'],
+                },
+                { action: 'back', label: 'Close' },
+              ]
+        }
       />
     </section>
   )

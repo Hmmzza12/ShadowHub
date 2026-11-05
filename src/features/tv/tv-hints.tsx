@@ -17,6 +17,8 @@ const KEYBOARD: Partial<Record<Action | 'move', string>> = {
   back: 'Esc',
   move: 'Arrows',
   menu: 'M',
+  favorite: 'F',
+  search: '/',
 }
 
 export interface TvHint {
