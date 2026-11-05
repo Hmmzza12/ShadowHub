@@ -11,7 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
 import { ControllerContext } from '@/features/controller/controller-context'
 import { emitAction, type Pad } from '@/features/controller/input'
-import { padFamily, padName } from '@/features/controller/pad-info'
+import {
+  buttonName,
+  padFamily,
+  padModel,
+  padName,
+} from '@/features/controller/pad-info'
 import { setMotionConditions } from '@/features/motion/motion'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
 import {
@@ -369,23 +374,63 @@ describe('controller hints and names (D27)', () => {
     ).toBe('xbox')
   })
 
-  it('draws ✕ ○ △ for PlayStation pads and letters for Xbox', () => {
-    const ps = withPad(
+  it('uses each device’s own glyphs: DualSense, DualShock 4 and Xbox', () => {
+    const glyphs = (container: HTMLElement) =>
+      [...container.querySelectorAll<HTMLElement>('.sh-pad-key')].map(
+        (key) => `${key.dataset.model}/${key.dataset.button}.svg`,
+      )
+    const ps5 = withPad(
       pad('DualSense Wireless Controller (Vendor: 054c Product: 0ce6)'),
       <TvHints hints={hints} />,
     )
-    expect(ps.container.querySelectorAll('.tv-key svg')).toHaveLength(3)
+    expect(glyphs(ps5.container)).toEqual([
+      'dualsense/south.svg',
+      'dualsense/east.svg',
+      'dualsense/north.svg',
+    ])
     expect(screen.getByText('Cross')).toBeInTheDocument()
-    expect(screen.getByText('Circle')).toBeInTheDocument()
     expect(screen.getByText('Triangle')).toBeInTheDocument()
-    ps.unmount()
+    ps5.unmount()
+    const ds4 = withPad(
+      pad('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'),
+      <TvHints hints={hints} />,
+    )
+    expect(glyphs(ds4.container)[0]).toBe('dualshock4/south.svg')
+    ds4.unmount()
     const xbox = withPad(
       pad('Xbox 360 Controller (XInput STANDARD GAMEPAD)'),
       <TvHints hints={hints} />,
     )
-    expect(xbox.container.querySelectorAll('.tv-key svg')).toHaveLength(0)
-    expect(xbox.container.textContent).toContain('ASelect')
+    expect(glyphs(xbox.container)).toEqual([
+      'xbox/south.svg',
+      'xbox/east.svg',
+      'xbox/north.svg',
+    ])
+    expect(screen.getByText('A')).toBeInTheDocument()
+    // Each glyph is a real image from the bundle; it is decorative and its name is read out.
+    expect(
+      decodeURIComponent(
+        xbox.container
+          .querySelector('.sh-pad-key__glyph')!
+          .getAttribute('src')!,
+      ),
+    ).toContain('xbox_button_a.svg')
+    expect(xbox.container.querySelector('.sh-pad-key__glyph')).toHaveAttribute(
+      'alt',
+      '',
+    )
     xbox.unmount()
+  })
+
+  it('names Create on DualSense and Share on DualShock 4, never the PS or Guide button', () => {
+    expect(buttonName('dualsense', 'view')).toBe('Create')
+    expect(buttonName('dualshock4', 'view')).toBe('Share')
+    expect(buttonName('xbox', 'menu')).toBe('Menu')
+    expect(
+      padModel(
+        pad('DualSense Edge Wireless Controller (Vendor: 054c Product: 0df2)'),
+      ),
+    ).toBe('dualsense')
   })
 
   it('shows keyboard keys and asks for a button when no pad is in use', () => {

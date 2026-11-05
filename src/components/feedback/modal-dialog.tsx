@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useController } from '@/features/controller/controller-context'
 import { buttonHint } from '@/features/controller/input'
+import { buttonRole, padModel } from '@/features/controller/pad-info'
+import { PadKey } from '@/components/controller/pad-key'
 import { focusables } from '@/features/controller/spatial'
 import './feedback.css'
 
@@ -106,25 +108,16 @@ export function ModalDialog({
   )
 }
 
-const glyphs: Record<string, string> = {
-  Cross: '✕',
-  Circle: '○',
-  Square: '□',
-  Triangle: '△',
-}
-
 /** Select / Cancel hints for the detected controller (D27); keyboard keys when there is none. */
 export function KeyHints() {
   const { pads, active, settings } = useController()
   const pad = pads.find((candidate) => candidate.index === active)
   const binding = JSON.parse(settings.bindingsJson) as number[]
   const key = (index: number, keyboard: string) => {
-    const name = pad ? buttonHint(pad, index) : keyboard
+    const role = pad ? buttonRole(index) : null
+    if (pad && role) return <PadKey model={padModel(pad)} button={role} />
     return (
-      <span className="sh-key">
-        <span aria-hidden="true">{glyphs[name] ?? name}</span>
-        {glyphs[name] ? <span className="sr-only">{name}</span> : null}
-      </span>
+      <span className="sh-key">{pad ? buttonHint(pad, index) : keyboard}</span>
     )
   }
   return (

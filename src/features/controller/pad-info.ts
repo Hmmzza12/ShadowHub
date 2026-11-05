@@ -1,7 +1,10 @@
 import type { Pad } from './input'
 
-/** Which hint set a pad gets (D27). Shapes are our own drawings; no console logos. */
+/** Which hint set a pad gets (D27). No console logos. */
 export type PadFamily = 'playstation' | 'xbox' | 'generic'
+
+/** Which glyph set a pad gets: drawn like the real device (D27, updated 2026-11-05). */
+export type PadModel = 'dualsense' | 'dualshock4' | 'xbox'
 
 /** Standard-mapping buttons, by their role. */
 export type PadButton =
@@ -38,6 +41,15 @@ function product(id: string) {
   const vendor = /vendor:\s*([0-9a-f]{4})/i.exec(id)?.[1]?.toLowerCase()
   const productId = /product:\s*([0-9a-f]{4})/i.exec(id)?.[1]?.toLowerCase()
   return { vendor, productId }
+}
+
+/** DualSense and DualSense Edge share the PS5 glyphs; DualShock 4 has coloured symbols. */
+export function padModel(
+  pad: Pick<Pad, 'id' | 'mapping'> | undefined,
+): PadModel {
+  if (padFamily(pad) !== 'playstation') return 'xbox'
+  const name = padName(pad)
+  return name === 'DualShock 4' ? 'dualshock4' : 'dualsense'
 }
 
 export function padFamily(pad: Pick<Pad, 'id' | 'mapping'> | undefined) {
@@ -98,6 +110,9 @@ const XBOX: Record<PadButton, string> = {
 }
 
 /** The button's name for screen readers and plain text. */
-export function buttonName(family: PadFamily, button: PadButton) {
-  return (family === 'playstation' ? PLAYSTATION : XBOX)[button]
+export function buttonName(model: PadModel | PadFamily, button: PadButton) {
+  if (model === 'dualshock4' && button === 'view') return 'Share'
+  const playstation =
+    model === 'playstation' || model === 'dualsense' || model === 'dualshock4'
+  return (playstation ? PLAYSTATION : XBOX)[button]
 }

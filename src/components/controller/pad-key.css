@@ -1,0 +1,16 @@
+/* Controller glyphs: the hint text's cap height × 1.6, SVG so they stay crisp at 1080p and 4K. */
+.sh-pad-key {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+.sh-pad-key__glyph {
+  display: block;
+  width: auto;
+  height: 1.12em;
+  height: 1.6cap;
+  user-select: none;
+}
+.sh-pad-key + .sh-pad-key {
+  margin-left: 2px;
+}
