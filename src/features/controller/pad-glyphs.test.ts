@@ -54,7 +54,11 @@ const bars = {
   ),
 }
 
-const glyphs = readdirSync(root).flatMap((model) =>
+// One folder per device family; the licence file sits beside them.
+const models = readdirSync(root, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+const glyphs = models.flatMap((model) =>
   readdirSync(join(root, model)).map((file) => ({
     name: `${model}/${file}`,
     svg: readFileSync(join(root, model, file), 'utf8'),
