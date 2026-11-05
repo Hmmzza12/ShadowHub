@@ -5,12 +5,23 @@ export interface CouchSettings {
   deadzone: number
   bindingsJson: string
   allowUnmapped: boolean
+  /** TV Home layout; null follows the theme (D44). */
+  tvLayout: TvLayout | null
+  /** TV Library style; null follows the theme. */
+  tvLibraryStyle: TvLibraryStyle | null
+  /** Controller rumble; always off while a game runs and in performance mode. */
+  rumble: boolean
 }
+export type TvLayout = 'spotlight' | 'rows' | 'inspector' | 'shelf' | 'wall'
+export type TvLibraryStyle = 'portrait' | 'landscape'
 export const defaultCouchSettings: CouchSettings = {
   startupFullscreen: false,
   deadzone: 0.3,
   bindingsJson: '[0,1,2,3,4,5,6,7,9,8]',
   allowUnmapped: false,
+  tvLayout: null,
+  tvLibraryStyle: null,
+  rumble: true,
 }
 export const couchIpc = {
   state: () =>

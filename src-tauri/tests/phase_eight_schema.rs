@@ -44,6 +44,9 @@ async fn preferences_round_trip_and_legacy_restore_default() {
     let settings = CouchSettings {
         startup_fullscreen: true,
         deadzone: 0.45,
+        tv_layout: Some("rows".into()),
+        tv_library_style: Some("landscape".into()),
+        rumble: false,
         ..CouchSettings::default()
     };
     settings.save(database.pool()).await.unwrap();
@@ -102,6 +105,15 @@ fn invalid_bindings_are_rejected() {
         .is_err());
     }
     assert!(CouchSettings::default().validate().is_ok());
+    for (layout, style) in [(Some("stack"), None), (None, Some("diagonal"))] {
+        assert!(CouchSettings {
+            tv_layout: layout.map(Into::into),
+            tv_library_style: style.map(Into::into),
+            ..CouchSettings::default()
+        }
+        .validate()
+        .is_err());
+    }
 }
 
 #[tokio::test]
@@ -138,6 +150,11 @@ async fn migration_009_preserves_all_prior_schema_and_rows() {
     .await
     .unwrap();
     sqlx::raw_sql(include_str!("../migrations/0009_couch_settings.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Later TV columns (0022) are added on top; today's loader reads them.
+    sqlx::raw_sql(include_str!("../migrations/0022_tv_settings.sql"))
         .execute(&pool)
         .await
         .unwrap();

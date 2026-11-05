@@ -125,7 +125,7 @@ impl SnapshotStore {
         .fetch_one(&mut *transaction)
         .await?;
         let couch = sqlx::query_as::<_, crate::application::couch_settings::CouchSettings>(
-            "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped FROM couch_settings WHERE singleton=1"
+            "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble FROM couch_settings WHERE singleton=1"
         ).fetch_one(&mut *transaction).await?;
         let extensions = sqlx::query_as::<_, crate::extensions::service::ExtensionRecord>(
             "SELECT * FROM extension_settings ORDER BY id",
@@ -439,9 +439,10 @@ impl SnapshotStore {
         .bind(snapshot.presentation.updated_at)
         .execute(&mut *transaction)
         .await?;
-        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=? WHERE singleton=1")
+        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=? WHERE singleton=1")
             .bind(snapshot.couch.startup_fullscreen).bind(snapshot.couch.deadzone)
             .bind(&snapshot.couch.bindings_json).bind(snapshot.couch.allow_unmapped)
+            .bind(&snapshot.couch.tv_layout).bind(&snapshot.couch.tv_library_style).bind(snapshot.couch.rumble)
             .execute(&mut *transaction).await?;
         transaction.commit().await?;
         Ok(())

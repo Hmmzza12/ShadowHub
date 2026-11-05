@@ -9,7 +9,7 @@ use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, Sn
 
 const FORMAT: &str = "shadow-hub-library";
 const FORMAT_VERSION: u32 = 11;
-const MAX_SCHEMA_VERSION: i64 = 21;
+const MAX_SCHEMA_VERSION: i64 = 22;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
