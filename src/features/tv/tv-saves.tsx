@@ -6,7 +6,8 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
-import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import { FAVORITE_HINT, SEARCH_HINT, useArt, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
 import './tv.css'
 
@@ -184,6 +185,7 @@ export function TvSaves() {
       }
       aria-label="Saves"
     >
+      {aurora && current ? <SavesBand gameId={current.gameId} /> : null}
       <div
         className="tv-saves__games"
         role="list"
@@ -339,5 +341,17 @@ export function TvSaves() {
         }
       />
     </section>
+  )
+}
+
+/** Aurora (D5): the selected game's art across the top, under a dark scrim. */
+function SavesBand({ gameId }: { gameId: string }) {
+  const hero = useArt(gameId, 'hero')
+  return (
+    <div className="tv-saves__band" aria-hidden="true">
+      {hero ? (
+        <CachedArtwork id={hero} alt="" className="tv-saves__band-image" />
+      ) : null}
+    </div>
   )
 }

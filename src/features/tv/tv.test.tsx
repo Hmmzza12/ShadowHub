@@ -788,3 +788,48 @@ describe('TV saves (D5)', () => {
     expect(await screen.findByText('No save backups yet')).toBeVisible()
   })
 })
+
+describe('TV Aurora screens (D44)', () => {
+  it('shows collections as fanned cover stacks with the open one as chips', async () => {
+    configure({ theme: 'aurora' })
+    vi.spyOn(collectionsIpc, 'list').mockResolvedValue([
+      { id: 'c1', name: 'Racing', gameCount: 3, createdAt: 0, updatedAt: 0 },
+    ])
+    open('/tv/collections')
+    await waitFor(() =>
+      expect(
+        document.querySelector('.tv-collections--carousel'),
+      ).not.toBeNull(),
+    )
+    // Favorites and Racing each fan their first three covers.
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-stack__cover')).toHaveLength(6),
+    )
+    expect(libraryIpc.page).toHaveBeenCalledWith(
+      0,
+      3,
+      'collection:c1',
+      '',
+      expect.objectContaining({ sort: 'recent' }),
+    )
+    expect(
+      screen.getByRole('button', { name: '+ New collection' }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(document.querySelector('.tv-game-chip')).not.toBeNull(),
+    )
+  })
+
+  it('puts the game art band on top of Saves', async () => {
+    configure({ theme: 'aurora' })
+    vi.spyOn(saveIpc, 'view').mockResolvedValue(
+      saveView([snapshot('s1', Date.now() - 60_000)]),
+    )
+    open('/tv/saves')
+    await screen.findByRole('list', { name: 'Games with saves' })
+    await waitFor(() =>
+      expect(document.querySelector('.tv-saves__band')).not.toBeNull(),
+    )
+    expect(document.querySelector('.tv-saves--timeline')).not.toBeNull()
+  })
+})

@@ -9,7 +9,10 @@ import {
   COLLECTIONS_QUERY_KEY,
   LIBRARY_COUNTS_QUERY_KEY,
 } from '@/lib/collections-ipc'
-import { libraryIpc } from '@/lib/ipc'
+import { libraryIpc, type LibraryItem } from '@/lib/ipc'
+import { ArtFallback } from '@/components/library/game-art'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import { tvFocus } from './tv-focus'
 import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
@@ -203,6 +206,47 @@ export function TvCollections() {
       }
       aria-label="Collections"
     >
+      {aurora ? (
+        <div className="tv-collections__title">
+          <div>
+            <div className="tv-collections__heading">Collections</div>
+            <div className="tv-collections__sub">
+              {collections.data?.length ?? 0}{' '}
+              {collections.data?.length === 1 ? 'collection' : 'collections'} ·
+              add games from a game’s ≡ menu
+            </div>
+          </div>
+          <div className="tv-collections__actions">
+            {userList ? (
+              <>
+                <button
+                  type="button"
+                  className="tv-button tv-button--small"
+                  onClick={() =>
+                    setNaming({ mode: 'rename', value: current.name })
+                  }
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="tv-button tv-button--small"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete collection…
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              className="tv-button tv-button--small"
+              onClick={() => setNaming({ mode: 'new', value: '' })}
+            >
+              + New collection
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div
         className="tv-collections__lists"
         role="list"
@@ -229,6 +273,13 @@ export function TvCollections() {
                 ?.focus()
             }
           >
+            {aurora ? (
+              <CoverStack
+                filter={
+                  list.id === FAVORITES ? 'favorites' : `collection:${list.id}`
+                }
+              />
+            ) : null}
             <span className="tv-collection__name">{list.name}</span>
             <span className="tv-collection__count">
               {aurora
@@ -237,13 +288,15 @@ export function TvCollections() {
             </span>
           </button>
         ))}
-        <button
-          type="button"
-          className="tv-collection tv-collection--new"
-          onClick={() => setNaming({ mode: 'new', value: '' })}
-        >
-          + New collection
-        </button>
+        {aurora ? null : (
+          <button
+            type="button"
+            className="tv-collection tv-collection--new"
+            onClick={() => setNaming({ mode: 'new', value: '' })}
+          >
+            + New collection
+          </button>
+        )}
       </div>
       <div className="tv-collections__open">
         <div className="tv-collections__head">
@@ -256,7 +309,20 @@ export function TvCollections() {
           </span>
         </div>
         <div className="tv-collections__games">
-          {gamesList.length ? (
+          {gamesList.length && aurora ? (
+            gamesList.slice(0, 12).map((game) => (
+              <GameChip
+                key={game.id}
+                game={game}
+                onOpen={() =>
+                  void navigate({
+                    to: '/tv/game/$gameId',
+                    params: { gameId: game.id },
+                  })
+                }
+              />
+            ))
+          ) : gamesList.length ? (
             gamesList.map((game) => (
               <div key={game.id} className="tv-collections__game">
                 <TvCover
@@ -282,7 +348,7 @@ export function TvCollections() {
             </p>
           )}
         </div>
-        {userList ? (
+        {userList && !aurora ? (
           <div className="tv-collections__actions">
             <button
               type="button"
@@ -352,5 +418,70 @@ export function TvCollections() {
         }
       />
     </section>
+  )
+}
+
+/** Aurora (D4): a collection's first three covers, fanned. */
+function CoverStack({ filter }: { filter: string }) {
+  const covers = useQuery({
+    queryKey: ['library', 'tv-stack', filter],
+    queryFn: () =>
+      libraryIpc.page(0, 3, filter, '', {
+        sort: 'recent',
+        installedOnly: false,
+      }),
+    retry: false,
+  })
+  const items = covers.data?.items ?? []
+  const places = ['front', 'left', 'right'] as const
+  return (
+    <span className="tv-stack" aria-hidden="true">
+      {items.length ? (
+        // The front cover is drawn last so it sits on top.
+        [1, 2, 0].map((index) =>
+          items[index] ? (
+            <span
+              key={items[index].id}
+              className={`tv-stack__cover tv-stack__cover--${places[index]}`}
+            >
+              <CachedArtwork
+                id={items[index].coverId}
+                alt=""
+                className="tv-stack__image"
+                fallback={<ArtFallback title={items[index].title} />}
+              />
+            </span>
+          ) : null,
+        )
+      ) : (
+        <span className="tv-stack__cover tv-stack__cover--front tv-stack__cover--empty" />
+      )}
+    </span>
+  )
+}
+
+/** Aurora (D4): one game of the open collection, as a chip with its cover. */
+function GameChip({ game, onOpen }: { game: LibraryItem; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="tv-game-chip"
+      data-game-id={game.id}
+      onFocus={() => tvFocus.set(game)}
+      onClick={onOpen}
+    >
+      <span className="tv-game-chip__art" aria-hidden="true">
+        <CachedArtwork
+          id={game.coverId}
+          alt=""
+          className="tv-stack__image"
+          fallback={<ArtFallback title={game.title} />}
+        />
+      </span>
+      {game.title}
+      {isInstalled(game) ? null : (
+        <span className="tv-game-chip__meta">Not installed</span>
+      )}
+    </button>
   )
 }
