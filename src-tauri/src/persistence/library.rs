@@ -896,6 +896,7 @@ impl LibraryPageRequest {
                     | "favorites"
                     | "owned"
                     | "installed"
+                    | "not_installed"
                     | "wanted"
                     | "backlog"
                     | "playing"
@@ -1045,6 +1046,7 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             "favorites" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
             "owned" => "EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
             "installed" => INSTALLED,
+            "not_installed" => "NOT EXISTS(SELECT 1 FROM game_sources s JOIN installations i ON i.game_source_id=s.id WHERE s.game_id=games.id AND i.state='installed')",
             "wanted" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='wanted')",
             "backlog" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
             "playing" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",

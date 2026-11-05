@@ -159,6 +159,15 @@ async fn one_game_can_be_read_by_id_for_its_details_page() {
 }
 
 #[tokio::test]
+async fn not_installed_is_its_own_list() {
+    let fixture = Fixture::new().await;
+    let page = fixture
+        .page("not_installed", LibrarySort::Name, false)
+        .await;
+    assert_eq!(titles(&page), ["Moss Kingdom", "Neon Harbor"]);
+}
+
+#[tokio::test]
 async fn each_game_reports_one_save_status() {
     let fixture = Fixture::new().await;
     let page = fixture.page("all", LibrarySort::Name, false).await;
