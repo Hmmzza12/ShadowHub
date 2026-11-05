@@ -149,7 +149,7 @@ export function TvLayout() {
           return
         }
         if (send('tv-back', null)) return
-        if (path.startsWith('/tv/game/')) {
+        if (path.startsWith('/tv/game/') || path === '/tv/search') {
           if (router.history.length > 1) router.history.back()
           else void navigate({ to: '/tv' })
         } else if (path !== '/tv' && path !== '/tv/') {
@@ -167,6 +167,12 @@ export function TvLayout() {
       }
       if (action === 'pageUp' || action === 'pageDown') {
         send('tv-page', action === 'pageDown' ? 1 : -1)
+        return
+      }
+      if (action === 'search') {
+        // View / Share / Create opens search unless the screen uses it.
+        if (!send('tv-action', action) && path !== '/tv/search')
+          void navigate({ to: '/tv/search' })
         return
       }
       if (!send('tv-action', action))
@@ -254,7 +260,9 @@ export function TvLayout() {
                 to={to}
                 className="tv-tab"
                 aria-current={
-                  index === current && !path.startsWith('/tv/game/')
+                  index === current &&
+                  !path.startsWith('/tv/game/') &&
+                  path !== '/tv/search'
                     ? 'page'
                     : undefined
                 }
@@ -264,6 +272,26 @@ export function TvLayout() {
             ))}
           </nav>
           <div className="tv-top__end">
+            <Link
+              to="/tv/search"
+              className="tv-round tv-top__search"
+              aria-label="Search"
+              aria-current={path === '/tv/search' ? 'page' : undefined}
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+            </Link>
             <span
               className={
                 badge === 'Saves safe'

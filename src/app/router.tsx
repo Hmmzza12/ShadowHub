@@ -19,7 +19,9 @@ import { TvLayout } from '@/features/tv/tv-layout'
 import { TvHome } from '@/features/tv/tv-home'
 import { TvLibrary } from '@/features/tv/tv-library'
 import { TvDetails, type TvTab } from '@/features/tv/tv-details'
-import { TvPlaceholder } from '@/features/tv/tv-placeholder'
+import { TvCollections } from '@/features/tv/tv-collections'
+import { TvSaves } from '@/features/tv/tv-saves'
+import { TvSearch } from '@/features/tv/tv-search'
 import { CouchGameRedirect } from '@/features/tv/couch-redirect'
 
 export interface LibrarySearch {
@@ -113,12 +115,20 @@ const tvGame = createRoute({
 const tvCollections = createRoute({
   getParentRoute: () => tvRoute,
   path: '/collections',
-  component: () => <TvPlaceholder title="Collections" />,
+  validateSearch: (search: Record<string, unknown>): { open?: string } => ({
+    open: typeof search.open === 'string' ? search.open : undefined,
+  }),
+  component: TvCollections,
 })
 const tvSaves = createRoute({
   getParentRoute: () => tvRoute,
   path: '/saves',
-  component: () => <TvPlaceholder title="Saves" />,
+  component: TvSaves,
+})
+const tvSearch = createRoute({
+  getParentRoute: () => tvRoute,
+  path: '/search',
+  component: TvSearch,
 })
 const tvSettings = createRoute({
   getParentRoute: () => tvRoute,
@@ -154,6 +164,7 @@ const routeTree = rootRoute.addChildren([
     tvGame,
     tvCollections,
     tvSaves,
+    tvSearch,
     tvSettings,
   ]),
   couchRedirect,
