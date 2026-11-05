@@ -340,6 +340,7 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
   if (confirm)
     return (
       <Sheet
+        key={confirm}
         label={confirm === 'restart' ? 'Restart PC' : 'Shut down PC'}
         className="tv-sheet--power"
         onClose={() => setConfirm(null)}
@@ -363,7 +364,12 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
       </Sheet>
     )
   return (
-    <Sheet label="Power" className="tv-sheet--power" onClose={onClose}>
+    <Sheet
+      key="power"
+      label="Power"
+      className="tv-sheet--power"
+      onClose={onClose}
+    >
       <div className="tv-sheet__title">Power</div>
       <p className="tv-sheet__meta">Hold ≡ anywhere to open this.</p>
       {running ? (

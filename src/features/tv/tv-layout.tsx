@@ -64,12 +64,23 @@ export function TvLayout() {
   const hold = useRef<{ timer: number; frame: number } | null>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
 
+  // First focus (D44: the same in both themes) lands once the screen's content has loaded.
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>('[data-tv-scope] [data-focus-default]')
-        ?.focus(),
-    )
+    let frame = 0
+    const started = performance.now()
+    const settle = () => {
+      const scope = document.querySelector('[data-tv-scope]')
+      const target = scope?.querySelector<HTMLElement>('[data-focus-default]')
+      if (
+        scope?.contains(document.activeElement) &&
+        document.activeElement !== scope
+      )
+        return
+      if (target) target.focus()
+      else if (performance.now() - started < 3000)
+        frame = requestAnimationFrame(settle)
+    }
+    frame = requestAnimationFrame(settle)
     return () => cancelAnimationFrame(frame)
   }, [path])
 

@@ -285,6 +285,12 @@ describe('TV menus', () => {
     ).toBeVisible()
     fireEvent.click(within(power).getByRole('button', { name: /Restart PC/ }))
     const confirm = await screen.findByRole('dialog', { name: 'Restart PC' })
+    // The safe choice takes focus first.
+    await waitFor(() =>
+      expect(
+        within(confirm).getByRole('button', { name: /Cancel/ }),
+      ).toHaveFocus(),
+    )
     expect(windowIpc.power).not.toHaveBeenCalled()
     fireEvent.click(within(confirm).getByRole('button', { name: 'Restart PC' }))
     await waitFor(() => expect(windowIpc.power).toHaveBeenCalledWith('restart'))

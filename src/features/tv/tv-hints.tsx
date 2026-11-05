@@ -78,6 +78,7 @@ const KEYBOARD: Partial<Record<Action | 'move', string>> = {
   confirm: 'Enter',
   back: 'Esc',
   move: 'Arrows',
+  menu: 'M',
 }
 
 export interface TvHint {

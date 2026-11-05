@@ -130,6 +130,32 @@ function PortraitGrid({
       void games.fetchNextPage()
   }, [games, items.length, lastRow])
 
+  // LT/RT: jump to the next or previous letter, loading more pages until it is found.
+  const pendingJump = useRef<{ from: number; step: 1 | -1 } | null>(null)
+  const tryJump = () => {
+    const jump = pendingJump.current
+    if (!jump) return
+    const target = jumpIndex(items, jump.from, jump.step)
+    if (target === null) {
+      if (jump.step === 1 && games.hasNextPage) {
+        if (!games.isFetchingNextPage) void games.fetchNextPage()
+        return
+      }
+      pendingJump.current = null
+      return
+    }
+    pendingJump.current = null
+    virtualizer.scrollToIndex(Math.floor(target / columns), { align: 'start' })
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-game-id="${items[target]!.id}"]`)
+        ?.focus({ preventScroll: true }),
+    )
+  }
+  useEffect(() => {
+    if (pendingJump.current) tryJump()
+  })
+
   useHandlers({
     tab: (step) => {
       const index = FILTERS.findIndex(([id]) => id === filter)
@@ -141,16 +167,8 @@ function PortraitGrid({
         0,
         items.findIndex((item) => item.id === id),
       )
-      const target = jumpIndex(items, from, step)
-      if (target === null) return
-      virtualizer.scrollToIndex(Math.floor(target / columns), {
-        align: 'start',
-      })
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>(`[data-game-id="${items[target]!.id}"]`)
-          ?.focus({ preventScroll: true }),
-      )
+      pendingJump.current = { from, step }
+      tryJump()
     },
     play: (id) => {
       const game = items.find((item) => item.id === id)
