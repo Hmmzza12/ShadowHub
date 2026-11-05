@@ -258,6 +258,7 @@ export function TvLayout() {
               <Link
                 key={to}
                 to={to}
+                activeOptions={{ exact: true }}
                 className="tv-tab"
                 aria-current={
                   index === current &&

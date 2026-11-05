@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { isInstalled, storeLabel } from '@/components/library/game-text'
@@ -40,6 +40,8 @@ export function TvCollections() {
     value: string
   }>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // The list item to focus once the list is back (after naming, deleting or cancelling).
+  const refocus = useRef<string | null>(null)
   const current = lists.find((list) => list.id === open) ?? lists[0]!
   const games = useQuery({
     queryKey: ['library', 'tv-collection', current.id],
@@ -69,6 +71,7 @@ export function TvCollections() {
     onSuccess: (collection) => {
       setNaming(null)
       setOpen(collection.id)
+      refocus.current = collection.id
       refresh()
     },
   })
@@ -77,6 +80,7 @@ export function TvCollections() {
     onSuccess: () => {
       setConfirmDelete(false)
       setOpen(FAVORITES)
+      refocus.current = FAVORITES
       refresh()
     },
   })
@@ -95,20 +99,32 @@ export function TvCollections() {
     return () => window.removeEventListener('tv-action', onAction)
   })
 
+  useEffect(() => {
+    if (!refocus.current || naming) return
+    const target = document.querySelector<HTMLElement>(
+      `[data-collection-id="${CSS.escape(refocus.current)}"]`,
+    )
+    if (!target) return
+    target.focus()
+    refocus.current = null
+  })
+
   // B leaves the keyboard or the delete question first, then the screen.
   useEffect(() => {
     const onBack = (event: Event) => {
       if (naming) {
         event.preventDefault()
         setNaming(null)
+        refocus.current = current.id
       } else if (confirmDelete) {
         event.preventDefault()
         setConfirmDelete(false)
+        refocus.current = current.id
       }
     }
     window.addEventListener('tv-back', onBack)
     return () => window.removeEventListener('tv-back', onBack)
-  }, [naming, confirmDelete])
+  })
 
   if (naming)
     return (
@@ -200,6 +216,7 @@ export function TvCollections() {
             className="tv-collection"
             aria-current={list.id === current.id ? 'true' : undefined}
             data-focus-default={index === 0 || undefined}
+            data-collection-id={list.id}
             onFocus={() => setOpen(list.id)}
             onClick={() =>
               document
@@ -293,7 +310,10 @@ export function TvCollections() {
                 className="tv-button"
                 data-focus-default
                 autoFocus
-                onClick={() => setConfirmDelete(false)}
+                onClick={() => {
+                  setConfirmDelete(false)
+                  refocus.current = current.id
+                }}
               >
                 Cancel
               </button>

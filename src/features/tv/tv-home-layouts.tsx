@@ -5,6 +5,7 @@ import {
   isInstalled,
   storeLabel,
 } from '@/components/library/game-text'
+import { ArtFallback } from '@/components/library/game-art'
 import { SaveStatus } from '@/components/library/save-status'
 import { useSaveSummary } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
@@ -229,6 +230,7 @@ function InspectorPreview({
             id={game.coverId}
             alt=""
             className="tv-inspector__image tv-inspector__image--cover"
+            fallback={<ArtFallback title={game.title} />}
           />
         )}
       </div>

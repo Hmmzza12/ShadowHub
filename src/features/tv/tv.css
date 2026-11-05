@@ -1374,7 +1374,7 @@
   z-index: 1;
 }
 .tv-inspector__art {
-  height: 250px;
+  height: 220px;
   overflow: hidden;
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
@@ -1392,6 +1392,7 @@
 }
 .tv-inspector__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
@@ -1399,6 +1400,7 @@
 }
 .tv-inspector__heading > div:first-child {
   min-width: 0;
+  flex: 1 1 240px;
 }
 .tv-inspector__heading .tv-hero-meta {
   margin-top: 4px;
@@ -1688,4 +1690,8 @@
 :root[data-theme='aurora'] .tv-inspector__row,
 :root[data-theme='aurora'] .tv-snapshot {
   border-radius: var(--sh-radius-card);
+}
+.tv-collections__games .tv-list-empty,
+.tv-search__games .tv-list-empty {
+  grid-column: 1 / -1;
 }

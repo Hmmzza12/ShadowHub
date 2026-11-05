@@ -549,6 +549,12 @@ describe('TV Home layouts (part B)', () => {
     expect(
       await screen.findByRole('textbox', { name: 'Search text' }),
     ).toBeVisible()
+    // Search is not a tab: none of them is marked current.
+    expect(
+      within(screen.getByRole('navigation', { name: 'TV' }))
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('aria-current')),
+    ).toHaveLength(0)
   })
 })
 
@@ -629,6 +635,13 @@ describe('TV collections (D4)', () => {
     })
     expect(field.textContent).toBe('Racing')
     act(() => emitAction('back'))
+    // Focus comes back to the collection that was being renamed.
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute(
+        'data-collection-id',
+        'c1',
+      ),
+    )
     fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
     fireEvent.click(await screen.findByRole('button', { name: 's' }))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
