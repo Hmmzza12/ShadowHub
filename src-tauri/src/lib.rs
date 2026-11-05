@@ -500,6 +500,7 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_is_maximized,
             window_commands::window_close,
             window_commands::window_start_drag,
+            window_commands::power_action,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
             emulation_commands::emulator_presets,

@@ -79,3 +79,51 @@ pub fn set_large_window_icon(window: &tauri::WebviewWindow) {
         }
     }
 }
+
+/// TV mode's power menu (D2): sleep this PC, or restart or shut it down after the menu asked a
+/// second time. Only these three fixed actions exist; nothing else is run.
+#[tauri::command]
+pub fn power_action(action: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let system = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+            .join("System32");
+        match action.as_str() {
+            "sleep" => {
+                // SAFETY: plain Win32 call; FALSE, FALSE, FALSE asks for sleep (not hibernate)
+                // and lets other applications object.
+                let ok = unsafe {
+                    windows_sys::Win32::System::Power::SetSuspendState(false, false, false)
+                };
+                if !ok {
+                    return Err("This PC could not go to sleep.".into());
+                }
+                Ok(())
+            }
+            "restart" | "shutdown" => std::process::Command::new(system.join("shutdown.exe"))
+                .args([if action == "restart" { "/r" } else { "/s" }, "/t", "0"])
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| "Windows could not be asked to do that.".into()),
+            _ => Err("That power action is not available.".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = action;
+        Err("Power actions are only available on Windows.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_three_power_actions_exist() {
+        // Never call the real ones from tests.
+        for action in ["", "hibernate", "logoff", "shutdown /f", "restart;calc"] {
+            assert!(super::power_action(action.into()).is_err(), "{action}");
+        }
+    }
+}
