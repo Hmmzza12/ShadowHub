@@ -742,6 +742,11 @@ describe('TV saves (D5)', () => {
     const games = await screen.findByRole('list', { name: 'Games with saves' })
     expect(within(games).getByText('B Game 1')).toBeVisible()
     expect(await screen.findByText(/2 snapshots/)).toBeVisible()
+    // The newest snapshot is the latest, not necessarily what is on disk (after a restore it isn't).
+    expect(document.querySelector('[data-snapshot-id="s1"]')).toHaveTextContent(
+      'Latest',
+    )
+    expect(screen.queryByText(/Current/)).toBeNull()
     const older = document.querySelector<HTMLElement>(
       '[data-snapshot-id="s2"]',
     )!

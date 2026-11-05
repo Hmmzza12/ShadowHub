@@ -268,7 +268,7 @@ export function TvSaves() {
                   <span className="tv-snapshot__reason">
                     {snapshot.pinned ? '★ Pinned · ' : ''}
                     {reasonLabel(snapshot)}
-                    {index === 0 ? ' · Current' : ''}
+                    {index === 0 ? ' · Latest' : ''}
                   </span>
                   <span className="tv-snapshot__size">
                     {formatBytes(snapshot.totalBytes)}
