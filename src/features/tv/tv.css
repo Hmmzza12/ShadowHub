@@ -1573,12 +1573,26 @@
 :root[data-theme='aurora'] .tv-kb__field {
   border-radius: var(--sh-radius-pill);
 }
+/* The field sits at the top, the key card at the bottom, results between them. */
 .tv-search--card .tv-search__keyboard {
-  top: auto;
+  top: 112px;
   bottom: 84px;
   left: 50%;
   width: 720px;
   transform: translateX(-50%);
+  pointer-events: none;
+}
+.tv-search--card .tv-kb {
+  height: 100%;
+  justify-content: space-between;
+}
+.tv-search--card .tv-kb__field,
+.tv-search--card .tv-kb__keys {
+  pointer-events: auto;
+}
+.tv-search--card .tv-kb__field {
+  width: 640px;
+  margin: 0 auto;
 }
 .tv-search--card .tv-kb__keys {
   align-items: center;
@@ -1597,16 +1611,23 @@
   align-self: stretch;
 }
 .tv-search--card .tv-search__results {
+  top: 184px;
   bottom: 330px;
   left: var(--sh-tv-gutter);
   text-align: center;
+}
+.tv-search--card .tv-search__summary {
+  margin-bottom: 6px;
+}
+.tv-search--card .tv-search__results .tv-menu-group__label {
+  display: none;
 }
 .tv-search--card .tv-search__games {
   display: flex;
   justify-content: center;
 }
 .tv-search--card .tv-search__game {
-  width: 104px;
+  width: 92px;
 }
 .tv-collections--carousel .tv-collections__lists {
   right: var(--sh-tv-gutter);
@@ -1694,4 +1715,7 @@
 .tv-collections__games .tv-list-empty,
 .tv-search__games .tv-list-empty {
   grid-column: 1 / -1;
+}
+.tv-collections--carousel .tv-collection--new {
+  margin-top: 0;
 }
