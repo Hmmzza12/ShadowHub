@@ -1,0 +1,294 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Link,
+  Outlet,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
+import { useController } from '@/features/controller/controller-context'
+import {
+  ACTION_EVENT,
+  buttonActions,
+  isDirection,
+  type Action,
+} from '@/features/controller/input'
+import {
+  focusables,
+  focusScope,
+  moveFocus,
+} from '@/features/controller/spatial'
+import { useBanner } from '@/features/feedback/banners'
+import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
+import { TvCanvas } from './tv-canvas'
+import { useClock, useSavesBadge } from './tv-data'
+import { tvFocus } from './tv-focus'
+import { PowerMenu, QuickMenu } from './tv-menus'
+import { configureRumble, pulse } from './rumble'
+import './tv.css'
+
+const TABS = [
+  ['/tv', 'Home'],
+  ['/tv/library', 'Library'],
+  ['/tv/collections', 'Collections'],
+  ['/tv/saves', 'Saves'],
+] as const
+
+/** Holding ≡ this long opens the power menu instead of the quick menu (D2). */
+const HOLD_MS = 650
+
+function tabOf(path: string) {
+  const index = TABS.findIndex(([to]) => to !== '/tv' && path.startsWith(to))
+  return index < 0 ? 0 : index
+}
+
+/**
+ * TV mode's shell (NMain, Batch D): nav tabs, clock, saves badge and banner on a 1280 × 720 canvas
+ * scaled to the screen (D32). The pad and the keyboard drive one focus; B goes back one step and
+ * never leaves TV mode; ≡ opens the quick menu, holding it the power menu.
+ */
+export function TvLayout() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate()
+  const router = useRouter()
+  const { pads, active, settings } = useController()
+  const clock = useClock()
+  const badge = useSavesBadge()
+  const banner = useBanner()
+  const profile = useProfileState()
+  const running = useRunningGame()
+  useEffect(() => {
+    configureRumble({ enabled: settings.rumble && !running, padIndex: active })
+  }, [active, running, settings.rumble])
+  const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
+  const hold = useRef<{ timer: number; frame: number } | null>(null)
+  const lastFocus = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('[data-tv-scope] [data-focus-default]')
+        ?.focus(),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [path])
+
+  useEffect(() => {
+    const bindings = JSON.parse(settings.bindingsJson) as number[]
+    const menuIndex = bindings[buttonActions.indexOf('menu')]!
+    const pad = () =>
+      active === null ? null : (navigator.getGamepads?.()[active] ?? null)
+
+    const endHold = (open: 'quick' | 'power') => {
+      if (!hold.current) return
+      window.clearTimeout(hold.current.timer)
+      cancelAnimationFrame(hold.current.frame)
+      hold.current = null
+      if (open === 'power') pulse('tick')
+      setMenu(open)
+    }
+    const startHold = (keyboard: boolean) => {
+      if (hold.current) return
+      if (document.querySelector('dialog[open].tv-sheet')) {
+        setMenu(null)
+        return
+      }
+      const timer = window.setTimeout(() => endHold('power'), HOLD_MS)
+      const watch = () => {
+        if (!hold.current) return
+        const pressed = pad()?.buttons[menuIndex]?.pressed ?? false
+        if (!pressed) endHold('quick')
+        else hold.current.frame = requestAnimationFrame(watch)
+      }
+      hold.current = { timer, frame: 0 }
+      if (!keyboard) hold.current.frame = requestAnimationFrame(watch)
+    }
+
+    const send = (name: string, detail: unknown) => {
+      const event = new CustomEvent(name, {
+        detail,
+        bubbles: true,
+        cancelable: true,
+      })
+      const target = document.activeElement ?? document.body
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+
+    const act = (action: Action) => {
+      const scope = focusScope()
+      if (!scope) return
+      if (action === 'menu') return startHold(false)
+      if (isDirection(action)) {
+        if (!send('tv-direction', action)) moveFocus(action)
+        return
+      }
+      if (action === 'confirm') {
+        const focused = document.activeElement
+        if (focused instanceof HTMLElement && scope.contains(focused))
+          focused.click()
+        else focusables(scope)[0]?.focus()
+        return
+      }
+      if (action === 'back') {
+        // Back goes back one step; on the TV home it does nothing. Leaving TV mode is the power
+        // menu's "Exit TV mode", the quick menu's "Back to desktop mode", or F11.
+        if (scope.tagName === 'DIALOG') {
+          scope.querySelector<HTMLElement>('[data-couch-back]')?.click()
+          return
+        }
+        if (send('tv-back', null)) return
+        if (path.startsWith('/tv/game/')) {
+          if (router.history.length > 1) router.history.back()
+          else void navigate({ to: '/tv' })
+        } else if (path !== '/tv' && path !== '/tv/') {
+          void navigate({ to: '/tv' })
+        }
+        return
+      }
+      if (scope.tagName === 'DIALOG') return
+      if (action === 'previous' || action === 'next') {
+        const step = action === 'next' ? 1 : -1
+        if (send('tv-tab', step)) return
+        const next = (tabOf(path) + step + TABS.length) % TABS.length
+        void navigate({ to: TABS[next]![0] })
+        return
+      }
+      if (action === 'pageUp' || action === 'pageDown') {
+        send('tv-page', action === 'pageDown' ? 1 : -1)
+        return
+      }
+      if (!send('tv-action', action))
+        scope.querySelector<HTMLElement>(`[data-action="${action}"]`)?.click()
+    }
+
+    const controller = (event: Event) =>
+      act((event as CustomEvent<Action>).detail)
+    const editing = (target: EventTarget | null) =>
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    const keydown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const keys: Record<string, Action> = {
+        ArrowUp: 'up',
+        ArrowDown: 'down',
+        ArrowLeft: 'left',
+        ArrowRight: 'right',
+        Escape: 'back',
+      }
+      if ((event.key === 'm' || event.key === 'M') && !editing(event.target)) {
+        event.preventDefault()
+        if (!event.repeat) startHold(true)
+        return
+      }
+      const action = keys[event.key]
+      if (
+        !editing(event.target) &&
+        event.repeat &&
+        (event.key === 'Enter' || event.key === ' ')
+      ) {
+        event.preventDefault()
+        return
+      }
+      if (action && (!editing(event.target) || action === 'back')) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (isDirection(action) || !event.repeat) act(action)
+      }
+    }
+    const keyup = (event: KeyboardEvent) => {
+      if (event.key === 'm' || event.key === 'M') endHold('quick')
+    }
+    const remember = () => {
+      lastFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
+    }
+    const restore = () => {
+      if (lastFocus.current?.isConnected)
+        lastFocus.current.focus({ preventScroll: true })
+    }
+    window.addEventListener(ACTION_EVENT, controller)
+    window.addEventListener('keydown', keydown, true)
+    window.addEventListener('keyup', keyup, true)
+    window.addEventListener('blur', remember)
+    window.addEventListener('focus', restore)
+    return () => {
+      if (hold.current) {
+        window.clearTimeout(hold.current.timer)
+        cancelAnimationFrame(hold.current.frame)
+        hold.current = null
+      }
+      window.removeEventListener(ACTION_EVENT, controller)
+      window.removeEventListener('keydown', keydown, true)
+      window.removeEventListener('keyup', keyup, true)
+      window.removeEventListener('blur', remember)
+      window.removeEventListener('focus', restore)
+    }
+  }, [active, navigate, path, router, settings.bindingsJson, pads])
+
+  const current = tabOf(path)
+  const initial =
+    profile.kind === 'local' ? 'T' : profile.name.slice(0, 1).toUpperCase()
+  return (
+    <TvCanvas>
+      <div className="tv-shell" data-couch-scope data-tv-scope>
+        <header className="tv-top">
+          <nav className="tv-tabs" aria-label="TV">
+            {TABS.map(([to, label], index) => (
+              <Link
+                key={to}
+                to={to}
+                className="tv-tab"
+                aria-current={
+                  index === current && !path.startsWith('/tv/game/')
+                    ? 'page'
+                    : undefined
+                }
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="tv-top__end">
+            <span
+              className={
+                badge === 'Saves safe'
+                  ? 'tv-badge'
+                  : 'tv-badge tv-badge--problem'
+              }
+            >
+              <span className="tv-badge__dot" aria-hidden="true" />
+              {badge}
+            </span>
+            <span className="tv-avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <span className="tv-clock">{clock}</span>
+          </div>
+        </header>
+        {banner ? (
+          <div
+            className={`tv-banner tv-banner--${banner.kind}`}
+            role={banner.kind === 'problem' ? 'alert' : 'status'}
+          >
+            <b>{banner.title}</b>
+            {banner.detail ? <span> · {banner.detail}</span> : null}
+            {banner.actions?.length ? (
+              <span className="tv-banner__more">≡ Options</span>
+            ) : null}
+          </div>
+        ) : null}
+        <main className="tv-main">
+          <Outlet />
+        </main>
+        {menu === 'quick' ? (
+          <QuickMenu game={tvFocus.get()} onClose={() => setMenu(null)} />
+        ) : null}
+        {menu === 'power' ? <PowerMenu onClose={() => setMenu(null)} /> : null}
+      </div>
+    </TvCanvas>
+  )
+}

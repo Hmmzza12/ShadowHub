@@ -1,0 +1,348 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import { SaveStatus } from '@/components/library/save-status'
+import { gameFacts, useGameMetadata } from '@/features/details/details-data'
+import { PlayAction } from '@/features/details/play-action'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import type { LibraryItem } from '@/lib/ipc'
+import {
+  openQuickMenu,
+  quickPlay,
+  useArt,
+  useTvGames,
+  useTvSettings,
+} from './tv-data'
+import { TvHints, type TvHint } from './tv-hints'
+import { TvCover, TvLandscape } from './tv-tiles'
+import './tv.css'
+
+const HINTS: TvHint[] = [
+  { action: 'confirm', label: 'Details' },
+  { action: 'options', label: 'Play' },
+  { action: 'menu', label: 'Menu' },
+]
+
+/** Home (D44): Spotlight on Obsidian, Rows on Aurora, or the layout chosen in the quick menu. */
+export function TvHome() {
+  const { layout } = useTvSettings()
+  const recent = useTvGames('recent', 12)
+  const all = useTvGames('all', 12)
+  const favorites = useTvGames('favorites', 12)
+  const continuing = recent.data?.items.length
+    ? recent.data.items
+    : (all.data?.items ?? [])
+  const [focused, setFocused] = useState<LibraryItem | null>(null)
+  const navigate = useNavigate()
+  const game = focused ?? continuing[0] ?? null
+  const open = (item: LibraryItem) =>
+    void navigate({ to: '/tv/game/$gameId', params: { gameId: item.id } })
+
+  // X on a focused game plays it (the hint bar says so).
+  useEffect(() => {
+    const play = (event: Event) => {
+      if ((event as CustomEvent).detail !== 'options') return
+      const id = (document.activeElement as HTMLElement | null)?.dataset.gameId
+      const target = [...continuing, ...(favorites.data?.items ?? [])].find(
+        (item) => item.id === id,
+      )
+      if (!target) return
+      event.preventDefault()
+      void quickPlay(target, () => open(target))
+    }
+    window.addEventListener('tv-action', play)
+    return () => window.removeEventListener('tv-action', play)
+  })
+
+  if (!recent.isPending && !all.isPending && !continuing.length)
+    return (
+      <section className="tv-screen tv-home">
+        <div className="tv-empty" data-focus-default tabIndex={0}>
+          <span className="tv-empty__icon" aria-hidden="true">
+            ▦
+          </span>
+          <h1>No games yet</h1>
+          <p>
+            Add games on the desktop: “Scan this PC” in the library finds the
+            stores on this PC.
+          </p>
+        </div>
+        <TvHints hints={[{ action: 'menu', label: 'Menu' }]} />
+      </section>
+    )
+
+  return layout === 'rows' ? (
+    <Rows
+      game={game}
+      continuing={continuing}
+      continuingLabel={
+        recent.data?.items.length ? 'Continue playing' : 'Your games'
+      }
+      favorites={favorites.data?.items ?? []}
+      onFocusGame={setFocused}
+      open={open}
+    />
+  ) : (
+    <Spotlight
+      game={game}
+      continuing={continuing}
+      continuingLabel={
+        recent.data?.items.length ? 'Continue playing' : 'Your games'
+      }
+      onFocusGame={setFocused}
+      open={open}
+    />
+  )
+}
+
+function useHeroFacts(game: LibraryItem | null) {
+  const metadata = useGameMetadata(game?.id ?? '')
+  const facts = gameFacts(game ? metadata.data : undefined)
+  const meta = game
+    ? [
+        storeLabel(game),
+        facts.genres[0] ?? null,
+        game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
+      ].filter(Boolean)
+    : []
+  return { facts, meta: meta.join(' · ') }
+}
+
+function Backdrop({ game }: { game: LibraryItem | null }) {
+  const hero = useArt(game?.id, 'hero')
+  return (
+    <div className="tv-backdrop" aria-hidden="true">
+      {hero ? (
+        <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
+      ) : null}
+    </div>
+  )
+}
+
+function Title({
+  game,
+  size,
+}: {
+  game: LibraryItem
+  size: 'spotlight' | 'rows'
+}) {
+  const logo = useArt(game.id, 'logo')
+  return (
+    <h1 className={`tv-hero-title tv-hero-title--${size}`}>
+      {logo ? (
+        <CachedArtwork
+          id={logo}
+          alt={game.title}
+          className="tv-hero-logo"
+          fallback={<>{game.title}</>}
+        />
+      ) : (
+        game.title
+      )}
+    </h1>
+  )
+}
+
+/** Spotlight (NMain): the focused game fills the screen; a row of covers below. */
+function Spotlight({
+  game,
+  continuing,
+  continuingLabel,
+  onFocusGame,
+  open,
+}: {
+  game: LibraryItem | null
+  continuing: LibraryItem[]
+  continuingLabel: string
+  onFocusGame: (game: LibraryItem) => void
+  open: (game: LibraryItem) => void
+}) {
+  const navigate = useNavigate()
+  const { facts, meta } = useHeroFacts(game)
+  const main = facts.completion?.mainMinutes
+  const left =
+    game && main && (game.playedMs ?? 0) < main * 60_000
+      ? `Main story · ${formatPlaytime(main * 60_000 - (game.playedMs ?? 0))} left`
+      : null
+  return (
+    <section className="tv-screen tv-home tv-spotlight" aria-label="Home">
+      <Backdrop game={game} />
+      {game ? (
+        <div className="tv-spotlight__hero">
+          <Title game={game} size="spotlight" />
+          <div className="tv-hero-meta">{meta}</div>
+          <div className="tv-hero-chips">
+            <span className="tv-chip">
+              <SaveStatus status={game.saveStatus ?? 'local'} />
+            </span>
+            {left ? <span className="tv-chip">{left}</span> : null}
+          </div>
+          <div className="tv-hero-actions">
+            <PlayAction game={game} size="hero" />
+            <button
+              type="button"
+              className="tv-button"
+              onClick={() => open(game)}
+            >
+              Details
+            </button>
+            <button
+              type="button"
+              className="tv-round"
+              aria-label="More actions"
+              onClick={openQuickMenu}
+            >
+              ···
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="tv-row tv-spotlight__row">
+        <div className="tv-row__label">{continuingLabel}</div>
+        <div className="tv-row__items">
+          {continuing.map((item, index) => (
+            <TvCover
+              key={item.id}
+              game={item}
+              first={index === 0}
+              caption={false}
+              className={item.id === game?.id ? 'tv-cover--focus' : undefined}
+              onFocusGame={onFocusGame}
+              onOpen={() => open(item)}
+            />
+          ))}
+          <button
+            type="button"
+            className="tv-all"
+            onClick={() => void navigate({ to: '/tv/library' })}
+          >
+            <span aria-hidden="true">▦</span>
+            All games
+          </button>
+        </div>
+      </div>
+      <TvHints hints={HINTS} />
+    </section>
+  )
+}
+
+/** Rows (Rows.html): landscape cards to continue, then favorites as covers. */
+function Rows({
+  game,
+  continuing,
+  continuingLabel,
+  favorites,
+  onFocusGame,
+  open,
+}: {
+  game: LibraryItem | null
+  continuing: LibraryItem[]
+  continuingLabel: string
+  favorites: LibraryItem[]
+  onFocusGame: (game: LibraryItem) => void
+  open: (game: LibraryItem) => void
+}) {
+  const navigate = useNavigate()
+  const { meta } = useHeroFacts(game)
+  return (
+    <section className="tv-screen tv-home tv-rows" aria-label="Home">
+      <Backdrop game={game} />
+      {game ? (
+        <div className="tv-rows__hero">
+          <Title game={game} size="rows" />
+          <div className="tv-hero-meta">
+            {meta}
+            <span className="tv-chip">
+              <SaveStatus status={game.saveStatus ?? 'local'} />
+            </span>
+          </div>
+          <div className="tv-hero-actions">
+            <PlayAction game={game} size="hero" />
+            <button
+              type="button"
+              className="tv-button"
+              onClick={() => open(game)}
+            >
+              Details
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="tv-row tv-rows__continue">
+        <div className="tv-row__head">
+          <span className="tv-row__label">{continuingLabel}</span>
+          <button
+            type="button"
+            className="tv-link"
+            onClick={() => void navigate({ to: '/tv/library' })}
+          >
+            See all
+          </button>
+        </div>
+        <div className="tv-row__items">
+          {continuing.map((item, index) => (
+            <ContinueCard
+              key={item.id}
+              game={item}
+              first={index === 0}
+              focused={item.id === game?.id}
+              onFocusGame={onFocusGame}
+              open={open}
+            />
+          ))}
+        </div>
+      </div>
+      {favorites.length ? (
+        <div className="tv-row tv-rows__favorites">
+          <div className="tv-row__label">Favorites</div>
+          <div className="tv-row__items">
+            {favorites.map((item) => (
+              <TvCover
+                key={item.id}
+                game={item}
+                caption={false}
+                onFocusGame={onFocusGame}
+                onOpen={() => open(item)}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <TvHints hints={HINTS} />
+    </section>
+  )
+}
+
+function ContinueCard({
+  game,
+  first,
+  focused,
+  onFocusGame,
+  open,
+}: {
+  game: LibraryItem
+  first: boolean
+  focused: boolean
+  onFocusGame: (game: LibraryItem) => void
+  open: (game: LibraryItem) => void
+}) {
+  const metadata = useGameMetadata(game.id)
+  const main = gameFacts(metadata.data).completion?.mainMinutes
+  const progress =
+    main && game.playedMs
+      ? {
+          label: `${formatPlaytime(game.playedMs)} of ${formatPlaytime(main * 60_000)}`,
+          ratio: game.playedMs / (main * 60_000),
+        }
+      : null
+  return (
+    <TvLandscape
+      game={game}
+      first={first}
+      className={focused ? 'tv-landscape--focus' : undefined}
+      progress={progress}
+      onFocusGame={onFocusGame}
+      onOpen={() => open(game)}
+    />
+  )
+}

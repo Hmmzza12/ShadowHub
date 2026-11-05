@@ -1,0 +1,128 @@
+import { ArtFallback } from '@/components/library/game-art'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import type { LibraryItem } from '@/lib/ipc'
+import { cn } from '@/lib/utils'
+import { tvFocus } from './tv-focus'
+import { playedFor, useArt } from './tv-data'
+import './tv.css'
+
+/** A portrait 2:3 cover tile (D28: store covers, not squares cropped from hero art). */
+export function TvCover({
+  game,
+  onOpen,
+  onFocusGame,
+  className,
+  first = false,
+  caption = true,
+}: {
+  game: LibraryItem
+  onOpen: () => void
+  onFocusGame?: (game: LibraryItem) => void
+  className?: string
+  first?: boolean
+  caption?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className={cn('tv-cover', className)}
+      data-game-id={game.id}
+      data-focus-default={first || undefined}
+      aria-label={game.title}
+      onFocus={() => {
+        tvFocus.set(game)
+        onFocusGame?.(game)
+      }}
+      onClick={onOpen}
+    >
+      <span className="tv-cover__art">
+        <CachedArtwork
+          id={game.coverId}
+          alt=""
+          className="tv-cover__image"
+          fallback={<ArtFallback title={game.title} />}
+        />
+      </span>
+      {caption ? (
+        <span className="tv-cover__text">
+          <span className="tv-cover__title">{game.title}</span>
+          <span className="tv-cover__meta">
+            {playedFor(game)}
+            {(game.achievementTotal ?? 0) > 0
+              ? ` · ${game.achievementUnlocked ?? 0}/${game.achievementTotal}`
+              : ''}
+          </span>
+        </span>
+      ) : null}
+    </button>
+  )
+}
+
+/**
+ * A landscape card from the game's background art; a store without landscape art gets one built
+ * from its cover (blurred fill, sharp cover on top).
+ */
+export function TvLandscape({
+  game,
+  onOpen,
+  onFocusGame,
+  className,
+  first = false,
+  progress,
+}: {
+  game: LibraryItem
+  onOpen: () => void
+  onFocusGame?: (game: LibraryItem) => void
+  className?: string
+  first?: boolean
+  progress?: { label: string; ratio: number } | null
+}) {
+  const hero = useArt(game.id, 'hero')
+  return (
+    <button
+      type="button"
+      className={cn('tv-landscape', className)}
+      data-game-id={game.id}
+      data-focus-default={first || undefined}
+      aria-label={game.title}
+      onFocus={() => {
+        tvFocus.set(game)
+        onFocusGame?.(game)
+      }}
+      onClick={onOpen}
+    >
+      <span className="tv-landscape__art">
+        {hero ? (
+          <CachedArtwork id={hero} alt="" className="tv-landscape__image" />
+        ) : (
+          <span className="tv-landscape__built" aria-hidden="true">
+            <CachedArtwork
+              id={game.coverId}
+              alt=""
+              className="tv-landscape__blur"
+            />
+            <CachedArtwork
+              id={game.coverId}
+              alt=""
+              className="tv-landscape__cover"
+              fallback={<ArtFallback title={game.title} />}
+            />
+          </span>
+        )}
+      </span>
+      <span className="tv-landscape__title">{game.title}</span>
+      {progress ? (
+        <span className="tv-landscape__progress">
+          <span className="tv-meter" aria-hidden="true">
+            <span
+              style={{ width: `${Math.min(100, progress.ratio * 100)}%` }}
+            />
+          </span>
+          {progress.label}
+        </span>
+      ) : (
+        <span className="tv-landscape__meta">{playedFor(game)}</span>
+      )}
+    </button>
+  )
+}

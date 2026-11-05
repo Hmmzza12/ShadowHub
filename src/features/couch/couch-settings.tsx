@@ -6,6 +6,7 @@ import { appearanceIpc } from '@/lib/appearance-ipc'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { metadataError } from '@/lib/metadata-ipc'
 import { requestCouchMode } from './navigation'
+import './couch.css'
 
 export function CouchSettingsPage() {
   const page = useRef<HTMLElement>(null)
@@ -43,7 +44,7 @@ export function CouchSettingsPage() {
   }
   return (
     <section ref={page} className="couch-settings">
-      <h1>Couch settings</h1>
+      <h1>TV settings</h1>
       {error && <p role="alert">{error}</p>}
       <h2>Display</h2>
       <div className="couch-actions">
@@ -66,6 +67,63 @@ export function CouchSettingsPage() {
           Return to desktop
         </button>
       </div>
+      <h2>Layout</h2>
+      <div className="couch-actions">
+        {(['spotlight', 'rows'] as const).map((layout) => (
+          <button
+            key={layout}
+            disabled={busy}
+            aria-pressed={(settings.tvLayout ?? null) === layout}
+            onClick={() =>
+              void update(() => save({ ...settings, tvLayout: layout }))
+            }
+          >
+            Home: {layout === 'spotlight' ? 'Spotlight' : 'Rows'}
+          </button>
+        ))}
+        {(['portrait', 'landscape'] as const).map((style) => (
+          <button
+            key={style}
+            disabled={busy}
+            aria-pressed={(settings.tvLibraryStyle ?? null) === style}
+            onClick={() =>
+              void update(() => save({ ...settings, tvLibraryStyle: style }))
+            }
+          >
+            Library: {style === 'portrait' ? 'Portrait grid' : 'Landscape rows'}
+          </button>
+        ))}
+        <button
+          disabled={busy}
+          aria-pressed={
+            settings.tvLayout === null && settings.tvLibraryStyle === null
+          }
+          onClick={() =>
+            void update(() =>
+              save({ ...settings, tvLayout: null, tvLibraryStyle: null }),
+            )
+          }
+        >
+          Use the theme’s layouts
+        </button>
+      </div>
+      <h2>Controllers</h2>
+      <div className="couch-actions">
+        <button
+          disabled={busy}
+          aria-pressed={settings.rumble}
+          onClick={() =>
+            void update(() => save({ ...settings, rumble: !settings.rumble }))
+          }
+        >
+          Rumble: {settings.rumble ? 'On' : 'Off'}
+        </button>
+      </div>
+      <p className="couch-note">
+        Rumble is always off while a game runs and in performance mode. Xbox
+        controllers rumble; DualShock 4 and DualSense only if Windows passes it
+        on.
+      </p>
       <h2>Theme</h2>
       <div className="couch-actions">
         {appearance.themes.map((theme) => (

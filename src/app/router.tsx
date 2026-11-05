@@ -14,10 +14,13 @@ import { LibraryRoute } from '@/features/library/library-route'
 import { DetailsPage, type DetailsTab } from '@/features/details/details-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { ModeRoot } from '@/features/couch/mode-root'
-import { CouchLayout } from '@/features/couch/couch-layout'
-import { CouchLibrary } from '@/features/couch/couch-library'
-import { CouchDetails } from '@/features/couch/couch-details'
 import { CouchSettingsPage } from '@/features/couch/couch-settings'
+import { TvLayout } from '@/features/tv/tv-layout'
+import { TvHome } from '@/features/tv/tv-home'
+import { TvLibrary } from '@/features/tv/tv-library'
+import { TvDetails, type TvTab } from '@/features/tv/tv-details'
+import { TvPlaceholder } from '@/features/tv/tv-placeholder'
+import { CouchGameRedirect } from '@/features/tv/couch-redirect'
 
 export interface LibrarySearch {
   filter?: string
@@ -78,25 +81,64 @@ const desktopRoute = createRoute({
   id: 'desktop',
   component: Shell,
 })
-const couchRoute = createRoute({
+// TV mode (5.6). Couch mode's old addresses redirect here.
+const tvRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/couch',
-  component: CouchLayout,
+  path: '/tv',
+  component: TvLayout,
 })
-const couchLibrary = createRoute({
-  getParentRoute: () => couchRoute,
+const tvHome = createRoute({
+  getParentRoute: () => tvRoute,
   path: '/',
-  component: CouchLibrary,
+  component: TvHome,
 })
-const couchGame = createRoute({
-  getParentRoute: () => couchRoute,
+const tvLibrary = createRoute({
+  getParentRoute: () => tvRoute,
+  path: '/library',
+  component: TvLibrary,
+})
+const tvGame = createRoute({
+  getParentRoute: () => tvRoute,
   path: '/game/$gameId',
-  component: CouchDetails,
+  validateSearch: (search: Record<string, unknown>): { tab?: TvTab } => ({
+    tab:
+      search.tab === 'achievements' ||
+      search.tab === 'saves' ||
+      search.tab === 'news'
+        ? search.tab
+        : undefined,
+  }),
+  component: TvDetails,
 })
-const couchSettings = createRoute({
-  getParentRoute: () => couchRoute,
+const tvCollections = createRoute({
+  getParentRoute: () => tvRoute,
+  path: '/collections',
+  component: () => <TvPlaceholder title="Collections" />,
+})
+const tvSaves = createRoute({
+  getParentRoute: () => tvRoute,
+  path: '/saves',
+  component: () => <TvPlaceholder title="Saves" />,
+})
+const tvSettings = createRoute({
+  getParentRoute: () => tvRoute,
   path: '/settings',
   component: CouchSettingsPage,
+})
+const couchRedirect = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/couch',
+  component: () => <Navigate to="/tv" replace />,
+})
+const couchGameRedirect = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/couch/game/$gameId',
+  component: CouchGameRedirect,
+})
+const couchSettingsRedirect = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/couch/settings',
+  component: () => <Navigate to="/tv/settings" replace />,
 })
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -106,7 +148,17 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     designPreviewRoute,
   ]),
-  couchRoute.addChildren([couchLibrary, couchGame, couchSettings]),
+  tvRoute.addChildren([
+    tvHome,
+    tvLibrary,
+    tvGame,
+    tvCollections,
+    tvSaves,
+    tvSettings,
+  ]),
+  couchRedirect,
+  couchGameRedirect,
+  couchSettingsRedirect,
 ])
 
 export function createAppRouter(

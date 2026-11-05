@@ -17,7 +17,7 @@ import { ToastViewport } from '@/components/feedback/toast-viewport'
 export function ModeRoot() {
   const navigate = useNavigate()
   const couch = useRouterState({
-    select: (s) => s.location.pathname.startsWith('/couch'),
+    select: (s) => s.location.pathname.startsWith('/tv'),
   })
   const state = useQuery({
     queryKey: ['couch-settings'],
@@ -30,7 +30,7 @@ export function ModeRoot() {
   useEffect(() => {
     if (!state.data || initialized.current) return
     initialized.current = true
-    if (state.data.fullscreen) void navigate({ to: '/couch' })
+    if (state.data.fullscreen) void navigate({ to: '/tv' })
   }, [state.data, navigate])
   useEffect(() => {
     const change = async (enabled: boolean) => {
@@ -39,7 +39,7 @@ export function ModeRoot() {
       try {
         await couchIpc.fullscreen(enabled)
         setError('')
-        await navigate({ to: enabled ? '/couch' : '/library' })
+        await navigate({ to: enabled ? '/tv' : '/library' })
       } catch (cause) {
         setError(
           typeof cause === 'string'
