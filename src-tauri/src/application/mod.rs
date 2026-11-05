@@ -17,4 +17,5 @@ pub mod couch_settings;
 pub mod launch_service;
 pub mod metadata_service;
 pub mod play_watcher;
+pub mod steam_art;
 pub mod steam_store;

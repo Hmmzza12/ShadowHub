@@ -206,6 +206,22 @@ pub fn run() -> Result<(), StartupError> {
     let metadata_registry = Arc::new(plugins::MetadataProviderRegistry::new(metadata_providers)?);
     let cache = infrastructure::artwork::ArtworkCache::new(&storage.paths().root)
         .map_err(StartupError::Metadata)?;
+    // Steam's own art for Steam games with none yet: low priority, paused while a game runs.
+    let steam_art = application::steam_art::SteamArtService::new(
+        database.pool().clone(),
+        cache.clone(),
+        Arc::new(|| {
+            sources::steam::LocalSteamScanner::default()
+                .resolve_root()
+                .ok()
+        }),
+        true,
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
+    tauri::async_runtime::spawn(steam_art.run(
+        launches.clone(),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ));
     let metadata =
         tauri::async_runtime::block_on(application::metadata_service::MetadataService::new(
             persistence::metadata::MetadataStore(database.pool().clone()),
