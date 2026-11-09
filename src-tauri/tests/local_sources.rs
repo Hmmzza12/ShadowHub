@@ -287,6 +287,15 @@ async fn ea_manifest_evidence_is_installed_only_and_isolates_bad_files() {
         InstallationState::Installed
     );
     assert!(matches!(summary.completion, ScanCompletion::Partial { .. }));
+    // A clean read (here: no installed EA games at all) keeps unseen games but is not reported
+    // as games that couldn't be read.
+    let empty = temp.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let clean = EaSource::new(empty, Arc::new(KeyedRegistry::default()))
+        .scan(&ScanContext::default(), &mut Sink::default())
+        .await
+        .unwrap();
+    assert_eq!(clean.completion, ScanCompletion::CoverageUnproven);
     let missing = EaSource::new(
         temp.path().join("changed-layout"),
         Arc::new(KeyedRegistry::default()),

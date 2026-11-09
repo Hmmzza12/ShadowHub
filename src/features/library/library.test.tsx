@@ -392,6 +392,22 @@ describe('library states', () => {
     )
   })
 
+  it('shows no problem row for a store that read everything but cannot confirm its list (EA)', async () => {
+    configure({
+      page: () => ({ items: [game('g-1', 'Ashen Gate')] }),
+      statuses: [
+        {
+          ...status('steam-main', 'partial'),
+          errorCode: 'COVERAGE_UNPROVEN',
+        },
+      ],
+    })
+    await renderLibrary()
+    await screen.findByRole('article', { name: /Ashen Gate/ })
+    expect(screen.queryByText(/couldn’t be read/)).toBeNull()
+    expect(document.querySelector('.sh-problem-row')).toBeNull()
+  })
+
   it('reports each store while a scan runs and never blocks the library', async () => {
     configure({
       page: () => ({ items: [game('g-1', 'Ashen Gate')] }),

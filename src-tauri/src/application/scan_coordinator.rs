@@ -29,6 +29,7 @@ const SOURCE_PANIC: &str = "SOURCE_PANIC";
 const DATABASE_ERROR: &str = "DATABASE_ERROR";
 const INGESTION_ERROR: &str = "INGESTION_ERROR";
 const PARTIAL_SCOPE: &str = "PARTIAL_SCOPE";
+const COVERAGE_UNPROVEN: &str = "COVERAGE_UNPROVEN";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScanCoordinatorConfig {
@@ -337,11 +338,18 @@ impl ScanCoordinator {
                         )
                         .await?;
                 }
-                ScanCompletion::Partial { .. } => {
-                    let error = safe_error(
-                        PARTIAL_SCOPE,
-                        "The source completed with incomplete coverage.",
-                    );
+                ScanCompletion::Partial { .. } | ScanCompletion::CoverageUnproven => {
+                    let error = if summary.completion == ScanCompletion::CoverageUnproven {
+                        safe_error(
+                            COVERAGE_UNPROVEN,
+                            "Everything readable was read; this store cannot confirm the list is complete.",
+                        )
+                    } else {
+                        safe_error(
+                            PARTIAL_SCOPE,
+                            "The source completed with incomplete coverage.",
+                        )
+                    };
                     self.inner
                         .runs
                         .finish(

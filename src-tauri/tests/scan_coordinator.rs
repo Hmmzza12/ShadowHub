@@ -30,6 +30,7 @@ use tokio::sync::Notify;
 enum Outcome {
     Complete,
     Partial,
+    CoverageUnproven,
     Fail,
     Panic,
 }
@@ -188,6 +189,11 @@ impl LibrarySource for FakeSource {
                 completion: ScanCompletion::Partial {
                     reason: "test partial".into(),
                 },
+            }),
+            Outcome::CoverageUnproven => Ok(ScanSummary {
+                observations,
+                batches,
+                completion: ScanCompletion::CoverageUnproven,
             }),
             Outcome::Fail => Err(SourceError::ScanFailed {
                 reason: "test source failure".into(),
@@ -733,4 +739,21 @@ async fn source_failure_does_not_stop_an_unrelated_scan() {
             .state,
         ScanRunState::Completed
     );
+}
+
+#[tokio::test]
+async fn coverage_unproven_keeps_unseen_games_without_a_read_failure() {
+    let source =
+        Arc::new(FakeSource::complete("unproven", &[]).with_outcome(Outcome::CoverageUnproven));
+    let fixture = Fixture::new(vec![source]).await;
+    let run = fixture
+        .coordinator
+        .start_scan(&SourceInstanceId::new("unproven"))
+        .await
+        .unwrap();
+    let status = wait_for_terminal(&fixture.coordinator, &run.run_id).await;
+    // Same integrity as a partial scan (unseen games stay), but a distinct, non-failure code.
+    assert_eq!(status.state, ScanRunState::Partial);
+    assert_eq!(status.completeness, ScopeCompleteness::Partial);
+    assert_eq!(status.error.unwrap().code, "COVERAGE_UNPROVEN");
 }

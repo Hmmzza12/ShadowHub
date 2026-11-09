@@ -243,7 +243,12 @@ pub enum ScanBatchError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScanCompletion {
     Complete,
-    Partial { reason: String },
+    Partial {
+        reason: String,
+    },
+    /// Everything readable was read, but this source cannot prove its list is complete (EA's
+    /// Origin-style evidence). Unseen games are kept, as for Partial; nothing failed to read.
+    CoverageUnproven,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

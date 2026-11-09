@@ -72,7 +72,7 @@ impl LibrarySource for EaSource {
         let content = self.content.clone();
         let registry = self.registry.clone();
         let instance = self.id.clone();
-        stream_local(context, sink, move |emit| {
+        let mut summary = stream_local(context, sink, move |emit| {
             // Only configured discovery locations; never manifest contents, values, or credentials.
             tracing::info!(event="ea_discovery", directory=%content.display(), registry=UNINSTALL, "Inspecting EA installed-game evidence locations");
             let labels = registry.children(UNINSTALL, &["DisplayName", "InstallLocation"]);
@@ -109,8 +109,13 @@ impl LibrarySource for EaSource {
                 if !seen.insert((id.clone(), game.installations[0].location_key.clone())) { continue; }
                 if !emit(game) { break; }
             }
-            // This format cannot establish a complete EA library scope (new layouts/DLC ambiguity).
-            Ok(issues.max(1))
-        }).await
+            Ok(issues)
+        }).await?;
+        // This format cannot establish a complete EA library scope (new layouts/DLC ambiguity):
+        // unseen games are kept, but a clean read is not reported as games that couldn't be read.
+        if summary.completion == ScanCompletion::Complete {
+            summary.completion = ScanCompletion::CoverageUnproven;
+        }
+        Ok(summary)
     }
 }

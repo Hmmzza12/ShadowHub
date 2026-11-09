@@ -153,9 +153,11 @@ export function LibraryPage({
   const scanning = scanStatuses.some(
     (status) => status.state === 'queued' || status.state === 'running',
   )
+  // A store that read everything but can't confirm its list is complete (EA) is not a problem.
   const problems = scanStatuses.filter(
     (status) =>
       (status.state === 'failed' || status.state === 'partial') &&
+      status.errorCode !== 'COVERAGE_UNPROVEN' &&
       (sourceId === null || status.sourceInstanceId === sourceId),
   )
 
