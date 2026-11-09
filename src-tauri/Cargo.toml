@@ -28,6 +28,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tauri = { version = "2", features = [] }
+# Native Open dialogs (game program, cover image, save folder), called from Rust only; the
+# webview gets no dialog permission.
+tauri-plugin-dialog = "2"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }

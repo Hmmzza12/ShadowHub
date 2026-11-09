@@ -165,11 +165,40 @@ pub trait RegistryReader: Send + Sync {
     fn children(&self, path: &str, fields: &[&str]) -> Result<Vec<RegistryEntry>, SourceError>;
 }
 
+/// Read-only HKEY_LOCAL_MACHINE reader.
 pub struct NativeRegistry;
+/// Read-only HKEY_CURRENT_USER reader (per-user installs register their uninstallers here).
+pub struct NativeUserRegistry;
 
 #[cfg(windows)]
 impl RegistryReader for NativeRegistry {
     fn children(&self, path: &str, fields: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
+        native_children(
+            windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+            path,
+            fields,
+        )
+    }
+}
+
+#[cfg(windows)]
+impl RegistryReader for NativeUserRegistry {
+    fn children(&self, path: &str, fields: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
+        native_children(
+            windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+            path,
+            fields,
+        )
+    }
+}
+
+#[cfg(windows)]
+fn native_children(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    path: &str,
+    fields: &[&str],
+) -> Result<Vec<RegistryEntry>, SourceError> {
+    {
         use windows_sys::Win32::{
             Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS},
             System::Registry::*,
@@ -187,15 +216,7 @@ impl RegistryReader for NativeRegistry {
         }
         let mut handle = std::ptr::null_mut();
         // Read-only handle; no writes to launcher registry data.
-        let status = unsafe {
-            RegOpenKeyExW(
-                HKEY_LOCAL_MACHINE,
-                wide(path).as_ptr(),
-                0,
-                KEY_READ,
-                &mut handle,
-            )
-        };
+        let status = unsafe { RegOpenKeyExW(root, wide(path).as_ptr(), 0, KEY_READ, &mut handle) };
         if status == ERROR_FILE_NOT_FOUND {
             return Ok(vec![]);
         }
@@ -264,6 +285,13 @@ impl RegistryReader for NativeRegistry {
 
 #[cfg(not(windows))]
 impl RegistryReader for NativeRegistry {
+    fn children(&self, _path: &str, _fields: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
+        Ok(vec![])
+    }
+}
+
+#[cfg(not(windows))]
+impl RegistryReader for NativeUserRegistry {
     fn children(&self, _path: &str, _fields: &[&str]) -> Result<Vec<RegistryEntry>, SourceError> {
         Ok(vec![])
     }

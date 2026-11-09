@@ -93,6 +93,11 @@ impl SnapshotStore {
         )
         .fetch_all(&mut *transaction)
         .await?;
+        let manual_games = sqlx::query_as::<_, ManualGameSnapshot>(
+            "SELECT program, title, created_at FROM manual_games ORDER BY program",
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
         let preferred_sources = sqlx::query_as::<_, PreferredSourceSnapshot>(
             "SELECT * FROM preferred_game_sources ORDER BY game_id",
         )
@@ -166,6 +171,7 @@ impl SnapshotStore {
             decisions,
             preserved_fields,
             scan_paths,
+            manual_games,
             preferred_sources,
             tracking,
             reported_playtime,
@@ -213,6 +219,7 @@ impl SnapshotStore {
             "DELETE FROM playtime_corrections",
             "DELETE FROM preferred_game_sources",
             "DELETE FROM source_scan_paths",
+            "DELETE FROM manual_games",
             "DELETE FROM merge_preserved_fields",
             "DELETE FROM association_decisions",
             "DELETE FROM source_identifiers",
@@ -371,6 +378,14 @@ impl SnapshotStore {
                 .execute(&mut *transaction)
                 .await?;
         }
+        for item in &snapshot.manual_games {
+            sqlx::query("INSERT INTO manual_games(program,title,created_at) VALUES(?,?,?)")
+                .bind(&item.program)
+                .bind(&item.title)
+                .bind(item.created_at)
+                .execute(&mut *transaction)
+                .await?;
+        }
         for item in &snapshot.preferred_sources {
             sqlx::query("INSERT INTO preferred_game_sources VALUES(?,?)")
                 .bind(&item.game_id)
@@ -486,6 +501,9 @@ pub struct LibrarySnapshot {
     pub preserved_fields: Vec<PreservedFieldSnapshot>,
     #[serde(default)]
     pub scan_paths: Vec<ScanPathSnapshot>,
+    /// Games added by the user (0023); older snapshots have none.
+    #[serde(default)]
+    pub manual_games: Vec<ManualGameSnapshot>,
     #[serde(default)]
     pub preferred_sources: Vec<PreferredSourceSnapshot>,
     #[serde(default)]
@@ -600,6 +618,13 @@ pub struct PreservedFieldSnapshot {
 pub struct ScanPathSnapshot {
     pub source_instance_id: String,
     pub path: String,
+}
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManualGameSnapshot {
+    pub program: String,
+    pub title: String,
+    pub created_at: i64,
 }
 #[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

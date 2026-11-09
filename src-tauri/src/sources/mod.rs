@@ -5,5 +5,6 @@ pub mod epic;
 pub mod folder;
 pub mod gog;
 pub mod local_support;
+pub mod manual;
 pub mod steam;
 pub mod ubisoft;
