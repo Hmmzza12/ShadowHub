@@ -1,16 +1,21 @@
 //! Steam's own art for Steam games, no key (artwork part 3), filled in automatically for games
-//! that have none (part 2). Steam's local library cache is read first; Steam's public image
-//! server is the fallback. Only kinds with no selected art are filled, so anything the user
-//! picked, or art another provider already supplied, is never replaced. The worker runs in the
-//! background at low priority, one game at a time, and pauses while a game runs.
+//! that have none (part 2). Only kinds with no selected art are filled, so anything the user
+//! picked, or art another provider already supplied, is never replaced.
+//!
+//! Review 1 (speed): first a local pass reads Steam's library cache for every Steam game at once
+//! (no network). Then Steam's public image server fills the rest, several games at a time, games
+//! on screen first, faster while many are missing. Everything pauses while a game runs, and the
+//! library shows the progress ("Getting artwork · 42 of 180").
 
 use crate::infrastructure::{artwork::ArtworkCache, launch::reparse};
+use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -20,7 +25,32 @@ const KINDS: [&str; 4] = ["cover", "hero", "logo", "icon"];
 const MAX_LOCAL: u64 = 8 * 1024 * 1024;
 /// A game is looked at again after this long if art is still missing.
 const RETRY_MS: i64 = 7 * 24 * 3_600_000;
-const BATCH: i64 = 4;
+/// The most games looked at in one query (the pass works through them in small groups).
+const BATCH: i64 = 2_000;
+/// Games fetched at the same time: more while many are missing (a first scan), fewer after.
+const BUSY_CONCURRENCY: usize = 6;
+const QUIET_CONCURRENCY: usize = 3;
+const BUSY_THRESHOLD: usize = 50;
+/// How many games on screen are remembered as "fetch first".
+const MAX_PRIORITY: usize = 120;
+
+/// What the library shows while artwork is being fetched.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtProgress {
+    pub done: u64,
+    pub total: u64,
+    pub paused: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    progress: Mutex<ArtProgress>,
+    /// Games on screen, fetched before the others.
+    priority: Mutex<Vec<String>>,
+    /// Games whose local cache was read this session (local reads don't count as attempts).
+    local_read: Mutex<HashSet<String>>,
+}
 
 /// Steam's public image server, by art kind. Icons need a per-app hash, so they come from the
 /// local cache only; the address below then just names the asset.
@@ -95,6 +125,7 @@ pub struct SteamArtService {
     /// False in tests: only the local cache is used.
     use_cdn: bool,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    shared: Arc<Shared>,
 }
 
 impl SteamArtService {
@@ -111,7 +142,118 @@ impl SteamArtService {
             steam_root,
             use_cdn,
             clock,
+            shared: Arc::default(),
         }
+    }
+
+    /// Progress of the current artwork wave (all zero when nothing is missing).
+    pub fn progress(&self) -> ArtProgress {
+        *self.shared.progress.lock().expect("art progress")
+    }
+
+    /// Games now on screen: fetched first on the next pass.
+    pub fn prioritize(&self, game_ids: Vec<String>) {
+        let mut priority = self.shared.priority.lock().expect("art priority");
+        *priority = game_ids
+            .into_iter()
+            .filter(|id| !id.is_empty() && id.len() <= 128)
+            .take(MAX_PRIORITY)
+            .collect();
+    }
+
+    /// Steam games missing any kind of art, whether tried lately or not (for the local pass).
+    async fn missing(&self) -> Result<Vec<(String, String)>, String> {
+        sqlx::query_as(
+            "SELECT g.id, (SELECT gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+                           WHERE gs.game_id=g.id AND si.source_type_id='steam' ORDER BY gs.id LIMIT 1) AS app_id \
+             FROM games g \
+             WHERE app_id IS NOT NULL \
+               AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
+                    AND a.kind IN ('cover','hero','logo','icon')) < 4 \
+             ORDER BY g.created_at DESC, g.id LIMIT ?",
+        )
+        .bind(BATCH)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "Games missing art could not be read.".to_owned())
+        .map(|rows: Vec<(String, String)>| rows.into_iter().filter(|(_, app)| valid_app(app)).collect())
+    }
+
+    /// Reads Steam's local library cache for every Steam game still missing art. No network,
+    /// no attempt recorded (the network pass still runs for what is left).
+    pub async fn local_pass(&self) -> Result<usize, String> {
+        let mut filled = 0;
+        for (game, app) in self.missing().await? {
+            if !self
+                .shared
+                .local_read
+                .lock()
+                .expect("art local")
+                .insert(game.clone())
+            {
+                continue;
+            }
+            filled += self.fill_with(&game, &app, false, false).await?;
+            tokio::task::yield_now().await;
+        }
+        Ok(filled)
+    }
+
+    /// The pending games, the ones on screen first.
+    pub async fn ordered_pending(&self) -> Result<Vec<(String, String)>, String> {
+        let mut pending = self.pending().await?;
+        let priority = self.shared.priority.lock().expect("art priority").clone();
+        pending.sort_by_key(|(game, _)| {
+            priority
+                .iter()
+                .position(|id| id == game)
+                .unwrap_or(usize::MAX)
+        });
+        Ok(pending)
+    }
+
+    /// One group of games from the network, several at a time. Returns kinds filled and how
+    /// many games are still waiting after this group.
+    pub async fn network_step(&self) -> Result<(usize, usize), String> {
+        let pending = self.ordered_pending().await?;
+        let remaining = pending.len();
+        {
+            let mut progress = self.shared.progress.lock().expect("art progress");
+            progress.paused = false;
+            if remaining == 0 {
+                *progress = ArtProgress::default();
+                return Ok((0, 0));
+            }
+            progress.total = progress.done + remaining as u64;
+        }
+        let width = if remaining > BUSY_THRESHOLD {
+            BUSY_CONCURRENCY
+        } else {
+            QUIET_CONCURRENCY
+        };
+        let mut group = tokio::task::JoinSet::new();
+        for (game, app) in pending.into_iter().take(width) {
+            let service = self.clone();
+            group.spawn(async move { service.fill(&game, &app).await });
+        }
+        let mut filled = 0;
+        let mut first_error = None;
+        while let Some(result) = group.join_next().await {
+            match result {
+                Ok(Ok(count)) => filled += count,
+                Ok(Err(error)) => first_error = first_error.or(Some(error)),
+                Err(_) => first_error = first_error.or(Some("Artwork worker stopped.".to_owned())),
+            }
+            self.shared.progress.lock().expect("art progress").done += 1;
+        }
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+        Ok((filled, remaining.saturating_sub(width)))
+    }
+
+    fn pause(&self) {
+        self.shared.progress.lock().expect("art progress").paused = true;
     }
 
     /// Steam games still missing a selected cover, background, logo or icon, not tried lately.
@@ -132,15 +274,22 @@ impl SteamArtService {
         .fetch_all(&self.pool)
         .await
         .map_err(|_| "Games missing art could not be read.".to_owned())
-        .map(|rows: Vec<(String, String)>| {
-            rows.into_iter()
-                .filter(|(_, app)| (1..=16).contains(&app.len()) && app.bytes().all(|b| b.is_ascii_digit()))
-                .collect()
-        })
+        .map(|rows: Vec<(String, String)>| rows.into_iter().filter(|(_, app)| valid_app(app)).collect())
     }
 
-    /// Fills each missing kind for one game; returns how many kinds were filled.
+    /// Fills each missing kind for one game (local cache, then the network) and records the
+    /// attempt; returns how many kinds were filled.
     pub async fn fill(&self, game_id: &str, app_id: &str) -> Result<usize, String> {
+        self.fill_with(game_id, app_id, self.use_cdn, true).await
+    }
+
+    async fn fill_with(
+        &self,
+        game_id: &str,
+        app_id: &str,
+        network: bool,
+        record: bool,
+    ) -> Result<usize, String> {
         let root = (self.steam_root)();
         let mut filled = 0;
         for kind in KINDS {
@@ -165,7 +314,7 @@ impl SteamArtService {
             });
             let relative = match local {
                 Some(bytes) => self.cache.store_bytes(&bytes).ok(),
-                None if self.use_cdn && kind != "icon" => self.cache.download(&url).await.ok(),
+                None if network && kind != "icon" => self.cache.download(&url).await.ok(),
                 None => None,
             };
             let Some(relative) = relative else {
@@ -174,6 +323,9 @@ impl SteamArtService {
             if self.select(game_id, kind, &url, &relative).await? {
                 filled += 1;
             }
+        }
+        if !record {
+            return Ok(filled);
         }
         sqlx::query(
             "INSERT INTO artwork_attempts(game_id,provider_id,attempted_at) VALUES(?,?,?) \
@@ -235,36 +387,62 @@ impl SteamArtService {
         Ok(true)
     }
 
-    /// One pass over a few games. Skipped entirely while a game runs.
+    /// One pass: the local cache for everything, then one group from the network. Skipped
+    /// entirely while a game runs.
     pub async fn run_once(&self, playing: bool) -> Result<usize, String> {
         if playing {
+            self.pause();
             return Ok(0);
         }
-        let mut filled = 0;
-        for (game, app) in self.pending().await? {
-            filled += self.fill(&game, &app).await?;
-            tokio::time::sleep(Duration::from_millis(400)).await;
-        }
-        Ok(filled)
+        let local = self.local_pass().await?;
+        let (network, _) = self.network_step().await?;
+        Ok(local + network)
     }
 
-    /// The background worker: a short pass every 20 s, after a quiet start.
+    /// The background worker: starts after a short pause, keeps going quickly while art is
+    /// missing, then checks every 20 s (new games from a scan are picked up then).
     pub async fn run(
         self,
         launches: crate::application::launch_service::LaunchService,
         stopping: Arc<AtomicBool>,
     ) {
-        tokio::time::sleep(Duration::from_secs(15)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let mut idle = 0;
         while !stopping.load(Ordering::Acquire) {
             let playing = launches
                 .statuses()
                 .await
                 .iter()
                 .any(|status| status.state == "running");
-            if let Err(error) = self.run_once(playing).await {
-                tracing::warn!(event = "steam_art_pass_failed", message = %error, "Steam art pass skipped");
+            if playing {
+                self.pause();
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
             }
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            // A new scan may have added games: read their local cache straight away.
+            if idle == 0 {
+                if let Err(error) = self.local_pass().await {
+                    tracing::warn!(event = "steam_art_local_failed", message = %error, "Steam art local pass skipped");
+                }
+            }
+            let waiting = match self.network_step().await {
+                Ok((_, waiting)) => waiting,
+                Err(error) => {
+                    tracing::warn!(event = "steam_art_pass_failed", message = %error, "Steam art pass skipped");
+                    0
+                }
+            };
+            if waiting > 0 {
+                idle = 1;
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            } else {
+                idle = 0;
+                tokio::time::sleep(Duration::from_secs(20)).await;
+            }
         }
     }
+}
+
+fn valid_app(app: &str) -> bool {
+    (1..=16).contains(&app.len()) && app.bytes().all(|b| b.is_ascii_digit())
 }

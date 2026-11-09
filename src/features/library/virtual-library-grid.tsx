@@ -20,6 +20,7 @@ import {
 } from '@/components/library/game-text'
 import { ago } from '@/features/shell/shell-data'
 import '@/components/library/library.css'
+import { usePrioritizeArt } from './library-data'
 
 interface LibraryGridProps {
   layout?: LibraryLayout
@@ -157,6 +158,8 @@ export function LibraryGrid({
       })),
     [columns, items, virtualRows],
   )
+
+  usePrioritizeArt(rows.flatMap((row) => row.items.map((item) => item.id)))
 
   return (
     <div

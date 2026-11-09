@@ -9,6 +9,23 @@ use crate::{
 };
 use tauri::State;
 
+/// "Getting artwork · 42 of 180" in the library (all zero when nothing is missing).
+#[tauri::command]
+pub fn artwork_progress(
+    art: State<'_, crate::application::steam_art::SteamArtService>,
+) -> crate::application::steam_art::ArtProgress {
+    art.progress()
+}
+
+/// The games on screen: their artwork is fetched first.
+#[tauri::command]
+pub fn prioritize_artwork(
+    game_ids: Vec<String>,
+    art: State<'_, crate::application::steam_art::SteamArtService>,
+) {
+    art.prioritize(game_ids);
+}
+
 #[tauri::command]
 pub fn open_completion_time_lookup() -> Result<(), String> {
     crate::infrastructure::external_lookup::open_hltb()

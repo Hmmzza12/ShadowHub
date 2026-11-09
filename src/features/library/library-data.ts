@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { libraryIpc, playIpc, sourceIpc } from '@/lib/ipc'
+import { metadataIpc } from '@/lib/metadata-ipc'
 
 export const LAUNCH_STATUSES_QUERY_KEY = ['launch', 'statuses'] as const
 
@@ -42,4 +43,17 @@ export function useScanStatuses() {
     refetchInterval: 2_000,
     retry: false,
   })
+}
+
+/** Tells the artwork worker which games are on screen, so their art comes first. */
+export function usePrioritizeArt(gameIds: string[]) {
+  const key = gameIds.slice(0, 120).join('|')
+  useEffect(() => {
+    if (!key) return
+    const timer = setTimeout(
+      () => void metadataIpc.prioritizeArt(key.split('|')).catch(() => {}),
+      400,
+    )
+    return () => clearTimeout(timer)
+  }, [key])
 }

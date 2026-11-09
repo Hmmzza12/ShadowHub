@@ -195,3 +195,42 @@ fn steams_public_image_addresses() {
     assert!(cdn_url("440", "logo").unwrap().ends_with("/440/logo.png"));
     assert!(cdn_url("440", "screenshot").is_none());
 }
+
+#[tokio::test]
+async fn the_local_pass_reads_every_cached_game_without_counting_as_a_try() {
+    let f = fixture().await;
+    let cache = f.steam.join("appcache").join("librarycache");
+    write(
+        &cache.join("440").join("library_600x900.jpg"),
+        &image_bytes(image::ImageFormat::Jpeg, 60, 90),
+    );
+    assert_eq!(f.service.local_pass().await.unwrap(), 1);
+    // No attempt was recorded, so the network pass still looks at both games.
+    assert_eq!(f.service.pending().await.unwrap().len(), 2);
+    // A second local pass in the same session does not read the same games again.
+    assert_eq!(f.service.local_pass().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn games_on_screen_go_first_and_progress_counts_then_resets() {
+    let f = fixture().await;
+    f.service.prioritize(vec!["g-old".to_owned()]);
+    assert_eq!(
+        f.service.ordered_pending().await.unwrap()[0],
+        ("g-old".to_owned(), "570".to_owned())
+    );
+    let (_, waiting) = f.service.network_step().await.unwrap();
+    assert_eq!(waiting, 0);
+    let progress = f.service.progress();
+    assert_eq!(
+        (progress.done, progress.total, progress.paused),
+        (2, 2, false)
+    );
+    // Nothing left: the counter clears, so the library stops showing it.
+    f.service.network_step().await.unwrap();
+    assert_eq!(f.service.progress().total, 0);
+    // While a game runs nothing is fetched and the library can say it is paused.
+    f.now.fetch_add(8 * 24 * 3_600_000, Ordering::SeqCst);
+    assert_eq!(f.service.run_once(true).await.unwrap(), 0);
+    assert!(f.service.progress().paused);
+}

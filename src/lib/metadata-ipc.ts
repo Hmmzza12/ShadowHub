@@ -107,6 +107,14 @@ export const metadataIpc = {
   progress: () => invoke<RefreshProgress>('metadata_refresh_status'),
   cancel: () => invoke<void>('cancel_metadata_refresh'),
   selectArtwork: (id: string) => invoke<void>('choose_artwork', { id }),
+  /** Steam art being fetched now: games done of games missing art. */
+  artProgress: () =>
+    invoke<{ done: number; total: number; paused: boolean }>(
+      'artwork_progress',
+    ),
+  /** The games on screen; their art is fetched first. */
+  prioritizeArt: (gameIds: string[]) =>
+    invoke<void>('prioritize_artwork', { gameIds }),
   image: (id: string) => invoke<ArrayBuffer>('artwork_bytes', { id }),
   preview: (url: string) => invoke<ArrayBuffer>('artwork_preview', { url }),
   settings: () =>

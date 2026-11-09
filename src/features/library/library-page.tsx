@@ -28,6 +28,7 @@ import { LibraryTools } from './library-tools'
 import { MergeControls } from './merge-controls'
 import { librarySelection, useLibrarySelection } from './selection'
 import { LibraryGrid } from './virtual-library-grid'
+import { ArtworkProgress } from './artwork-progress'
 import '@/components/library/library.css'
 
 const PAGE_SIZE = 100
@@ -219,6 +220,7 @@ export function LibraryPage({
         {firstPage && !firstRun ? (
           <span className="sh-library__meta">{meta}</span>
         ) : null}
+        <ArtworkProgress />
       </header>
       <MergeControls
         selected={checked}

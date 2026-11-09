@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { usePrioritizeArt } from '@/features/library/library-data'
 import { useLibraryCounts } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import {
@@ -128,6 +129,13 @@ function PortraitGrid({
   })
   const virtualRows = virtualizer.getVirtualItems()
   const lastRow = virtualRows.at(-1)?.index ?? 0
+  usePrioritizeArt(
+    virtualRows.flatMap((row) =>
+      items
+        .slice(row.index * columns, row.index * columns + columns)
+        .map((game) => game.id),
+    ),
+  )
   useEffect(() => {
     if (
       games.hasNextPage &&

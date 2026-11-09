@@ -392,6 +392,28 @@ describe('library states', () => {
     )
   })
 
+  it('says how far artwork has got, and that it waits while a game runs', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    const progress = vi
+      .spyOn(metadataIpc, 'artProgress')
+      .mockResolvedValue({ done: 42, total: 180, paused: false })
+    vi.spyOn(metadataIpc, 'prioritizeArt').mockResolvedValue()
+    await renderLibrary()
+    expect(await screen.findByText('Getting artwork · 42 of 180')).toBeVisible()
+    progress.mockResolvedValue({ done: 42, total: 180, paused: true })
+    expect(
+      await screen.findByText(
+        'Artwork paused while a game runs · 42 of 180',
+        undefined,
+        { timeout: 3000 },
+      ),
+    ).toBeVisible()
+    // The games on screen are sent so their art comes first.
+    await waitFor(() =>
+      expect(metadataIpc.prioritizeArt).toHaveBeenCalledWith(['g-1']),
+    )
+  })
+
   it('shows no problem row for a store that read everything but cannot confirm its list (EA)', async () => {
     configure({
       page: () => ({ items: [game('g-1', 'Ashen Gate')] }),

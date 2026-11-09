@@ -218,7 +218,7 @@ pub fn run() -> Result<(), StartupError> {
         true,
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
     );
-    tauri::async_runtime::spawn(steam_art.run(
+    tauri::async_runtime::spawn(steam_art.clone().run(
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
@@ -422,6 +422,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(local_engine)
         .manage(saves)
         .manage(cloud)
+        .manage(steam_art)
         .invoke_handler(tauri::generate_handler![
             cloud_commands::auth_state,
             cloud_commands::auth_action,
@@ -514,6 +515,8 @@ pub fn run() -> Result<(), StartupError> {
             emulation_commands::set_emulation_launch_preference,
             metadata_commands::metadata_details,
             metadata_commands::open_completion_time_lookup,
+            metadata_commands::artwork_progress,
+            metadata_commands::prioritize_artwork,
             metadata_commands::add_collection_game,
             metadata_commands::save_collection,
             metadata_commands::correct_metadata,

@@ -4,6 +4,7 @@ import { formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
+import { usePrioritizeArt } from '@/features/library/library-data'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import {
@@ -42,6 +43,9 @@ export function TvHome() {
     ? recent.data.items
     : (all.data?.items ?? [])
   const [focused, setFocused] = useState<LibraryItem | null>(null)
+  usePrioritizeArt(
+    [...continuing, ...(favorites.data?.items ?? [])].map((game) => game.id),
+  )
   const navigate = useNavigate()
   const game = focused ?? continuing[0] ?? null
   const open = (item: LibraryItem) =>
