@@ -8,6 +8,8 @@ import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
+import { saveIpc } from '@/lib/save-ipc'
+import { cloudIpc } from '@/lib/cloud-ipc'
 import { storeLabel, formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -323,10 +325,64 @@ function CollectionPicker({
   )
 }
 
-/** D2 power menu (hold ≡). Warns while a game runs; restart and shut down ask once more. */
+type PowerConfirm = 'sleep' | 'restart' | 'shutdown' | 'close'
+
+const CONFIRM: Record<
+  PowerConfirm,
+  { title: string; question: string; icon: string; action: string }
+> = {
+  sleep: {
+    title: 'Sleep PC',
+    question: 'Put this PC to sleep now?',
+    icon: '☾',
+    action: 'Sleep PC',
+  },
+  restart: {
+    title: 'Restart PC',
+    question: 'Restart this PC now?',
+    icon: '↻',
+    action: 'Restart PC',
+  },
+  shutdown: {
+    title: 'Shut down PC',
+    question: 'Shut down this PC now?',
+    icon: '⏻',
+    action: 'Shut down PC',
+  },
+  close: {
+    title: 'Close SHADOW HUB',
+    question: 'Close SHADOW HUB now?',
+    icon: '✕',
+    action: 'Close SHADOW HUB',
+  },
+}
+
+/** Whether a save backup or a Cloud sync is running right now. */
+function useSavesBusy() {
+  const saves = useQuery({
+    queryKey: ['saves', 'view', 'all'],
+    queryFn: () => saveIpc.view(null),
+    retry: false,
+    refetchInterval: 2_000,
+  })
+  const cloud = useQuery({
+    queryKey: ['cloud', 'view'],
+    queryFn: cloudIpc.view,
+    retry: false,
+    refetchInterval: 2_000,
+  })
+  return !!saves.data?.busy || !!cloud.data?.busy
+}
+
+/**
+ * D2 power menu (hold ≡). Sleep, restart and shut down always ask once more (Cancel first) and
+ * warn while a game runs; Close SHADOW HUB asks only while a game runs or saves are being backed
+ * up or synced; Exit TV mode never asks.
+ */
 export function PowerMenu({ onClose }: { onClose: () => void }) {
   const running = useRunningGame()
-  const [confirm, setConfirm] = useState<'restart' | 'shutdown' | null>(null)
+  const busy = useSavesBusy()
+  const [confirm, setConfirm] = useState<PowerConfirm | null>(null)
   const [error, setError] = useState<string | null>(null)
   const power = (action: 'sleep' | 'restart' | 'shutdown') =>
     windowIpc
@@ -335,32 +391,44 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
       .catch((cause: unknown) =>
         setError(typeof cause === 'string' ? cause : 'That didn’t work.'),
       )
-  if (confirm)
+  const closeApp = () => {
+    if (running || busy) setConfirm('close')
+    else void windowIpc.close()
+  }
+  if (confirm) {
+    const text = CONFIRM[confirm]
     return (
       <Sheet
         key={confirm}
-        label={confirm === 'restart' ? 'Restart PC' : 'Shut down PC'}
+        label={text.title}
         className="tv-sheet--power"
         onClose={() => setConfirm(null)}
       >
-        <div className="tv-sheet__title">
-          {confirm === 'restart'
-            ? 'Restart this PC now?'
-            : 'Shut down this PC now?'}
-        </div>
+        <div className="tv-sheet__title">{text.question}</div>
         {running ? (
           <p className="tv-sheet__warning">
-            {running.title ?? 'A game'} will close. Save in game first.
+            {confirm === 'close'
+              ? `${running.title ?? 'A game'} keeps running, but SHADOW HUB stops tracking its playtime and won’t back up its saves when you quit.`
+              : `${running.title ?? 'A game'} will close. Save in game first.`}
+          </p>
+        ) : null}
+        {busy && confirm === 'close' ? (
+          <p className="tv-sheet__warning">
+            A save backup or Cloud sync is still running. Closing now stops it
+            before it finishes.
           </p>
         ) : null}
         <Item icon="←" label="Cancel" first onSelect={() => setConfirm(null)} />
         <Item
-          icon={confirm === 'restart' ? '↻' : '⏻'}
-          label={confirm === 'restart' ? 'Restart PC' : 'Shut down PC'}
-          onSelect={() => void power(confirm)}
+          icon={text.icon}
+          label={text.action}
+          onSelect={() =>
+            confirm === 'close' ? void windowIpc.close() : void power(confirm)
+          }
         />
       </Sheet>
     )
+  }
   return (
     <Sheet
       key="power"
@@ -395,12 +463,18 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
         <Item
           icon="✕"
           label="Close SHADOW HUB"
-          onSelect={() => void windowIpc.close()}
+          detail={running || busy ? 'asks first' : undefined}
+          onSelect={closeApp}
         />
       </section>
       <section className="tv-menu-group" aria-label="This PC">
         <div className="tv-menu-group__label">THIS PC</div>
-        <Item icon="☾" label="Sleep PC" onSelect={() => void power('sleep')} />
+        <Item
+          icon="☾"
+          label="Sleep PC…"
+          detail="asks again"
+          onSelect={() => setConfirm('sleep')}
+        />
         <Item
           icon="↻"
           label="Restart PC…"

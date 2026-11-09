@@ -332,7 +332,82 @@ describe('TV menus', () => {
       { timeout: 2000 },
     )
     fireEvent.click(within(power).getByRole('button', { name: /Exit TV mode/ }))
+    // Exit TV mode never asks.
+    expect(screen.queryByRole('dialog', { name: /Close|Sleep/ })).toBeNull()
     await waitFor(() => expect(couchIpc.fullscreen).toHaveBeenCalledWith(false))
+  })
+
+  it('Sleep asks first with Cancel focused; Cancel never sleeps', async () => {
+    configure()
+    open()
+    await screen.findByText('Continue playing')
+    fireEvent.keyDown(window, { key: 'm' })
+    const power = await screen.findByRole(
+      'dialog',
+      { name: 'Power' },
+      { timeout: 2000 },
+    )
+    fireEvent.keyUp(window, { key: 'm' })
+    fireEvent.click(within(power).getByRole('button', { name: /Sleep PC/ }))
+    const confirm = await screen.findByRole('dialog', { name: 'Sleep PC' })
+    expect(confirm).toHaveTextContent('Put this PC to sleep now?')
+    await waitFor(() =>
+      expect(
+        within(confirm).getByRole('button', { name: /Cancel/ }),
+      ).toHaveFocus(),
+    )
+    fireEvent.click(within(confirm).getByRole('button', { name: /Cancel/ }))
+    expect(await screen.findByRole('dialog', { name: 'Power' })).toBeVisible()
+    expect(windowIpc.power).not.toHaveBeenCalled()
+  })
+
+  it('Close SHADOW HUB closes at once, and asks only while saves are busy', async () => {
+    configure()
+    const view = open()
+    await screen.findByText('Continue playing')
+    const openPower = async () => {
+      fireEvent.keyDown(window, { key: 'm' })
+      const power = await screen.findByRole(
+        'dialog',
+        { name: 'Power' },
+        { timeout: 2000 },
+      )
+      fireEvent.keyUp(window, { key: 'm' })
+      return power
+    }
+    let power = await openPower()
+    fireEvent.click(
+      within(power).getByRole('button', { name: /Close SHADOW HUB/ }),
+    )
+    await waitFor(() => expect(windowIpc.close).toHaveBeenCalledTimes(1))
+    view.unmount()
+
+    configure()
+    vi.spyOn(saveIpc, 'view').mockResolvedValue({
+      ...saveView([]),
+      busy: true,
+    })
+    open()
+    await screen.findByText('Continue playing')
+    power = await openPower()
+    await waitFor(() =>
+      expect(
+        within(power).getByRole('button', { name: /Close SHADOW HUB/ }),
+      ).toHaveTextContent('asks first'),
+    )
+    fireEvent.click(
+      within(power).getByRole('button', { name: /Close SHADOW HUB/ }),
+    )
+    const confirm = await screen.findByRole('dialog', {
+      name: 'Close SHADOW HUB',
+    })
+    expect(confirm).toHaveTextContent('backup or Cloud sync is still running')
+    // Still only the first (direct) close.
+    expect(windowIpc.close).toHaveBeenCalledTimes(1)
+    fireEvent.click(
+      within(confirm).getByRole('button', { name: 'Close SHADOW HUB' }),
+    )
+    await waitFor(() => expect(windowIpc.close).toHaveBeenCalledTimes(2))
   })
 })
 
