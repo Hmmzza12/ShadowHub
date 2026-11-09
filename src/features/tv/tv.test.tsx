@@ -766,7 +766,15 @@ describe('TV saves (D5)', () => {
     const older = document.querySelector<HTMLElement>(
       '[data-snapshot-id="s2"]',
     )!
+    // On a game in the list Y is Favorite; on a snapshot the hint bar says Pin.
+    act(() => within(games).getByText('B Game 1').closest('button')!.focus())
+    await waitFor(() =>
+      expect(screen.getByLabelText('Controls')).toHaveTextContent('Favorite'),
+    )
     act(() => older.focus())
+    await waitFor(() =>
+      expect(screen.getByLabelText('Controls')).toHaveTextContent('Pin'),
+    )
     act(() => emitAction('favorite'))
     await waitFor(() => expect(saveIpc.pin).toHaveBeenCalledWith('s2', true))
     act(() => emitAction('options'))
