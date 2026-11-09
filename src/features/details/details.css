@@ -220,6 +220,24 @@
 .sh-play-action--pane .sh-play-action__install {
   flex: 1;
 }
+/* In the narrow pane a long label ("Install on <store>") shortens instead of running under the
+   buttons beside it (review 1). */
+.sh-play-action--pane .sh-play-action__row > *,
+.sh-play-action--pane .sh-unavailable,
+.sh-play-action--pane .sh-btn {
+  min-width: 0;
+  max-width: 100%;
+}
+.sh-play-action--pane .sh-btn {
+  overflow: hidden;
+}
+.sh-play-action--pane .sh-btn__label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .sh-play-action__install,
 .sh-play-action__running {
   display: inline-flex;

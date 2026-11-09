@@ -45,7 +45,13 @@ const MEASURE = `(async () => {
   const skip = '.tv-backdrop, .tv-saves__band, .tv-hints, [hidden], .sr-only'
   const screen = document.querySelector('.tv-screen')
   const blocks = [document.querySelector('.tv-top'), document.querySelector('.tv-hints')]
-  for (const child of screen ? screen.children : []) if (!child.matches(skip)) blocks.push(child)
+  // An invisible, click-through frame (pointer-events: none) is measured by what it shows.
+  const add = (element) => {
+    if (element.matches(skip)) return
+    if (getComputedStyle(element).pointerEvents === 'none') for (const child of element.children) add(child)
+    else blocks.push(element)
+  }
+  for (const child of screen ? screen.children : []) add(child)
   const rect = (element) => {
     const r = element.getBoundingClientRect()
     const left = Math.max(r.left, canvas.left), right = Math.min(r.right, canvas.right)
