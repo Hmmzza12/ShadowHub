@@ -311,6 +311,10 @@
 .sh-tile:focus-visible .sh-art {
   box-shadow: var(--sh-focus-ring);
 }
+.sh-tile:focus-visible {
+  /* No ring around the whole tile (the base layer rings every focusable): the art has it. */
+  box-shadow: none;
+}
 .sh-tile[aria-current='true'] .sh-art-fallback,
 .sh-tile:focus-visible .sh-art-fallback {
   border-color: transparent;

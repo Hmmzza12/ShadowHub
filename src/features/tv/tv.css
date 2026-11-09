@@ -2073,3 +2073,13 @@
 .tv-hero-title--details {
   font-size: 60px;
 }
+/* Two-line titles keep their descenders (line-height 1 clipped "g", "y"). */
+.tv-hero-title {
+  line-height: 1.1;
+  padding-bottom: 0.06em;
+}
+/* The full width, so Play / Install, Saves, Favorite and ··· fit on one row. */
+.tv-details > .tv-details__hero {
+  width: auto;
+  max-width: none;
+}
