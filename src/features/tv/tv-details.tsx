@@ -16,19 +16,9 @@ import {
 import { PlayAction } from '@/features/details/play-action'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { saveIpc } from '@/lib/save-ipc'
-import {
-  FAVORITE_HINT,
-  SEARCH_HINT,
-  openQuickMenu,
-  useArt,
-  useClock,
-  useSavesBadge,
-} from './tv-data'
+import { FAVORITE_HINT, SEARCH_HINT, openQuickMenu, useArt } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
-import { PadKey } from '@/components/controller/pad-key'
-import { useController } from '@/features/controller/controller-context'
-import { padModel } from '@/features/controller/pad-info'
 import './tv.css'
 
 export type TvTab = 'overview' | 'achievements' | 'saves' | 'news'
@@ -50,10 +40,6 @@ export function TvDetails() {
   const facts = gameFacts(metadata.data)
   const hero = useArt(gameId, 'hero')
   const logo = useArt(gameId, 'logo')
-  const clock = useClock()
-  const badge = useSavesBadge()
-  const { pads, active } = useController()
-  const model = padModel(pads.find((pad) => pad.index === active))
   const queryClient = useQueryClient()
   const favorite =
     metadata.data?.collection?.favorite ?? game.data?.favorite ?? false
@@ -123,23 +109,6 @@ export function TvDetails() {
         {hero ? (
           <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
         ) : null}
-      </div>
-      <div className="tv-details__top">
-        <span className="tv-details__back">
-          <PadKey model={model} button="east" />
-          Back
-        </span>
-        <span className="tv-details__status">
-          <span
-            className={
-              badge === 'Saves safe' ? 'tv-badge' : 'tv-badge tv-badge--problem'
-            }
-          >
-            <span className="tv-badge__dot" aria-hidden="true" />
-            {badge}
-          </span>
-          {clock}
-        </span>
       </div>
       <div className="tv-details__hero">
         <h1

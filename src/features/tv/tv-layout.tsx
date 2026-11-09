@@ -6,7 +6,9 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
+import { PadKey } from '@/components/controller/pad-key'
 import { useController } from '@/features/controller/controller-context'
+import { padModel } from '@/features/controller/pad-info'
 import {
   ACTION_EVENT,
   buttonActions,
@@ -53,6 +55,7 @@ export function TvLayout() {
   const router = useRouter()
   const { pads, active, settings } = useController()
   const toggleFavorite = useToggleFavorite()
+  const pad = pads.find((candidate) => candidate.index === active)
   const clock = useClock()
   const badge = useSavesBadge()
   const banner = useBanner()
@@ -280,25 +283,36 @@ export function TvLayout() {
     <TvCanvas>
       <div className="tv-shell" data-couch-scope data-tv-scope>
         <header className="tv-top">
-          <nav className="tv-tabs" aria-label="TV">
-            {TABS.map(([to, label], index) => (
-              <Link
-                key={to}
-                to={to}
-                activeOptions={{ exact: true }}
-                className="tv-tab"
-                aria-current={
-                  index === current &&
-                  !path.startsWith('/tv/game/') &&
-                  path !== '/tv/search'
-                    ? 'page'
-                    : undefined
-                }
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
+          {path.startsWith('/tv/game/') ? (
+            <span className="tv-top__back">
+              {pad ? (
+                <PadKey model={padModel(pad)} button="east" />
+              ) : (
+                <span className="tv-key tv-key--keyboard">Esc</span>
+              )}
+              Back
+            </span>
+          ) : (
+            <nav className="tv-tabs" aria-label="TV">
+              {TABS.map(([to, label], index) => (
+                <Link
+                  key={to}
+                  to={to}
+                  activeOptions={{ exact: true }}
+                  className="tv-tab"
+                  aria-current={
+                    index === current &&
+                    !path.startsWith('/tv/game/') &&
+                    path !== '/tv/search'
+                      ? 'page'
+                      : undefined
+                  }
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          )}
           <div className="tv-top__end">
             <Link
               to="/tv/search"

@@ -56,6 +56,13 @@
   font-weight: var(--sh-weight-strong);
   background: color-mix(in srgb, var(--sh-foreground) 12%, transparent);
 }
+.tv-top__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-nav);
+}
 .tv-top__end {
   display: flex;
   align-items: center;
@@ -558,23 +565,6 @@
 }
 
 /* Details */
-.tv-details__top {
-  position: absolute;
-  top: 34px;
-  right: var(--sh-tv-gutter-details);
-  left: var(--sh-tv-gutter-details);
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  color: var(--sh-text-2);
-  font-size: var(--sh-tv-size-meta);
-}
-.tv-details__back,
-.tv-details__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-}
 .tv-details__hero {
   position: absolute;
   top: 100px;

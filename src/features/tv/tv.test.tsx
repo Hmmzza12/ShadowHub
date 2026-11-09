@@ -185,6 +185,23 @@ describe('TV shell', () => {
     expect(couchIpc.fullscreen).not.toHaveBeenCalledWith(false)
   })
 
+  it('draws one TV header on every screen; details shows Back in it instead of the tabs', async () => {
+    configure()
+    const view = open('/tv/game/game-1')
+    await screen.findByRole('tab', { name: 'Overview', selected: true })
+    expect(document.querySelectorAll('header')).toHaveLength(1)
+    expect(screen.getAllByText('Saves safe')).toHaveLength(1)
+    expect(document.querySelectorAll('.tv-clock')).toHaveLength(1)
+    expect(document.querySelectorAll('.tv-avatar')).toHaveLength(1)
+    expect(document.querySelector('.tv-top__back')).toHaveTextContent('Back')
+    expect(screen.queryByRole('navigation', { name: 'TV' })).toBeNull()
+    view.unmount()
+    open('/tv/library')
+    await screen.findByRole('navigation', { name: 'TV' })
+    expect(document.querySelectorAll('header')).toHaveLength(1)
+    expect(screen.getAllByText('Saves safe')).toHaveLength(1)
+  })
+
   it('LB and RB switch the details tabs', async () => {
     configure()
     open('/tv/game/game-1')
