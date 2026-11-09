@@ -314,7 +314,7 @@ export function Shelf({
         <div className="tv-shelf__board" aria-hidden="true" />
       </div>
       {game ? (
-        <>
+        <div className="tv-shelf__middle">
           <div className="tv-shelf__info">
             <div className="tv-inspector__name">{game.title}</div>
             <div className="tv-hero-meta">{meta}</div>
@@ -340,7 +340,7 @@ export function Shelf({
           <div className="tv-shelf__stats">
             <Stats game={game} playtime={false} />
           </div>
-        </>
+        </div>
       ) : null}
       {favorites.length ? (
         <div className="tv-row tv-shelf__favorites">

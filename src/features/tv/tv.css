@@ -343,11 +343,21 @@
 .tv-landscape:focus {
   box-shadow: none;
 }
+/* Tiles: the ring goes around the art only (3 px gap, 3 px accent, the art's own radius);
+   the button itself never gets the general square ring. */
+.tv-shell .tv-cover:focus,
+.tv-shell .tv-cover:focus-visible,
+.tv-shell .tv-landscape:focus,
+.tv-shell .tv-landscape:focus-visible {
+  box-shadow: none;
+}
 .tv-cover:focus .tv-cover__art,
 .tv-landscape:focus .tv-landscape__art {
-  box-shadow:
-    0 0 0 3px var(--sh-background),
-    0 0 0 6px var(--sh-accent);
+  box-shadow: var(--sh-focus-ring);
+}
+.tv-cover:focus .sh-art-fallback,
+.tv-landscape:focus .sh-art-fallback {
+  border-color: transparent;
 }
 .tv-cover__text {
   display: flex;
@@ -600,10 +610,22 @@
   font: inherit;
   font-size: var(--sh-tv-size-meta);
 }
+.tv-details__tab {
+  position: relative;
+}
 .tv-details__tab[aria-selected='true'] {
   color: var(--sh-foreground);
   font-weight: var(--sh-weight-strong);
-  box-shadow: inset 0 -2px 0 var(--sh-accent);
+}
+/* A straight line under the label, not a shadow that bends with the pill's corners. */
+.tv-details__tab[aria-selected='true']::after {
+  position: absolute;
+  right: 14px;
+  bottom: 2px;
+  left: 14px;
+  height: 2px;
+  background: var(--sh-accent);
+  content: '';
 }
 .tv-details__panel {
   position: absolute;
@@ -1890,4 +1912,164 @@
 .tv-collections__games .tv-list-empty,
 .tv-search__games .tv-list-empty {
   grid-column: 1 / -1;
+}
+
+/*
+ * Home layouts stack top to bottom (review 1): a long title, a logo, a chip or an Install note
+ * can never push the hero into the rows or the rows into the hint bar. Each block takes its own
+ * height; the flexible one shrinks and clips instead of overlapping.
+ */
+.tv-spotlight,
+.tv-rows,
+.tv-shelf {
+  display: flex;
+  flex-direction: column;
+  padding: 100px 0 72px;
+  box-sizing: border-box;
+}
+.tv-spotlight > .tv-row,
+.tv-rows > .tv-row,
+.tv-shelf > .tv-row {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  flex: none;
+  margin-left: var(--sh-tv-gutter);
+}
+.tv-spotlight__hero,
+.tv-rows__hero {
+  position: relative;
+  top: auto;
+  left: auto;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  margin-left: var(--sh-tv-gutter);
+  overflow: hidden;
+}
+.tv-spotlight__hero {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  padding-bottom: 12px;
+}
+.tv-rows__hero {
+  flex: 0 1 auto;
+  padding-bottom: 8px;
+}
+.tv-hero-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tv-hero-title--spotlight {
+  font-size: 64px;
+}
+.tv-hero-logo,
+.tv-hero-logo > img {
+  max-height: 120px;
+}
+.tv-spotlight .tv-hero-actions {
+  margin-top: 18px;
+}
+.tv-spotlight .tv-cover--focus,
+.tv-spotlight .tv-cover:focus {
+  width: 124px;
+}
+/* The last row takes what is left and clips, so it peeks without reaching the hints. */
+.tv-rows > .tv-rows__favorites,
+.tv-shelf > .tv-shelf__favorites {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.tv-shelf__middle {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 16px var(--sh-tv-gutter) 8px;
+}
+.tv-shelf__middle .tv-shelf__info,
+.tv-shelf__middle .tv-shelf__stats {
+  position: static;
+}
+.tv-shelf__middle .tv-shelf__info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.tv-shelf__middle .tv-shelf__stats {
+  flex: none;
+}
+.tv-shelf__items {
+  min-height: 0;
+}
+.tv-shelf__items .tv-cover {
+  width: 112px;
+}
+.tv-shelf__items .tv-cover--focus,
+.tv-shelf__items .tv-cover:focus {
+  width: 140px;
+}
+/* Inspector: the preview fits between the header and the hints; the art gives way first. */
+.tv-inspector__preview {
+  bottom: 80px;
+  display: flex;
+  flex-direction: column;
+}
+.tv-inspector__art {
+  height: auto;
+  min-height: 96px;
+  flex: 1 1 220px;
+}
+.tv-inspector__heading,
+.tv-inspector__preview .tv-home-stats,
+.tv-inspector__saves {
+  flex: none;
+}
+.tv-wall__caption {
+  right: var(--sh-tv-gutter);
+}
+.tv-wall__caption .tv-inspector__name,
+.tv-wall__caption .tv-hero-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-wall__caption .tv-hero-meta {
+  display: block;
+}
+/* Details stack top to bottom too: hero, tabs, panel; the hero gives way first. */
+.tv-details {
+  display: flex;
+  flex-direction: column;
+  padding: 100px var(--sh-tv-gutter-details) 82px;
+  box-sizing: border-box;
+}
+.tv-details > .tv-details__hero,
+.tv-details > .tv-details__tabs,
+.tv-details > .tv-details__panel {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+}
+.tv-details__hero {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.tv-details__tabs {
+  flex: none;
+  margin: 12px 0 10px;
+}
+.tv-details__panel {
+  flex: none;
+}
+.tv-hero-title--details {
+  font-size: 60px;
 }

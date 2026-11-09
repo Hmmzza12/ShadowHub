@@ -9,8 +9,8 @@ export function invokeExpression(command, args = {}) {
   return `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`
 }
 
-/** Evaluates an expression in the app's page and returns its JSON value; page errors throw. */
-export async function evaluate(port, expression) {
+/** Opens a DevTools session on the app's page: send(method, params) and close(). */
+export async function connect(port) {
   const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
   const page = targets.find((target) => target.type === 'page')
   if (!page) throw new Error('No app page on this DevTools port')
@@ -19,30 +19,47 @@ export async function evaluate(port, expression) {
     socket.addEventListener('open', resolve, { once: true })
     socket.addEventListener('error', reject, { once: true })
   })
-  socket.send(
-    JSON.stringify({
-      id: 1,
-      method: 'Runtime.evaluate',
-      params: { expression, awaitPromise: true, returnByValue: true },
-    }),
-  )
-  const reply = await new Promise((resolve) =>
-    socket.addEventListener('message', (event) => {
-      const data = JSON.parse(event.data)
-      if (data.id === 1) resolve(data)
-    }),
-  )
-  socket.close()
-  const details = reply.result?.exceptionDetails
-  if (details)
-    throw new Error(
-      String(
-        details.exception?.value ??
-          details.exception?.description ??
-          'page error',
-      ),
-    )
-  return reply.result?.result?.value
+  let next = 0
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      const id = ++next
+      const listener = (event) => {
+        const data = JSON.parse(event.data)
+        if (data.id !== id) return
+        socket.removeEventListener('message', listener)
+        resolve(data)
+      }
+      socket.addEventListener('message', listener)
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+  const evaluate = async (expression) => {
+    const reply = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    const details = reply.result?.exceptionDetails
+    if (details)
+      throw new Error(
+        String(
+          details.exception?.value ??
+            details.exception?.description ??
+            'page error',
+        ),
+      )
+    return reply.result?.result?.value
+  }
+  return { send, evaluate, close: () => socket.close() }
+}
+
+/** Evaluates an expression in the app's page and returns its JSON value; page errors throw. */
+export async function evaluate(port, expression) {
+  const session = await connect(port)
+  try {
+    return await session.evaluate(expression)
+  } finally {
+    session.close()
+  }
 }
 
 /** Calls one Tauri command in the app. */
