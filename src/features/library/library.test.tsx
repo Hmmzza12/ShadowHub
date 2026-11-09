@@ -304,6 +304,18 @@ describe('library toolbar', () => {
       screen.getByRole('button', { name: 'Refresh metadata & artwork' }),
     ).toBeVisible()
   })
+
+  it('puts the ways to add games behind a visible "+ Add" button', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    await renderLibrary()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
+    const menu = screen.getByRole('menu', { name: 'Add games' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Scan this PC', 'Add a game folder…'])
+  })
 })
 
 describe('library states', () => {

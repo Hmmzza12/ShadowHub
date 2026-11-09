@@ -3,6 +3,7 @@ import type { LibrarySort } from '@/lib/ipc'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { SORT_LABELS } from '@/components/library/game-text'
 import '@/components/library/library.css'
+import { LibraryAddMenu } from './library-add'
 
 const GridIcon = () => (
   <svg
@@ -37,7 +38,7 @@ const ListIcon = () => (
 
 /**
  * The library's one row of controls (N-DesktopLibrary): search, sort, the Installed toggle,
- * grid or list, TV mode, and the library tools behind "···".
+ * grid or list, TV mode, "+ Add" (scan, add a folder), and the other library tools behind "···".
  */
 export function LibraryToolbar({
   search,
@@ -143,6 +144,7 @@ export function LibraryToolbar({
       >
         TV mode
       </button>
+      <LibraryAddMenu />
       <button
         type="button"
         className="sh-round"

@@ -147,6 +147,14 @@
 .sh-library-tools {
   flex: none;
 }
+/* The detail pane's "Show details" button sits over the top-right corner: keep the toolbar
+   clear of it (the toolbar wraps instead of running underneath). */
+.sh-shell__body:has(> .sh-pane-open) .sh-library-toolbar {
+  padding-right: 40px;
+}
+.sh-pill--add {
+  font-weight: var(--sh-weight-strong);
+}
 
 /* Heading */
 .sh-library__head {
@@ -297,11 +305,15 @@
 .sh-tile .sh-art {
   transition: box-shadow var(--sh-motion-fast) ease-out;
 }
+/* Focus ring (design rule): 3 px gap in the background colour, then a 3 px accent ring,
+   around the art only, following its corner radius. */
 .sh-tile[aria-current='true'] .sh-art,
 .sh-tile:focus-visible .sh-art {
-  box-shadow:
-    0 0 0 2px var(--sh-background),
-    0 0 0 4px var(--sh-accent);
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-tile[aria-current='true'] .sh-art-fallback,
+.sh-tile:focus-visible .sh-art-fallback {
+  border-color: transparent;
 }
 .sh-tile__title,
 .sh-row__title {
