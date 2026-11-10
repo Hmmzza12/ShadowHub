@@ -9,7 +9,7 @@ use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, Sn
 
 const FORMAT: &str = "shadow-hub-library";
 const FORMAT_VERSION: u32 = 11;
-const MAX_SCHEMA_VERSION: i64 = 22;
+const MAX_SCHEMA_VERSION: i64 = 23;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -115,6 +115,19 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         return Err(SnapshotError::Invalid("dataset metadata"));
     }
     validate_counts(snapshot)?;
+    // Games added by the user (0023): one entry per program, bounded text.
+    let mut programs = std::collections::BTreeSet::new();
+    if snapshot.manual_games.len() > 100_000
+        || snapshot.manual_games.iter().any(|game| {
+            !(4..=1024).contains(&game.program.len())
+                || game.title.trim().is_empty()
+                || game.title.chars().count() > 512
+                || game.created_at < 0
+                || !programs.insert(game.program.as_str())
+        })
+    {
+        return Err(SnapshotError::Invalid("games added by you"));
+    }
     snapshot
         .saves
         .validate(snapshot)

@@ -108,6 +108,21 @@ async fn export_and_preview_round_trip_includes_supported_library_data() {
     assert_eq!(preview.installations, 1);
     assert_eq!(preview.field_provenance, 1);
     assert_eq!(preview.play_sessions, 1);
+    // Games added by the user travel with the library; a duplicate program is refused.
+    sqlx::query("INSERT INTO manual_games(program,title,created_at) VALUES('c:/games/mine/mine.exe','Mine',5)")
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let json = fixture.snapshots.export_json().await.unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["manualGames"][0]["title"], "Mine");
+    let mut doubled = value.clone();
+    let entry = doubled["manualGames"][0].clone();
+    doubled["manualGames"].as_array_mut().unwrap().push(entry);
+    assert!(fixture
+        .snapshots
+        .preview_json(&doubled.to_string())
+        .is_err());
 }
 
 #[tokio::test]
