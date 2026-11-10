@@ -20,6 +20,7 @@ import {
   type GameExtras,
   type LibraryItem,
 } from '@/lib/ipc'
+import { toasts } from '@/features/feedback/toast-queue'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
@@ -572,6 +573,48 @@ describe('games added by you', () => {
       expect(metadataIpc.collection).toHaveBeenCalledWith(
         expect.objectContaining({ gameId: 'g-1', hidden: true }),
         expect.any(Number),
+      ),
+    )
+  })
+})
+
+describe('Set location… for a game whose save folder is unknown', () => {
+  it('picks the folder, asks once, then backs it up', async () => {
+    configure({ saves: { ...saves(0), profiles: [] } })
+    vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue(
+      'D:\\Saved Games\\Star Drift',
+    )
+    const create = vi.spyOn(saveIpc, 'create').mockResolvedValue('p-new')
+    const done = vi.spyOn(toasts, 'done')
+    const backup = vi.spyOn(saveIpc, 'backup').mockResolvedValue({
+      snapshotId: 's-1',
+      changedFiles: 3,
+      message: '',
+    })
+    await renderDetails()
+    fireEvent.click(
+      await within(side()).findByRole('button', { name: 'Set location…' }),
+    )
+    const question = await screen.findByRole('dialog', {
+      name: 'Back up this folder for Star Drift?',
+    })
+    expect(question).toHaveTextContent('D:\\Saved Games\\Star Drift')
+    expect(create).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(question).getByRole('button', { name: 'Back up this folder' }),
+    )
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith('g-1', 'Saves', [
+        {
+          path: 'D:\\Saved Games\\Star Drift',
+          filters: { extensions: [], include: [], exclude: [] },
+        },
+      ]),
+    )
+    await waitFor(() => expect(backup).toHaveBeenCalledWith('p-new'))
+    await waitFor(() =>
+      expect(done).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Save folder set · backed up' }),
       ),
     )
   })

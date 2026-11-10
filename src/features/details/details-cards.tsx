@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
+import { ModalDialog } from '@/components/feedback/modal-dialog'
 import {
   addedByYou,
   formatPlaytime,
@@ -9,7 +11,8 @@ import {
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
-import { saveIpc } from '@/lib/save-ipc'
+import { manualIpc } from '@/lib/manual-ipc'
+import { saveError, saveIpc } from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
 import {
   formatBytes,
@@ -123,9 +126,12 @@ export function SavesCard({
             Back up now
           </Button>
         ) : (
-          <Button variant="secondary" onClick={() => openTab('saves')}>
-            Set up backups
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => openTab('saves')}>
+              Set up backups
+            </Button>
+            <SetSaveLocation game={game} />
+          </>
         )}
         {saves.lastBackupAt !== null && !saves.conflict ? (
           compact ? null : (
@@ -298,5 +304,85 @@ export function InformationCard({
         />
       )}
     </section>
+  )
+}
+
+/**
+ * "Set location…": for a game whose save folder isn't known, the user picks it in Windows'
+ * folder picker; after one question it is backed up like any other game's saves.
+ */
+function SetSaveLocation({ game }: { game: LibraryItem }) {
+  const queryClient = useQueryClient()
+  const [folder, setFolder] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const pick = async () => {
+    const chosen = await manualIpc
+      .pickFolder(`Choose where ${game.title} keeps its saves`)
+      .catch(() => null)
+    if (chosen) {
+      setError(null)
+      setFolder(chosen)
+    }
+  }
+  const save = useMutation({
+    mutationFn: async (path: string) => {
+      const profileId = await saveIpc.create(game.id, 'Saves', [
+        { path, filters: { extensions: [], include: [], exclude: [] } },
+      ])
+      return saveIpc.backup(profileId)
+    },
+    onSuccess: () => {
+      setFolder(null)
+      void queryClient.invalidateQueries({ queryKey: ['saves'] })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      toasts.done({ title: 'Save folder set · backed up', detail: game.title })
+    },
+    onError: (cause) => setError(saveError(cause)),
+  })
+  return (
+    <>
+      <Button variant="ghost" onClick={() => void pick()}>
+        Set location…
+      </Button>
+      {folder ? (
+        <ModalDialog
+          open
+          title={`Back up this folder for ${game.title}?`}
+          description="Everything in it is copied into SHADOW HUB's backups now and after you play. Nothing in the folder is changed."
+          onCancel={() => setFolder(null)}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                data-safe-choice
+                onClick={() => setFolder(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                busy={save.isPending}
+                busyLabel="Backing up…"
+                onClick={() => save.mutate(folder)}
+              >
+                Back up this folder
+              </Button>
+            </>
+          }
+        >
+          <p className="sh-card__path" title={folder}>
+            {folder}
+          </p>
+          {error ? (
+            <p
+              className="sh-field__message sh-field__message--error"
+              role="alert"
+            >
+              <span aria-hidden="true">●</span> {error}
+            </p>
+          ) : null}
+        </ModalDialog>
+      ) : null}
+    </>
   )
 }

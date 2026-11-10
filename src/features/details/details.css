@@ -601,3 +601,9 @@
   font-size: var(--sh-size-small);
   color: var(--sh-text-3);
 }
+.sh-card__path {
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+}
