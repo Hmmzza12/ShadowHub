@@ -414,8 +414,6 @@ pub fn run() -> Result<(), StartupError> {
     );
 
     let app = tauri::Builder::default()
-        // Native Open dialogs, used from Rust only (no dialog permission in the capabilities).
-        .plugin(tauri_plugin_dialog::init())
         .manage(display_commands::DisplayRuntime::default())
         .manage(database)
         .manage(library)

@@ -1,9 +1,8 @@
 //! Games added by the user, uninstalling games no store manages, and the native Open dialogs
 //! used for them (and for choosing a save folder). The dialogs run here, in Rust; the page never
-//! gets a general file-picking permission.
+//! gets a general file-picking API.
 use crate::application::manual_games::{ManualGames, Uninstaller};
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::DialogExt;
 
 async fn pick(
     app: AppHandle,
@@ -11,28 +10,20 @@ async fn pick(
     filter: Option<(&str, &[&str])>,
     folder: bool,
 ) -> Option<String> {
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    let mut dialog = app.dialog().file().set_title(title);
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+    // Opened over SHADOW HUB's window, so it stays in front of it.
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&window);
     }
     if let Some((name, extensions)) = filter {
         dialog = dialog.add_filter(name, extensions);
     }
-    let reply = move |path: Option<tauri_plugin_dialog::FilePath>| {
-        let _ = sender.send(path);
-    };
-    if folder {
-        dialog.pick_folder(reply);
+    let picked = if folder {
+        dialog.pick_folder().await
     } else {
-        dialog.pick_file(reply);
-    }
-    receiver
-        .await
-        .ok()
-        .flatten()
-        .and_then(|path| path.into_path().ok())
-        .map(|path| path.to_string_lossy().into_owned())
+        dialog.pick_file().await
+    };
+    picked.map(|handle| handle.path().to_string_lossy().into_owned())
 }
 
 /// Opens Windows' Open dialog for a game's program (.exe). None when cancelled.
