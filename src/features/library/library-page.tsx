@@ -25,6 +25,7 @@ import {
 } from './library-states'
 import { LibraryToolbar } from './library-toolbar'
 import { LibraryTools } from './library-tools'
+import { AddGameDialog } from './add-game-dialog'
 import { MergeControls } from './merge-controls'
 import { librarySelection, useLibrarySelection } from './selection'
 import { LibraryGrid } from './virtual-library-grid'
@@ -71,6 +72,7 @@ export function LibraryPage({
     return () => clearTimeout(timer)
   }, [search])
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [checked, setChecked] = useState<LibraryItem[]>([])
   const [checkedRevision, setCheckedRevision] = useState(0)
   const selection = useLibrarySelection()
@@ -213,8 +215,10 @@ export function LibraryPage({
         onLayout={setLayout}
         toolsOpen={toolsOpen}
         onTools={() => setToolsOpen(!toolsOpen)}
+        onAddManually={() => setAdding(true)}
       />
       {toolsOpen ? <LibraryTools /> : null}
+      {adding ? <AddGameDialog onDone={() => setAdding(false)} /> : null}
       <header className="sh-library__head">
         <h1 id="library-title">{title}</h1>
         {firstPage && !firstRun ? (

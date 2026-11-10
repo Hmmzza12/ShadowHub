@@ -51,6 +51,7 @@ export function LibraryToolbar({
   onLayout,
   toolsOpen,
   onTools,
+  onAddManually,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -62,6 +63,7 @@ export function LibraryToolbar({
   onLayout: (value: LibraryLayout) => void
   toolsOpen: boolean
   onTools: () => void
+  onAddManually: () => void
 }) {
   const grid = layout === 'cover_grid'
   return (
@@ -144,7 +146,7 @@ export function LibraryToolbar({
       >
         TV mode
       </button>
-      <LibraryAddMenu />
+      <LibraryAddMenu onAddManually={onAddManually} />
       <button
         type="button"
         className="sh-round"

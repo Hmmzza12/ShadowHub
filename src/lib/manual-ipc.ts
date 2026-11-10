@@ -1,0 +1,23 @@
+import { invoke } from '@tauri-apps/api/core'
+
+/** Games added by the user, uninstalling games no store manages, and native Open dialogs. */
+export const manualIpc = {
+  /** Windows' Open dialog for a program (.exe); null when cancelled. */
+  pickProgram: () => invoke<string | null>('pick_game_program'),
+  /** Windows' Open dialog for a PNG, JPEG or WebP image; null when cancelled. */
+  pickCover: () => invoke<string | null>('pick_cover_image'),
+  /** Windows' folder picker; null when cancelled. */
+  pickFolder: (title?: string) =>
+    invoke<string | null>('pick_folder', { title: title ?? null }),
+  /** Adds a game by hand and returns its id. */
+  add: (title: string, program: string, cover: string | null) =>
+    invoke<string>('add_manual_game', { title, program, cover }),
+  /** Forgets the "added by you" entry behind a game (Remove from library). */
+  forget: (gameId: string) => invoke<void>('forget_manual_game', { gameId }),
+  /** The uninstaller the game registered with Windows, if it has one. */
+  uninstaller: (gameId: string) =>
+    invoke<{ displayName: string } | null>('game_uninstaller', { gameId }),
+  /** Starts that uninstaller. */
+  runUninstaller: (gameId: string) =>
+    invoke<void>('run_game_uninstaller', { gameId, confirmed: true }),
+}

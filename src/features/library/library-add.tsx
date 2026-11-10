@@ -13,7 +13,11 @@ function canScan(source: SourceDescriptor) {
 }
 
 /** "+ Add" in the library toolbar: the ways to get games in, in plain sight (review 1). */
-export function LibraryAddMenu() {
+export function LibraryAddMenu({
+  onAddManually,
+}: {
+  onAddManually: () => void
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const sources = useSourceDescriptors()
@@ -44,6 +48,14 @@ export function LibraryAddMenu() {
     >
       {(close) => (
         <>
+          <MenuItem
+            onSelect={() => {
+              close()
+              onAddManually()
+            }}
+          >
+            Add a game manually…
+          </MenuItem>
           <MenuItem
             onSelect={() => {
               close()

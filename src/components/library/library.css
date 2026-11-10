@@ -651,3 +651,28 @@
 :root[data-motion='off'] .sh-skeleton__line {
   animation: none;
 }
+
+/* Add a game manually */
+.sh-add-game {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+.sh-add-game__label {
+  font-weight: var(--sh-weight-strong);
+}
+.sh-add-game__pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sh-add-game__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

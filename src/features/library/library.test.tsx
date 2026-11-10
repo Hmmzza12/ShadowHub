@@ -28,6 +28,7 @@ import {
   type LibraryPage,
   type SourceScanStatus,
 } from '@/lib/ipc'
+import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { librarySelection } from './selection'
@@ -314,7 +315,52 @@ describe('library toolbar', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Scan this PC', 'Add a game folder…'])
+    ).toEqual(['Add a game manually…', 'Scan this PC', 'Add a game folder…'])
+  })
+
+  it('adds a game by hand: name, program from the Open dialog, optional cover', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(
+      'D:\\Games\\Star Drift\\StarDrift.exe',
+    )
+    vi.spyOn(manualIpc, 'pickCover').mockResolvedValue('D:\\Art\\drift.png')
+    const add = vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
+    await renderLibrary()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Add a game manually',
+    })
+    // Nothing is added without a program.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Give the game a name.',
+    )
+    const [programButton, coverButton] = within(dialog).getAllByRole('button', {
+      name: 'Browse…',
+    })
+    fireEvent.click(programButton!)
+    // The name starts as the program's file name.
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
+    )
+    expect(dialog).toHaveTextContent('StarDrift.exe')
+    fireEvent.change(within(dialog).getByLabelText('Name'), {
+      target: { value: 'Star Drift' },
+    })
+    fireEvent.click(coverButton!)
+    await waitFor(() => expect(dialog).toHaveTextContent('drift.png'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        'Star Drift',
+        'D:\\Games\\Star Drift\\StarDrift.exe',
+        'D:\\Art\\drift.png',
+      ),
+    )
+    expect(await screen.findByText('Game added')).toBeVisible()
   })
 })
 
