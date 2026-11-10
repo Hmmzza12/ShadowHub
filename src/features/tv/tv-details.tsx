@@ -3,7 +3,11 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { ago } from '@/features/shell/shell-data'
-import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import {
+  addedByYou,
+  formatPlaytime,
+  storeLabel,
+} from '@/components/library/game-text'
 import {
   gameFacts,
   sentenceCase,
@@ -190,7 +194,7 @@ export function TvDetails() {
         {tab === 'overview' ? (
           <Overview gameId={gameId} facts={facts} item={item} />
         ) : tab === 'achievements' ? (
-          <Achievements gameId={gameId} />
+          <Achievements gameId={gameId} added={addedByYou(item)} />
         ) : tab === 'saves' ? (
           <Saves gameId={gameId} />
         ) : (
@@ -301,15 +305,17 @@ function Overview({
   return <div className="tv-cards">{cards}</div>
 }
 
-function Achievements({ gameId }: { gameId: string }) {
+function Achievements({ gameId, added }: { gameId: string; added: boolean }) {
   const achievements = useAchievements(gameId)
   const items = achievements.data?.items ?? []
   if (!items.length)
     return (
       <div className="tv-list-empty">
-        {achievements.data?.providers.length === 0
-          ? 'Not available for this store yet.'
-          : 'No achievements loaded yet.'}
+        {added
+          ? 'No achievements for games added by you.'
+          : achievements.data?.providers.length === 0
+            ? 'Not available for this store yet.'
+            : 'No achievements loaded yet.'}
       </div>
     )
   return (

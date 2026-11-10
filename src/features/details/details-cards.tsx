@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
-import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import {
+  addedByYou,
+  formatPlaytime,
+  storeLabel,
+} from '@/components/library/game-text'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
@@ -191,6 +195,11 @@ export function ProgressCard({
         >
           <div style={{ width: `${(data.unlocked / data.total) * 100}%` }} />
         </div>
+      ) : addedByYou(game) ? (
+        <EmptyLine
+          title="No achievements for games added by you"
+          text="Achievements come from a game's store."
+        />
       ) : data && data.providers.length === 0 ? (
         <EmptyLine
           title={`Not available for ${store} games yet`}

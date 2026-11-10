@@ -20,6 +20,7 @@ import {
   type GameExtras,
   type LibraryItem,
 } from '@/lib/ipc'
+import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
 import { windowIpc } from '@/lib/window-ipc'
@@ -505,7 +506,78 @@ describe('details tabs and cards', () => {
     ).toBeVisible()
     expect(side()).toHaveTextContent('Steam lists none for Star Drift.')
   })
+})
 
+describe('games added by you', () => {
+  const mine = () =>
+    game({
+      sources: [
+        {
+          gameSourceId: 'g-1-source',
+          externalId: 'd:/games/star drift/stardrift.exe',
+          sourceInstanceId: 'manual-local',
+          sourceTypeId: 'manual',
+          sourceLabel: 'Added by you',
+          ownership: 'unknown',
+        },
+      ],
+    })
+
+  it('says there are no achievements, and uninstalls with the game’s own uninstaller after asking', async () => {
+    configure({
+      item: mine(),
+      achievements: achievements({ providers: [], total: 0, unlocked: 0 }),
+    })
+    vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue({
+      displayName: 'Star Drift',
+    })
+    const run = vi.spyOn(manualIpc, 'runUninstaller').mockResolvedValue()
+    await renderDetails()
+    expect(
+      await within(side()).findByText('No achievements for games added by you'),
+    ).toBeVisible()
+    const [more] = screen.getAllByRole('button', { name: 'More actions' })
+    fireEvent.click(more!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Uninstall…' }))
+    const question = await screen.findByRole('dialog', {
+      name: 'Uninstall Star Drift?',
+    })
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(within(question).getByRole('button', { name: 'Uninstall' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('g-1'))
+  })
+
+  it('offers Remove from library when no uninstaller is registered', async () => {
+    configure({ item: mine() })
+    vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue(null)
+    const forget = vi.spyOn(manualIpc, 'forget').mockResolvedValue()
+    await renderDetails()
+    const [more] = await screen.findAllByRole('button', {
+      name: 'More actions',
+    })
+    fireEvent.click(more!)
+    expect(
+      await screen.findByRole('menuitem', { name: 'Open folder' }),
+    ).toBeVisible()
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Remove from library…' }),
+    )
+    const question = await screen.findByRole('dialog', {
+      name: 'Remove Star Drift from your library?',
+    })
+    expect(question).toHaveTextContent('files stay on this PC')
+    fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(forget).toHaveBeenCalledWith('g-1'))
+    await waitFor(() =>
+      expect(metadataIpc.collection).toHaveBeenCalledWith(
+        expect.objectContaining({ gameId: 'g-1', hidden: true }),
+        expect.any(Number),
+      ),
+    )
+  })
+})
+
+describe('details cards: saves and missing games', () => {
   it('shows the saves card for each account state', async () => {
     configure()
     const signedOut = await renderDetails()

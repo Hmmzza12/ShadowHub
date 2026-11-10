@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { Menu, MenuItem } from '@/components/menu/menu'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
-import { isInstalled } from '@/components/library/game-text'
+import { isInstalled, unlinked } from '@/components/library/game-text'
 import { toasts } from '@/features/feedback/toast-queue'
 import { GameAssociations } from '@/features/library/game-associations'
 import { useCollections } from '@/features/shell/shell-data'
@@ -14,6 +14,7 @@ import {
   LIBRARY_COUNTS_QUERY_KEY,
 } from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
+import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { cn } from '@/lib/utils'
 import './details.css'
@@ -257,6 +258,15 @@ export function MoreMenu({
     retry: false,
   })
   const uninstallVia = uninstall.data?.find((choice) => choice.available)
+  // Games no store manages: Windows' own uninstaller if the game registered one.
+  const own = unlinked(game)
+  const windowsUninstaller = useQuery({
+    queryKey: ['manual', 'uninstaller', game.id],
+    queryFn: () => manualIpc.uninstaller(game.id),
+    enabled: own,
+    retry: false,
+  })
+  const [asking, setAsking] = useState<'uninstall' | 'remove' | null>(null)
   const hidden = details?.collection?.hidden ?? game.hidden ?? false
   const run = (action: () => Promise<unknown>, failure: string) =>
     action()
@@ -321,6 +331,25 @@ export function MoreMenu({
             >
               {hidden ? 'Show in library' : 'Hide from library'}
             </MenuItem>
+            {own && windowsUninstaller.data ? (
+              <MenuItem
+                onSelect={() => {
+                  close()
+                  setAsking('uninstall')
+                }}
+              >
+                Uninstall…
+              </MenuItem>
+            ) : own && windowsUninstaller.isSuccess ? (
+              <MenuItem
+                onSelect={() => {
+                  close()
+                  setAsking('remove')
+                }}
+              >
+                Remove from library…
+              </MenuItem>
+            ) : null}
             {uninstallVia ? (
               <MenuItem
                 onSelect={() => {
@@ -347,6 +376,79 @@ export function MoreMenu({
         <p className="sh-why sh-more-notice" role="status">
           {notice}
         </p>
+      ) : null}
+      {asking === 'uninstall' && windowsUninstaller.data ? (
+        <ModalDialog
+          open
+          title={`Uninstall ${windowsUninstaller.data.displayName}?`}
+          description="This starts the uninstaller the game registered with Windows. Your save backups in SHADOW HUB stay."
+          onCancel={() => setAsking(null)}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                data-safe-choice
+                onClick={() => setAsking(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setAsking(null)
+                  void run(
+                    () =>
+                      manualIpc.runUninstaller(game.id).then(() =>
+                        toasts.done({
+                          title: 'Uninstaller started',
+                          detail: game.title,
+                        }),
+                      ),
+                    'The uninstaller could not be started.',
+                  )
+                }}
+              >
+                Uninstall
+              </Button>
+            </>
+          }
+        />
+      ) : null}
+      {asking === 'remove' ? (
+        <ModalDialog
+          open
+          title={`Remove ${game.title} from your library?`}
+          description="The game's files stay on this PC. You can add it again with + Add."
+          onCancel={() => setAsking(null)}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                data-safe-choice
+                onClick={() => setAsking(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setAsking(null)
+                  void run(async () => {
+                    await manualIpc.forget(game.id)
+                    await save.mutateAsync({ hidden: true })
+                    toasts.done({
+                      title: 'Removed from library',
+                      detail: game.title,
+                    })
+                    void navigate({ to: '/library' })
+                  }, 'The game could not be removed.')
+                }}
+              >
+                Remove
+              </Button>
+            </>
+          }
+        />
       ) : null}
       {properties ? (
         <ModalDialog

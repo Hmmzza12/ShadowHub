@@ -46,6 +46,25 @@ export function isInstalled(game: LibraryItem) {
   )
 }
 
+/** A game only the user added (no store, no game folder). */
+export function addedByYou(game: LibraryItem) {
+  return (
+    game.sources.length > 0 &&
+    game.sources.every((source) => source.sourceTypeId === 'manual')
+  )
+}
+
+/** A game no store manages: added by the user or found in a game folder. */
+export function unlinked(game: LibraryItem) {
+  return (
+    game.sources.length > 0 &&
+    game.sources.every(
+      (source) =>
+        source.sourceTypeId === 'manual' || source.sourceTypeId === 'folder',
+    )
+  )
+}
+
 /** The store a game shows first: the preferred one, else the first. */
 export function storeLabel(game: LibraryItem) {
   const preferred = game.sources.find(
