@@ -21,6 +21,7 @@ pub mod extensions;
 pub mod infrastructure;
 mod local_achievement_commands;
 pub mod local_achievements;
+mod manual_commands;
 mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
@@ -138,6 +139,7 @@ pub fn run() -> Result<(), StartupError> {
             database.pool().clone(),
         )),
         emulation_source.clone(),
+        Arc::new(sources::manual::ManualSource::new(database.pool().clone())),
     ];
     source_list.extend(
         extension_adapters
@@ -206,6 +208,20 @@ pub fn run() -> Result<(), StartupError> {
     let metadata_registry = Arc::new(plugins::MetadataProviderRegistry::new(metadata_providers)?);
     let cache = infrastructure::artwork::ArtworkCache::new(&storage.paths().root)
         .map_err(StartupError::Metadata)?;
+    // Games added by the user, and uninstalling games no store manages.
+    let manual_games = application::manual_games::ManualGames::new(
+        database.pool().clone(),
+        cache.clone(),
+        scans.clone(),
+        vec![
+            Arc::new(sources::local_support::NativeRegistry),
+            Arc::new(sources::local_support::NativeUserRegistry),
+        ],
+        std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows")),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
     // Steam's own art for Steam games with none yet: low priority, paused while a game runs.
     let steam_art = application::steam_art::SteamArtService::new(
         database.pool().clone(),
@@ -398,6 +414,8 @@ pub fn run() -> Result<(), StartupError> {
     );
 
     let app = tauri::Builder::default()
+        // Native Open dialogs, used from Rust only (no dialog permission in the capabilities).
+        .plugin(tauri_plugin_dialog::init())
         .manage(display_commands::DisplayRuntime::default())
         .manage(database)
         .manage(library)
@@ -423,6 +441,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(saves)
         .manage(cloud)
         .manage(steam_art)
+        .manage(manual_games)
         .invoke_handler(tauri::generate_handler![
             cloud_commands::auth_state,
             cloud_commands::auth_action,
@@ -516,6 +535,13 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::metadata_details,
             metadata_commands::open_completion_time_lookup,
             metadata_commands::artwork_progress,
+            manual_commands::pick_game_program,
+            manual_commands::pick_cover_image,
+            manual_commands::pick_folder,
+            manual_commands::add_manual_game,
+            manual_commands::forget_manual_game,
+            manual_commands::game_uninstaller,
+            manual_commands::run_game_uninstaller,
             metadata_commands::prioritize_artwork,
             metadata_commands::add_collection_game,
             metadata_commands::save_collection,
