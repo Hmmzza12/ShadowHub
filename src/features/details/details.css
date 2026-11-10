@@ -228,10 +228,13 @@
   min-width: 0;
   max-width: 100%;
 }
-.sh-play-action--pane .sh-btn {
+.sh-play-action--pane .sh-btn--unavailable,
+.sh-play-action--pane .sh-play-action__install .sh-btn {
   overflow: hidden;
 }
-.sh-play-action--pane .sh-btn__label {
+/* Only the long "Install on <store>" labels shorten; Play keeps its icon beside the text. */
+.sh-play-action--pane .sh-btn--unavailable .sh-btn__label,
+.sh-play-action--pane .sh-play-action__install .sh-btn__label {
   display: block;
   min-width: 0;
   overflow: hidden;
