@@ -46,6 +46,9 @@ describe('D25: where lime text is allowed', () => {
       "features/details/details.css: .sh-icon-btn[aria-pressed='true']",
       // Positive review.
       'features/details/details.css: .sh-review-chip',
+      // Settings: the chosen option of a segmented choice (active state) and the "IN USE" chip.
+      "features/settings/settings.css: .sh-seg__option[aria-checked='true']",
+      'features/settings/settings.css: .sh-set-chip--accent',
       // Favourite on, TV.
       "features/tv/tv.css: .tv-button[aria-pressed='true']",
       // TV "+ New collection" tile (Batch D board), an action, not a text link.
