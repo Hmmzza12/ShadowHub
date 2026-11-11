@@ -132,6 +132,7 @@ impl SnapshotStore {
         let couch = sqlx::query_as::<_, crate::application::couch_settings::CouchSettings>(
             "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble FROM couch_settings WHERE singleton=1"
         ).fetch_one(&mut *transaction).await?;
+        let ui = crate::application::ui_preferences::UiPreferences::read(&mut transaction).await?;
         let extensions = sqlx::query_as::<_, crate::extensions::service::ExtensionRecord>(
             "SELECT * FROM extension_settings ORDER BY id",
         )
@@ -147,6 +148,7 @@ impl SnapshotStore {
             local_achievements,
             extensions,
             couch,
+            ui,
             achievements,
             metadata,
             emulation,
@@ -459,6 +461,11 @@ impl SnapshotStore {
             .bind(&snapshot.couch.bindings_json).bind(snapshot.couch.allow_unmapped)
             .bind(&snapshot.couch.tv_layout).bind(&snapshot.couch.tv_library_style).bind(snapshot.couch.rumble)
             .execute(&mut *transaction).await?;
+        snapshot
+            .ui
+            .write(&mut transaction)
+            .await
+            .map_err(|message| sqlx::Error::Protocol(message))?;
         transaction.commit().await?;
         Ok(())
     }
@@ -475,6 +482,9 @@ pub struct LibrarySnapshot {
     pub extensions: Vec<crate::extensions::service::ExtensionRecord>,
     #[serde(default)]
     pub couch: crate::application::couch_settings::CouchSettings,
+    /// This PC's interface preferences (5.7); older snapshots restore the defaults.
+    #[serde(default)]
+    pub ui: crate::application::ui_preferences::UiPreferences,
     #[serde(default)]
     pub achievements: super::achievement_snapshot::AchievementSnapshot,
     #[serde(default)]

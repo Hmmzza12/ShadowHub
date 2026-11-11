@@ -1,0 +1,128 @@
+use shadow_hub_lib::{
+    application::{ui_preferences::UiPreferences, LibrarySnapshotService},
+    infrastructure::storage::StoragePaths,
+    persistence::{Database, LibrarySnapshot, SnapshotStore},
+};
+use tempfile::TempDir;
+
+async fn database() -> (TempDir, Database) {
+    let temporary = TempDir::new().unwrap();
+    let root = temporary.path().to_path_buf();
+    let paths = StoragePaths {
+        database: root.join("shadow-hub.db"),
+        logs: root.join("logs"),
+        backups: root.join("backups"),
+        temp: root.join("temp"),
+        webview: root.join("webview"),
+        root,
+    };
+    std::fs::create_dir_all(&paths.backups).unwrap();
+    let database = Database::initialize(&paths).await.unwrap();
+    (temporary, database)
+}
+
+#[tokio::test]
+async fn a_new_library_starts_with_the_boards_defaults() {
+    let (_temporary, database) = database().await;
+    let preferences = UiPreferences::load(database.pool()).await.unwrap();
+    assert_eq!(preferences, UiPreferences::default());
+    // Batch E: open details first on, desktop stays open and TV minimizes (D39), sound in TV only.
+    assert!(preferences.open_details_first);
+    assert!(!preferences.performance_mode && !preferences.motion_ignore_system);
+    assert_eq!(preferences.hint_style, "auto");
+    assert_eq!(
+        (
+            preferences.launch_window_desktop.as_str(),
+            preferences.launch_window_tv.as_str()
+        ),
+        ("stay", "minimize")
+    );
+    assert_eq!(
+        (preferences.sound_volume, preferences.sound_where.as_str()),
+        (60, "tv")
+    );
+}
+
+#[tokio::test]
+async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
+    let (_temporary, database) = database().await;
+    let changed = UiPreferences {
+        motion_ignore_system: true,
+        performance_mode: true,
+        open_details_first: false,
+        hint_style: "playstation".into(),
+        hold_power_menu: false,
+        launch_window_desktop: "minimize".into(),
+        launch_window_tv: "stay".into(),
+        sound_enabled: false,
+        sound_volume: 25,
+        sound_where: "everywhere".into(),
+    };
+    changed.save(database.pool()).await.unwrap();
+    assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
+
+    for bad in [
+        UiPreferences {
+            hint_style: "switch".into(),
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            launch_window_tv: "close".into(),
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            sound_volume: 101,
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            sound_where: "desktop".into(),
+            ..UiPreferences::default()
+        },
+    ] {
+        assert!(bad.save(database.pool()).await.is_err());
+    }
+    // Nothing of a refused save was written.
+    assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
+    // Unknown fields from the page are refused too.
+    assert!(serde_json::from_str::<UiPreferences>(
+        r#"{"motionIgnoreSystem":false,"performanceMode":false,"openDetailsFirst":true,"hintStyle":"auto","holdPowerMenu":true,"launchWindowDesktop":"stay","launchWindowTv":"minimize","soundEnabled":true,"soundVolume":60,"soundWhere":"tv","extra":1}"#
+    )
+    .is_err());
+}
+
+#[tokio::test]
+async fn preferences_travel_in_a_library_snapshot_and_old_snapshots_restore_defaults() {
+    let (_source_dir, source) = database().await;
+    let changed = UiPreferences {
+        performance_mode: true,
+        hint_style: "keyboard".into(),
+        ..UiPreferences::default()
+    };
+    changed.save(source.pool()).await.unwrap();
+    let json = LibrarySnapshotService::new(&source)
+        .export_json()
+        .await
+        .unwrap();
+    let snapshot: LibrarySnapshot = serde_json::from_str(&json).unwrap();
+    assert_eq!(snapshot.ui, changed);
+
+    let (_target_dir, target) = database().await;
+    SnapshotStore::new(&target)
+        .replace_with(&snapshot)
+        .await
+        .unwrap();
+    assert_eq!(UiPreferences::load(target.pool()).await.unwrap(), changed);
+
+    // A snapshot from before 5.7 has no "ui": restoring it gives the defaults.
+    let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+    older.as_object_mut().unwrap().remove("ui");
+    let older: LibrarySnapshot = serde_json::from_value(older).unwrap();
+    SnapshotStore::new(&target)
+        .replace_with(&older)
+        .await
+        .unwrap();
+    assert_eq!(
+        UiPreferences::load(target.pool()).await.unwrap(),
+        UiPreferences::default()
+    );
+}

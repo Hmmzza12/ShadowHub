@@ -1,0 +1,42 @@
+import { invoke } from '@tauri-apps/api/core'
+
+export type HintStyle = 'auto' | 'xbox' | 'playstation' | 'keyboard'
+export type LaunchWindow = 'stay' | 'minimize'
+export type SoundWhere = 'tv' | 'everywhere'
+
+/** This PC's interface preferences (Settings, 5.7). Not synced to Cloud. */
+export interface UiPreferences {
+  /** "Reduce motion: Off": animate even when Windows asks for less motion. */
+  motionIgnoreSystem: boolean
+  performanceMode: boolean
+  /** TV: A opens a game's details; off, A plays and X opens details. */
+  openDetailsFirst: boolean
+  hintStyle: HintStyle
+  holdPowerMenu: boolean
+  /** What the window does when a game starts (D39). */
+  launchWindowDesktop: LaunchWindow
+  launchWindowTv: LaunchWindow
+  /** Stored now; played once interface sounds exist (D2). */
+  soundEnabled: boolean
+  soundVolume: number
+  soundWhere: SoundWhere
+}
+
+export const defaultUiPreferences: UiPreferences = {
+  motionIgnoreSystem: false,
+  performanceMode: false,
+  openDetailsFirst: true,
+  hintStyle: 'auto',
+  holdPowerMenu: true,
+  launchWindowDesktop: 'stay',
+  launchWindowTv: 'minimize',
+  soundEnabled: true,
+  soundVolume: 60,
+  soundWhere: 'tv',
+}
+
+export const uiIpc = {
+  get: () => invoke<UiPreferences>('ui_preferences'),
+  save: (preferences: UiPreferences) =>
+    invoke<UiPreferences>('save_ui_preferences', { preferences }),
+}

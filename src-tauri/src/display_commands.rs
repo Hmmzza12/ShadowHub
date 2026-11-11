@@ -1,5 +1,5 @@
 use crate::{
-    application::{couch_settings::CouchSettings, ScanCoordinator},
+    application::{couch_settings::CouchSettings, ui_preferences::UiPreferences, ScanCoordinator},
     persistence::Database,
 };
 use serde::Serialize;
@@ -48,6 +48,26 @@ pub async fn save_couch_settings(
         .map_err(|_| "Restore pending; restart first.")?;
     settings.save(database.pool()).await?;
     Ok(settings)
+}
+
+/// This PC's interface preferences (Settings).
+#[tauri::command]
+pub async fn ui_preferences(database: State<'_, Database>) -> Result<UiPreferences, String> {
+    UiPreferences::load(database.pool()).await
+}
+
+#[tauri::command]
+pub async fn save_ui_preferences(
+    preferences: UiPreferences,
+    database: State<'_, Database>,
+    scans: State<'_, ScanCoordinator>,
+) -> Result<UiPreferences, String> {
+    let _guard = scans
+        .mutation_guard()
+        .await
+        .map_err(|_| "Restore pending; restart first.")?;
+    preferences.save(database.pool()).await?;
+    Ok(preferences)
 }
 
 #[tauri::command]

@@ -1,0 +1,110 @@
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, Sqlite, SqlitePool};
+
+/// This PC's own interface preferences (Settings, phase 5.7). Not synced to Cloud.
+#[derive(Clone, Debug, Deserialize, Serialize, FromRow, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiPreferences {
+    /// "Reduce motion: Off": animate even when Windows asks for less motion.
+    pub motion_ignore_system: bool,
+    /// No animations, no rumble (lighter artwork follows with game-running mode).
+    pub performance_mode: bool,
+    /// TV: A on a game opens its details; when off, A plays and X opens details.
+    pub open_details_first: bool,
+    /// Key hints: "auto" follows the pad used last (D27), or always "xbox", "playstation", "keyboard".
+    pub hint_style: String,
+    /// Holding ≡ opens TV mode's power menu.
+    pub hold_power_menu: bool,
+    /// What the window does when a game starts, on the desktop and in TV mode (D39).
+    pub launch_window_desktop: String,
+    pub launch_window_tv: String,
+    /// Interface sounds (D2): stored now, played once sounds exist.
+    pub sound_enabled: bool,
+    pub sound_volume: i64,
+    pub sound_where: String,
+}
+
+impl Default for UiPreferences {
+    fn default() -> Self {
+        Self {
+            motion_ignore_system: false,
+            performance_mode: false,
+            open_details_first: true,
+            hint_style: "auto".into(),
+            hold_power_menu: true,
+            launch_window_desktop: "stay".into(),
+            launch_window_tv: "minimize".into(),
+            sound_enabled: true,
+            sound_volume: 60,
+            sound_where: "tv".into(),
+        }
+    }
+}
+
+const SELECT: &str = "SELECT motion_ignore_system,performance_mode,open_details_first,hint_style,\
+     hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where \
+     FROM ui_preferences WHERE singleton=1";
+
+impl UiPreferences {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let window = |value: &str| matches!(value, "stay" | "minimize");
+        if !matches!(
+            self.hint_style.as_str(),
+            "auto" | "xbox" | "playstation" | "keyboard"
+        ) || !window(&self.launch_window_desktop)
+            || !window(&self.launch_window_tv)
+            || !matches!(self.sound_where.as_str(), "tv" | "everywhere")
+            || !(0..=100).contains(&self.sound_volume)
+        {
+            return Err("That setting is not available.");
+        }
+        Ok(())
+    }
+
+    pub async fn load(pool: &SqlitePool) -> Result<Self, String> {
+        let unreadable = |_| "Settings could not be read.".to_owned();
+        let preferences: Self = sqlx::query_as(SELECT)
+            .fetch_one(pool)
+            .await
+            .map_err(unreadable)?;
+        preferences.validate()?;
+        Ok(preferences)
+    }
+
+    pub async fn save(&self, pool: &SqlitePool) -> Result<(), String> {
+        let mut connection = pool
+            .acquire()
+            .await
+            .map_err(|_| "Settings could not be saved.".to_owned())?;
+        self.write(&mut connection).await
+    }
+
+    /// Writes all preferences (also used when a library snapshot is restored).
+    pub async fn write(&self, executor: &mut sqlx::SqliteConnection) -> Result<(), String> {
+        self.validate()?;
+        sqlx::query::<Sqlite>(
+            "UPDATE ui_preferences SET motion_ignore_system=?,performance_mode=?,\
+             open_details_first=?,hint_style=?,hold_power_menu=?,launch_window_desktop=?,\
+             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=? WHERE singleton=1",
+        )
+        .bind(self.motion_ignore_system)
+        .bind(self.performance_mode)
+        .bind(self.open_details_first)
+        .bind(&self.hint_style)
+        .bind(self.hold_power_menu)
+        .bind(&self.launch_window_desktop)
+        .bind(&self.launch_window_tv)
+        .bind(self.sound_enabled)
+        .bind(self.sound_volume)
+        .bind(&self.sound_where)
+        .execute(executor)
+        .await
+        .map_err(|_| "Settings could not be saved.".to_owned())?;
+        Ok(())
+    }
+
+    /// The preferences inside an open transaction (library snapshots).
+    pub async fn read(executor: &mut sqlx::SqliteConnection) -> Result<Self, sqlx::Error> {
+        sqlx::query_as(SELECT).fetch_one(executor).await
+    }
+}
