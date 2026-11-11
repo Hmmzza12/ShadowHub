@@ -8,6 +8,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
 mod achievement_commands;
+mod app_info;
 mod appearance_commands;
 pub mod application;
 pub mod cloud;
@@ -58,6 +59,7 @@ pub enum StartupError {
 pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
+    let about = app_info::AppAbout::new(storage.mode(), storage.paths());
     let diagnostic_logs =
         infrastructure::diagnostics::DiagnosticsLogReader::new(storage.paths().logs.clone());
     let applied_restore = infrastructure::recovery::apply_pending(storage.paths())?;
@@ -426,6 +428,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_settings)
         .manage(sources)
         .manage(diagnostic_logs)
+        .manage(about)
         .manage(source_paths)
         .manage(playtime)
         .manage(launches)
@@ -589,6 +592,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::save_source_scan_paths,
             commands::start_source_scan,
             commands::open_logs_folder,
+            app_info::app_about,
             commands::cancel_source_scan,
             commands::diagnostic_logs,
             commands::export_library_snapshot,

@@ -11,9 +11,8 @@ import { GamesPage } from './games-page'
 import { LibrarySourcesPage } from './library-sources-page'
 import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
-import { RecoveryPanel } from './recovery-panel'
-import { SettingsSection } from './settings-controls'
 import { PrivacyPage, SoundPage } from './sound-privacy-pages'
+import { AboutPage, SystemPage } from './system-pages'
 import './settings.css'
 
 export type SettingsPageId =
@@ -251,11 +250,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'snapshot',
       'portable',
     ],
-    render: () => (
-      <SettingsSection title="Library snapshot" plain>
-        <RecoveryPanel />
-      </SettingsSection>
-    ),
+    render: () => <SystemPage />,
   },
   {
     id: 'about',
@@ -263,7 +258,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     group: 'SHADOW HUB',
     lead: 'SHADOW HUB, a local game library for Windows.',
     keywords: ['about', 'version', 'licences', 'licenses'],
-    render: () => null,
+    render: () => <AboutPage />,
   },
 ]
 

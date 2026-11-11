@@ -1,0 +1,60 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { appIpc } from '@/lib/app-ipc'
+import { recoveryIpc } from '@/lib/ipc'
+import { AboutPage, SystemPage } from './system-pages'
+
+function wrapper({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {children}
+    </QueryClientProvider>
+  )
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('System & updates and About (W-E4)', () => {
+  it('says the version and where a portable copy keeps its data', async () => {
+    vi.spyOn(appIpc, 'about').mockResolvedValue({
+      version: '0.1.0',
+      portable: true,
+      dataFolder: 'E:\\Shelf\\SHADOW HUB\\data',
+    })
+    vi.spyOn(recoveryIpc, 'exportSnapshot').mockResolvedValue('{}')
+    render(<SystemPage />, { wrapper })
+    expect(await screen.findByText('0.1.0')).toBeVisible()
+    expect(screen.getByText('E:\\Shelf\\SHADOW HUB\\data')).toBeVisible()
+    expect(
+      screen.getByText(/Portable: the library, logs and backups/),
+    ).toBeVisible()
+    expect(screen.getByText('Later update')).toBeVisible()
+    expect(
+      screen.getByRole('region', { name: 'Library snapshot' }),
+    ).toBeInTheDocument()
+  })
+
+  it('says so when this copy’s details cannot be read', async () => {
+    vi.spyOn(appIpc, 'about').mockRejectedValue('no')
+    render(<SystemPage />, { wrapper })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This copy\u2019s details could not be read.',
+    )
+  })
+
+  it('shows the version on About', async () => {
+    vi.spyOn(appIpc, 'about').mockResolvedValue({
+      version: '0.1.0',
+      portable: false,
+      dataFolder: 'C:\\Data',
+    })
+    render(<AboutPage />, { wrapper })
+    expect(await screen.findByText('Version 0.1.0')).toBeVisible()
+  })
+})

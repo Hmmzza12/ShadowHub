@@ -680,3 +680,7 @@
   align-self: center;
   margin: 0;
 }
+.sh-set-path--value {
+  max-width: 50%;
+  text-align: right;
+}
