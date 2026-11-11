@@ -8,6 +8,7 @@ import { isInstalled, unlinked } from '@/components/library/game-text'
 import { banners } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
 import { GameAssociations } from '@/features/library/game-associations'
+import { librarySelection } from '@/features/library/selection'
 import { useCollections } from '@/features/shell/shell-data'
 import {
   collectionsIpc,
@@ -346,6 +347,7 @@ export function MoreMenu({
                         })
                         return
                       }
+                      const wasShown = librarySelection.clear(id)
                       toasts.done({
                         title: 'Hidden',
                         detail: title,
@@ -367,12 +369,17 @@ export function MoreMenu({
                                   now.revision,
                                 ),
                               )
-                              .then(() =>
+                              .then(() => {
+                                if (wasShown)
+                                  librarySelection.select({
+                                    ...game,
+                                    hidden: false,
+                                  })
                                 toasts.done({
                                   title: 'Shown in the library',
                                   detail: title,
-                                }),
-                              )
+                                })
+                              })
                               .catch((cause: unknown) =>
                                 undoFailed(
                                   `undo-hide:${id}`,
@@ -498,6 +505,7 @@ export function MoreMenu({
                   void run(async () => {
                     const { id, title } = game
                     const entries = await manualIpc.remove(id)
+                    const wasShown = librarySelection.clear(id)
                     refresh()
                     toasts.done({
                       title: 'Removed from library',
@@ -508,12 +516,13 @@ export function MoreMenu({
                         run: () =>
                           void manualIpc
                             .restore(id, entries)
-                            .then(() =>
+                            .then(() => {
+                              if (wasShown) librarySelection.select(game)
                               toasts.done({
                                 title: 'Back in your library',
                                 detail: title,
-                              }),
-                            )
+                              })
+                            })
                             .catch((cause: unknown) =>
                               undoFailed(
                                 `undo-remove:${id}`,

@@ -31,6 +31,15 @@ export const librarySelection = {
       : null
     if (fresh !== state.game) set({ game: fresh })
   },
+  /**
+   * A game left the library (removed or hidden): the pane goes back to "Select a game" if it
+   * showed that game. Returns whether it did, so Undo can select the game again.
+   */
+  clear(id: string) {
+    if (state.game?.id !== id) return false
+    set({ game: null })
+    return true
+  },
   /** For tests. */
   reset() {
     set({ game: null })

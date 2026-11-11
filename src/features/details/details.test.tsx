@@ -21,6 +21,7 @@ import {
   type LibraryItem,
 } from '@/lib/ipc'
 import { banners } from '@/features/feedback/banners'
+import { librarySelection } from '@/features/library/selection'
 import { toasts } from '@/features/feedback/toast-queue'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
@@ -281,7 +282,10 @@ async function renderDetails(path = '/game/g-1') {
 
 const side = () => screen.getByRole('complementary', { name: 'At a glance' })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  librarySelection.reset()
+})
 
 describe('details hero', () => {
   it('shows the title, meta line and the D31 actions', async () => {
@@ -561,6 +565,8 @@ describe('games added by you', () => {
     const remove = vi.spyOn(manualIpc, 'remove').mockResolvedValue(entries)
     const restore = vi.spyOn(manualIpc, 'restore').mockResolvedValue()
     const done = vi.spyOn(toasts, 'done')
+    // The Library's pane shows this game.
+    librarySelection.select(mine())
     await renderDetails()
     const [more] = await screen.findAllByRole('button', {
       name: 'More actions',
@@ -578,6 +584,8 @@ describe('games added by you', () => {
     expect(question).toHaveTextContent('files stay on this PC')
     fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(remove).toHaveBeenCalledWith('g-1'))
+    // The pane goes back to "Select a game".
+    await waitFor(() => expect(librarySelection.get().game).toBeNull())
     // The toast offers Undo (10 seconds, Batch B).
     await waitFor(() =>
       expect(done).toHaveBeenCalledWith(
@@ -597,6 +605,8 @@ describe('games added by you', () => {
         detail: 'Star Drift',
       }),
     )
+    // Undo selects it again.
+    expect(librarySelection.get().game?.id).toBe('g-1')
   })
 
   it('says so in a banner, not a toast, when Undo cannot put the game back', async () => {
@@ -657,7 +667,10 @@ describe('Hide from library', () => {
   it('offers Undo, which shows the game again and keeps what else changed meanwhile', async () => {
     configure()
     const save = vi.mocked(metadataIpc.collection)
+    librarySelection.select(game())
     const done = await hide()
+    // The Library's pane no longer shows the hidden game.
+    expect(librarySelection.get().game).toBeNull()
     expect(save).toHaveBeenCalledTimes(1)
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ gameId: 'g-1', hidden: true }),
@@ -694,6 +707,8 @@ describe('Hide from library', () => {
         detail: 'Star Drift',
       }),
     )
+    // Undo selects it again.
+    expect(librarySelection.get().game?.id).toBe('g-1')
   })
 
   it('says so in a banner, not a toast, when Undo cannot show the game again', async () => {
