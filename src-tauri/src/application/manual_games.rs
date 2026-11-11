@@ -56,11 +56,26 @@ pub struct ManualEntry {
     pub title: String,
 }
 
-/// What can run: a program and its arguments.
+/// What can run: a program and its arguments, started in `folder`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UninstallCommand {
     pub program: PathBuf,
     pub arguments: Vec<String>,
+    /// The uninstaller's working folder; never SHADOW HUB's own (see `working_folder`).
+    pub folder: Option<PathBuf>,
+}
+
+/// Where an uninstaller starts: the game's registered install folder when it exists, else the
+/// uninstaller's own folder. Some uninstallers look for their files relative to it.
+pub fn working_folder(install_location: &str, program: &Path) -> Option<PathBuf> {
+    let location = install_location.trim().trim_matches('"');
+    if !location.is_empty() {
+        let location = PathBuf::from(location);
+        if location.is_absolute() && location.is_dir() {
+            return Some(location);
+        }
+    }
+    program.parent().map(Path::to_path_buf)
 }
 
 fn normal(path: &str) -> String {
@@ -160,8 +175,10 @@ pub fn parse_uninstall(command: &str, system_root: &Path) -> Option<UninstallCom
         if !matches!(switch.as_str(), "/x" | "/i") || !product_code(guid) {
             return None;
         }
+        let program = system_root.join("System32").join("msiexec.exe");
         return Some(UninstallCommand {
-            program: system_root.join("System32").join("msiexec.exe"),
+            folder: program.parent().map(Path::to_path_buf),
+            program,
             arguments: vec!["/x".into(), guid.to_owned()],
         });
     }
@@ -180,6 +197,7 @@ pub fn parse_uninstall(command: &str, system_root: &Path) -> Option<UninstallCom
         && !path.ancestors().any(reparse)
         && !inside(&real(&path), &real(system_root));
     exe.then(|| UninstallCommand {
+        folder: path.parent().map(Path::to_path_buf),
         program: path,
         arguments: split_arguments(&rest),
     })
@@ -223,10 +241,12 @@ pub fn parameters(arguments: &[String]) -> String {
 fn start(command: &UninstallCommand) -> Result<(), String> {
     /// ERROR_ELEVATION_REQUIRED
     const ELEVATION_REQUIRED: i32 = 740;
-    match std::process::Command::new(&command.program)
-        .args(&command.arguments)
-        .spawn()
-    {
+    let mut process = std::process::Command::new(&command.program);
+    process.args(&command.arguments);
+    if let Some(folder) = &command.folder {
+        process.current_dir(folder);
+    }
+    match process.spawn() {
         Ok(_) => Ok(()),
         Err(error) if error.raw_os_error() == Some(ELEVATION_REQUIRED) => elevate(command),
         Err(_) => Err("The uninstaller could not be started.".into()),
@@ -246,7 +266,11 @@ fn elevate(command: &UninstallCommand) -> Result<(), String> {
     // nothing here is read as a command line by a shell.
     let file = wide(command.program.as_os_str());
     let arguments = wide(parameters(&command.arguments).as_ref());
-    let folder = command.program.parent().map(|dir| wide(dir.as_os_str()));
+    let folder = command
+        .folder
+        .as_deref()
+        .or_else(|| command.program.parent())
+        .map(|dir| wide(dir.as_os_str()));
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOASYNC;
@@ -613,11 +637,12 @@ impl ManualGames {
                 };
                 for entry in entries {
                     let value = |name: &str| entry.values.get(name).cloned().unwrap_or_default();
-                    let Some(command) =
+                    let Some(mut command) =
                         parse_uninstall(&value("UninstallString"), &self.system_root)
                     else {
                         continue;
                     };
+                    command.folder = working_folder(&value("InstallLocation"), &command.program);
                     let location = normal(&value("InstallLocation"));
                     let program = normal(&command.program.to_string_lossy());
                     let icon = normal(value("DisplayIcon").split(',').next().unwrap_or(""));
@@ -662,10 +687,18 @@ impl ManualGames {
             .map(|(display_name, _)| Uninstaller { display_name }))
     }
 
+    /// What "Uninstall…" would start for a game: program, arguments and working folder.
+    pub async fn uninstall_command(
+        &self,
+        game_id: &str,
+    ) -> Result<Option<UninstallCommand>, String> {
+        Ok(self.find(game_id).await?.map(|(_, command)| command))
+    }
+
     /// Starts the game's registered uninstaller (found again here; nothing from the page runs).
     pub async fn run_uninstaller(&self, game_id: &str) -> Result<(), String> {
-        let (_, command) = self
-            .find(game_id)
+        let command = self
+            .uninstall_command(game_id)
             .await?
             .ok_or("This game has no uninstaller registered with Windows.")?;
         start(&command)

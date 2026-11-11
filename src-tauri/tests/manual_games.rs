@@ -1,6 +1,8 @@
 use shadow_hub_lib::{
     application::{
-        manual_games::{parameters, parse_uninstall, read_cover, ManualEntry, ManualGames},
+        manual_games::{
+            parameters, parse_uninstall, read_cover, working_folder, ManualEntry, ManualGames,
+        },
         LibraryService, ScanCoordinator, ScanCoordinatorConfig,
     },
     domain::{LaunchTarget, SourceGameRef, SourceInstanceId},
@@ -659,4 +661,61 @@ async fn the_uninstaller_registered_for_the_games_folder_is_found() {
         .unwrap();
     assert!(f.manual.uninstaller(&plain_id).await.unwrap().is_none());
     assert!(f.manual.run_uninstaller(&plain_id).await.is_err());
+}
+
+#[tokio::test]
+async fn an_uninstaller_starts_in_the_games_folder_never_in_shadow_hubs() {
+    let games = TempDir::new().unwrap();
+    let game = games.path().join("Racer");
+    let tools = game.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let uninstaller = tools.join("uninstall.exe");
+    std::fs::write(&uninstaller, b"MZ").unwrap();
+    std::fs::write(game.join("Racer.exe"), b"MZ").unwrap();
+    let registered = |location: &str| {
+        vec![entry(
+            "Racer",
+            &[
+                ("DisplayName", "Racer"),
+                ("InstallLocation", location),
+                ("UninstallString", &format!("\"{}\"", uninstaller.display())),
+            ],
+        )]
+    };
+    let ours = std::env::current_dir().unwrap();
+
+    // The registered install folder, when it exists.
+    let f = fixture(registered(&format!("{}\\", game.display()))).await;
+    let id = f
+        .manual
+        .add("Racer", game.join("Racer.exe").to_str().unwrap(), None)
+        .await
+        .unwrap();
+    let command = f.manual.uninstall_command(&id).await.unwrap().unwrap();
+    assert_eq!(command.program, uninstaller);
+    let folder = command.folder.unwrap();
+    assert_eq!(
+        folder.to_string_lossy().trim_end_matches('\\'),
+        game.to_string_lossy()
+    );
+    assert_ne!(folder, ours);
+
+    // Else the uninstaller's own folder (an install folder that is gone, or none at all).
+    let gone = games.path().join("Gone");
+    assert_eq!(
+        working_folder(gone.to_str().unwrap(), &uninstaller),
+        Some(tools.clone())
+    );
+    assert_eq!(working_folder("", &uninstaller), Some(tools.clone()));
+    assert_eq!(working_folder("relative\\path", &uninstaller), Some(tools));
+    // Windows Installer's own uninstall runs from System32's folder, not from ours.
+    let msi = parse_uninstall(
+        "MsiExec.exe /X{11111111-1111-1111-1111-111111111111}",
+        Path::new(r"C:\Windows"),
+    )
+    .unwrap();
+    assert_eq!(
+        msi.folder.as_deref(),
+        Some(Path::new(r"C:\Windows\System32"))
+    );
 }
