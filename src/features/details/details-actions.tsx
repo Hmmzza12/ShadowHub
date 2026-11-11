@@ -297,6 +297,7 @@ export function MoreMenu({
       <Menu
         label="More actions"
         triggerClassName={cn('sh-icon-btn', `sh-icon-btn--${size}`)}
+        align={size === 'pane' ? 'end' : 'start'}
         trigger={<span aria-hidden="true">···</span>}
       >
         {(close) => (

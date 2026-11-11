@@ -295,6 +295,9 @@ describe('details hero', () => {
     expect(screen.getByRole('button', { name: 'Collections' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
     const menu = screen.getByRole('menu', { name: 'More actions' })
+    // Drawn at the top of the page, so the 400 px hero (overflow hidden) cannot cut it off.
+    expect(menu.parentElement).toBe(document.body)
+    expect(menu.closest('.sh-hero')).toBeNull()
     expect(
       within(menu)
         .getAllByRole('menuitem')
