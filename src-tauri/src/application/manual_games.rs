@@ -75,6 +75,21 @@ pub struct UninstallCommand {
     pub folder: Option<PathBuf>,
 }
 
+/// A folder as it is spelled on disk (letter case), when it still exists; else as given.
+fn spelled(folder: &str) -> String {
+    match std::fs::canonicalize(folder) {
+        Ok(real) if real.is_dir() => {
+            let real = real.to_string_lossy();
+            // Windows hands back an extended-length path (\\?\C:\...).
+            match real.strip_prefix(r"\\?\") {
+                Some(plain) if !plain.starts_with("UNC\\") => plain.to_owned(),
+                _ => real.into_owned(),
+            }
+        }
+        _ => folder.to_owned(),
+    }
+}
+
 /// Where an uninstaller starts: the game's registered install folder when it exists, else the
 /// uninstaller's own folder. Some uninstallers look for their files relative to it.
 pub fn working_folder(install_location: &str, program: &Path) -> Option<PathBuf> {
@@ -708,7 +723,7 @@ impl ManualGames {
             .fetch_optional(&self.pool)
             .await
             .map_err(unreadable)?;
-        // The folder as Windows spells it (the uninstaller lookup compares a lower-cased copy).
+        // Paths are stored lower-cased for matching; show the folder as Windows spells it.
         let folder: Option<String> = sqlx::query_scalar(
             "SELECT i.install_path FROM game_sources gs \
              JOIN installations i ON i.game_source_id=gs.id \
@@ -719,7 +734,10 @@ impl ManualGames {
         .fetch_optional(&self.pool)
         .await
         .map_err(unreadable)?;
-        Ok(added_at.map(|added_at| AddedFacts { added_at, folder }))
+        Ok(added_at.map(|added_at| AddedFacts {
+            added_at,
+            folder: folder.map(|folder| spelled(&folder)),
+        }))
     }
 
     /// What "Uninstall…" would start for a game: program, arguments and working folder.
