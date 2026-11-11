@@ -363,6 +363,39 @@ describe('library toolbar', () => {
     expect(await screen.findByText('Game added')).toBeVisible()
   })
 
+  it('reads a game added again afresh, so a removed (hidden) state is not shown from before', async () => {
+    const drift = game('g-new', 'Star Drift')
+    configure({ page: () => ({ items: [drift] }) })
+    vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(
+      'D:\\Games\\Star Drift\\StarDrift.exe',
+    )
+    vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
+    // The pane shows the game, so its details are read once (and kept for a minute).
+    librarySelection.select(drift)
+    await renderLibrary()
+    const details = vi.mocked(metadataIpc.details)
+    await waitFor(() => expect(details).toHaveBeenCalledWith('g-new'))
+    const before = details.mock.calls.length
+    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Add a game manually',
+    })
+    fireEvent.click(
+      within(dialog).getAllByRole('button', { name: 'Browse…' })[0]!,
+    )
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
+    expect(await screen.findByText('Game added')).toBeVisible()
+    await waitFor(() =>
+      expect(details.mock.calls.length).toBeGreaterThan(before),
+    )
+  })
+
   it('says why next to the Cover field when the picked image is too big, and keeps the cover unset', async () => {
     configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
     vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(

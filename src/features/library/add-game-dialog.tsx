@@ -44,6 +44,9 @@ export function AddGameDialog({ onDone }: { onDone: () => void }) {
     onSuccess: async (gameId) => {
       await queryClient.invalidateQueries({ queryKey: ['library'] })
       void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
+      // A game added again after Remove from library comes back shown: details read before
+      // (still "hidden") must not be reused for up to a minute.
+      void queryClient.invalidateQueries({ queryKey: ['metadata'] })
       // Show the new game in the details pane.
       const added = await libraryIpc
         .page(0, 1, `game:${gameId}`, '')
