@@ -4,10 +4,10 @@ import type { Action } from '@/features/controller/input'
 import { PadKey } from '@/components/controller/pad-key'
 import {
   buttonRole,
-  padModel,
   type PadButton,
   type PadModel,
 } from '@/features/controller/pad-info'
+import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import { buttonActions } from '@/features/controller/input'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import './tv.css'
@@ -65,9 +65,12 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
   // "Open details first" off: A plays and X opens details, so their hints swap too.
   const detailsFirst = useUiPreferencesQuery().data?.openDetailsFirst ?? true
   const hints = detailsFirst ? given : swapPlayAndDetails(given)
-  const pad = pads.find((candidate) => candidate.index === active)
+  const style = useHintStyle()
+  const detected = pads.find((candidate) => candidate.index === active)
+  // Settings › Button hints: the detected pad, one glyph set always, or keyboard keys.
+  const { showPad, model } = hintGlyphs(detected, style)
+  const pad = showPad ? detected : undefined
   const bindings = JSON.parse(settings.bindingsJson) as number[]
-  const model = padModel(pad)
   return (
     <div className="tv-hints" aria-label="Controls">
       {pad

@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { PadKey } from '@/components/controller/pad-key'
 import { useController } from '@/features/controller/controller-context'
-import { padModel } from '@/features/controller/pad-info'
+import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import {
   ACTION_EVENT,
   buttonActions,
@@ -57,7 +57,10 @@ export function TvLayout() {
   const router = useRouter()
   const { pads, active, settings } = useController()
   const toggleFavorite = useToggleFavorite()
-  const pad = pads.find((candidate) => candidate.index === active)
+  const hintStyle = useHintStyle()
+  const detected = pads.find((candidate) => candidate.index === active)
+  const glyphs = hintGlyphs(detected, hintStyle)
+  const pad = glyphs.showPad ? detected : undefined
   const clock = useClock()
   const badge = useSavesBadge()
   const banner = useBanner()
@@ -309,7 +312,7 @@ export function TvLayout() {
           {path.startsWith('/tv/game/') ? (
             <span className="tv-top__back">
               {pad ? (
-                <PadKey model={padModel(pad)} button="east" />
+                <PadKey model={glyphs.model} button="east" />
               ) : (
                 <span className="tv-key tv-key--keyboard">Esc</span>
               )}

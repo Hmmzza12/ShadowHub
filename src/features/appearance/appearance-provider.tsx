@@ -1,6 +1,7 @@
 import { type PropsWithChildren, useLayoutEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { setHintStyle } from '@/features/controller/hint-style'
 import { setMotionConditions } from '@/features/motion/motion'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import {
@@ -26,6 +27,8 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   const ui = useUiPreferencesQuery().data
   const ignoreSystem = ui?.motionIgnoreSystem ?? false
   const performanceMode = ui?.performanceMode ?? false
+  const hintStyle = ui?.hintStyle ?? 'auto'
+  useLayoutEffect(() => setHintStyle(hintStyle), [hintStyle])
   useLayoutEffect(() => {
     setMotionConditions({ ignoreSystem, performanceMode })
     document.documentElement.dataset.performance = performanceMode
