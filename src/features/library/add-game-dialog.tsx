@@ -25,9 +25,19 @@ export function AddGameDialog({ onDone }: { onDone: () => void }) {
     // A sensible starting name: the program's file name without ".exe".
     if (!title.trim()) setTitle(fileName(path).replace(/\.exe$/i, ''))
   }
+  const [coverError, setCoverError] = useState<string | null>(null)
   const pickCover = async () => {
-    const path = await manualIpc.pickCover().catch(() => null)
-    if (path) setCover(path)
+    try {
+      const path = await manualIpc.pickCover()
+      if (!path) return
+      setCover(path)
+      setCoverError(null)
+    } catch (cause) {
+      // The picked image was refused (for example over 20 MB): say why, and keep what was there.
+      setCoverError(
+        typeof cause === 'string' ? cause : 'This image could not be opened.',
+      )
+    }
   }
   const add = useMutation({
     mutationFn: () => manualIpc.add(title, program ?? '', cover),
@@ -124,14 +134,35 @@ export function AddGameDialog({ onDone }: { onDone: () => void }) {
               {cover ? fileName(cover) : 'No image chosen'}
             </span>
             {cover ? (
-              <Button variant="ghost" onClick={() => setCover(null)}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setCover(null)
+                  setCoverError(null)
+                }}
+              >
                 Remove
               </Button>
             ) : null}
-            <Button variant="secondary" onClick={() => void pickCover()}>
+            <Button
+              variant="secondary"
+              aria-describedby={
+                coverError ? 'sh-add-game-cover-error' : undefined
+              }
+              onClick={() => void pickCover()}
+            >
               Browse…
             </Button>
           </div>
+          {coverError ? (
+            <p
+              id="sh-add-game-cover-error"
+              className="sh-field__message sh-field__message--error"
+              role="alert"
+            >
+              <span aria-hidden="true">●</span> {coverError}
+            </p>
+          ) : null}
         </div>
         {error ? (
           <p

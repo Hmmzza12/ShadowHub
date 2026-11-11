@@ -4,7 +4,10 @@ import { invoke } from '@tauri-apps/api/core'
 export const manualIpc = {
   /** Windows' Open dialog for a program (.exe); null when cancelled. */
   pickProgram: () => invoke<string | null>('pick_game_program'),
-  /** Windows' Open dialog for a PNG, JPEG or WebP image; null when cancelled. */
+  /**
+   * Windows' Open dialog for a PNG, JPEG or WebP image; null when cancelled. Rejects with the
+   * reason (a sentence to show) when the picked image is over 20 MB or cannot be used.
+   */
   pickCover: () => invoke<string | null>('pick_cover_image'),
   /** Windows' folder picker; null when cancelled. */
   pickFolder: (title?: string) =>

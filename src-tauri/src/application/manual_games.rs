@@ -4,7 +4,10 @@
 use crate::{
     application::ScanCoordinator,
     domain::SourceInstanceId,
-    infrastructure::{artwork::ArtworkCache, launch::reparse},
+    infrastructure::{
+        artwork::{convert, ArtworkCache},
+        launch::reparse,
+    },
     sources::{
         local_support::RegistryReader,
         manual::{identity, valid_program, INSTANCE},
@@ -28,7 +31,9 @@ const UNINSTALL_FIELDS: [&str; 4] = [
     "UninstallString",
     "DisplayIcon",
 ];
-const MAX_COVER: u64 = 16 * 1024 * 1024;
+/// The largest image file accepted as a cover. It is converted (and made smaller) before it is
+/// stored, so this is about the picked file, not what is kept.
+const MAX_COVER: usize = 20 * 1024 * 1024;
 /// Source types whose games no store manages ("unlinked").
 const UNLINKED: [&str; 2] = ["manual", "folder"];
 
@@ -250,6 +255,47 @@ fn elevate(_: &UninstallCommand) -> Result<(), String> {
     Err("The uninstaller could not be started.".into())
 }
 
+/// Reads a picked cover image and converts it for the artwork store. Everything is checked here,
+/// so an image that is too big or cannot be used is refused before anything is saved.
+pub fn read_cover(path: &Path) -> Result<Vec<u8>, String> {
+    let unreadable =
+        || "This image could not be opened. Choose a PNG, JPEG or WebP image.".to_owned();
+    let too_big = || "This image is larger than 20 MB. Choose a smaller one.".to_owned();
+    let meta = std::fs::symlink_metadata(path).map_err(|_| unreadable())?;
+    if !path.is_absolute() || !meta.is_file() || meta.len() == 0 || path.ancestors().any(reparse) {
+        return Err(unreadable());
+    }
+    if meta.len() > MAX_COVER as u64 {
+        return Err(too_big());
+    }
+    let bytes = std::fs::read(path).map_err(|_| unreadable())?;
+    if bytes.len() > MAX_COVER {
+        return Err(too_big());
+    }
+    image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.format())
+        .filter(|format| {
+            matches!(
+                format,
+                image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
+            )
+        })
+        .ok_or("Choose a PNG, JPEG or WebP image.")?;
+    convert(&bytes, MAX_COVER).map_err(|_| {
+        "This image is damaged or has too many pixels to open. Choose another one.".to_owned()
+    })
+}
+
+/// `read_cover` off the async threads (decoding a big image takes a moment).
+async fn converted_cover(path: &Path) -> Result<Vec<u8>, String> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || read_cover(&path))
+        .await
+        .map_err(|_| "This image could not be opened.".to_owned())?
+}
+
 #[derive(Clone)]
 pub struct ManualGames {
     pool: SqlitePool,
@@ -297,10 +343,11 @@ impl ManualGames {
             return Err("Choose the game's program (.exe).".into());
         }
         let key = identity(&program);
-        if let Some(cover) = cover {
-            // Checked before anything is saved, so a bad image adds nothing.
-            self.read_cover(Path::new(cover))?;
-        }
+        // Checked and converted before anything is saved, so a bad image adds nothing.
+        let cover = match cover {
+            Some(path) => Some(converted_cover(Path::new(path)).await?),
+            None => None,
+        };
         sqlx::query(
             "INSERT INTO manual_games(program,title,created_at) VALUES(?,?,?) \
              ON CONFLICT(program) DO UPDATE SET title=excluded.title",
@@ -322,7 +369,7 @@ impl ManualGames {
         .map_err(|_| "The game could not be found after adding it.".to_owned())?
         .ok_or("The game could not be found after adding it.")?;
         if let Some(cover) = cover {
-            self.set_cover(&game_id, Path::new(cover)).await?;
+            self.save_cover(&game_id, cover).await?;
         }
         Ok(game_id)
     }
@@ -350,37 +397,10 @@ impl ManualGames {
         Err("Adding the game took too long. It will appear after the next refresh.".into())
     }
 
-    fn read_cover(&self, path: &Path) -> Result<Vec<u8>, String> {
-        let bad = || "Choose a PNG, JPEG or WebP image up to 16 MB.".to_owned();
-        let meta = std::fs::symlink_metadata(path).map_err(|_| bad())?;
-        if !path.is_absolute()
-            || !meta.is_file()
-            || meta.len() == 0
-            || meta.len() > MAX_COVER
-            || path.ancestors().any(reparse)
-        {
-            return Err(bad());
-        }
-        let bytes = std::fs::read(path).map_err(|_| bad())?;
-        image::ImageReader::new(std::io::Cursor::new(&bytes))
-            .with_guessed_format()
-            .ok()
-            .and_then(|reader| reader.format())
-            .filter(|format| {
-                matches!(
-                    format,
-                    image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
-                )
-            })
-            .ok_or_else(bad)?;
-        Ok(bytes)
-    }
-
-    /// Copies the picked image into the artwork store and makes it this game's cover, as the
+    /// Puts the converted image into the artwork store and makes it this game's cover, as the
     /// user's own choice (never replaced by automatic art).
-    pub async fn set_cover(&self, game_id: &str, path: &Path) -> Result<(), String> {
-        let bytes = self.read_cover(path)?;
-        let relative = self.cache.store_bytes(&bytes)?;
+    async fn save_cover(&self, game_id: &str, cover: Vec<u8>) -> Result<(), String> {
+        let relative = self.cache.store_converted(cover)?;
         let db = |_| "The cover could not be saved.".to_owned();
         let mut tx = self.pool.begin().await.map_err(db)?;
         sqlx::query("UPDATE artwork_assets SET selected=0 WHERE game_id=? AND kind='cover'")

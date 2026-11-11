@@ -362,6 +362,61 @@ describe('library toolbar', () => {
     )
     expect(await screen.findByText('Game added')).toBeVisible()
   })
+
+  it('says why next to the Cover field when the picked image is too big, and keeps the cover unset', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(
+      'D:\\Games\\Star Drift\\StarDrift.exe',
+    )
+    const pickCover = vi
+      .spyOn(manualIpc, 'pickCover')
+      .mockRejectedValueOnce(
+        'This image is larger than 20 MB. Choose a smaller one.',
+      )
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('D:\\Art\\drift.png')
+    const add = vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
+    await renderLibrary()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Add a game manually',
+    })
+    const [programButton, coverButton] = within(dialog).getAllByRole('button', {
+      name: 'Browse…',
+    })
+    fireEvent.click(coverButton!)
+    const reason = await within(dialog).findByRole('alert')
+    expect(reason).toHaveTextContent(
+      'This image is larger than 20 MB. Choose a smaller one.',
+    )
+    expect(coverButton).toHaveAccessibleDescription(
+      /This image is larger than 20 MB/,
+    )
+    expect(dialog).toHaveTextContent('No image chosen')
+    // Cancelling the next pick keeps the reason; a good image clears it.
+    fireEvent.click(coverButton!)
+    await waitFor(() => expect(pickCover).toHaveBeenCalledTimes(2))
+    expect(within(dialog).getByRole('alert')).toBeVisible()
+    fireEvent.click(coverButton!)
+    await waitFor(() => expect(dialog).toHaveTextContent('drift.png'))
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    // The game can still be added, with or without a cover.
+    fireEvent.click(programButton!)
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
+    await waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        'StarDrift',
+        'D:\\Games\\Star Drift\\StarDrift.exe',
+        'D:\\Art\\drift.png',
+      ),
+    )
+  })
 })
 
 describe('library states', () => {

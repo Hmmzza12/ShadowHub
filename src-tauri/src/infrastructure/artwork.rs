@@ -118,32 +118,10 @@ impl ArtworkCache {
     }
     /// Also used by deterministic local fixtures. Re-encoding strips untrusted metadata.
     pub fn store_bytes(&self, bytes: &[u8]) -> Result<String, String> {
-        if bytes.len() > MAX_DOWNLOAD {
-            return Err("Artwork exceeds the size limit.".into());
-        }
-        let mut reader = image::ImageReader::new(Cursor::new(bytes))
-            .with_guessed_format()
-            .map_err(|_| "Invalid artwork.")?;
-        if !matches!(
-            reader.format(),
-            Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
-        ) {
-            return Err("Unsupported artwork format.".into());
-        }
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(8192);
-        limits.max_image_height = Some(8192);
-        limits.max_alloc = Some(64 * 1024 * 1024);
-        reader.limits(limits);
-        let image = reader
-            .decode()
-            .map_err(|_| "Artwork is corrupt or exceeds decoding limits.")?
-            .thumbnail(1600, 1600);
-        let mut output = Cursor::new(Vec::new());
-        image
-            .write_to(&mut output, image::ImageFormat::Png)
-            .map_err(|_| "Artwork conversion failed.")?;
-        let bytes = output.into_inner();
+        self.store_converted(convert(bytes, MAX_DOWNLOAD)?)
+    }
+    /// Stores an image `convert` produced.
+    pub fn store_converted(&self, bytes: Vec<u8>) -> Result<String, String> {
         if bytes.len() > MAX_DOWNLOAD {
             return Err("Converted artwork exceeds limits.".into());
         }
@@ -238,6 +216,40 @@ impl ArtworkCache {
         }
         Ok(bytes)
     }
+}
+/// Checks an untrusted image and re-encodes it as PNG (at most 1600 px a side), which strips
+/// its metadata. `max_input` caps the size of the input.
+pub fn convert(bytes: &[u8], max_input: usize) -> Result<Vec<u8>, String> {
+    if bytes.len() > max_input {
+        return Err("Artwork exceeds the size limit.".into());
+    }
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| "Invalid artwork.")?;
+    if !matches!(
+        reader.format(),
+        Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
+    ) {
+        return Err("Unsupported artwork format.".into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|_| "Artwork is corrupt or exceeds decoding limits.")?
+        .thumbnail(1600, 1600);
+    let mut output = Cursor::new(Vec::new());
+    image
+        .write_to(&mut output, image::ImageFormat::Png)
+        .map_err(|_| "Artwork conversion failed.")?;
+    let bytes = output.into_inner();
+    if bytes.len() > MAX_DOWNLOAD {
+        return Err("Converted artwork exceeds limits.".into());
+    }
+    Ok(bytes)
 }
 #[cfg(test)]
 mod tests {

@@ -1,7 +1,7 @@
 //! Games added by the user, uninstalling games no store manages, and the native Open dialogs
 //! used for them (and for choosing a save folder). The dialogs run here, in Rust; the page never
 //! gets a general file-picking API.
-use crate::application::manual_games::{ManualGames, Uninstaller};
+use crate::application::manual_games::{read_cover, ManualGames, Uninstaller};
 use tauri::{AppHandle, Manager, State};
 
 async fn pick(
@@ -38,16 +38,26 @@ pub async fn pick_game_program(app: AppHandle) -> Option<String> {
     .await
 }
 
-/// Opens Windows' Open dialog for a cover image. None when cancelled.
+/// Opens Windows' Open dialog for a cover image. None when cancelled. The picked image is
+/// checked right away, so one that is too big (over 20 MB) or cannot be used is refused here,
+/// with the reason.
 #[tauri::command]
-pub async fn pick_cover_image(app: AppHandle) -> Option<String> {
-    pick(
+pub async fn pick_cover_image(app: AppHandle) -> Result<Option<String>, String> {
+    let Some(path) = pick(
         app,
         "Choose a cover image",
         Some(("Images", &["png", "jpg", "jpeg", "webp"])),
         false,
     )
     .await
+    else {
+        return Ok(None);
+    };
+    let file = std::path::PathBuf::from(&path);
+    tokio::task::spawn_blocking(move || read_cover(&file))
+        .await
+        .map_err(|_| "This image could not be opened.".to_owned())??;
+    Ok(Some(path))
 }
 
 /// Opens Windows' folder picker (for example a game's save folder). None when cancelled.

@@ -1,6 +1,6 @@
 use shadow_hub_lib::{
     application::{
-        manual_games::{parameters, parse_uninstall, ManualGames},
+        manual_games::{parameters, parse_uninstall, read_cover, ManualGames},
         LibraryService, ScanCoordinator, ScanCoordinatorConfig,
     },
     domain::{LaunchTarget, SourceGameRef, SourceInstanceId},
@@ -351,6 +351,97 @@ async fn a_game_added_by_hand_launches_its_program_and_keeps_the_picked_cover() 
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// A valid PNG of noise, which does not compress: about 9 MB.
+fn large_png() -> Vec<u8> {
+    use image::{codecs::png, ImageEncoder};
+    let (width, height) = (2000u32, 1500u32);
+    let mut state = 0x2545_F491u32;
+    let pixels: Vec<u8> = (0..width * height * 3)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let mut bytes = Vec::new();
+    png::PngEncoder::new_with_quality(
+        &mut bytes,
+        png::CompressionType::Fast,
+        png::FilterType::NoFilter,
+    )
+    .write_image(&pixels, width, height, image::ExtendedColorType::Rgb8)
+    .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn a_cover_can_be_up_to_20_mb_and_a_bigger_one_is_refused_with_the_reason() {
+    const MB: u64 = 1024 * 1024;
+    let f = fixture(vec![]).await;
+    let exe = program(&f, "Game", "Game.exe");
+
+    // One byte over 20 MB: refused before it is even read, and nothing is added.
+    let too_big = f.games.join("too-big.png");
+    std::fs::File::create(&too_big)
+        .unwrap()
+        .set_len(20 * MB + 1)
+        .unwrap();
+    let reason = read_cover(&too_big).unwrap_err();
+    assert_eq!(
+        reason,
+        "This image is larger than 20 MB. Choose a smaller one."
+    );
+    assert_eq!(
+        f.manual
+            .add(
+                "Game",
+                exe.to_str().unwrap(),
+                too_big.to_str().unwrap().into()
+            )
+            .await
+            .unwrap_err(),
+        reason
+    );
+    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM manual_games")
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    // Not an image, and an image cut short: each says what is wrong.
+    let text = f.games.join("notes.png");
+    std::fs::write(&text, b"not an image").unwrap();
+    assert_eq!(
+        read_cover(&text).unwrap_err(),
+        "Choose a PNG, JPEG or WebP image."
+    );
+    let cut = f.games.join("cut.png");
+    std::fs::write(&cut, &png()[..40]).unwrap();
+    assert!(read_cover(&cut).unwrap_err().contains("damaged"));
+
+    // A real image between the old 8 MB store limit and 20 MB is accepted and becomes the cover.
+    let large = large_png();
+    assert!(large.len() as u64 > 8 * MB && (large.len() as u64) < 20 * MB);
+    let cover = f.games.join("large.png");
+    std::fs::write(&cover, &large).unwrap();
+    let id = f
+        .manual
+        .add(
+            "Game",
+            exe.to_str().unwrap(),
+            cover.to_str().unwrap().into(),
+        )
+        .await
+        .unwrap();
+    let (covers,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM artwork_assets WHERE game_id=? AND kind='cover' AND provider_id='user' AND selected=1",
+    )
+    .bind(&id)
+    .fetch_one(f.database.pool())
+    .await
+    .unwrap();
+    assert_eq!(covers, 1);
 }
 
 #[tokio::test]
