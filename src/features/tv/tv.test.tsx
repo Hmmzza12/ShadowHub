@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
@@ -29,6 +30,7 @@ import { collectionsIpc } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { saveIpc, type SaveSnapshot, type SaveView } from '@/lib/save-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { configureRumble, pulse } from './rumble'
 import { jumpIndex } from './tv-data'
@@ -422,18 +424,20 @@ describe('controller hints and names (D27)', () => {
   })
   const withPad = (value: Pad | null, node: React.ReactNode) =>
     render(
-      <ControllerContext.Provider
-        value={{
-          settings: defaultCouchSettings,
-          pads: value ? [value] : [],
-          active: value ? 0 : null,
-          select: () => {},
-          save: async () => {},
-          available: true,
-        }}
-      >
-        {node}
-      </ControllerContext.Provider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <ControllerContext.Provider
+          value={{
+            settings: defaultCouchSettings,
+            pads: value ? [value] : [],
+            active: value ? 0 : null,
+            select: () => {},
+            save: async () => {},
+            available: true,
+          }}
+        >
+          {node}
+        </ControllerContext.Provider>
+      </QueryClientProvider>,
     )
   const hints = [
     { action: 'confirm' as const, label: 'Select' },
@@ -702,6 +706,68 @@ describe('TV search (D3)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'z' }))
     expect(await screen.findByText(/Nothing matches/)).toHaveTextContent('zz')
     expect(field).toBeVisible()
+  })
+})
+
+describe('TV mode follows Settings (5.7)', () => {
+  it('with Open details first off, A on a game plays it and X opens its details', async () => {
+    configure()
+    vi.spyOn(uiIpc, 'get').mockResolvedValue({
+      ...defaultUiPreferences,
+      openDetailsFirst: false,
+    })
+    vi.spyOn(playIpc, 'choices').mockResolvedValue([
+      {
+        associationId: 'game-0-source',
+        label: 'Steam',
+        preferred: true,
+        available: true,
+        message: null,
+      },
+    ] as never)
+    const launch = vi.spyOn(playIpc, 'launch').mockResolvedValue({} as never)
+    open('/tv/library')
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-cover').length).toBeGreaterThan(0),
+    )
+    const first = document.querySelector<HTMLElement>('[data-game-id]')!
+    act(() => first.focus())
+    await waitFor(() => expect(uiIpc.get).toHaveBeenCalled())
+    act(() => emitAction('confirm'))
+    await waitFor(() =>
+      expect(launch).toHaveBeenCalledWith(
+        first.dataset.gameId,
+        'game-0-source',
+      ),
+    )
+    act(() => first.focus())
+    act(() => emitAction('options'))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('tab', { name: 'Overview', selected: true }),
+      ).toBeVisible(),
+    )
+  })
+
+  it('with Hold ≡ off, holding ≡ does not open the power menu; the quick menu offers Power…', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    configure()
+    vi.spyOn(uiIpc, 'get').mockResolvedValue({
+      ...defaultUiPreferences,
+      holdPowerMenu: false,
+    })
+    open()
+    await screen.findByText('Continue playing')
+    await waitFor(() => expect(uiIpc.get).toHaveBeenCalled())
+    fireEvent.keyDown(window, { key: 'm' })
+    act(() => {
+      vi.advanceTimersByTime(1500)
+    })
+    expect(screen.queryByRole('dialog', { name: 'Power' })).toBeNull()
+    fireEvent.keyUp(window, { key: 'm' })
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    fireEvent.click(within(menu).getByRole('button', { name: /Power…/ }))
+    expect(await screen.findByRole('dialog', { name: 'Power' })).toBeVisible()
   })
 })
 

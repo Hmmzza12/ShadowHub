@@ -9,6 +9,7 @@ import {
   type PadModel,
 } from '@/features/controller/pad-info'
 import { buttonActions } from '@/features/controller/input'
+import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import './tv.css'
 
 /** Keyboard keys shown when no controller is in use. */
@@ -59,8 +60,11 @@ function KeysFor({
  * The hint bar every TV screen shows (D27): the detected pad's own buttons, or keyboard keys when
  * no controller is in use. Hints without a keyboard key are left out then.
  */
-export function TvHints({ hints }: { hints: TvHint[] }) {
+export function TvHints({ hints: given }: { hints: TvHint[] }) {
   const { pads, active, settings, available } = useController()
+  // "Open details first" off: A plays and X opens details, so their hints swap too.
+  const detailsFirst = useUiPreferencesQuery().data?.openDetailsFirst ?? true
+  const hints = detailsFirst ? given : swapPlayAndDetails(given)
   const pad = pads.find((candidate) => candidate.index === active)
   const bindings = JSON.parse(settings.bindingsJson) as number[]
   const model = padModel(pad)
@@ -91,5 +95,23 @@ export function TvHints({ hints }: { hints: TvHint[] }) {
               )),
           ]}
     </div>
+  )
+}
+
+/** Swaps the actions of the "Details" (A) and "Play" (X) hints when both are shown. */
+function swapPlayAndDetails(hints: TvHint[]): TvHint[] {
+  const details = hints.find(
+    (hint) => hint.action === 'confirm' && hint.label === 'Details',
+  )
+  const play = hints.find(
+    (hint) => hint.action === 'options' && hint.label === 'Play',
+  )
+  if (!details || !play) return hints
+  return hints.map((hint) =>
+    hint === details
+      ? { ...hint, action: 'options' }
+      : hint === play
+        ? { ...hint, action: 'confirm' }
+        : hint,
   )
 }

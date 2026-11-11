@@ -112,9 +112,12 @@ function Item({
 export function QuickMenu({
   game,
   onClose,
+  onPower,
 }: {
   game: LibraryItem | null
   onClose: () => void
+  /** Settings › Hold ≡ is off: the power menu is reached from here instead. */
+  onPower?: () => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -253,6 +256,14 @@ export function QuickMenu({
             requestCouchMode(false)
           }}
         />
+        {onPower ? (
+          <Item
+            icon="⏻"
+            label="Power…"
+            detail="Sleep, restart, close"
+            onSelect={onPower}
+          />
+        ) : null}
         {action ? (
           <Item
             icon="☁"

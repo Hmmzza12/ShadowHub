@@ -21,6 +21,8 @@ import {
   moveFocus,
 } from '@/features/controller/spatial'
 import { useBanner } from '@/features/feedback/banners'
+import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
+import { defaultUiPreferences } from '@/lib/ui-ipc'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
@@ -67,6 +69,12 @@ export function TvLayout() {
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
   const hold = useRef<{ timer: number; frame: number } | null>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
+  // Settings (5.7): A on a game opens details or plays; holding ≡ opens the power menu or not.
+  const ui = useUiPreferencesQuery().data ?? defaultUiPreferences
+  const preferences = useRef(ui)
+  useEffect(() => {
+    preferences.current = ui
+  }, [ui])
 
   // First focus (D44: the same in both themes) lands once the screen's content has loaded.
   useEffect(() => {
@@ -108,7 +116,9 @@ export function TvLayout() {
         setMenu(null)
         return
       }
-      const timer = window.setTimeout(() => endHold('power'), HOLD_MS)
+      const timer = preferences.current.holdPowerMenu
+        ? window.setTimeout(() => endHold('power'), HOLD_MS)
+        : 0
       const watch = () => {
         if (!hold.current) return
         const pressed = pad()?.buttons[menuIndex]?.pressed ?? false
@@ -130,9 +140,22 @@ export function TvLayout() {
       return event.defaultPrevented
     }
 
-    const act = (action: Action) => {
+    const act = (pressed: Action) => {
       const scope = focusScope()
       if (!scope) return
+      // "Open details first" off: on a game, A plays and X opens its details.
+      const onGame =
+        scope.tagName !== 'DIALOG' &&
+        !!(document.activeElement as HTMLElement | null)?.closest(
+          '[data-game-id]',
+        )
+      const swap = onGame && !preferences.current.openDetailsFirst
+      const action: Action =
+        swap && pressed === 'confirm'
+          ? 'options'
+          : swap && pressed === 'options'
+            ? 'confirm'
+            : pressed
       if (action === 'menu') return startHold(false)
       if (isDirection(action)) {
         if (!send('tv-direction', action)) moveFocus(action)
@@ -366,7 +389,11 @@ export function TvLayout() {
           <Outlet />
         </main>
         {menu === 'quick' ? (
-          <QuickMenu game={tvFocus.get()} onClose={() => setMenu(null)} />
+          <QuickMenu
+            game={tvFocus.get()}
+            onClose={() => setMenu(null)}
+            onPower={ui.holdPowerMenu ? undefined : () => setMenu('power')}
+          />
         ) : null}
         {menu === 'power' ? <PowerMenu onClose={() => setMenu(null)} /> : null}
       </div>
