@@ -646,3 +646,29 @@
   font-weight: var(--sh-weight-label);
   color: var(--sh-text-2);
 }
+
+/* Live button test (Batch E5 `.pad` / `.pk`) */
+.sh-set-pad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sh-set-pk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--sh-foreground) 8%, var(--sh-raise));
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-label);
+  color: var(--sh-text-2);
+}
+.sh-set-pk--on {
+  background: var(--sh-accent);
+  color: var(--sh-accent-foreground);
+}

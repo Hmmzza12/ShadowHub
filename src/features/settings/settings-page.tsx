@@ -5,6 +5,7 @@ import { LocalAchievements } from '@/features/library/local-achievements'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { SaveManagement } from '@/features/saves/save-management'
 import { AppearancePage } from './appearance-page'
+import { ControllersPage } from './controllers-page'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
 import { GamesPage } from './games-page'
@@ -122,7 +123,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'dead zone',
       'power menu',
     ],
-    render: () => null,
+    render: () => <ControllersPage />,
   },
   {
     id: 'sound',
