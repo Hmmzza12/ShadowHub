@@ -59,7 +59,11 @@ export function ProfileCard({ state: given }: { state?: ProfileState }) {
         </div>
       </div>
       {state.kind === 'local' ? (
-        <Link to="/settings" className="sh-profile__action">
+        <Link
+          to="/settings"
+          search={{ page: 'account' }}
+          className="sh-profile__action"
+        >
           Sign in
         </Link>
       ) : null}

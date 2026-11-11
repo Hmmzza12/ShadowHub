@@ -67,7 +67,7 @@ export function LibraryAddMenu({
           <MenuItem
             onSelect={() => {
               close()
-              void navigate({ to: '/settings' })
+              void navigate({ to: '/settings', search: { page: 'library' } })
             }}
           >
             Add a game folder…

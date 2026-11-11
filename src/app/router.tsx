@@ -65,6 +65,10 @@ const gameRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => desktopRoute,
   path: '/settings',
+  // ?page=appearance | library | games | controllers | sound | saves | cloud | plans | account …
+  validateSearch: (search: Record<string, unknown>): { page?: string } => ({
+    page: typeof search.page === 'string' ? search.page : undefined,
+  }),
   component: SettingsPage,
 })
 // Dev and test builds only (VITE_DESIGN_PREVIEW=1); release builds drop the preview code.

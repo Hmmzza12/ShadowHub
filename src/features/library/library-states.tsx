@@ -105,7 +105,9 @@ export function FirstRunEmpty() {
         <Button
           variant="ghost"
           className="sh-btn--lg"
-          onClick={() => void navigate({ to: '/settings' })}
+          onClick={() =>
+            void navigate({ to: '/settings', search: { page: 'library' } })
+          }
         >
           Add a game folder
         </Button>
@@ -210,7 +212,12 @@ export function StoreProblems({
             <span className="sh-problem-row__actions">
               <Button
                 variant="ghost"
-                onClick={() => void navigate({ to: '/settings' })}
+                onClick={() =>
+                  void navigate({
+                    to: '/settings',
+                    search: { page: 'library' },
+                  })
+                }
               >
                 Details
               </Button>

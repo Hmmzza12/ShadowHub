@@ -71,9 +71,13 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
   return { save, remove, start, cancel, logs, preview, restore }
 }
 
-function renderSettings() {
+function renderSettings(page = 'library') {
   return render(
-    <App history={createMemoryHistory({ initialEntries: ['/settings'] })} />,
+    <App
+      history={createMemoryHistory({
+        initialEntries: [`/settings?page=${page}`],
+      })}
+    />,
   )
 }
 
@@ -225,7 +229,7 @@ describe('Steam settings', () => {
       nextCursor: null,
       malformedEntriesSkipped: 0,
     })
-    renderSettings()
+    renderSettings('privacy')
     expect(
       await screen.findByText('The source completed with incomplete coverage.'),
     ).toBeVisible()
@@ -236,7 +240,7 @@ describe('Steam settings', () => {
 
   it('renders an empty diagnostic state', async () => {
     configureSettings()
-    renderSettings()
+    renderSettings('privacy')
     expect(
       await screen.findByText('No diagnostic entries are available.'),
     ).toBeVisible()
@@ -245,7 +249,7 @@ describe('Steam settings', () => {
   it('shows a diagnostic read error without exposing backend details', async () => {
     const configured = configureSettings()
     configured.logs.mockRejectedValue(new Error('private path detail'))
-    renderSettings()
+    renderSettings('privacy')
     expect(
       await screen.findByText('Diagnostic logs could not be read.'),
     ).toBeVisible()
@@ -254,7 +258,7 @@ describe('Steam settings', () => {
 
   it('validates a restore file without modifying data', async () => {
     const configured = configureSettings()
-    renderSettings()
+    renderSettings('system')
     const file = new File(['{"format":"shadow-hub-library"}'], 'library.json', {
       type: 'application/json',
     })
@@ -275,7 +279,7 @@ describe('Steam settings', () => {
 
   it('requires a second confirmation action and supports cancellation', async () => {
     const configured = configureSettings()
-    renderSettings()
+    renderSettings('system')
     await screen.findByText('Library snapshot')
     fireEvent.change(screen.getByLabelText('Choose restore file'), {
       target: { files: [new File(['{}'], 'library.json')] },

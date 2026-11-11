@@ -150,7 +150,9 @@ export function SavesCard({
             <button
               type="button"
               className="sh-link"
-              onClick={() => void navigate({ to: '/settings' })}
+              onClick={() =>
+                void navigate({ to: '/settings', search: { page: 'plans' } })
+              }
             >
               See plans
             </button>

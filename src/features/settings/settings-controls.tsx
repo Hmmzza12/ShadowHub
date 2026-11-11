@@ -1,0 +1,228 @@
+import {
+  useId,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import { cn } from '@/lib/utils'
+import './settings.css'
+
+/** A group of rows under an uppercase label (Batch E `.sec`). */
+export function SettingsSection({
+  title,
+  children,
+  plain = false,
+}: {
+  title: string
+  children: ReactNode
+  /** Content without the raised group card (theme cards, buttons under a list). */
+  plain?: boolean
+}) {
+  const id = useId()
+  return (
+    <section className="sh-set-sec" aria-labelledby={id}>
+      <h2 className="sh-set-sec__label" id={id}>
+        {title}
+      </h2>
+      {plain ? children : <div className="sh-set-grp">{children}</div>}
+    </section>
+  )
+}
+
+/** One setting: title and plain description on the left, its control on the right. */
+export function SettingRow({
+  title,
+  description,
+  children,
+  stacked = false,
+  id,
+}: {
+  title: ReactNode
+  description?: ReactNode
+  children?: ReactNode
+  /** The control goes under the text (layout pickers). */
+  stacked?: boolean
+  /** Lets a control point at the row's title and description. */
+  id?: string
+}) {
+  return (
+    <div className={cn('sh-set-row', stacked && 'sh-set-row--stacked')}>
+      <div className="sh-set-row__text">
+        <div className="sh-set-row__title" id={id ? `${id}-title` : undefined}>
+          {title}
+        </div>
+        {description ? (
+          <div className="sh-set-row__desc" id={id ? `${id}-desc` : undefined}>
+            {description}
+          </div>
+        ) : null}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** A switch with its state in words beside it (never colour only). */
+export function Toggle({
+  label,
+  checked,
+  onChange,
+  disabled = false,
+  describedBy,
+}: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  describedBy?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      className="sh-toggle"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="sh-toggle__word" aria-hidden="true">
+        {checked ? 'On' : 'Off'}
+      </span>
+      <span
+        className={cn('sh-toggle__track', checked && 'sh-toggle__track--on')}
+        aria-hidden="true"
+      />
+    </button>
+  )
+}
+
+/** Two to four choices (Batch E `.seg`): a radio group, arrow keys move and choose. */
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string
+  value: T
+  options: readonly (readonly [T, string])[]
+  onChange: (value: T) => void
+  disabled?: boolean
+}) {
+  const group = useRef<HTMLDivElement>(null)
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? -1
+          : 0
+    if (!step) return
+    event.preventDefault()
+    const at = options.findIndex(([id]) => id === value)
+    const next = options[(at + step + options.length) % options.length]!
+    onChange(next[0])
+    requestAnimationFrame(() =>
+      group.current
+        ?.querySelector<HTMLElement>('[aria-checked="true"]')
+        ?.focus(),
+    )
+  }
+  return (
+    <div
+      ref={group}
+      role="radiogroup"
+      aria-label={label}
+      className="sh-seg"
+      onKeyDown={onKeyDown}
+    >
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={id === value}
+          tabIndex={id === value ? 0 : -1}
+          disabled={disabled}
+          className="sh-seg__option"
+          onClick={() => onChange(id)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A range with its value in words beside it. */
+export function Slider({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  format,
+  onChange,
+  disabled = false,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  format: (value: number) => string
+  onChange: (value: number) => void
+  disabled?: boolean
+}) {
+  const fill = ((value - min) / (max - min)) * 100
+  return (
+    <div className="sh-slider">
+      <input
+        type="range"
+        aria-label={label}
+        aria-valuetext={format(value)}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        style={{ '--sh-slider-fill': `${fill}%` } as CSSProperties}
+        onChange={(event) => onChange(Number(event.currentTarget.value))}
+      />
+      <span className="sh-slider__value" aria-hidden="true">
+        {format(value)}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * A row the app cannot do yet (A-E6): shown as on the board, never as a working control.
+ */
+export function LaterUpdate({ now }: { now?: string }) {
+  return (
+    <span className="sh-later">
+      {now ? <span className="sh-later__now">{now}</span> : null}
+      <span className="sh-chip-label">Later update</span>
+    </span>
+  )
+}
+
+/** Small uppercase chip ("IN USE", "default"). */
+export function Chip({
+  children,
+  accent = false,
+}: {
+  children: ReactNode
+  accent?: boolean
+}) {
+  return (
+    <span className={cn('sh-set-chip', accent && 'sh-set-chip--accent')}>
+      {children}
+    </span>
+  )
+}

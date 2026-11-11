@@ -348,7 +348,7 @@ describe('profile card', () => {
     const card = await screen.findByTitle('This PC · Local only')
     expect(within(card).getByRole('link', { name: 'Sign in' })).toHaveAttribute(
       'href',
-      '/settings',
+      '/settings?page=account',
     )
   })
 

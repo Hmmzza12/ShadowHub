@@ -1,250 +1,362 @@
-import { type FormEvent, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { steamSettingsIpc } from '@/lib/ipc'
-import { SourceControls } from './source-controls'
-import { DiagnosticLogPanel } from './diagnostic-log-panel'
-import { RecoveryPanel } from './recovery-panel'
-import { MetadataSettings } from './metadata-settings'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AppearanceSettings } from '@/features/appearance/appearance-settings'
+import { CloudSettings } from '@/features/cloud/cloud-settings'
+import { LocalAchievements } from '@/features/library/local-achievements'
+import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
+import { SaveManagement } from '@/features/saves/save-management'
+import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
 import { ExtensionSettings } from './extension-settings'
-import { LocalAchievements } from '@/features/library/local-achievements'
-import { SaveManagement } from '@/features/saves/save-management'
-import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
-import { CloudSettings } from '@/features/cloud/cloud-settings'
+import { MetadataSettings } from './metadata-settings'
+import { RecoveryPanel } from './recovery-panel'
+import { SourceControls } from './source-controls'
+import { SettingsSection } from './settings-controls'
+import { SteamCredentials } from './steam-credentials'
+import './settings.css'
 
-const SETTINGS_QUERY_KEY = ['settings', 'steam'] as const
+export type SettingsPageId =
+  | 'appearance'
+  | 'library'
+  | 'games'
+  | 'controllers'
+  | 'sound'
+  | 'saves'
+  | 'cloud'
+  | 'plans'
+  | 'account'
+  | 'privacy'
+  | 'metadata'
+  | 'emulators'
+  | 'extensions'
+  | 'achievements'
+  | 'system'
+  | 'about'
 
-export function SettingsPage() {
-  const queryClient = useQueryClient()
-  const [steamIdDraft, setSteamIdDraft] = useState<string | null>(null)
-  const [apiKey, setApiKey] = useState('')
-  const [confirmingRemoval, setConfirmingRemoval] = useState(false)
-  const status = useQuery({
-    queryKey: SETTINGS_QUERY_KEY,
-    queryFn: steamSettingsIpc.status,
-    retry: false,
-  })
-  const save = useMutation({
-    mutationFn: () => steamSettingsIpc.save(steamId, apiKey),
-    onSuccess: (next) => {
-      setSteamIdDraft(next.steamId)
-      setApiKey('')
-      queryClient.setQueryData(SETTINGS_QUERY_KEY, next)
-      void queryClient.invalidateQueries({ queryKey: ['sources'] })
-    },
-  })
-  const remove = useMutation({
-    mutationFn: steamSettingsIpc.remove,
-    onSuccess: (next) => {
-      setSteamIdDraft(null)
-      setApiKey('')
-      setConfirmingRemoval(false)
-      queryClient.setQueryData(SETTINGS_QUERY_KEY, next)
-      void queryClient.invalidateQueries({ queryKey: ['sources'] })
-    },
-  })
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    save.reset()
-    save.mutate()
-  }
-
-  const configured = status.data?.state === 'configured'
-  const steamId = steamIdDraft ?? status.data?.steamId ?? ''
-
-  return (
-    <section className="settings-view" aria-labelledby="settings-title">
-      <header className="settings-header">
-        <h1 id="settings-title">Settings</h1>
-        <p>
-          Connect machine-local sources without placing secrets in the library
-          database.
-        </p>
-      </header>
-
-      <AppearanceSettings />
-      <SaveManagement />
-      <RestoreWholePc />
-      <CloudSettings />
-      <ExtensionSettings />
-      <LocalAchievements />
-
-      <section
-        className="settings-panel"
-        aria-labelledby="steam-settings-title"
-      >
-        <div className="settings-panel-heading">
-          <div>
-            <p className="eyebrow">Library source</p>
-            <h2 id="steam-settings-title">Steam</h2>
-          </div>
-          {status.data ? (
-            <span className={`configuration-state ${status.data.state}`}>
-              {status.data.state === 'configured'
-                ? 'Configured'
-                : status.data.state === 'unavailable'
-                  ? 'Unavailable'
-                  : 'Not configured'}
-            </span>
-          ) : null}
-        </div>
-
-        {status.isPending ? (
-          <p role="status">Checking Credential Manager…</p>
-        ) : null}
-        {status.isError ? (
-          <p className="form-error" role="alert">
-            Steam settings could not be read.
-          </p>
-        ) : null}
-        {status.data?.state === 'unavailable' ? (
-          <p className="form-error" role="alert">
-            {status.data.message}
-          </p>
-        ) : null}
-
-        <form className="settings-form" onSubmit={submit}>
-          <label htmlFor="steam-id">SteamID</label>
-          <input
-            id="steam-id"
-            inputMode="numeric"
-            pattern="[0-9]{17}"
-            required
-            value={steamId}
-            onChange={(event) => setSteamIdDraft(event.target.value)}
-            aria-describedby="steam-id-help"
-          />
-          <p className="field-help" id="steam-id-help">
-            The 17-digit SteamID for this dataset. Remove the saved credentials
-            before switching accounts.
-          </p>
-
-          <label htmlFor="steam-api-key">Steam Web API key</label>
-          <input
-            id="steam-api-key"
-            type="password"
-            autoComplete="off"
-            required
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            aria-describedby="steam-api-key-help"
-          />
-          <p className="field-help" id="steam-api-key-help">
-            Stored only in Windows Credential Manager. The saved key is never
-            displayed again.
-          </p>
-
-          {save.isError ? (
-            <p className="form-error" role="alert">
-              {errorMessage(save.error, 'Steam settings could not be saved.')}
-            </p>
-          ) : null}
-          {save.isSuccess ? (
-            <p className="form-success" role="status">
-              Steam credentials saved securely.
-            </p>
-          ) : null}
-
-          <div className="form-actions">
-            <button
-              className="primary-action"
-              type="submit"
-              disabled={save.isPending || status.data?.state === 'unavailable'}
-            >
-              {save.isPending ? 'Saving…' : configured ? 'Update key' : 'Save'}
-            </button>
-            {configured && !confirmingRemoval ? (
-              <button
-                className="text-action danger"
-                type="button"
-                onClick={() => setConfirmingRemoval(true)}
-              >
-                Remove credentials
-              </button>
-            ) : null}
-          </div>
-        </form>
-
-        {confirmingRemoval ? (
-          <div
-            className="removal-confirmation"
-            role="group"
-            aria-label="Confirm credential removal"
-          >
-            <p>
-              Remove the SteamID and API key from Windows Credential Manager?
-            </p>
-            {remove.isError ? (
-              <p className="form-error" role="alert">
-                {errorMessage(
-                  remove.error,
-                  'Steam credentials could not be removed.',
-                )}
-              </p>
-            ) : null}
-            <div className="form-actions">
-              <button
-                className="danger-action"
-                type="button"
-                disabled={remove.isPending}
-                onClick={() => remove.mutate()}
-              >
-                {remove.isPending ? 'Removing…' : 'Confirm removal'}
-              </button>
-              <button
-                className="text-action"
-                type="button"
-                disabled={remove.isPending}
-                onClick={() => setConfirmingRemoval(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      <section
-        className="settings-panel"
-        aria-labelledby="library-sources-title"
-      >
-        <div className="settings-panel-heading">
-          <div>
-            <p className="eyebrow">Discovery</p>
-            <h2 id="library-sources-title">Library sources</h2>
-          </div>
-        </div>
-        <SourceControls />
-        <MetadataSettings />
-      </section>
-
-      <EmulationSettings />
-
-      <section className="settings-panel" aria-labelledby="diagnostics-title">
-        <div className="settings-panel-heading">
-          <div>
-            <p className="eyebrow">Local diagnostics</p>
-            <h2 id="diagnostics-title">Recent logs</h2>
-          </div>
-        </div>
-        <DiagnosticLogPanel />
-      </section>
-
-      <section className="settings-panel" aria-labelledby="recovery-title">
-        <div className="settings-panel-heading">
-          <div>
-            <p className="eyebrow">Backup and recovery</p>
-            <h2 id="recovery-title">Library snapshot</h2>
-          </div>
-        </div>
-        <RecoveryPanel />
-      </section>
-    </section>
-  )
+interface SettingsPageEntry {
+  id: SettingsPageId
+  label: string
+  group: 'APP' | 'YOUR DATA' | 'ADVANCED' | 'SHADOW HUB'
+  lead: string
+  /** Row titles and other words the search finds this page by. */
+  keywords: string[]
+  render: () => ReactNode
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  return typeof error === 'string' && error.length > 0 ? error : fallback
+/**
+ * Batch E's settings list. "Your data" uses Batch F's items (W-E2); Saves, Cloud, plans and
+ * account keep their current panels until their redesign (5.8). ADVANCED holds the settings the
+ * board does not place, unchanged in behaviour (W-E1).
+ */
+const SETTINGS_PAGES: SettingsPageEntry[] = [
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    group: 'APP',
+    lead: 'Themes change colours on the desktop and the whole style in TV mode.',
+    keywords: [
+      'theme',
+      'obsidian',
+      'aurora',
+      'tv',
+      'home layout',
+      'library style',
+      'open details first',
+      'reduce motion',
+      'performance mode',
+      'custom theme',
+    ],
+    render: () => <AppearanceSettings />,
+  },
+  {
+    id: 'library',
+    label: 'Library & sources',
+    group: 'APP',
+    lead: 'Where SHADOW HUB finds your games. It only reads what the stores already know; nothing is installed or uploaded.',
+    keywords: [
+      'stores',
+      'steam',
+      'epic',
+      'gog',
+      'ea',
+      'ubisoft',
+      'rescan',
+      'scan',
+      'game folders',
+      'web api key',
+      'uninstalled',
+    ],
+    render: () => (
+      <>
+        <SourceControls />
+        <SteamCredentials />
+      </>
+    ),
+  },
+  {
+    id: 'games',
+    label: 'Games & launching',
+    group: 'APP',
+    lead: 'What happens around a game. SHADOW HUB goes quiet while you play.',
+    keywords: [
+      'window',
+      'minimize',
+      'stay open',
+      'start with windows',
+      'f11',
+      'close button',
+      'notification area',
+      'quit',
+    ],
+    render: () => null,
+  },
+  {
+    id: 'controllers',
+    label: 'Controllers',
+    group: 'APP',
+    lead: 'SHADOW HUB works with Xbox, PlayStation and most other controllers, and always with a keyboard.',
+    keywords: [
+      'controller',
+      'gamepad',
+      'xbox',
+      'playstation',
+      'dualsense',
+      'button hints',
+      'vibration',
+      'rumble',
+      'dead zone',
+      'power menu',
+    ],
+    render: () => null,
+  },
+  {
+    id: 'sound',
+    label: 'Sound',
+    group: 'APP',
+    lead: 'Short interface sounds. Every sound has something you can see, so nothing depends on hearing it.',
+    keywords: ['sound', 'volume', 'audio', 'sample'],
+    render: () => null,
+  },
+  {
+    id: 'saves',
+    label: 'Saves & backups',
+    group: 'YOUR DATA',
+    lead: 'Copied after every session. Backups on this PC are free, forever.',
+    keywords: [
+      'saves',
+      'backup',
+      'restore',
+      'save location',
+      'restore this pc',
+    ],
+    render: () => (
+      <>
+        <SaveManagement />
+        <RestoreWholePc />
+      </>
+    ),
+  },
+  {
+    id: 'cloud',
+    label: 'Cloud & devices',
+    group: 'YOUR DATA',
+    lead: 'Your saves and settings on every PC you play on, encrypted before they leave this one.',
+    keywords: ['cloud', 'sync', 'devices', 'recovery key', 'encryption'],
+    render: () => <CloudSettings />,
+  },
+  {
+    id: 'plans',
+    label: 'Plans & billing',
+    group: 'YOUR DATA',
+    lead: 'Local features are free forever. Cloud is optional.',
+    keywords: [
+      'plans',
+      'billing',
+      'cloud plus',
+      'subscription',
+      'invoice',
+      'paddle',
+    ],
+    render: () => <CloudSettings />,
+  },
+  {
+    id: 'account',
+    label: 'Account & security',
+    group: 'YOUR DATA',
+    lead: 'Your library works without an account.',
+    keywords: [
+      'account',
+      'sign in',
+      'sign out',
+      'password',
+      'two-step',
+      'security',
+      'delete account',
+    ],
+    render: () => <CloudSettings />,
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy & diagnostics',
+    group: 'YOUR DATA',
+    lead: 'Nothing about you or your games leaves this PC unless you send it.',
+    keywords: ['privacy', 'diagnostics', 'logs', 'crash reports', 'export'],
+    render: () => <DiagnosticLogPanel />,
+  },
+  {
+    id: 'metadata',
+    label: 'Metadata & artwork',
+    group: 'ADVANCED',
+    lead: 'Where descriptions, release dates and artwork come from.',
+    keywords: [
+      'metadata',
+      'artwork',
+      'igdb',
+      'steamgriddb',
+      'provider',
+      'api key',
+    ],
+    render: () => <MetadataSettings />,
+  },
+  {
+    id: 'emulators',
+    label: 'Emulators',
+    group: 'ADVANCED',
+    lead: 'Emulators and the ROM folders they play.',
+    keywords: ['emulator', 'rom', 'retroarch'],
+    render: () => <EmulationSettings />,
+  },
+  {
+    id: 'extensions',
+    label: 'Extensions',
+    group: 'ADVANCED',
+    lead: 'Programs that read or add to your library through SHADOW HUB’s local API.',
+    keywords: ['extensions', 'api', 'grant', 'plugin'],
+    render: () => <ExtensionSettings />,
+  },
+  {
+    id: 'achievements',
+    label: 'Local achievements',
+    group: 'ADVANCED',
+    lead: 'Achievements you define for games that have none.',
+    keywords: ['achievements', 'local', 'custom'],
+    render: () => <LocalAchievements />,
+  },
+  {
+    id: 'system',
+    label: 'System & updates',
+    group: 'SHADOW HUB',
+    lead: 'This copy of SHADOW HUB and where it keeps its data.',
+    keywords: [
+      'system',
+      'updates',
+      'version',
+      'data folder',
+      'snapshot',
+      'portable',
+    ],
+    render: () => (
+      <SettingsSection title="Library snapshot" plain>
+        <RecoveryPanel />
+      </SettingsSection>
+    ),
+  },
+  {
+    id: 'about',
+    label: 'About',
+    group: 'SHADOW HUB',
+    lead: 'SHADOW HUB, a local game library for Windows.',
+    keywords: ['about', 'version', 'licences', 'licenses'],
+    render: () => null,
+  },
+]
+
+const GROUPS = ['APP', 'YOUR DATA', 'ADVANCED', 'SHADOW HUB'] as const
+
+function settingsPage(id: string | undefined): SettingsPageEntry {
+  return SETTINGS_PAGES.find((page) => page.id === id) ?? SETTINGS_PAGES[0]!
+}
+
+/** Settings (Batch E): the settings list on the left, the chosen page on the right. */
+export function SettingsPage() {
+  const navigate = useNavigate()
+  const search = useSearch({ strict: false }) as { page?: string }
+  const page = settingsPage(search.page)
+  const [term, setTerm] = useState('')
+  const main = useRef<HTMLDivElement>(null)
+  const matches = useMemo(() => {
+    const words = term.trim().toLowerCase()
+    if (!words) return SETTINGS_PAGES
+    return SETTINGS_PAGES.filter((entry) =>
+      [entry.label, ...entry.keywords].some((text) =>
+        text.toLowerCase().includes(words),
+      ),
+    )
+  }, [term])
+  const open = (id: SettingsPageId) => {
+    void navigate({ to: '/settings', search: { page: id } })
+    main.current?.scrollTo?.({ top: 0 })
+  }
+  return (
+    <div className="sh-settings">
+      <nav className="sh-settings__nav" aria-label="Settings">
+        <button
+          type="button"
+          className="sh-settings__back"
+          onClick={() => void navigate({ to: '/library' })}
+        >
+          <span aria-hidden="true">←</span> Library
+        </button>
+        <label className="sh-settings__search">
+          <span aria-hidden="true">⌕</span>
+          <input
+            type="search"
+            placeholder="Search settings"
+            aria-label="Search settings"
+            value={term}
+            onChange={(event) => setTerm(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && matches[0]) open(matches[0].id)
+              if (event.key === 'Escape') setTerm('')
+            }}
+          />
+        </label>
+        {matches.length === 0 ? (
+          <p className="sh-settings__none" role="status">
+            No settings match “{term.trim()}”.
+          </p>
+        ) : (
+          GROUPS.map((group) => {
+            const items = matches.filter((entry) => entry.group === group)
+            if (items.length === 0) return null
+            return (
+              <div key={group} role="group" aria-label={group}>
+                <div className="sh-settings__group" aria-hidden="true">
+                  {group}
+                </div>
+                {items.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="sh-settings__item"
+                    aria-current={entry.id === page.id ? 'page' : undefined}
+                    onClick={() => open(entry.id)}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+            )
+          })
+        )}
+      </nav>
+      <div className="sh-settings__main" ref={main}>
+        <div className="sh-settings__in">
+          <h1 className="sh-settings__title">{page.label}</h1>
+          <p className="sh-settings__lead">{page.lead}</p>
+          <div className="sh-settings__hosted">{page.render()}</div>
+        </div>
+      </div>
+    </div>
+  )
 }
