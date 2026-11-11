@@ -128,3 +128,32 @@ describe('motion guard', () => {
     expect(element.style.transform).toBe(finalTransform)
   })
 })
+
+describe('Reduce motion: Follow Windows, On, Off (Settings, 5.7)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("follows Windows' preference through data-motion, unless Off is chosen", async () => {
+    prefersReducedMotion(true)
+    const motion = await freshMotion()
+    motion.setMotionConditions({})
+    expect(document.documentElement.dataset.motion).toBe('off')
+    expect(motion.motionAllowed()).toBe(false)
+
+    motion.setMotionConditions({ ignoreSystem: true })
+    expect(document.documentElement.dataset.motion).toBe('on')
+    expect(motion.motionAllowed()).toBe(true)
+
+    // "On" (the app's own reduce motion) and performance mode still win over "Off".
+    motion.setMotionConditions({ reduceMotion: true })
+    expect(document.documentElement.dataset.motion).toBe('off')
+    motion.setMotionConditions({ reduceMotion: false, performanceMode: true })
+    expect(document.documentElement.dataset.motion).toBe('off')
+  })
+
+  it('animates when Windows does not ask for less motion and nothing else is on', async () => {
+    prefersReducedMotion(false)
+    const motion = await freshMotion()
+    motion.setMotionConditions({ ignoreSystem: false })
+    expect(document.documentElement.dataset.motion).toBe('on')
+  })
+})

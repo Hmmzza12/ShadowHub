@@ -1,6 +1,8 @@
 import { type PropsWithChildren, useLayoutEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { setMotionConditions } from '@/features/motion/motion'
+import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import {
   APPEARANCE_QUERY_KEY,
   AppearanceContext,
@@ -19,6 +21,17 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     applyAppearance(appearance)
   }, [appearance])
+
+  // This PC's own preferences (Settings, 5.7): Reduce motion "Off" and performance mode.
+  const ui = useUiPreferencesQuery().data
+  const ignoreSystem = ui?.motionIgnoreSystem ?? false
+  const performanceMode = ui?.performanceMode ?? false
+  useLayoutEffect(() => {
+    setMotionConditions({ ignoreSystem, performanceMode })
+    document.documentElement.dataset.performance = performanceMode
+      ? 'on'
+      : 'off'
+  }, [ignoreSystem, performanceMode])
 
   return (
     <AppearanceContext.Provider

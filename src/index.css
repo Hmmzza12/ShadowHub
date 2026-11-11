@@ -1053,10 +1053,8 @@ figcaption {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .app-bar nav a {
-    transition: none;
-  }
+:root[data-motion='off'] .app-bar nav a {
+  transition: none;
 }
 /* Extension controls inherit the active theme and existing settings typography. */
 .extension-list {

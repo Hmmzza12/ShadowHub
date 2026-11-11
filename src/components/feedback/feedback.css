@@ -107,11 +107,6 @@
 :root[data-motion='off'] .sh-spinner {
   animation: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .sh-spinner {
-    animation: none;
-  }
-}
 @keyframes sh-spin {
   to {
     transform: rotate(360deg);

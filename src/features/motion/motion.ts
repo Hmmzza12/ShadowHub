@@ -3,15 +3,17 @@
  * spring, achievement unlock, first-launch logo); everything else uses 120/180 ms CSS
  * transitions. Anime.js is loaded the first time a moment actually animates.
  *
- * Guard: with reduce-motion (app setting or OS), performance mode or a game running, a request
- * applies its final state at once and Anime.js is never loaded. Animations already running jump
- * to their final state as soon as one of those turns on.
+ * Guard: with reduce-motion (app setting, or Windows' unless the user chose "Off"), performance
+ * mode or a game running, a request applies its final state at once and Anime.js is never
+ * loaded. Animations already running jump to their final state as soon as one of those turns on.
  */
 
 export interface MotionConditions {
   reduceMotion: boolean
   performanceMode: boolean
   gameRunning: boolean
+  /** Settings › Reduce motion: Off. Windows' reduce-motion preference is not followed. */
+  ignoreSystem: boolean
 }
 
 /** The end state of a moment. Transforms are listed separately so both paths compose them the same way. */
@@ -38,20 +40,24 @@ let conditions: MotionConditions = {
   reduceMotion: false,
   performanceMode: false,
   gameRunning: false,
+  ignoreSystem: false,
 }
+let watchingSystem = false
 let anime: Promise<AnimeModule> | null = null
 const running = new Set<Running>()
 
 export function setMotionConditions(next: Partial<MotionConditions>) {
   conditions = { ...conditions, ...next }
-  // CSS animations (spinners) follow the same guard through this attribute; the OS preference
-  // is handled in CSS with a media query.
-  document.documentElement.dataset.motion =
-    conditions.reduceMotion ||
-    conditions.performanceMode ||
-    conditions.gameRunning
-      ? 'off'
-      : 'on'
+  // Windows' preference can change while the app runs.
+  if (!watchingSystem && typeof window.matchMedia === 'function') {
+    watchingSystem = true
+    window
+      .matchMedia('(prefers-reduced-motion: reduce)')
+      .addEventListener?.('change', () => setMotionConditions({}))
+  }
+  // CSS transitions and animations (spinners, switches) follow the same guard through this
+  // attribute, Windows' preference included, so "Off" can overrule it in one place.
+  document.documentElement.dataset.motion = motionAllowed() ? 'on' : 'off'
   if (!motionAllowed()) {
     for (const animation of [...running]) animation.complete()
   }
@@ -73,7 +79,7 @@ export function motionAllowed() {
     conditions.reduceMotion ||
     conditions.performanceMode ||
     conditions.gameRunning ||
-    prefersReducedMotion()
+    (!conditions.ignoreSystem && prefersReducedMotion())
   )
 }
 
