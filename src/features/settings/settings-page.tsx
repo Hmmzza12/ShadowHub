@@ -6,7 +6,6 @@ import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { SaveManagement } from '@/features/saves/save-management'
 import { AppearancePage } from './appearance-page'
 import { ControllersPage } from './controllers-page'
-import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
 import { GamesPage } from './games-page'
 import { LibrarySourcesPage } from './library-sources-page'
@@ -14,6 +13,7 @@ import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
 import { RecoveryPanel } from './recovery-panel'
 import { SettingsSection } from './settings-controls'
+import { PrivacyPage, SoundPage } from './sound-privacy-pages'
 import './settings.css'
 
 export type SettingsPageId =
@@ -131,7 +131,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     group: 'APP',
     lead: 'Short interface sounds. Every sound has something you can see, so nothing depends on hearing it.',
     keywords: ['sound', 'volume', 'audio', 'sample'],
-    render: () => null,
+    render: () => <SoundPage />,
   },
   {
     id: 'saves',
@@ -197,7 +197,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     group: 'YOUR DATA',
     lead: 'Nothing about you or your games leaves this PC unless you send it.',
     keywords: ['privacy', 'diagnostics', 'logs', 'crash reports', 'export'],
-    render: () => <DiagnosticLogPanel />,
+    render: () => <PrivacyPage />,
   },
   {
     id: 'metadata',

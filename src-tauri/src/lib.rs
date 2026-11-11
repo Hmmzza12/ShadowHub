@@ -588,6 +588,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::source_scan_paths,
             commands::save_source_scan_paths,
             commands::start_source_scan,
+            commands::open_logs_folder,
             commands::cancel_source_scan,
             commands::diagnostic_logs,
             commands::export_library_snapshot,

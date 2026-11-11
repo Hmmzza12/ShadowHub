@@ -481,6 +481,22 @@ pub fn diagnostic_logs(
         .map_err(|_| "The diagnostic logs could not be read.".to_owned())
 }
 
+/// Shows SHADOW HUB's own log folder in File Explorer. The page passes no path.
+#[tauri::command]
+pub fn open_logs_folder(reader: State<'_, DiagnosticsLogReader>) -> Result<(), String> {
+    let folder = reader.directory();
+    if !folder.is_dir() {
+        return Err(
+            "The logs folder is not there yet. It appears once something is logged.".into(),
+        );
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "File Explorer could not be opened.".into())
+}
+
 #[tauri::command]
 pub async fn export_library_snapshot(
     snapshots: State<'_, LibrarySnapshotService>,

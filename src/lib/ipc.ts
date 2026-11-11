@@ -324,6 +324,10 @@ export const diagnosticIpc = {
   page(cursor: string | null, limit: number) {
     return invoke<DiagnosticLogPage>('diagnostic_logs', { cursor, limit })
   },
+  /** Shows SHADOW HUB's own log folder in File Explorer. */
+  openFolder() {
+    return invoke<void>('open_logs_folder')
+  },
 }
 
 export const recoveryIpc = {

@@ -672,3 +672,11 @@
   background: var(--sh-accent);
   color: var(--sh-accent-foreground);
 }
+.sh-later__now {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-set-actions .sh-set-note {
+  align-self: center;
+  margin: 0;
+}

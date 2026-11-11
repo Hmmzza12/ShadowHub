@@ -128,6 +128,11 @@ impl DiagnosticsLogReader {
         Self { directory }
     }
 
+    /// The app's own log folder (Settings › Privacy & diagnostics › Open logs folder).
+    pub fn directory(&self) -> &std::path::Path {
+        &self.directory
+    }
+
     pub fn page(
         &self,
         cursor: Option<&str>,
