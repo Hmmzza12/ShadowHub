@@ -1,0 +1,66 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * D25: lime is for primary actions, focus, the active nav/tab/filter, positive reviews,
+ * achievement progress and a favourite that is on. Text links use the text colour, underlined
+ * on hover. This reads every stylesheet so a new rule that colours text lime is seen here.
+ */
+const SRC = resolve(__dirname, '../..')
+
+function stylesheets(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name)
+    if (entry.isDirectory()) return stylesheets(path)
+    return entry.name.endsWith('.css') ? [path] : []
+  })
+}
+
+/** Selectors whose rule sets `color: var(--sh-accent)`, as "file: selector". */
+function limeText() {
+  const found: string[] = []
+  for (const file of stylesheets(SRC)) {
+    const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (/(^|[;\s])color:\s*var\(--sh-accent\)/.test(match[2]!))
+        for (const selector of match[1]!.split(','))
+          found.push(
+            `${relative(SRC, file).replace(/\\/g, '/')}: ${selector.trim()}`,
+          )
+    }
+  }
+  return found.sort()
+}
+
+describe('D25: where lime text is allowed', () => {
+  it('colours text lime only for active, pressed, positive and selected states', () => {
+    expect(limeText()).toEqual([
+      // Active filter (the Installed toggle and other pressed pills).
+      "components/library/library.css: .sh-pill[aria-pressed='true']",
+      // The selected rows' check mark.
+      'components/library/library.css: .sh-row__check',
+      // A checked menu item's mark.
+      'components/menu/menu.css: .sh-menu__check',
+      // Favourite on (★ pressed).
+      "features/details/details.css: .sh-icon-btn[aria-pressed='true']",
+      // Positive review.
+      'features/details/details.css: .sh-review-chip',
+      // Favourite on, TV.
+      "features/tv/tv.css: .tv-button[aria-pressed='true']",
+      // TV "+ New collection" tile (Batch D board), an action, not a text link.
+      'features/tv/tv.css: .tv-collection--new',
+      // Positive review, TV.
+      'features/tv/tv.css: .tv-review',
+      // Active nav item (Search), TV.
+      "features/tv/tv.css: .tv-top__search[aria-current='page']",
+    ])
+  })
+
+  it('draws text links in the text colour, underlined on hover', () => {
+    const css = readFileSync(join(SRC, 'features/details/details.css'), 'utf8')
+    const link = /\.sh-link\s*\{([^}]*)\}/.exec(css)![1]!
+    expect(link).toMatch(/color:\s*var\(--sh-foreground\)/)
+    expect(css).toMatch(/\.sh-link:hover\s*\{[^}]*text-decoration:\s*underline/)
+  })
+})
