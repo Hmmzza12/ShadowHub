@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { storeLabel } from '@/components/library/game-text'
+import { addedByYou, storeLabel } from '@/components/library/game-text'
 import { ago } from '@/features/shell/shell-data'
 import { extrasIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { EmptyLine } from './details-cards'
@@ -60,6 +60,11 @@ export function NewsCard({
             </li>
           ))}
         </ul>
+      ) : addedByYou(game) ? (
+        <EmptyLine
+          title="No news for games added by you"
+          text="News comes from a game’s store."
+        />
       ) : steam ? (
         <EmptyLine
           title="No news yet"

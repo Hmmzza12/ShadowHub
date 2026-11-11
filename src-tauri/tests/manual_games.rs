@@ -338,6 +338,13 @@ async fn a_game_added_by_hand_launches_its_program_and_keeps_the_picked_cover() 
         }
         other => panic!("unexpected launch target {other:?}"),
     }
+    // Its Information card shows when it was added and its program folder.
+    let facts = f.manual.added_facts(&id).await.unwrap().unwrap();
+    assert!(facts.added_at > 1_700_000_000_000);
+    assert_eq!(
+        facts.folder.unwrap().to_lowercase(),
+        exe.parent().unwrap().to_string_lossy().to_lowercase()
+    );
     // Adding the same program again renames it instead of adding a second game.
     let again = f
         .manual
@@ -465,6 +472,8 @@ async fn a_store_game_is_never_removed_here() {
     assert!(f.manual.remove("g-store").await.is_err());
     assert!(f.manual.restore("g-store", &[]).await.is_err());
     assert_eq!(listed(&f).await, ["g-store"]);
+    // Its Information comes from the store's metadata, not from what SHADOW HUB knows.
+    assert!(f.manual.added_facts("g-store").await.unwrap().is_none());
 }
 
 /// A valid PNG of noise, which does not compress: about 9 MB.

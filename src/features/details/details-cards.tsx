@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
@@ -7,6 +7,7 @@ import {
   addedByYou,
   formatPlaytime,
   storeLabel,
+  unlinked,
 } from '@/components/library/game-text'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
@@ -266,23 +267,31 @@ export function InformationCard({
   game: LibraryItem
   facts: GameFacts
 }) {
+  // A game no store manages: what SHADOW HUB itself knows, never a "Refresh metadata" hint.
+  const own = unlinked(game)
+  const added = useQuery({
+    queryKey: ['manual', 'facts', game.id],
+    queryFn: () => manualIpc.addedFacts(game.id),
+    enabled: own,
+    retry: false,
+  })
   const rows: [string, string][] = []
   if (facts.developers.length)
     rows.push(['Developer', facts.developers.join(', ')])
   if (facts.publishers.length)
     rows.push(['Publisher', facts.publishers.join(', ')])
   if (facts.releaseDate)
-    rows.push([
-      'Release date',
-      facts.releaseDate.toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
-    ])
+    rows.push(['Release date', longDate(facts.releaseDate)])
   if (facts.genres.length) rows.push(['Genre', facts.genres.join(', ')])
-  if (game.lastPlayedAt) rows.push(['Last played', ago(game.lastPlayedAt)])
-  if (game.playedMs) rows.push(['Play time', formatPlaytime(game.playedMs)])
+  if (own) {
+    if (added.data) rows.push(['Added', longDate(new Date(added.data.addedAt))])
+    if (added.data?.folder) rows.push(['Program folder', added.data.folder])
+    if (game.playedMs) rows.push(['Play time', formatPlaytime(game.playedMs)])
+    if (game.lastPlayedAt) rows.push(['Last played', ago(game.lastPlayedAt)])
+  } else {
+    if (game.lastPlayedAt) rows.push(['Last played', ago(game.lastPlayedAt)])
+    if (game.playedMs) rows.push(['Play time', formatPlaytime(game.playedMs)])
+  }
   return (
     <section className="sh-card" aria-labelledby={`info-${game.id}`}>
       <div className="sh-card__label" id={`info-${game.id}`}>
@@ -297,6 +306,13 @@ export function InformationCard({
             </div>
           ))}
         </dl>
+      ) : own ? (
+        added.isPending ? null : (
+          <EmptyLine
+            title="Nothing to show yet"
+            text="Play time and when you last played show here."
+          />
+        )
       ) : (
         <EmptyLine
           title="No information yet"
@@ -305,6 +321,14 @@ export function InformationCard({
       )}
     </section>
   )
+}
+
+function longDate(date: Date) {
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
 }
 
 /**

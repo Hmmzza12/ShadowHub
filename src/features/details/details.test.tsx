@@ -532,6 +532,38 @@ describe('games added by you', () => {
       ],
     })
 
+  it('shows what SHADOW HUB knows instead of store data, with no "Refresh metadata"', async () => {
+    configure({
+      item: mine(),
+      fields: {},
+      extras: { steam: false, reviews: null, news: [] },
+    })
+    vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue(null)
+    vi.spyOn(manualIpc, 'addedFacts').mockResolvedValue({
+      addedAt: new Date(2026, 10, 10, 12).getTime(),
+      folder: 'D:\\Games\\Star Drift',
+    })
+    await renderDetails()
+    const info = await screen.findByRole('region', { name: 'INFORMATION' })
+    expect(await within(info).findByText('D:\\Games\\Star Drift')).toBeVisible()
+    expect(
+      within(info)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Added', 'Program folder', 'Play time', 'Last played'])
+    expect(info).toHaveTextContent(
+      new Date(2026, 10, 10).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }),
+    )
+    expect(screen.getByText('No news for games added by you')).toBeVisible()
+    expect(screen.getByText('News comes from a game’s store.')).toBeVisible()
+    expect(screen.getByText('No description')).toBeVisible()
+    expect(screen.queryByText(/Refresh metadata/)).toBeNull()
+  })
+
   it('says there are no achievements, and uninstalls with the game’s own uninstaller after asking', async () => {
     configure({
       item: mine(),

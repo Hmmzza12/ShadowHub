@@ -1,7 +1,9 @@
 //! Games added by the user, uninstalling games no store manages, and the native Open dialogs
 //! used for them (and for choosing a save folder). The dialogs run here, in Rust; the page never
 //! gets a general file-picking API.
-use crate::application::manual_games::{read_cover, ManualEntry, ManualGames, Uninstaller};
+use crate::application::manual_games::{
+    read_cover, AddedFacts, ManualEntry, ManualGames, Uninstaller,
+};
 use tauri::{AppHandle, Manager, State};
 
 async fn pick(
@@ -98,6 +100,15 @@ pub async fn restore_to_library(
     manual: State<'_, ManualGames>,
 ) -> Result<(), String> {
     manual.restore(&game_id, &entries).await
+}
+
+/// When a game no store manages was added and where its program is; None for store games.
+#[tauri::command]
+pub async fn game_added_facts(
+    game_id: String,
+    manual: State<'_, ManualGames>,
+) -> Result<Option<AddedFacts>, String> {
+    manual.added_facts(&game_id).await
 }
 
 /// The Windows-registered uninstaller of a game no store manages, if it has one.

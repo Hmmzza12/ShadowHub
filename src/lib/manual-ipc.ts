@@ -30,6 +30,15 @@ export const manualIpc = {
   /** Undo for `remove`: the game is back as it was. */
   restore: (gameId: string, entries: ManualEntry[]) =>
     invoke<void>('restore_to_library', { gameId, entries }),
+  /**
+   * For a game no store manages: when it was added (Unix ms) and its program folder. Null for
+   * store games.
+   */
+  addedFacts: (gameId: string) =>
+    invoke<{ addedAt: number; folder: string | null } | null>(
+      'game_added_facts',
+      { gameId },
+    ),
   /** The uninstaller the game registered with Windows, if it has one. */
   uninstaller: (gameId: string) =>
     invoke<{ displayName: string } | null>('game_uninstaller', { gameId }),

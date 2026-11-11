@@ -539,6 +539,7 @@ pub fn run() -> Result<(), StartupError> {
             manual_commands::add_manual_game,
             manual_commands::remove_from_library,
             manual_commands::restore_to_library,
+            manual_commands::game_added_facts,
             manual_commands::game_uninstaller,
             manual_commands::run_game_uninstaller,
             metadata_commands::prioritize_artwork,

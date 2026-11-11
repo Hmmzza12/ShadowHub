@@ -3,7 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { SaveStatus } from '@/components/library/save-status'
-import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import {
+  addedByYou,
+  formatPlaytime,
+  storeLabel,
+} from '@/components/library/game-text'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { SaveManagement } from '@/features/saves/save-management'
@@ -281,7 +285,9 @@ function Overview({
         <p className="sh-prose">{facts.summary}</p>
       ) : (
         <p className="sh-prose sh-prose--muted">
-          No description yet. Refresh metadata to fetch one.
+          {addedByYou(game)
+            ? 'No description'
+            : 'No description yet. Refresh metadata to fetch one.'}
         </p>
       )}
       <h2 className="sh-section-label">RECENT NEWS</h2>

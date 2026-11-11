@@ -47,6 +47,16 @@ pub struct Uninstaller {
     pub display_name: String,
 }
 
+/// What SHADOW HUB itself knows about a game no store manages, for its Information card.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedFacts {
+    /// Unix ms when the game came into the library.
+    pub added_at: i64,
+    /// The program's folder, if the game has one on this PC.
+    pub folder: Option<String>,
+}
+
 /// One "added by you" entry: the program and the name it was given. `remove` returns the ones it
 /// forgot, and `restore` takes them to undo that.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -685,6 +695,31 @@ impl ManualGames {
             .find(game_id)
             .await?
             .map(|(display_name, _)| Uninstaller { display_name }))
+    }
+
+    /// When a game no store manages was added, and its program folder. None for store games.
+    pub async fn added_facts(&self, game_id: &str) -> Result<Option<AddedFacts>, String> {
+        if self.unlinked_folders(game_id).await?.is_none() {
+            return Ok(None);
+        }
+        let unreadable = |_| "The game could not be read.".to_owned();
+        let added_at: Option<i64> = sqlx::query_scalar("SELECT created_at FROM games WHERE id=?")
+            .bind(game_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unreadable)?;
+        // The folder as Windows spells it (the uninstaller lookup compares a lower-cased copy).
+        let folder: Option<String> = sqlx::query_scalar(
+            "SELECT i.install_path FROM game_sources gs \
+             JOIN installations i ON i.game_source_id=gs.id \
+             WHERE gs.game_id=? AND i.install_path IS NOT NULL \
+             ORDER BY i.install_path LIMIT 1",
+        )
+        .bind(game_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(added_at.map(|added_at| AddedFacts { added_at, folder }))
     }
 
     /// What "Uninstall…" would start for a game: program, arguments and working folder.
