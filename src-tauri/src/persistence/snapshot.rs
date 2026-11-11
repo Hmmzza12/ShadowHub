@@ -465,7 +465,7 @@ impl SnapshotStore {
             .ui
             .write(&mut transaction)
             .await
-            .map_err(|message| sqlx::Error::Protocol(message))?;
+            .map_err(sqlx::Error::Protocol)?;
         transaction.commit().await?;
         Ok(())
     }
