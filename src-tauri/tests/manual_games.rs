@@ -1,11 +1,11 @@
 use shadow_hub_lib::{
     application::{
-        manual_games::{parameters, parse_uninstall, read_cover, ManualGames},
+        manual_games::{parameters, parse_uninstall, read_cover, ManualEntry, ManualGames},
         LibraryService, ScanCoordinator, ScanCoordinatorConfig,
     },
     domain::{LaunchTarget, SourceGameRef, SourceInstanceId},
     infrastructure::{artwork::ArtworkCache, storage::StoragePaths},
-    persistence::Database,
+    persistence::{Database, LibraryPageRequest},
     plugins::{LibrarySource, LibrarySourceRegistry},
     sources::{
         local_support::{RegistryEntry, RegistryReader},
@@ -343,14 +343,126 @@ async fn a_game_added_by_hand_launches_its_program_and_keeps_the_picked_cover() 
         .await
         .unwrap();
     assert_eq!(again, id);
+}
 
-    // Forgetting removes the entry, so a refresh does not bring it back.
-    f.manual.forget(&id).await.unwrap();
+async fn listed(f: &Fixture) -> Vec<String> {
+    LibraryService::new(&f.database)
+        .library_page(LibraryPageRequest::new(0, 100).unwrap())
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.id.to_string())
+        .collect()
+}
+
+async fn entry_state(f: &Fixture, id: &str) -> (i64, Option<String>, i64) {
+    sqlx::query_as("SELECT favorite,status,hidden FROM collection_entries WHERE game_id=?")
+        .bind(id)
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_removed_game_stays_out_through_rescans_and_undo_puts_it_back() {
+    let f = fixture(vec![]).await;
+    let exe = program(&f, "My Game", "MyGame.exe");
+    let key = exe.to_string_lossy().to_lowercase();
+    let id = f
+        .manual
+        .add("My Game", exe.to_str().unwrap(), None)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO collection_entries VALUES(?,1,'playing',0,5)")
+        .bind(&id)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(listed(&f).await, std::slice::from_ref(&id));
+
+    // Remove from library: the entry is forgotten and the game leaves the library.
+    let removed = f.manual.remove(&id).await.unwrap();
+    assert_eq!(
+        removed,
+        [ManualEntry {
+            program: key.clone(),
+            title: "My Game".into()
+        }]
+    );
     let (left,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM manual_games")
         .fetch_one(f.database.pool())
         .await
         .unwrap();
     assert_eq!(left, 0);
+    assert!(listed(&f).await.is_empty());
+    // A rescan does not bring it back...
+    f.manual.refresh().await.unwrap();
+    assert!(listed(&f).await.is_empty());
+    // ...not even one in which the source reports the game again.
+    sqlx::query("INSERT INTO manual_games(program,title,created_at) VALUES(?,'My Game',1)")
+        .bind(&key)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    f.manual.refresh().await.unwrap();
+    assert!(listed(&f).await.is_empty());
+    sqlx::query("DELETE FROM manual_games")
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    // Favorite and status were left alone.
+    assert_eq!(entry_state(&f, &id).await, (1, Some("playing".into()), 1));
+
+    // Undo only takes back what belonged to this game.
+    let other = program(&f, "Other", "Other.exe");
+    let foreign = [ManualEntry {
+        program: other.to_string_lossy().into_owned(),
+        title: "Other".into(),
+    }];
+    assert!(f.manual.restore(&id, &foreign).await.is_err());
+    assert!(f.manual.restore("no-such-game", &removed).await.is_err());
+    assert!(listed(&f).await.is_empty());
+
+    // Undo: the same game is back, as it was.
+    f.manual.restore(&id, &removed).await.unwrap();
+    assert_eq!(listed(&f).await, std::slice::from_ref(&id));
+    assert_eq!(entry_state(&f, &id).await, (1, Some("playing".into()), 0));
+    let (title,): (String,) = sqlx::query_as("SELECT title FROM manual_games WHERE program=?")
+        .bind(&key)
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(title, "My Game");
+
+    // Removed again and then added again with + Add: it is shown again, as the same game.
+    f.manual.remove(&id).await.unwrap();
+    assert!(listed(&f).await.is_empty());
+    let again = f
+        .manual
+        .add("My Game", exe.to_str().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(again, id);
+    assert_eq!(listed(&f).await, [id]);
+}
+
+#[tokio::test]
+async fn a_store_game_is_never_removed_here() {
+    let f = fixture(vec![]).await;
+    for statement in [
+        "INSERT INTO source_instances (id,source_type_id,display_name,enabled,created_at,updated_at) VALUES('steam-main','steam','Steam',1,1,1)",
+        "INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES('g-store','Store Game','store game',1,1)",
+        "INSERT INTO game_sources (id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('s-store','g-store','steam-main','1','owned',1,1)",
+    ] {
+        sqlx::query(statement)
+            .execute(f.database.pool())
+            .await
+            .unwrap();
+    }
+    assert!(f.manual.remove("g-store").await.is_err());
+    assert!(f.manual.restore("g-store", &[]).await.is_err());
+    assert_eq!(listed(&f).await, ["g-store"]);
 }
 
 /// A valid PNG of noise, which does not compress: about 9 MB.

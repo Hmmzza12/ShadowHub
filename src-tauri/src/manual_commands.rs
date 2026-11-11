@@ -1,7 +1,7 @@
 //! Games added by the user, uninstalling games no store manages, and the native Open dialogs
 //! used for them (and for choosing a save folder). The dialogs run here, in Rust; the page never
 //! gets a general file-picking API.
-use crate::application::manual_games::{read_cover, ManualGames, Uninstaller};
+use crate::application::manual_games::{read_cover, ManualEntry, ManualGames, Uninstaller};
 use tauri::{AppHandle, Manager, State};
 
 async fn pick(
@@ -80,13 +80,24 @@ pub async fn add_manual_game(
     manual.add(&title, &program, cover.as_deref()).await
 }
 
-/// Forgets the "added by you" entry behind a game, so a refresh doesn't bring it back.
+/// "Remove from library" for a game no store manages. A refresh doesn't bring it back. Returns
+/// what Undo needs.
 #[tauri::command]
-pub async fn forget_manual_game(
+pub async fn remove_from_library(
     game_id: String,
     manual: State<'_, ManualGames>,
+) -> Result<Vec<ManualEntry>, String> {
+    manual.remove(&game_id).await
+}
+
+/// Undo for "Remove from library": puts the game back as it was.
+#[tauri::command]
+pub async fn restore_to_library(
+    game_id: String,
+    entries: Vec<ManualEntry>,
+    manual: State<'_, ManualGames>,
 ) -> Result<(), String> {
-    manual.forget(&game_id).await
+    manual.restore(&game_id, &entries).await
 }
 
 /// The Windows-registered uninstaller of a game no store manages, if it has one.

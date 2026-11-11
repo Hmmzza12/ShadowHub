@@ -20,6 +20,7 @@ import {
   type GameExtras,
   type LibraryItem,
 } from '@/lib/ipc'
+import { banners } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
@@ -548,10 +549,15 @@ describe('games added by you', () => {
     await waitFor(() => expect(run).toHaveBeenCalledWith('g-1'))
   })
 
-  it('offers Remove from library when no uninstaller is registered', async () => {
+  it('offers Remove from library when no uninstaller is registered, with Undo', async () => {
     configure({ item: mine() })
     vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue(null)
-    const forget = vi.spyOn(manualIpc, 'forget').mockResolvedValue()
+    const entries = [
+      { program: 'd:\\games\\star drift\\stardrift.exe', title: 'Star Drift' },
+    ]
+    const remove = vi.spyOn(manualIpc, 'remove').mockResolvedValue(entries)
+    const restore = vi.spyOn(manualIpc, 'restore').mockResolvedValue()
+    const done = vi.spyOn(toasts, 'done')
     await renderDetails()
     const [more] = await screen.findAllByRole('button', {
       name: 'More actions',
@@ -568,13 +574,57 @@ describe('games added by you', () => {
     })
     expect(question).toHaveTextContent('files stay on this PC')
     fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(forget).toHaveBeenCalledWith('g-1'))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('g-1'))
+    // The toast offers Undo (10 seconds, Batch B).
     await waitFor(() =>
-      expect(metadataIpc.collection).toHaveBeenCalledWith(
-        expect.objectContaining({ gameId: 'g-1', hidden: true }),
-        expect.any(Number),
+      expect(done).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Removed from library',
+          detail: 'Star Drift',
+          action: expect.objectContaining({ label: 'Undo' }),
+        }),
       ),
     )
+    expect(restore).not.toHaveBeenCalled()
+    done.mock.calls.at(-1)![0].action!.run()
+    await waitFor(() => expect(restore).toHaveBeenCalledWith('g-1', entries))
+    await waitFor(() =>
+      expect(done).toHaveBeenLastCalledWith({
+        title: 'Back in your library',
+        detail: 'Star Drift',
+      }),
+    )
+  })
+
+  it('says so in a banner, not a toast, when Undo cannot put the game back', async () => {
+    configure({ item: mine() })
+    vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue(null)
+    vi.spyOn(manualIpc, 'remove').mockResolvedValue([])
+    vi.spyOn(manualIpc, 'restore').mockRejectedValue(
+      'This game can no longer be put back. Add it again with + Add.',
+    )
+    const done = vi.spyOn(toasts, 'done')
+    await renderDetails()
+    const [more] = await screen.findAllByRole('button', {
+      name: 'More actions',
+    })
+    fireEvent.click(more!)
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Remove from library…' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
+    done.mock.calls[0]![0].action!.run()
+    await waitFor(() =>
+      expect(banners.getSnapshot()).toMatchObject({
+        kind: 'problem',
+        title: 'Star Drift was not put back.',
+        detail: 'This game can no longer be put back. Add it again with + Add.',
+      }),
+    )
+    expect(done).toHaveBeenCalledTimes(1)
+    banners.getSnapshot()!.actions![0]!.run()
+    expect(banners.getSnapshot()).toBeNull()
   })
 })
 

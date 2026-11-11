@@ -1,6 +1,7 @@
 //! Games added by the user, and what can be done with games no store manages: add one by hand
-//! (name, program, optional cover), forget it, and find or run the uninstaller it registered with
-//! Windows. Store games are never handled here; their stores install and uninstall them.
+//! (name, program, optional cover), remove it from the library (and put it back), and find or run
+//! the uninstaller it registered with Windows. Store games are never handled here; their stores
+//! install and uninstall them.
 use crate::{
     application::ScanCoordinator,
     domain::SourceInstanceId,
@@ -13,7 +14,7 @@ use crate::{
         manual::{identity, valid_program, INSTANCE},
     },
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::{
     path::{Path, PathBuf},
@@ -34,6 +35,8 @@ const UNINSTALL_FIELDS: [&str; 4] = [
 /// The largest image file accepted as a cover. It is converted (and made smaller) before it is
 /// stored, so this is about the picked file, not what is kept.
 const MAX_COVER: usize = 20 * 1024 * 1024;
+/// More entries than one game can have; `restore` refuses longer lists.
+const MAX_ENTRIES: usize = 16;
 /// Source types whose games no store manages ("unlinked").
 const UNLINKED: [&str; 2] = ["manual", "folder"];
 
@@ -42,6 +45,15 @@ const UNLINKED: [&str; 2] = ["manual", "folder"];
 #[serde(rename_all = "camelCase")]
 pub struct Uninstaller {
     pub display_name: String,
+}
+
+/// One "added by you" entry: the program and the name it was given. `remove` returns the ones it
+/// forgot, and `restore` takes them to undo that.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualEntry {
+    pub program: String,
+    pub title: String,
 }
 
 /// What can run: a program and its arguments.
@@ -358,7 +370,7 @@ impl ManualGames {
         .execute(&self.pool)
         .await
         .map_err(|_| "The game could not be saved.".to_owned())?;
-        self.scan().await?;
+        self.refresh().await?;
         let game_id: String = sqlx::query_scalar(
             "SELECT game_id FROM game_sources WHERE source_instance_id=? AND external_id=?",
         )
@@ -368,13 +380,36 @@ impl ManualGames {
         .await
         .map_err(|_| "The game could not be found after adding it.".to_owned())?
         .ok_or("The game could not be found after adding it.")?;
+        // Adding a game that was removed from the library brings it back.
+        let db = |_| "The game could not be saved.".to_owned();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let shown = sqlx::query(
+            "UPDATE collection_entries SET hidden=0,updated_at=? WHERE game_id=? AND hidden=1",
+        )
+        .bind((self.clock)())
+        .bind(&game_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if shown.rows_affected() > 0 {
+            self.bump(&mut tx).await.map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
         if let Some(cover) = cover {
             self.save_cover(&game_id, cover).await?;
         }
         Ok(game_id)
     }
 
-    async fn scan(&self) -> Result<(), String> {
+    async fn bump(&self, tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE library_meta SET library_revision=library_revision+1 WHERE singleton=1")
+            .execute(&mut **tx)
+            .await
+            .map(|_| ())
+    }
+
+    /// Reads the games added by you into the library again, and waits for it.
+    pub async fn refresh(&self) -> Result<(), String> {
         let run = self
             .scans
             .start_scan(&SourceInstanceId::new(INSTANCE))
@@ -430,18 +465,109 @@ impl ManualGames {
         tx.commit().await.map_err(db)
     }
 
-    /// Forgets the games-added-by-you entries behind a game (so a refresh doesn't bring it back).
-    pub async fn forget(&self, game_id: &str) -> Result<(), String> {
+    async fn entry_keys(&self, game_id: &str) -> Result<Vec<String>, String> {
+        sqlx::query_scalar(
+            "SELECT external_id FROM game_sources WHERE game_id=? AND source_instance_id=?",
+        )
+        .bind(game_id)
+        .bind(INSTANCE)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "The game could not be read.".to_owned())
+    }
+
+    /// "Remove from library", for a game no store manages: forgets its games-added-by-you entries
+    /// and hides the game, in one step. Hidden games stay hidden through every refresh, so a
+    /// rescan does not bring it back. Returns what was forgotten, for `restore`.
+    pub async fn remove(&self, game_id: &str) -> Result<Vec<ManualEntry>, String> {
+        if self.unlinked_folders(game_id).await?.is_none() {
+            return Err("Only a game no store manages can be removed here.".into());
+        }
+        let db = |_| "The game could not be removed.".to_owned();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let entries: Vec<(String, String)> = sqlx::query_as(
+            "SELECT program,title FROM manual_games WHERE program IN \
+             (SELECT external_id FROM game_sources WHERE game_id=? AND source_instance_id=?) \
+             ORDER BY program",
+        )
+        .bind(game_id)
+        .bind(INSTANCE)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
         sqlx::query(
             "DELETE FROM manual_games WHERE program IN \
              (SELECT external_id FROM game_sources WHERE game_id=? AND source_instance_id=?)",
         )
         .bind(game_id)
         .bind(INSTANCE)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
-        .map(|_| ())
-        .map_err(|_| "The game could not be removed.".to_owned())
+        .map_err(db)?;
+        self.hide(&mut tx, game_id, true).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(entries
+            .into_iter()
+            .map(|(program, title)| ManualEntry { program, title })
+            .collect())
+    }
+
+    /// Undoes `remove`: puts the entries back and shows the game again. Only entries that
+    /// belonged to this game are accepted, so this can never add a different program.
+    pub async fn restore(&self, game_id: &str, entries: &[ManualEntry]) -> Result<(), String> {
+        let gone = || "This game can no longer be put back. Add it again with + Add.".to_owned();
+        if entries.len() > MAX_ENTRIES || self.unlinked_folders(game_id).await?.is_none() {
+            return Err(gone());
+        }
+        let known = self.entry_keys(game_id).await?;
+        let mut rows = Vec::new();
+        for entry in entries {
+            let title = entry.title.trim();
+            let key = identity(Path::new(entry.program.trim()));
+            if title.is_empty() || title.chars().count() > 512 || !known.contains(&key) {
+                return Err(gone());
+            }
+            rows.push((key, title));
+        }
+        let db = |_| "The game could not be put back.".to_owned();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        for (key, title) in &rows {
+            sqlx::query(
+                "INSERT INTO manual_games(program,title,created_at) VALUES(?,?,?) \
+                 ON CONFLICT(program) DO NOTHING",
+            )
+            .bind(key)
+            .bind(title)
+            .bind((self.clock)())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        self.hide(&mut tx, game_id, false).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        self.refresh().await
+    }
+
+    /// Sets only the hidden flag; favorite and status stay as they are.
+    async fn hide(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        game_id: &str,
+        hidden: bool,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO collection_entries VALUES(?,0,NULL,?,?) \
+             ON CONFLICT(game_id) DO UPDATE SET hidden=excluded.hidden,updated_at=excluded.updated_at",
+        )
+        .bind(game_id)
+        .bind(hidden)
+        .bind((self.clock)())
+        .execute(&mut **tx)
+        .await?;
+        self.bump(tx).await
     }
 
     /// The game's folders, if no store manages it (games added by you, game folders).

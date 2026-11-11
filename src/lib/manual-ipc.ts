@@ -1,5 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
+/** One "added by you" entry, as Remove from library returns it for Undo. */
+export interface ManualEntry {
+  program: string
+  title: string
+}
+
 /** Games added by the user, uninstalling games no store manages, and native Open dialogs. */
 export const manualIpc = {
   /** Windows' Open dialog for a program (.exe); null when cancelled. */
@@ -15,8 +21,15 @@ export const manualIpc = {
   /** Adds a game by hand and returns its id. */
   add: (title: string, program: string, cover: string | null) =>
     invoke<string>('add_manual_game', { title, program, cover }),
-  /** Forgets the "added by you" entry behind a game (Remove from library). */
-  forget: (gameId: string) => invoke<void>('forget_manual_game', { gameId }),
+  /**
+   * Remove from library, for a game no store manages. A rescan does not bring it back. Returns
+   * what `restore` needs to undo it.
+   */
+  remove: (gameId: string) =>
+    invoke<ManualEntry[]>('remove_from_library', { gameId }),
+  /** Undo for `remove`: the game is back as it was. */
+  restore: (gameId: string, entries: ManualEntry[]) =>
+    invoke<void>('restore_to_library', { gameId, entries }),
   /** The uninstaller the game registered with Windows, if it has one. */
   uninstaller: (gameId: string) =>
     invoke<{ displayName: string } | null>('game_uninstaller', { gameId }),

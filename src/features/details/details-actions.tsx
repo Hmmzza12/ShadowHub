@@ -5,6 +5,7 @@ import { Button } from '@/components/feedback/button'
 import { Menu, MenuItem } from '@/components/menu/menu'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { isInstalled, unlinked } from '@/components/library/game-text'
+import { banners } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
 import { GameAssociations } from '@/features/library/game-associations'
 import { useCollections } from '@/features/shell/shell-data'
@@ -247,7 +248,13 @@ export function MoreMenu({
   size?: 'hero' | 'pane'
 }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const save = useSaveEntry(details, game.id)
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['metadata'] })
+    void queryClient.invalidateQueries({ queryKey: ['library'] })
+    void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
+  }
   const [properties, setProperties] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const installed = isInstalled(game)
@@ -434,11 +441,45 @@ export function MoreMenu({
                 onClick={() => {
                   setAsking(null)
                   void run(async () => {
-                    await manualIpc.forget(game.id)
-                    await save.mutateAsync({ hidden: true })
+                    const { id, title } = game
+                    const entries = await manualIpc.remove(id)
+                    refresh()
                     toasts.done({
                       title: 'Removed from library',
-                      detail: game.title,
+                      detail: title,
+                      // This page is gone by the time Undo is pressed, so it uses nothing from it.
+                      action: {
+                        label: 'Undo',
+                        run: () =>
+                          void manualIpc
+                            .restore(id, entries)
+                            .then(() =>
+                              toasts.done({
+                                title: 'Back in your library',
+                                detail: title,
+                              }),
+                            )
+                            .catch((cause: unknown) => {
+                              // A problem is never a toast: it stays until dismissed.
+                              const banner = `undo-remove:${id}`
+                              banners.show({
+                                id: banner,
+                                kind: 'problem',
+                                title: `${title} was not put back.`,
+                                detail:
+                                  typeof cause === 'string'
+                                    ? cause
+                                    : 'Add it again with + Add. The game’s files are still on this PC.',
+                                actions: [
+                                  {
+                                    label: 'Dismiss',
+                                    run: () => banners.clear(banner),
+                                  },
+                                ],
+                              })
+                            })
+                            .finally(refresh),
+                      },
                     })
                     void navigate({ to: '/library' })
                   }, 'The game could not be removed.')
