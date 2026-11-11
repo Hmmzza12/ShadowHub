@@ -7,12 +7,11 @@ import { SaveManagement } from '@/features/saves/save-management'
 import { AppearancePage } from './appearance-page'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
+import { LibrarySourcesPage } from './library-sources-page'
 import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
 import { RecoveryPanel } from './recovery-panel'
-import { SourceControls } from './source-controls'
 import { SettingsSection } from './settings-controls'
-import { SteamCredentials } from './steam-credentials'
 import './settings.css'
 
 export type SettingsPageId =
@@ -86,12 +85,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'web api key',
       'uninstalled',
     ],
-    render: () => (
-      <>
-        <SourceControls />
-        <SteamCredentials />
-      </>
-    ),
+    render: () => <LibrarySourcesPage />,
   },
   {
     id: 'games',

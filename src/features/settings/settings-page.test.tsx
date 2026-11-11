@@ -1,9 +1,18 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
+import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { manualIpc } from '@/lib/manual-ipc'
 import {
   diagnosticIpc,
+  libraryIpc,
   recoveryIpc,
   sourceIpc,
   steamSettingsIpc,
@@ -41,6 +50,20 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
   }
   vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([descriptor])
   vi.spyOn(sourceIpc, 'statuses').mockResolvedValue([])
+  vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([])
+  vi.spyOn(libraryIpc, 'revision').mockResolvedValue(1)
+  vi.spyOn(libraryIpc, 'counts').mockResolvedValue({
+    all: 0,
+    recent: 0,
+    favorites: 0,
+    installed: 0,
+    wanted: 0,
+    backlog: 0,
+    playing: 0,
+    completed: 0,
+    sources: [],
+  })
+  vi.spyOn(appearanceIpc, 'state').mockResolvedValue(fallbackAppearance)
   const start = vi
     .spyOn(sourceIpc, 'start')
     .mockResolvedValue(scanStatus('queued'))
@@ -81,51 +104,192 @@ function renderSettings(page = 'library') {
   )
 }
 
-describe('Steam settings', () => {
+describe('Library & sources (Batch E3)', () => {
   beforeEach(() => vi.restoreAllMocks())
 
-  it('renders descriptor-driven scan directories and keeps failures isolated', async () => {
+  const store = (
+    id: string,
+    type: string,
+    name: string,
+    availability: SourceDescriptor['availability'] = 'available',
+  ): SourceDescriptor => ({
+    sourceInstanceId: id,
+    sourceTypeId: type,
+    displayName: name,
+    availability,
+    availabilityMessage: null,
+    libraryScan: true,
+    configurationFields: [],
+  })
+
+  it('gives every store its own row with words for its state', async () => {
     configureSettings()
     vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([
+      store('steam-default', 'steam', 'Steam'),
+      store('ea-local', 'ea', 'EA app', 'degraded'),
+      store('ubisoft-local', 'ubisoft', 'Ubisoft Connect', 'unavailable'),
+    ])
+    vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([
       {
-        sourceInstanceId: 'folder-local',
-        sourceTypeId: 'folder',
-        displayName: 'Game folders',
-        availability: 'requiresConfiguration',
-        availabilityMessage: null,
-        libraryScan: true,
-        configurationFields: [
-          {
-            key: 'scanPaths',
-            label: 'Game directories',
-            kind: 'text',
-            required: true,
-          },
-        ],
+        ...scanStatus('completed'),
+        lastCompletedAt: Date.now() - 2 * 3_600_000,
       },
       {
-        sourceInstanceId: 'broken-local',
-        sourceTypeId: 'broken',
-        displayName: 'Unavailable store',
-        availability: 'unavailable',
-        availabilityMessage: 'Unsupported local format.',
-        libraryScan: true,
-        configurationFields: [],
+        ...scanStatus('failed'),
+        runId: 'run-ea',
+        sourceInstanceId: 'ea-local',
+        errorMessage: 'The EA app library file could not be read.',
+        lastCompletedAt: Date.now() - 2 * 86_400_000,
       },
     ])
-    vi.spyOn(sourceIpc, 'paths').mockResolvedValue([])
-    const save = vi.spyOn(sourceIpc, 'savePaths').mockResolvedValue(undefined)
+    vi.spyOn(libraryIpc, 'counts').mockResolvedValue({
+      all: 154,
+      recent: 0,
+      favorites: 0,
+      installed: 0,
+      wanted: 0,
+      backlog: 0,
+      playing: 0,
+      completed: 0,
+      sources: [
+        { sourceInstanceId: 'steam-default', displayName: 'Steam', count: 142 },
+        { sourceInstanceId: 'ea-local', displayName: 'EA app', count: 12 },
+      ],
+    })
     renderSettings()
-    const input = await screen.findByLabelText('Game directories')
-    await waitFor(() => expect(input).toBeEnabled())
-    fireEvent.change(input, { target: { value: 'C:\\Games Ω' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save directories' }))
+    const stores = await screen.findByRole('region', {
+      name: 'Stores on this PC',
+    })
+    expect(
+      await within(stores).findByText(
+        /Connected · 142 games · scanned 2 h ago/,
+      ),
+    ).toBeVisible()
+    expect(
+      await within(stores).findByText(
+        /Couldn’t read the library · showing 12 games from the last scan, 2 days ago/,
+      ),
+    ).toBeVisible()
+    expect(
+      within(stores).getByText(
+        'Not installed on this PC · install it to add its games here',
+      ),
+    ).toBeVisible()
+    // Details says why; Retry scans that store again.
+    fireEvent.click(within(stores).getByRole('button', { name: 'Details' }))
+    const why = await screen.findByRole('dialog', {
+      name: 'EA app: couldn’t read the library',
+    })
+    expect(why).toHaveTextContent('The EA app library file could not be read.')
+    fireEvent.click(within(why).getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
-      expect(save).toHaveBeenCalledWith('folder-local', ['C:\\Games Ω']),
+      expect(sourceIpc.start).toHaveBeenCalledWith('ea-local'),
     )
-    expect(screen.getByText('Unavailable store')).toBeVisible()
-    expect(await screen.findByText('Source directories saved.')).toBeVisible()
+    fireEvent.click(within(stores).getByRole('button', { name: 'Rescan' }))
+    await waitFor(() =>
+      expect(sourceIpc.start).toHaveBeenCalledWith('steam-default'),
+    )
   })
+
+  it('stops a running scan by its run', async () => {
+    const configured = configureSettings()
+    vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([
+      scanStatus('running'),
+    ])
+    renderSettings()
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(configured.cancel).toHaveBeenCalledWith('run-1'))
+  })
+
+  it('adds a game folder with the Windows folder picker and removes one after asking', async () => {
+    configureSettings()
+    vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([
+      store('steam-default', 'steam', 'Steam'),
+      store('folder-local', 'folder', 'Game folders'),
+    ])
+    // The list is read again after each save, as the app does.
+    let saved = ['D:\\Games']
+    vi.spyOn(sourceIpc, 'paths').mockImplementation(async () => saved)
+    const save = vi
+      .spyOn(sourceIpc, 'savePaths')
+      .mockImplementation(async (_id, paths) => {
+        saved = paths
+      })
+    vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('E:\\Portable Ω')
+    renderSettings()
+    const folders = await screen.findByRole('region', { name: 'Game folders' })
+    expect(await within(folders).findByText('D:\\Games')).toBeVisible()
+    fireEvent.click(
+      within(folders).getByRole('button', { name: 'Add a game folder' }),
+    )
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('folder-local', [
+        'D:\\Games',
+        'E:\\Portable Ω',
+      ]),
+    )
+    // Saving the list scans the folders.
+    await waitFor(() =>
+      expect(sourceIpc.start).toHaveBeenCalledWith('folder-local'),
+    )
+    fireEvent.click(
+      (await within(folders).findAllByRole('button', { name: 'Remove' }))[0]!,
+    )
+    const question = await screen.findByRole('dialog', {
+      name: 'Remove D:\\Games from SHADOW HUB?',
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith('folder-local', ['E:\\Portable Ω']),
+    )
+  })
+
+  it('scans every store that can be read with Scan everything now', async () => {
+    configureSettings()
+    vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([
+      store('steam-default', 'steam', 'Steam'),
+      store('folder-local', 'folder', 'Game folders'),
+      store('ubisoft-local', 'ubisoft', 'Ubisoft Connect', 'unavailable'),
+    ])
+    vi.spyOn(sourceIpc, 'paths').mockResolvedValue([])
+    renderSettings()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Scan everything now' }),
+    )
+    await waitFor(() => expect(sourceIpc.start).toHaveBeenCalledTimes(2))
+    expect(sourceIpc.start).not.toHaveBeenCalledWith('ubisoft-local')
+  })
+
+  it('shows uninstalled games unless the Installed-only view is on', async () => {
+    configureSettings()
+    const view = vi
+      .spyOn(appearanceIpc, 'setLibraryView')
+      .mockImplementation(async (sort, installedOnly) => ({
+        ...fallbackAppearance,
+        librarySort: sort,
+        libraryInstalledOnly: installedOnly,
+      }))
+    renderSettings()
+    const toggle = await screen.findByRole('switch', {
+      name: 'Show uninstalled games',
+    })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(toggle)
+    await waitFor(() => expect(view).toHaveBeenCalledWith('recent', true))
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+    // Not built yet: said plainly, not a dead switch.
+    expect(screen.getByText('Later update')).toBeVisible()
+  })
+})
+
+describe('Steam Web API key (in Library & sources)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  async function openKey() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Web API key…' }))
+    return screen.findByRole('dialog', { name: 'Steam: Web API key' })
+  }
 
   it('reports configured state without displaying the stored secret', async () => {
     configureSettings({
@@ -134,7 +298,7 @@ describe('Steam settings', () => {
       message: null,
     })
     renderSettings()
-
+    await openKey()
     expect(await screen.findByText('Configured')).toBeVisible()
     expect(screen.getByLabelText('SteamID')).toHaveValue('76561198000000000')
     expect(screen.getByLabelText('Steam Web API key')).toHaveValue('')
@@ -144,8 +308,8 @@ describe('Steam settings', () => {
   it('submits both fields and clears the secret input after saving', async () => {
     const { save } = configureSettings()
     renderSettings()
+    await openKey()
     await screen.findByText('Not configured')
-
     fireEvent.change(screen.getByLabelText('SteamID'), {
       target: { value: '76561198000000000' },
     })
@@ -153,7 +317,6 @@ describe('Steam settings', () => {
       target: { value: 'new-secret' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith('76561198000000000', 'new-secret'),
     )
@@ -170,11 +333,11 @@ describe('Steam settings', () => {
       message: null,
     })
     renderSettings()
+    await openKey()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Remove credentials' }),
     )
     expect(remove).not.toHaveBeenCalled()
-
     fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
     await waitFor(() => expect(remove).toHaveBeenCalledOnce())
     expect(await screen.findByText('Not configured')).toBeVisible()
@@ -187,31 +350,16 @@ describe('Steam settings', () => {
       message: 'Windows Credential Manager is unavailable.',
     })
     renderSettings()
-
+    await openKey()
     expect(
       await screen.findByText('Windows Credential Manager is unavailable.'),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
+})
 
-  it('starts a manual source refresh and shows committed progress', async () => {
-    const { start } = configureSettings()
-    renderSettings()
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
-    await waitFor(() => expect(start).toHaveBeenCalledWith('steam-default'))
-    expect(await screen.findByText(/Queued · 0 committed/)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Cancel refresh' })).toBeEnabled()
-  })
-
-  it('cancels an active refresh by durable run ID', async () => {
-    const configured = configureSettings()
-    vi.mocked(sourceIpc.statuses).mockResolvedValue([scanStatus('running')])
-    renderSettings()
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Cancel refresh' }),
-    )
-    await waitFor(() => expect(configured.cancel).toHaveBeenCalledWith('run-1'))
-  })
+describe('diagnostics and recovery', () => {
+  beforeEach(() => vi.restoreAllMocks())
 
   it('renders sanitized diagnostic source and run context', async () => {
     const configured = configureSettings()

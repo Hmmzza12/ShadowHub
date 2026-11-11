@@ -598,3 +598,32 @@
     0 0 0 3px var(--sh-raise),
     0 0 0 6px var(--sh-accent);
 }
+
+/* Store state line (Batch E3 `.st` + `.dot`) */
+.sh-set-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.sh-set-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.sh-set-dot--saves {
+  background: var(--sh-saves);
+}
+.sh-set-dot--problems {
+  background: var(--sh-problems);
+}
+.sh-set-dot--muted {
+  background: var(--sh-text-3);
+}
+.sh-set-buttons {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
