@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { AppearanceSettings } from '@/features/appearance/appearance-settings'
 import { CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { SaveManagement } from '@/features/saves/save-management'
+import { AppearancePage } from './appearance-page'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
 import { ExtensionSettings } from './extension-settings'
@@ -66,7 +66,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'performance mode',
       'custom theme',
     ],
-    render: () => <AppearanceSettings />,
+    render: () => <AppearancePage />,
   },
   {
     id: 'library',

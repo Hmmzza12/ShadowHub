@@ -393,3 +393,208 @@
     padding: 20px 24px 40px;
   }
 }
+
+/* Inline problems next to a setting (Batch B: problems stay on screen, never a toast). */
+.sh-set-error {
+  margin: 10px 0 0;
+  font-size: var(--sh-size-small);
+  line-height: 1.5;
+  color: var(--sh-problems);
+}
+
+/* Appearance: theme cards (Batch E `.tc`, `.pv`) */
+.sh-set-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.sh-set-card {
+  display: flex;
+  flex-direction: column;
+  width: 274px;
+  box-sizing: border-box;
+  padding: 12px;
+  border: none;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-set-card--on {
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-accent);
+}
+.sh-set-card--more {
+  justify-content: center;
+  gap: 6px;
+  min-height: 174px;
+  border: 1px dashed var(--sh-line-2);
+  background: transparent;
+  cursor: default;
+}
+.sh-set-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+}
+.sh-set-card--more .sh-set-card__name {
+  margin: 0;
+}
+.sh-set-card__name {
+  font-size: var(--sh-size-body-lg);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-set-card__blurb {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  line-height: 1.5;
+  color: var(--sh-text-2);
+}
+.sh-set-card--more .sh-set-link {
+  margin-top: 6px;
+  align-self: flex-start;
+}
+.sh-set-preview {
+  display: flex;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--pv-bg);
+}
+.sh-set-preview__side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 58px;
+  box-sizing: border-box;
+  padding: 8px 6px;
+  background: var(--pv-side);
+}
+.sh-set-preview__side i {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--pv-t2);
+  opacity: 0.5;
+}
+.sh-set-preview__side .sh-set-preview__brand {
+  width: 70%;
+  height: 6px;
+  background: var(--pv-acc);
+  opacity: 1;
+}
+.sh-set-preview__side .sh-set-preview__short {
+  width: 60%;
+}
+.sh-set-preview__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+.sh-set-preview__bar,
+.sh-set-preview__row {
+  display: flex;
+  gap: 6px;
+}
+.sh-set-preview__bar i {
+  width: 70px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--pv-t2);
+  opacity: 0.35;
+}
+.sh-set-preview__bar .sh-set-preview__pill {
+  width: 28px;
+  background: var(--pv-acc);
+  opacity: 1;
+}
+.sh-set-preview__row b {
+  width: 30px;
+  height: 36px;
+  border-radius: 3px;
+}
+
+/* TV Home layout thumbnails (Batch E `.lt`) */
+.sh-set-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.sh-set-thumb {
+  width: 150px;
+  box-sizing: border-box;
+  padding: 8px;
+  border: none;
+  border-radius: 10px;
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-set-grp .sh-set-thumb {
+  background: color-mix(in srgb, var(--sh-foreground) 4%, var(--sh-raise));
+}
+.sh-set-thumb--on {
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-accent);
+}
+.sh-set-thumb__sketch {
+  position: relative;
+  display: block;
+  height: 66px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-sunk);
+}
+.sh-set-thumb__sketch i {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sh-foreground) 22%, transparent);
+}
+.sh-set-thumb__sketch .sh-set-thumb__accent {
+  background: var(--sh-accent);
+}
+.sh-set-thumb__name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-set-thumb__name span {
+  font-size: var(--sh-size-label);
+  font-weight: 500;
+  color: var(--sh-text-3);
+}
+
+/* Lists inside dialogs (custom themes) */
+.sh-set-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-set-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--sh-size-body);
+}
+.sh-set-file {
+  cursor: pointer;
+}
+.sh-set-file:focus-within {
+  box-shadow:
+    0 0 0 3px var(--sh-raise),
+    0 0 0 6px var(--sh-accent);
+}

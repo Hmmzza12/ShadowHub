@@ -1,22 +1,44 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ControllerContext } from '@/features/controller/controller-context'
+import { AppearancePage } from '@/features/settings/appearance-page'
 import {
   appearanceIpc,
   builtInThemes,
   fallbackAppearance,
   type AppearanceState,
 } from '@/lib/appearance-ipc'
+import { defaultCouchSettings, type CouchSettings } from '@/lib/couch-ipc'
+import { defaultUiPreferences, uiIpc, type UiPreferences } from '@/lib/ui-ipc'
 import { AppearanceProvider } from './appearance-provider'
-import { AppearanceSettings } from './appearance-settings'
 import { applyAppearance } from './appearance-context'
 
 function state(changes: Partial<AppearanceState> = {}): AppearanceState {
   return { ...fallbackAppearance, ...changes }
 }
 
-function renderSettings(initial = state()) {
+function renderSettings(
+  initial = state(),
+  options: { ui?: Partial<UiPreferences>; couch?: Partial<CouchSettings> } = {},
+) {
   vi.spyOn(appearanceIpc, 'state').mockResolvedValue(initial)
+  vi.spyOn(uiIpc, 'get').mockResolvedValue({
+    ...defaultUiPreferences,
+    ...options.ui,
+  })
+  const saveUi = vi
+    .spyOn(uiIpc, 'save')
+    .mockImplementation(async (next) => next)
+  const saveCouch = vi.fn<(settings: CouchSettings) => Promise<void>>(
+    async () => {},
+  )
   vi.spyOn(appearanceIpc, 'update').mockImplementation(async (update) =>
     state({
       ...initial,
@@ -30,17 +52,29 @@ function renderSettings(initial = state()) {
   vi.spyOn(appearanceIpc, 'restoreDefaults').mockResolvedValue(state())
   vi.spyOn(appearanceIpc, 'importTheme').mockResolvedValue(initial)
   vi.spyOn(appearanceIpc, 'removeTheme').mockResolvedValue(state())
-  return render(
+  render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <AppearanceProvider>
-        <AppearanceSettings />
-      </AppearanceProvider>
+      <ControllerContext.Provider
+        value={{
+          settings: { ...defaultCouchSettings, ...options.couch },
+          pads: [],
+          active: null,
+          select: () => {},
+          save: saveCouch,
+          available: false,
+        }}
+      >
+        <AppearanceProvider>
+          <AppearancePage />
+        </AppearanceProvider>
+      </ControllerContext.Provider>
     </QueryClientProvider>,
   )
+  return { saveUi, saveCouch }
 }
 
 describe('appearance management', () => {
@@ -49,9 +83,14 @@ describe('appearance management', () => {
     applyAppearance(fallbackAppearance)
   })
 
-  it('hot-swaps theme and layout without refetching persistent state', async () => {
+  it('hot-swaps the theme from its card without refetching persistent state', async () => {
     renderSettings()
-    fireEvent.click(await screen.findByRole('radio', { name: /Aurora/ }))
+    const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
+    const obsidian = within(themes).getByRole('radio', { name: /Obsidian/ })
+    expect(obsidian).toHaveAttribute('aria-checked', 'true')
+    expect(obsidian).toHaveTextContent('IN USE')
+    expect(obsidian).toHaveTextContent('Near-black, lime and ice · default')
+    fireEvent.click(within(themes).getByRole('radio', { name: /Aurora/ }))
     await waitFor(() =>
       expect(document.documentElement.dataset.theme).toBe('aurora'),
     )
@@ -60,14 +99,13 @@ describe('appearance management', () => {
       expect.anything(),
     )
     expect(appearanceIpc.state).toHaveBeenCalledOnce()
-
-    fireEvent.click(screen.getByRole('radio', { name: /Detailed list/ }))
-    await waitFor(() =>
-      expect(document.documentElement.dataset.libraryLayout).toBe(
-        'detailed_list',
-      ),
-    )
-    expect(appearanceIpc.state).toHaveBeenCalledOnce()
+    // The TV rows name the new theme's own defaults (D44, A-E1).
+    expect(
+      await screen.findByText(/Aurora starts with Rows; any layout works/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/Aurora starts with Landscape rows\./),
+    ).toBeVisible()
   })
 
   it('applies only backend-approved custom tokens and explicit reduced motion', () => {
@@ -110,20 +148,133 @@ describe('appearance management', () => {
         themes: [...builtInThemes, custom],
       }),
     )
-    expect(
-      await screen.findByRole('button', { name: 'Remove Custom Safe' }),
-    ).toBeEnabled()
-    expect(
-      screen.queryByRole('button', { name: 'Remove Shadow Dark' }),
-    ).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Custom Safe' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Import a custom theme…' }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Custom themes' })
+    const list = within(dialog).getByRole('list', {
+      name: 'Installed custom themes',
+    })
+    // Built-in themes are never listed for removal.
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove…' }))
+    const question = await screen.findByRole('dialog', {
+      name: 'Remove Custom Safe?',
+    })
     expect(appearanceIpc.removeTheme).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
+    fireEvent.click(within(question).getByRole('button', { name: 'Remove' }))
     await waitFor(() =>
       expect(appearanceIpc.removeTheme).toHaveBeenCalledWith(
         'custom-safe',
         expect.anything(),
       ),
+    )
+  })
+
+  it('reduce motion: Follow Windows, On and Off write the right settings', async () => {
+    const { saveUi } = renderSettings()
+    const motion = await screen.findByRole('radiogroup', {
+      name: 'Reduce motion',
+    })
+    expect(
+      within(motion).getByRole('radio', { name: 'Follow Windows' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(motion).getByRole('radio', { name: 'Off' }))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motionIgnoreSystem: true }),
+        expect.anything(),
+      ),
+    )
+    expect(appearanceIpc.update).not.toHaveBeenCalled()
+    expect(within(motion).getByRole('radio', { name: 'Off' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    // On is the synced reduce-motion setting; Off is turned back off with it.
+    fireEvent.click(within(motion).getByRole('radio', { name: 'On' }))
+    await waitFor(() =>
+      expect(appearanceIpc.update).toHaveBeenCalledWith(
+        expect.objectContaining({ reduceMotion: true }),
+        expect.anything(),
+      ),
+    )
+    expect(saveUi).toHaveBeenLastCalledWith(
+      expect.objectContaining({ motionIgnoreSystem: false }),
+      expect.anything(),
+    )
+    await waitFor(() =>
+      expect(document.documentElement.dataset.motion).toBe('off'),
+    )
+  })
+
+  it('switches say their state and save performance mode and open details first', async () => {
+    const { saveUi } = renderSettings()
+    const performance = await screen.findByRole('switch', {
+      name: 'Performance mode',
+    })
+    expect(performance).toHaveAttribute('aria-checked', 'false')
+    expect(performance).toHaveTextContent('Off')
+    fireEvent.click(performance)
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ performanceMode: true }),
+        expect.anything(),
+      ),
+    )
+    expect(performance).toHaveTextContent('On')
+    await waitFor(() =>
+      expect(document.documentElement.dataset.performance).toBe('on'),
+    )
+    const details = screen.getByRole('switch', { name: 'Open details first' })
+    expect(details).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(details)
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ openDetailsFirst: false }),
+        expect.anything(),
+      ),
+    )
+  })
+
+  it('puts a switch back and says so when saving fails', async () => {
+    const { saveUi } = renderSettings()
+    saveUi.mockRejectedValueOnce('Settings could not be saved.')
+    const performance = await screen.findByRole('switch', {
+      name: 'Performance mode',
+    })
+    fireEvent.click(performance)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Settings could not be saved.',
+    )
+    expect(performance).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('picks the TV Home layout and Library style, marking the theme default', async () => {
+    const { saveCouch } = renderSettings()
+    const layouts = await screen.findByRole('radiogroup', {
+      name: 'Home layout',
+    })
+    expect(
+      within(layouts)
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
+    ).toEqual(['Spotlightdefault', 'Rows', 'Inspector', 'Shelf', 'Wall'])
+    expect(
+      within(layouts).getByRole('radio', { name: /Spotlight/ }),
+    ).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(layouts).getByRole('radio', { name: 'Shelf' }))
+    expect(saveCouch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tvLayout: 'shelf' }),
+    )
+    // Arrow keys move the choice.
+    fireEvent.keyDown(layouts, { key: 'ArrowRight' })
+    expect(saveCouch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tvLayout: 'rows' }),
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Landscape rows' }))
+    expect(saveCouch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tvLibraryStyle: 'landscape' }),
     )
   })
 
