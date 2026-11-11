@@ -1,6 +1,6 @@
 use shadow_hub_lib::{
     application::{
-        manual_games::{parse_uninstall, ManualGames},
+        manual_games::{parameters, parse_uninstall, ManualGames},
         LibraryService, ScanCoordinator, ScanCoordinatorConfig,
     },
     domain::{LaunchTarget, SourceGameRef, SourceInstanceId},
@@ -48,6 +48,145 @@ fn only_an_existing_exe_or_msiexec_removing_one_product_is_ever_run() {
     assert!(parse_uninstall(r#""C:\nowhere\gone.exe""#, system).is_none());
     assert!(parse_uninstall("cmd.exe /c del everything", system).is_none());
     assert!(parse_uninstall("MsiExec.exe /X something", system).is_none());
+}
+
+const PRODUCT: &str = "{12345678-1234-1234-1234-123456789ABC}";
+
+#[test]
+fn msiexec_only_ever_removes_one_product_by_its_code() {
+    let system = Path::new(r"C:\Windows");
+    let msiexec = system.join("System32").join("msiexec.exe");
+    // However the product registered itself, what runs is System32\msiexec.exe /x {GUID}.
+    for registered in [
+        format!("MsiExec.exe /X{PRODUCT}"),
+        format!("MsiExec.exe /I{PRODUCT}"),
+        format!("msiexec.exe /x {PRODUCT}"),
+        format!(r#""C:\Windows\System32\msiexec.exe" /X{PRODUCT}"#),
+        // Even a copy of msiexec somewhere else is never the program that runs.
+        format!(r#""D:\Games\Example\msiexec.exe" /X{PRODUCT}"#),
+    ] {
+        let command = parse_uninstall(&registered, system).expect(&registered);
+        assert_eq!(command.program, msiexec, "{registered}");
+        assert_eq!(command.arguments, ["/x", PRODUCT], "{registered}");
+    }
+    // Installing, packages, file paths, extra switches and bad product codes are all refused.
+    for registered in [
+        format!("MsiExec.exe /X{PRODUCT} /qn"),
+        format!("MsiExec.exe /qn /X{PRODUCT}"),
+        format!(r"MsiExec.exe /package C:\Games\setup.msi /X{PRODUCT}"),
+        format!(r"MsiExec.exe /i C:\Games\setup.msi {PRODUCT}"),
+        r"MsiExec.exe /i C:\Games\setup.msi".to_owned(),
+        r"MsiExec.exe /x C:\Games\setup.msi".to_owned(),
+        format!("MsiExec.exe /uninstall {PRODUCT}"),
+        format!("MsiExec.exe {PRODUCT}"),
+        format!("MsiExec.exe /X{PRODUCT}{PRODUCT}"),
+        "MsiExec.exe /X{12345678-1234-1234-1234-123456789ABCD}".to_owned(),
+        "MsiExec.exe /X{12345678x1234-1234-1234-123456789ABC}".to_owned(),
+        "MsiExec.exe /X{1234567G-1234-1234-1234-123456789ABC}".to_owned(),
+        "MsiExec.exe".to_owned(),
+    ] {
+        assert!(
+            parse_uninstall(&registered, system).is_none(),
+            "{registered}"
+        );
+    }
+}
+
+#[test]
+fn a_shell_a_script_host_or_a_part_of_windows_is_never_run_as_an_uninstaller() {
+    let temp = tempfile::tempdir().unwrap();
+    let game = temp.path().join("Games").join("Example");
+    // A stand-in Windows folder, so the test does not depend on this PC's.
+    let system = temp.path().join("Windows");
+    let system32 = system.join("System32");
+    for dir in [&game, &system32] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let file = |path: PathBuf| {
+        std::fs::write(&path, b"MZ").unwrap();
+        path
+    };
+    // Shells and script hosts are refused by name, wherever they are.
+    for shell in [
+        "cmd.exe",
+        "CMD.EXE",
+        "powershell.exe",
+        "pwsh.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "mshta.exe",
+        "rundll32.exe",
+        "regsvr32.exe",
+        "bash.exe",
+        "sh.exe",
+        "wsl.exe",
+        "conhost.exe",
+    ] {
+        for folder in [&game, &system32] {
+            let program = file(folder.join(shell));
+            for registered in [
+                format!("\"{}\" /c del /s /q C:\\Games", program.display()),
+                format!("{} /c del /s /q C:\\Games", program.display()),
+                format!("\"{}\"", program.display()),
+            ] {
+                assert!(
+                    parse_uninstall(&registered, &system).is_none(),
+                    "{registered}"
+                );
+            }
+        }
+    }
+    // Any other program inside Windows is refused too.
+    let tool = file(system32.join("tool.exe"));
+    assert!(parse_uninstall(&format!("\"{}\"", tool.display()), &system).is_none());
+    // Also when the path gets there through "..".
+    let around = game
+        .join("..")
+        .join("..")
+        .join("Windows")
+        .join("System32")
+        .join("tool.exe");
+    assert!(around.is_file());
+    assert!(parse_uninstall(&format!("\"{}\"", around.display()), &system).is_none());
+    // The real ones on this PC as well.
+    if let Ok(root) = std::env::var("SystemRoot") {
+        let real = Path::new(&root);
+        for name in ["cmd.exe", "rundll32.exe"] {
+            let registered = format!("\"{}\" /c echo", real.join("System32").join(name).display());
+            assert!(parse_uninstall(&registered, real).is_none(), "{registered}");
+        }
+    }
+    // Scripts are not programs.
+    let script = file(game.join("uninstall.bat"));
+    assert!(parse_uninstall(&format!("\"{}\"", script.display()), &system).is_none());
+    // Unusual letters never break reading the line.
+    assert!(parse_uninstall("İİİ İİ.exe /x", &system).is_none());
+    // The game's own uninstaller still runs.
+    let own = file(game.join("unins000.exe"));
+    let command = parse_uninstall(&format!("\"{}\" /S", own.display()), &system).unwrap();
+    assert_eq!(command.program, own);
+    assert_eq!(command.arguments, ["/S"]);
+}
+
+#[test]
+fn arguments_for_an_elevated_start_are_passed_one_by_one_never_as_a_command_line() {
+    // When Windows asks for administrator rights (UAC), the uninstaller's arguments are handed
+    // over as arguments: each one quoted so it stays one argument and means nothing more.
+    let arguments =
+        |list: &[&str]| parameters(&list.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+    assert_eq!(arguments(&["/x", PRODUCT]), format!("/x {PRODUCT}"));
+    assert_eq!(
+        arguments(&["/S", "_?=C:\\Games\\My Game"]),
+        r#"/S "_?=C:\Games\My Game""#
+    );
+    assert_eq!(
+        arguments(&[r"C:\Games\My Game\"]),
+        r#""C:\Games\My Game\\""#
+    );
+    assert_eq!(arguments(&[r#"say "hi""#]), r#""say \"hi\"""#);
+    assert_eq!(arguments(&["a&b", "|", ">out.txt"]), "a&b | >out.txt");
+    assert_eq!(arguments(&[""]), r#""""#);
+    assert_eq!(arguments(&[]), "");
 }
 
 /// A fake Uninstall list: one entry per (key, fields).

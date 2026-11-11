@@ -84,15 +84,51 @@ fn split_arguments(text: &str) -> Vec<String> {
     out
 }
 
-/// Reads an UninstallString. Only two shapes are ever run: an existing .exe at an absolute path
-/// (with its arguments), or Windows Installer removing one product by its {GUID}.
+/// Shells and script hosts: never started as an "uninstaller", wherever they are.
+const SHELLS: [&str; 12] = [
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "wscript.exe",
+    "cscript.exe",
+    "mshta.exe",
+    "rundll32.exe",
+    "regsvr32.exe",
+    "bash.exe",
+    "sh.exe",
+    "wsl.exe",
+    "conhost.exe",
+];
+
+/// A product code exactly as Windows Installer writes it: {8-4-4-4-12 hex digits}.
+fn product_code(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 38
+        && bytes[0] == b'{'
+        && bytes[37] == b'}'
+        && bytes[1..37].iter().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                *b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+}
+
+/// Reads an UninstallString. Only two shapes are ever run, and never through a shell:
+/// - an existing .exe at an absolute path (with its arguments), which is not a shell or script
+///   host and not a part of Windows;
+/// - Windows Installer removing one product: the line must be just "/X{GUID}" or "/I{GUID}" (how
+///   many products register themselves), and what runs is always System32\msiexec.exe /x {GUID}.
+///   Other switches (/package, a file path, quiet flags) are refused.
 pub fn parse_uninstall(command: &str, system_root: &Path) -> Option<UninstallCommand> {
     let command = command.trim();
     let (program, rest) = if let Some(stripped) = command.strip_prefix('"') {
         let end = stripped.find('"')?;
         (stripped[..end].to_owned(), stripped[end + 1..].to_owned())
     } else {
-        let lower = command.to_lowercase();
+        // ASCII-only, so the position is the same in the original text.
+        let lower = command.to_ascii_lowercase();
         let end = lower.find(".exe")? + 4;
         (command[..end].to_owned(), command[end..].to_owned())
     };
@@ -101,14 +137,10 @@ pub fn parse_uninstall(command: &str, system_root: &Path) -> Option<UninstallCom
         .to_string_lossy()
         .to_lowercase();
     if name == "msiexec.exe" {
-        let start = rest.find('{')?;
-        let end = start + rest[start..].find('}')?;
-        let guid = &rest[start..=end];
-        let valid = guid.len() == 38
-            && guid[1..37]
-                .chars()
-                .all(|c| c.is_ascii_hexdigit() || c == '-');
-        if !valid {
+        let rest = rest.trim();
+        let switch = rest.get(..2)?.to_ascii_lowercase();
+        let guid = rest.get(2..)?.trim_start();
+        if !matches!(switch.as_str(), "/x" | "/i") || !product_code(guid) {
             return None;
         }
         return Some(UninstallCommand {
@@ -117,16 +149,105 @@ pub fn parse_uninstall(command: &str, system_root: &Path) -> Option<UninstallCom
         });
     }
     let path = PathBuf::from(&program);
+    // Where the path really leads, so ".." or a short name cannot reach into Windows unseen.
+    let real = |path: &Path| {
+        let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        normal(&resolved.to_string_lossy())
+    };
     let exe = path.is_absolute()
         && path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && !SHELLS.contains(&name.as_str())
         && std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
-        && !path.ancestors().any(reparse);
+        && !path.ancestors().any(reparse)
+        && !inside(&real(&path), &real(system_root));
     exe.then(|| UninstallCommand {
         program: path,
         arguments: split_arguments(&rest),
     })
+}
+
+/// One argument as it must appear on a Windows command line (the rules CommandLineToArgvW reads).
+fn quoted(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
+        return argument.to_owned();
+    }
+    let mut out = String::from('"');
+    let mut backslashes = 0;
+    for c in argument.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', backslashes + 1));
+                backslashes = 0;
+            }
+            _ => backslashes = 0,
+        }
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n('\\', backslashes));
+    out.push('"');
+    out
+}
+
+/// The arguments as one string, for starting the program elevated.
+pub fn parameters(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|argument| quoted(argument))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Starts the uninstaller directly (CreateProcess: the program and its arguments, no shell).
+/// When Windows says the program needs administrator rights, that same program is started
+/// elevated, which shows Windows' own UAC prompt.
+fn start(command: &UninstallCommand) -> Result<(), String> {
+    /// ERROR_ELEVATION_REQUIRED
+    const ELEVATION_REQUIRED: i32 = 740;
+    match std::process::Command::new(&command.program)
+        .args(&command.arguments)
+        .spawn()
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.raw_os_error() == Some(ELEVATION_REQUIRED) => elevate(command),
+        Err(_) => Err("The uninstaller could not be started.".into()),
+    }
+}
+
+#[cfg(windows)]
+fn elevate(command: &UninstallCommand) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::{
+        Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW},
+        WindowsAndMessaging::SW_SHOWNORMAL,
+    };
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> { text.encode_wide().chain(Some(0)).collect() };
+    let verb = wide("runas".as_ref());
+    // The file is the uninstaller itself (already checked); the arguments go separately, so
+    // nothing here is read as a command line by a shell.
+    let file = wide(command.program.as_os_str());
+    let arguments = wide(parameters(&command.arguments).as_ref());
+    let folder = command.program.parent().map(|dir| wide(dir.as_os_str()));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOASYNC;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = arguments.as_ptr();
+    info.lpDirectory = folder.as_ref().map_or(std::ptr::null(), |dir| dir.as_ptr());
+    info.nShow = SW_SHOWNORMAL;
+    // False also when the user answers No to the UAC prompt: nothing was started.
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        return Err("Windows did not start the uninstaller. Nothing was removed.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn elevate(_: &UninstallCommand) -> Result<(), String> {
+    Err("The uninstaller could not be started.".into())
 }
 
 #[derive(Clone)]
@@ -401,10 +522,6 @@ impl ManualGames {
             .find(game_id)
             .await?
             .ok_or("This game has no uninstaller registered with Windows.")?;
-        std::process::Command::new(&command.program)
-            .args(&command.arguments)
-            .spawn()
-            .map(|_| ())
-            .map_err(|_| "The uninstaller could not be started.".to_owned())
+        start(&command)
     }
 }
