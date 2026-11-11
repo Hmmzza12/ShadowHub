@@ -627,3 +627,22 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Key cap (F11) */
+.sh-set-key {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--sh-line-2);
+  border-radius: var(--sh-radius-chip);
+  background: var(--sh-sunk);
+  font: inherit;
+  font-size: var(--sh-size-meta);
+  font-weight: var(--sh-weight-label);
+  color: var(--sh-text-2);
+}

@@ -14,6 +14,7 @@ import {
 
 import { MODE_EVENT } from './navigation'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
+import { useMinimizeOnLaunch } from '@/features/settings/minimize-on-launch'
 export function ModeRoot() {
   const navigate = useNavigate()
   const couch = useRouterState({
@@ -24,6 +25,8 @@ export function ModeRoot() {
     queryFn: couchIpc.state,
     staleTime: Infinity,
   })
+  // D39: the window minimizes when a game starts, if Settings says so for this mode.
+  useMinimizeOnLaunch(couch)
   const initialized = useRef(false)
   const changing = useRef(false)
   const [error, setError] = useState('')

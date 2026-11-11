@@ -7,6 +7,7 @@ import { SaveManagement } from '@/features/saves/save-management'
 import { AppearancePage } from './appearance-page'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { EmulationSettings } from './emulation-settings'
+import { GamesPage } from './games-page'
 import { LibrarySourcesPage } from './library-sources-page'
 import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
@@ -102,7 +103,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'notification area',
       'quit',
     ],
-    render: () => null,
+    render: () => <GamesPage />,
   },
   {
     id: 'controllers',
