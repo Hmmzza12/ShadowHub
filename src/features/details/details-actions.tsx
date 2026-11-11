@@ -234,6 +234,17 @@ function NewCollectionDialog({
   )
 }
 
+/** An Undo that failed. A problem is never a toast: it stays as a banner until dismissed. */
+function undoFailed(banner: string, title: string, detail: string) {
+  banners.show({
+    id: banner,
+    kind: 'problem',
+    title,
+    detail,
+    actions: [{ label: 'Dismiss', run: () => banners.clear(banner) }],
+  })
+}
+
 /** D31: everything after Play, ★ and Collections lives behind "···". */
 export function MoreMenu({
   game,
@@ -326,11 +337,54 @@ export function MoreMenu({
                   { hidden: !hidden },
                   {
                     onSuccess: () => {
+                      const { id, title } = game
+                      if (hidden) {
+                        toasts.done({
+                          title: 'Shown in the library',
+                          detail: title,
+                        })
+                        return
+                      }
                       toasts.done({
-                        title: hidden ? 'Shown in the library' : 'Hidden',
-                        detail: game.title,
+                        title: 'Hidden',
+                        detail: title,
+                        // This page is gone by the time Undo is pressed, so it reads the game again.
+                        action: {
+                          label: 'Undo',
+                          run: () =>
+                            void metadataIpc
+                              .details(id)
+                              .then((now) =>
+                                metadataIpc.collection(
+                                  {
+                                    gameId: id,
+                                    favorite: now.collection?.favorite ?? false,
+                                    status: now.collection?.status ?? null,
+                                    updatedAt: now.collection?.updatedAt ?? 0,
+                                    hidden: false,
+                                  },
+                                  now.revision,
+                                ),
+                              )
+                              .then(() =>
+                                toasts.done({
+                                  title: 'Shown in the library',
+                                  detail: title,
+                                }),
+                              )
+                              .catch((cause: unknown) =>
+                                undoFailed(
+                                  `undo-hide:${id}`,
+                                  `${title} is still hidden.`,
+                                  typeof cause === 'string'
+                                    ? cause
+                                    : 'The library could not be changed. Try again.',
+                                ),
+                              )
+                              .finally(refresh),
+                        },
                       })
-                      if (!hidden) void navigate({ to: '/library' })
+                      void navigate({ to: '/library' })
                     },
                   },
                 )
@@ -459,25 +513,15 @@ export function MoreMenu({
                                 detail: title,
                               }),
                             )
-                            .catch((cause: unknown) => {
-                              // A problem is never a toast: it stays until dismissed.
-                              const banner = `undo-remove:${id}`
-                              banners.show({
-                                id: banner,
-                                kind: 'problem',
-                                title: `${title} was not put back.`,
-                                detail:
-                                  typeof cause === 'string'
-                                    ? cause
-                                    : 'Add it again with + Add. The game’s files are still on this PC.',
-                                actions: [
-                                  {
-                                    label: 'Dismiss',
-                                    run: () => banners.clear(banner),
-                                  },
-                                ],
-                              })
-                            })
+                            .catch((cause: unknown) =>
+                              undoFailed(
+                                `undo-remove:${id}`,
+                                `${title} was not put back.`,
+                                typeof cause === 'string'
+                                  ? cause
+                                  : 'Add it again with + Add. The game’s files are still on this PC.',
+                              ),
+                            )
                             .finally(refresh),
                       },
                     })

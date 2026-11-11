@@ -628,6 +628,108 @@ describe('games added by you', () => {
   })
 })
 
+describe('Hide from library', () => {
+  async function hide() {
+    const done = vi.spyOn(toasts, 'done')
+    await renderDetails()
+    await screen.findByText(/Steam · 2024 · Exploration · 31 h played/)
+    const [more] = screen.getAllByRole('button', { name: 'More actions' })
+    fireEvent.click(more!)
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Hide from library' }),
+    )
+    // The toast offers Undo (10 seconds, Batch B).
+    await waitFor(() =>
+      expect(done).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Hidden',
+          detail: 'Star Drift',
+          action: expect.objectContaining({ label: 'Undo' }),
+        }),
+      ),
+    )
+    return done
+  }
+
+  it('offers Undo, which shows the game again and keeps what else changed meanwhile', async () => {
+    configure()
+    const save = vi.mocked(metadataIpc.collection)
+    const done = await hide()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ gameId: 'g-1', hidden: true }),
+      7,
+    )
+    // The details page is gone by now, so Undo reads the game again.
+    vi.mocked(metadataIpc.details).mockResolvedValue({
+      ...details(),
+      revision: 9,
+      collection: {
+        gameId: 'g-1',
+        favorite: true,
+        status: 'playing',
+        hidden: true,
+        updatedAt: 5,
+      },
+    })
+    done.mock.calls.at(-1)![0].action!.run()
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        {
+          gameId: 'g-1',
+          favorite: true,
+          status: 'playing',
+          hidden: false,
+          updatedAt: 5,
+        },
+        9,
+      ),
+    )
+    await waitFor(() =>
+      expect(done).toHaveBeenLastCalledWith({
+        title: 'Shown in the library',
+        detail: 'Star Drift',
+      }),
+    )
+  })
+
+  it('says so in a banner, not a toast, when Undo cannot show the game again', async () => {
+    configure()
+    const done = await hide()
+    vi.mocked(metadataIpc.collection).mockRejectedValue(
+      'The library changed. Refresh and try again.',
+    )
+    done.mock.calls.at(-1)![0].action!.run()
+    await waitFor(() =>
+      expect(banners.getSnapshot()).toMatchObject({
+        kind: 'problem',
+        title: 'Star Drift is still hidden.',
+        detail: 'The library changed. Refresh and try again.',
+      }),
+    )
+    expect(done).toHaveBeenCalledTimes(1)
+    banners.getSnapshot()!.actions![0]!.run()
+    expect(banners.getSnapshot()).toBeNull()
+  })
+
+  it('has no Undo on "Show in library": the game is on screen to hide again', async () => {
+    configure({ item: game({ hidden: true }) })
+    const done = vi.spyOn(toasts, 'done')
+    await renderDetails()
+    const [more] = screen.getAllByRole('button', { name: 'More actions' })
+    fireEvent.click(more!)
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Show in library' }),
+    )
+    await waitFor(() =>
+      expect(done).toHaveBeenCalledWith({
+        title: 'Shown in the library',
+        detail: 'Star Drift',
+      }),
+    )
+  })
+})
+
 describe('Set location… for a game whose save folder is unknown', () => {
   it('picks the folder, asks once, then backs it up', async () => {
     configure({ saves: { ...saves(0), profiles: [] } })
