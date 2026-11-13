@@ -579,6 +579,54 @@
   min-height: var(--sh-control-height);
 }
 
+/* Account & security (Batch F6): rows that open in place */
+.sh-set-disclosure {
+  display: block;
+}
+.sh-set-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.sh-set-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.sh-set-disclosure > summary .sh-set-row__title,
+.sh-set-disclosure > summary .sh-set-row__desc {
+  display: block;
+}
+.sh-set-disclosure > summary:focus-visible {
+  outline: none;
+  border-radius: var(--sh-radius-chip);
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-ring);
+}
+.sh-set-disclosure[open] > summary {
+  margin-bottom: 4px;
+}
+.sh-account-signin > summary {
+  margin-bottom: 8px;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sh-text-3);
+  cursor: pointer;
+}
+.sh-account-signin > .sh-cloud-form {
+  padding: 18px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-code-input {
+  width: 140px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+
 @media (max-width: 999px) {
   .sh-sum,
   .sh-plans {

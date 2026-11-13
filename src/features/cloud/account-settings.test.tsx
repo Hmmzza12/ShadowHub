@@ -267,3 +267,17 @@ it('cancelling or signing out discards the pending enrollment', async () => {
     vi.useRealTimers()
   }
 })
+it('shows the signed-in email masked, with password and two-step as rows (F6)', async () => {
+  show({
+    ...signedOut,
+    status: 'signed_in',
+    email: 'synthetic@example.test',
+    methods: ['email'],
+    factors: [{ id: 'factor', name: 'Primary', status: 'verified' }],
+  })
+  expect(await screen.findByText('s•••••@example.test')).toBeInTheDocument()
+  expect(screen.queryByText(/synthetic@example\.test/)).toBeNull()
+  expect(screen.getByText('Change password…')).toBeInTheDocument()
+  expect(screen.getByText('Two-step verification')).toBeInTheDocument()
+  expect(screen.getByText('Manage…')).toBeInTheDocument()
+})
