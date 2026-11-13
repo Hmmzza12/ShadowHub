@@ -345,15 +345,15 @@ export function SavesPage() {
             aria-label="Games with save backups"
           >
             <div className="sh-glist sh-glist--head" role="row">
-              <span role="columnheader" className="sr-only">
-                Cover
+              <span role="columnheader">
+                <span className="sr-only">Cover</span>
               </span>
               <span role="columnheader">GAME</span>
               <span role="columnheader">STATUS</span>
               <span role="columnheader">LAST BACKUP</span>
               <span role="columnheader">COPIES</span>
-              <span role="columnheader" className="sr-only">
-                Action
+              <span role="columnheader">
+                <span className="sr-only">Action</span>
               </span>
             </div>
             {items.map((game) => {
