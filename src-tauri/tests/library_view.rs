@@ -182,3 +182,23 @@ async fn each_game_reports_one_save_status() {
         ]
     );
 }
+
+#[tokio::test]
+async fn the_saves_list_holds_the_games_with_a_save_location() {
+    // Settings › Saves & backups: games with a save profile, each with its one save status.
+    let fixture = Fixture::new().await;
+    let page = fixture.page("saves", LibrarySort::Name, false).await;
+    assert_eq!(
+        titles(&page),
+        ["Ashen Gate", "Iron Orchard", "Moss Kingdom"]
+    );
+    let statuses: Vec<_> = page.items.iter().map(|item| item.save_status).collect();
+    assert_eq!(
+        statuses,
+        [
+            SaveStatus::Conflict,
+            SaveStatus::Cloud,
+            SaveStatus::BackedUp
+        ]
+    );
+}

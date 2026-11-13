@@ -893,6 +893,7 @@ impl LibraryPageRequest {
                 filter,
                 "all"
                     | "hidden"
+                    | "saves"
                     | "favorites"
                     | "owned"
                     | "installed"
@@ -1045,6 +1046,8 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             // Hidden by the user; games removed from the library are hidden too but never listed.
             "hidden" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.hidden=1) \
                          AND NOT EXISTS(SELECT 1 FROM removed_games r WHERE r.game_id=games.id)",
+            // Games with a save location (a save profile), for Saves & backups.
+            "saves" => "EXISTS(SELECT 1 FROM save_profiles sp WHERE sp.game_id=games.id)",
             "favorites" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.favorite=1)",
             "owned" => "EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.ownership_status='owned')",
             "installed" => INSTALLED,
