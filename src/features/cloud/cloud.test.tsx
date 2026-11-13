@@ -1,7 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { CloudSettings } from './cloud-settings'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { AccountPage, CloudSettings } from './cloud-settings'
 import { CloudSaves } from './cloud-saves'
 import {
   cloudIpc as ipc,
@@ -43,6 +49,7 @@ function show(
   game = false,
   saves = local,
   account: Partial<CloudStatus> = {},
+  page: 'cloud' | 'account' = 'cloud',
 ) {
   vi.spyOn(authIpc, 'state').mockResolvedValue({
     status: 'signed_out',
@@ -85,9 +92,17 @@ function show(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  // The settings pages link to each other, so they render inside a router.
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () =>
+        page === 'account' ? <AccountPage /> : <CloudSettings />,
+    }),
+    history: createMemoryHistory(),
+  })
   render(
     <QueryClientProvider client={client}>
-      {game ? <CloudSaves gameId="game" /> : <CloudSettings />}
+      {game ? <CloudSaves gameId="game" /> : <RouterProvider router={router} />}
     </QueryClientProvider>,
   )
   return client
@@ -109,7 +124,7 @@ it('does not request network account status for a disconnected free local user',
 it('requires synthetic-data consent before fixture sign-in', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
   show()
-  fireEvent.click(screen.getByText('Connect to local test service'))
+  fireEvent.click(await screen.findByText('Connect to local test service'))
   const button = screen.getByRole('button', { name: 'Sign in to test service' })
   expect(button).toBeDisabled()
   fireEvent.click(screen.getByLabelText(/I will use synthetic saves only/))
@@ -164,12 +179,15 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
 it('device revocation requires a second explicit confirmation and cancel does not dispatch', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
   show(connected)
-  fireEvent.click(await screen.findByRole('button', { name: 'Revoke device' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }))
   expect(action).not.toHaveBeenCalled()
+  expect(
+    screen.getByRole('alertdialog', { name: 'Confirm Cloud action' }),
+  ).toHaveTextContent('Its saves stay in Cloud')
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(action).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Revoke device' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove PC' }))
   await waitFor(() =>
     expect(action).toHaveBeenCalledWith({
       type: 'revoke_device',
@@ -180,10 +198,9 @@ it('device revocation requires a second explicit confirmation and cancel does no
 })
 it('Cloud account deletion explains local preservation and does not run on the first click', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
-  show(connected)
-  fireEvent.click(await screen.findByText('Retention and account controls'))
+  show(connected, false, local, {}, 'account')
   fireEvent.click(
-    screen.getByRole('button', { name: 'Delete Cloud account data' }),
+    await screen.findByRole('button', { name: 'Delete Cloud account data' }),
   )
   expect(action).not.toHaveBeenCalled()
   expect(
@@ -333,9 +350,9 @@ it('shows plan limits, pauses uploads above them and trims protected history onl
       /Plan: Cloud\. .* PCs syncing: 3 \/ 2\. 30-day history\./,
     ),
   ).toBeInTheDocument()
-  expect(screen.getByText(/Uploads are paused/)).toHaveTextContent(
-    'Nothing was deleted',
-  )
+  expect(
+    screen.getByText(/Uploads are paused/).closest('[role="status"]'),
+  ).toHaveTextContent('Nothing was deleted')
   expect(screen.queryByText(/Cloud versions per profile/)).toBeNull()
   fireEvent.click(
     screen.getByRole('button', { name: 'Trim Cloud history to my plan' }),
@@ -344,7 +361,7 @@ it('shows plan limits, pauses uploads above them and trims protected history onl
   expect(
     screen.getByText(/older than your plan's 30-day history/),
   ).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Trim history' }))
   await waitFor(() =>
     expect(action).toHaveBeenCalledWith({
       type: 'trim_history',
@@ -441,8 +458,8 @@ it('a confirmed device revoke refused for an old sign-in finishes once after sig
     account: { ...connected.account!, recoveryConfirmed: true },
   })
   vi.spyOn(saveIpc, 'view').mockResolvedValue(local)
-  fireEvent.click(await screen.findByRole('button', { name: 'Revoke device' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove PC' }))
   expect(
     await screen.findByText(/For your security, sign in again to finish\./),
   ).toBeInTheDocument()

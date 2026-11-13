@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { CloudSettings } from '@/features/cloud/cloud-settings'
+import { CloudBilling } from '@/features/cloud/cloud-billing'
+import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { AppearancePage } from './appearance-page'
@@ -179,7 +180,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'invoice',
       'paddle',
     ],
-    render: () => <CloudSettings />,
+    render: () => <CloudBilling />,
   },
   {
     id: 'account',
@@ -195,7 +196,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'security',
       'delete account',
     ],
-    render: () => <CloudSettings />,
+    render: () => <AccountPage />,
   },
   {
     id: 'privacy',

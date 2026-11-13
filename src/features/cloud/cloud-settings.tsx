@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
 import {
   cloudIpc as ipc,
   cloudError,
@@ -8,63 +10,52 @@ import {
   REAUTHENTICATED_EVENT,
   SENSITIVE_SIGN_IN_ID,
   type CloudAction,
+  type CloudAccount,
 } from '@/lib/cloud-ipc'
+import { historyText, levelName } from '@/lib/billing-ipc'
+import {
+  SettingRow,
+  SettingsSection,
+} from '@/features/settings/settings-controls'
 import { CloudSaves } from './cloud-saves'
 import { LibrarySync } from './library-sync'
-import { CloudBilling } from './cloud-billing'
 import { AccountSettings } from './account-settings'
-import { historyText, levelName } from '@/lib/billing-ipc'
-const size = (n: number) =>
-  `${(n / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB`
+import '@/features/settings/saves-pages.css'
 
-export function CloudSettings() {
+/** Sizes as Windows shows them: 1024-based, "10 GB" for a 10 GiB quota (D46). */
+function cloudSize(bytes: number) {
+  if (bytes < 1024 ** 2) return `${Math.max(0, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
+  const value = bytes / 1024 ** 3
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} GB`
+}
+
+interface Confirm {
+  /** The question, in plain words. */
+  text: string
+  /** The confirming button. */
+  label: string
+  action: CloudAction
+}
+
+/**
+ * Cloud actions with a second, explicit confirmation. A sensitive action refused
+ * for an old sign-in is remembered (where it was and, unless it carried a typed
+ * key, how to run it again) and finishes once after a fresh sign-in.
+ */
+function useCloudActions() {
   const client = useQueryClient()
-  const view = useQuery({
-    queryKey: ['cloud', 'view'],
-    queryFn: ipc.view,
-    retry: false,
-    refetchInterval: 3000,
-  })
-  const connected = !!view.data?.account
-  const status = useQuery({
-    queryKey: ['cloud', 'status'],
-    queryFn: ipc.status,
-    enabled: connected,
-    retry: false,
-    refetchInterval: pollUnlessSessionEnded(30000),
-  })
-  const devices = useQuery({
-    queryKey: ['cloud', 'devices'],
-    queryFn: ipc.devices,
-    enabled: connected,
-    retry: false,
-  })
-  const [endpoint, setEndpoint] = useState('http://127.0.0.1:8787')
-  const [fixture, setFixture] = useState('fixture-alice')
-  const [name, setName] = useState('My test PC')
-  const [synthetic, setSynthetic] = useState(false)
-  const [recovery, setRecovery] = useState('')
-  const [unlock, setUnlock] = useState('')
-  const [saved, setSaved] = useState(false)
-  const [confirm, setConfirm] = useState<{
-    text: string
-    action: CloudAction
-  } | null>(null)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [notice, setNotice] = useState('')
-  const refresh = () => client.invalidateQueries({ queryKey: ['cloud'] })
   const action = useMutation({
     mutationFn: async (operation: () => Promise<void>) => operation(),
     onSuccess: async () => {
       setNotice('Cloud settings updated.')
       setConfirm(null)
-      await refresh()
+      await client.invalidateQueries({ queryKey: ['cloud'] })
     },
     onError: () => setNotice(''),
   })
-  const send = (value: CloudAction) => action.mutate(() => ipc.action(value))
-  // A sensitive action refused for an old sign-in is remembered (where it was
-  // and, unless it carried a typed key, how to run it again) and finishes once
-  // after the Account view signals a fresh sign-in.
   const [retry, setRetry] = useState<{
     where: 'recovery' | 'confirm'
     run: (() => Promise<void>) | null
@@ -90,7 +81,136 @@ export function CloudSettings() {
     window.addEventListener(REAUTHENTICATED_EVENT, finish)
     return () => window.removeEventListener(REAUTHENTICATED_EVENT, finish)
   })
-  const busy = action.isPending || !!view.data?.busy
+  const ask = (next: Confirm) => {
+    action.reset()
+    setRetry(null)
+    setConfirm(next)
+  }
+  return {
+    action,
+    confirm,
+    ask,
+    cancel: () => {
+      setConfirm(null)
+      setRetry(null)
+    },
+    notice,
+    retry,
+    sensitive,
+    send: (value: CloudAction) => action.mutate(() => ipc.action(value)),
+  }
+}
+type CloudActions = ReturnType<typeof useCloudActions>
+
+/** The second confirmation, shown in place, with the sign-in-again notice. */
+function ConfirmPanel({
+  actions,
+  busy,
+  onSignIn,
+}: {
+  actions: CloudActions
+  busy: boolean
+  onSignIn: () => void
+}) {
+  const { confirm } = actions
+  if (!confirm) return null
+  return (
+    <div
+      className="sh-alert sh-alert--warning sh-alert--stack"
+      role="alertdialog"
+      aria-label="Confirm Cloud action"
+    >
+      <span>{confirm.text}</span>
+      <span className="sh-alert__actions">
+        <Button variant="ghost" data-safe-choice onClick={actions.cancel}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={() =>
+            actions.sensitive('confirm', () => ipc.action(confirm.action))
+          }
+        >
+          {confirm.label}
+        </Button>
+      </span>
+      {actions.retry?.where === 'confirm' && (
+        <ReauthNotice automatic onSignIn={onSignIn} />
+      )}
+    </div>
+  )
+}
+
+function Feedback({ actions }: { actions: CloudActions }) {
+  return (
+    <>
+      {actions.action.isPending && (
+        <p className="sh-set-note" role="status">
+          Updating Cloud settings…
+        </p>
+      )}
+      {actions.action.error && !actions.retry && (
+        <p className="sh-set-error" role="alert">
+          {cloudError(actions.action.error)}
+        </p>
+      )}
+      {actions.notice && (
+        <p className="sh-set-note" role="status">
+          {actions.notice}
+        </p>
+      )}
+    </>
+  )
+}
+
+/**
+ * The account sign-in, opened in place when a sensitive action needs a fresh
+ * sign-in, so the action can finish here without leaving the page.
+ */
+function useSignInAgain() {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (shown) openSensitiveSignIn()
+  }, [shown])
+  return {
+    shown,
+    open: () => {
+      if (shown) openSensitiveSignIn()
+      else setShown(true)
+    },
+  }
+}
+
+/** Settings › Cloud & devices (Batch F4, F7). */
+export function CloudSettings() {
+  const navigate = useNavigate()
+  const view = useQuery({
+    queryKey: ['cloud', 'view'],
+    queryFn: ipc.view,
+    retry: false,
+    refetchInterval: 3000,
+  })
+  const connected = !!view.data?.account
+  const status = useQuery({
+    queryKey: ['cloud', 'status'],
+    queryFn: ipc.status,
+    enabled: connected,
+    retry: false,
+    refetchInterval: pollUnlessSessionEnded(30000),
+  })
+  const devices = useQuery({
+    queryKey: ['cloud', 'devices'],
+    queryFn: ipc.devices,
+    enabled: connected,
+    retry: false,
+  })
+  const actions = useCloudActions()
+  const signIn = useSignInAgain()
+  const [recovery, setRecovery] = useState('')
+  const [unlock, setUnlock] = useState('')
+  const [saved, setSaved] = useState(false)
+  const busy = actions.action.isPending || !!view.data?.busy
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
   const level = status.data?.level,
@@ -102,366 +222,584 @@ export function CloudSettings() {
     !!status.data &&
     (status.data.used_bytes > status.data.quota_bytes ||
       (status.data.devices_in_use ?? 0) > (status.data.device_limit ?? 0))
+  const go = (page: string) =>
+    void navigate({ to: '/settings', search: { page } })
+  const used = status.data?.used_bytes ?? 0
+  const quota = status.data?.quota_bytes ?? 0
+  const live = (devices.data ?? []).filter((d) => !d.revoked)
+
   return (
     <>
-      <AccountSettings account={account} />
-      <section
-        className="settings-panel"
-        aria-labelledby="cloud-settings-title"
-      >
-        <div className="settings-panel-heading">
-          <div>
-            <p className="eyebrow">Optional online storage</p>
-            <h2 id="cloud-settings-title">SHADOW HUB Cloud</h2>
-          </div>
-          <span className="configuration-state">
-            {connected ? 'Account connected' : 'Not enabled'}
+      {view.isPending && (
+        <div
+          className="sh-sum sh-sum--loading"
+          aria-busy="true"
+          aria-label="Loading Cloud"
+        />
+      )}
+      {view.error && (
+        <p className="sh-set-error" role="alert">
+          {cloudError(view.error)}
+        </p>
+      )}
+
+      {view.data && !connected && (
+        <div className="sh-plus sh-cloud-off">
+          <span className="sh-plus__ic" aria-hidden="true">
+            ☁
+          </span>
+          <span className="sh-plus__text">
+            <span className="sh-plus__t">Cloud is off on this PC</span>
+            <span className="sh-plus__d">
+              Local backup is free. Only optional encrypted Cloud storage and
+              synchronization are paid. Sign in to keep your saves and settings
+              on every PC you play on.
+            </span>
+          </span>
+          <span className="sh-plus__actions">
+            <Button variant="primary" onClick={() => go('account')}>
+              Sign in…
+            </Button>
+            <Button variant="ghost" onClick={() => go('plans')}>
+              See plans
+            </Button>
           </span>
         </div>
-        <p>
-          Local backup is free. Only optional encrypted Cloud storage and
-          synchronization are paid.
-        </p>
-        <p className="field-help">
-          Production sign-in requires owner configuration in the Account
-          section. The separate local development service below accepts
-          synthetic saves only. Paddle Sandbox uses test payments, never live
-          charges.
-        </p>
-        {view.isPending && <p role="status">Loading local Cloud settings…</p>}
-        {view.error && <p role="alert">{cloudError(view.error)}</p>}
-        <details>
-          <summary>About Cloud and recovery</summary>
-          <p>
-            Save bytes and manifests are encrypted on this PC. The server can
-            see opaque IDs, device names, sizes, times and subscription state,
-            not plaintext saves. Losing every unlocked device and your recovery
-            key makes encrypted saves unrecoverable.
-          </p>
-          <p>
-            After subscription expiry, uploads and automatic synchronization
-            stop. The default 30-day grace period allows recovery. Cloud data is
-            deleted after grace. Your local snapshots are never deleted by Cloud
-            retention.
-          </p>
-        </details>
-        <details>
-          <summary>
-            {connected
-              ? 'Reauthenticate local test connection'
-              : 'Connect to local test service'}
-          </summary>
-          <form
-            className="settings-form"
-            onSubmit={(e) => {
-              e.preventDefault()
-              send({
-                type: 'sign_in',
-                endpoint,
-                fixture,
-                device_name: name,
-                confirmed: synthetic,
-              })
-            }}
-          >
-            <label>
-              Loopback service URL
-              <input
-                value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Fixture account
-              <input
-                value={fixture}
-                onChange={(e) => setFixture(e.target.value)}
-                maxLength={48}
-                required
-              />
-            </label>
-            <label>
-              Device name
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={80}
-                required
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={synthetic}
-                onChange={(e) => setSynthetic(e.target.checked)}
-              />
-              I will use synthetic saves only. This is not production
-              authentication.
-            </label>
-            <button className="settings-button" disabled={busy || !synthetic}>
-              Sign in to test service
-            </button>
-          </form>
-        </details>
-        {connected && (
-          <>
-            {status.error && <p role="alert">{cloudError(status.error)}</p>}
-            <CloudBilling key={account?.accountId} />
-            {status.data && (
-              <div>
-                <p>
-                  Plan: {levelName(level)}. Entitlement:{' '}
-                  {grace ? 'Download-only grace' : status.data.entitlement}.
-                  Cloud storage: {size(status.data.used_bytes)} /{' '}
-                  {size(status.data.quota_bytes)}.
-                  {paid &&
-                    ` PCs syncing: ${status.data.devices_in_use ?? 0} / ${status.data.device_limit ?? 0}. ${historyText(days)}.`}
-                </p>
-                {overLimit && (
-                  <p role="status">
-                    Uploads are paused: this account is above its plan's storage
-                    or PC limit. Nothing was deleted; downloads and restores
-                    still work. Free up Cloud space, revoke a PC under Devices,
-                    or upgrade to Cloud Plus.
-                  </p>
-                )}
-                {paid && (status.data.history_protect_before ?? 0) > 0 && (
-                  <>
-                    <p>
-                      Cloud history from before your plan change is kept and can
-                      still be restored.
-                    </p>
-                    <button
-                      className="settings-button secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        setConfirm({
-                          text: `Remove Cloud versions older than your plan's ${historyText(days)} now? The newest version of each save and preserved conflict versions are kept. Local history is unchanged.`,
-                          action: { type: 'trim_history', confirmed: true },
-                        })
-                      }
-                    >
-                      Trim Cloud history to my plan
-                    </button>
-                  </>
-                )}
-                {grace && (
-                  <p>
-                    Recovery deadline:{' '}
-                    {new Date(
-                      status.data.period_end +
-                        status.data.grace_days * 86400000,
-                    ).toLocaleString()}
-                    . Recover any needed saves before deletion.
-                  </p>
-                )}
-              </div>
-            )}
-            {account?.endpoint.startsWith('http://127.0.0.1:') && (
-              <button
-                className="settings-button secondary"
-                disabled={busy}
-                onClick={() =>
-                  send({ type: 'fixture_entitlement', confirmed: true })
-                }
-              >
-                Enable 24-hour mock entitlement
-              </button>
-            )}
-            <h3>Encryption and recovery</h3>
-            <p>
-              {account?.recoveryConfirmed
-                ? 'Recovery confirmed on this PC.'
-                : 'Recovery setup is required before Cloud transfers.'}
+      )}
+
+      {connected && (
+        <>
+          {status.error && (
+            <p className="sh-set-error" role="alert">
+              {cloudError(status.error)}
             </p>
-            {!account?.recoveryConfirmed && (
-              <>
+          )}
+          <div className="sh-sum" role="group" aria-label="Cloud summary">
+            <div className="sh-sum__card">
+              <div className="sh-sum__k">CLOUD</div>
+              <div className="sh-sum__v">
+                {!status.data
+                  ? 'Checking…'
+                  : grace
+                    ? 'Download only'
+                    : overLimit
+                      ? 'Uploads paused'
+                      : paid
+                        ? account?.recoveryConfirmed
+                          ? 'On'
+                          : 'Waiting for your recovery key'
+                        : 'Signed in'}
+              </div>
+              <div className="sh-sum__m">
+                {paid
+                  ? `${status.data?.devices_in_use ?? live.length} of ${status.data?.device_limit ?? 0} PCs syncing`
+                  : 'No Cloud plan on this account'}
+              </div>
+            </div>
+            <div className="sh-sum__card">
+              <div className="sh-sum__k">PLAN</div>
+              <div className="sh-sum__v">
+                {status.data ? levelName(level) : '…'}
+              </div>
+              <div className="sh-sum__m">
+                {paid && status.data && !grace ? `${historyText(days)} · ` : ''}
                 <button
-                  className="settings-button"
+                  type="button"
+                  className="sh-set-link"
+                  onClick={() => go('plans')}
+                >
+                  Plans & billing
+                </button>
+              </div>
+            </div>
+            <div className="sh-sum__card">
+              <div className="sh-sum__k">STORED</div>
+              <div className="sh-sum__v">
+                {status.data ? cloudSize(used) : '…'}
+              </div>
+              {status.data && quota > 0 ? (
+                <>
+                  <div className="sh-sum__m">of {cloudSize(quota)}</div>
+                  <div
+                    className="sh-sum__bar"
+                    role="meter"
+                    aria-label="Cloud storage used"
+                    aria-valuemin={0}
+                    aria-valuemax={quota}
+                    aria-valuenow={Math.min(used, quota)}
+                    aria-valuetext={`${cloudSize(used)} of ${cloudSize(quota)}`}
+                  >
+                    <i
+                      style={{
+                        width: `${Math.min(100, (used / quota) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          {status.data && (
+            <p className="sh-set-note">
+              Plan: {levelName(level)}. Entitlement:{' '}
+              {grace ? 'Download-only grace' : status.data.entitlement}.
+              {paid &&
+                ` PCs syncing: ${status.data.devices_in_use ?? 0} / ${status.data.device_limit ?? 0}. ${historyText(days)}.`}
+            </p>
+          )}
+          {overLimit && (
+            <div className="sh-alert sh-alert--warning" role="status">
+              <span>
+                <b>Uploads are paused:</b> this account is above its plan's
+                storage or PC limit. Nothing was deleted; downloads and restores
+                still work. Free up Cloud space, remove a PC under Devices, or
+                upgrade to Cloud Plus.
+              </span>
+            </div>
+          )}
+          {grace && status.data && (
+            <div className="sh-alert sh-alert--warning" role="status">
+              <span>
+                <b>Download only.</b> Recovery deadline:{' '}
+                {new Date(
+                  status.data.period_end + status.data.grace_days * 86400000,
+                ).toLocaleString()}
+                . Recover any needed saves before deletion.
+              </span>
+            </div>
+          )}
+          {paid && (status.data?.history_protect_before ?? 0) > 0 && (
+            <div className="sh-alert sh-alert--warning">
+              <span>
+                Cloud history from before your plan change is kept and can still
+                be restored.
+              </span>
+              <span className="sh-alert__actions">
+                <Button
+                  variant="secondary"
                   disabled={busy}
                   onClick={() =>
-                    sensitive('recovery', async () => {
+                    actions.ask({
+                      text: `Remove Cloud versions older than your plan's ${historyText(days)} now? The newest version of each save and preserved conflict versions are kept. Local history is unchanged.`,
+                      label: 'Trim history',
+                      action: { type: 'trim_history', confirmed: true },
+                    })
+                  }
+                >
+                  Trim Cloud history to my plan
+                </Button>
+              </span>
+            </div>
+          )}
+
+          <section className="sh-set-sec" aria-labelledby="cloud-syncs">
+            <h2 className="sh-set-sec__label" id="cloud-syncs">
+              What syncs
+            </h2>
+            {account?.recoveryConfirmed ? (
+              <>
+                <LibrarySync paid={paid} grace={grace} />
+                <CloudSaves />
+              </>
+            ) : (
+              <div className="sh-set-grp sh-glist--empty">
+                <p>
+                  <b>Nothing syncs yet.</b> Save your recovery key under
+                  Encryption first; Cloud never uploads before that.
+                </p>
+              </div>
+            )}
+          </section>
+
+          <section className="sh-set-sec" aria-labelledby="cloud-devices">
+            <h2 className="sh-set-sec__label" id="cloud-devices">
+              Devices · {live.length}
+            </h2>
+            {devices.error && (
+              <p className="sh-set-error" role="alert">
+                {cloudError(devices.error)}
+              </p>
+            )}
+            <ul className="sh-set-grp sh-dev-list" aria-label="Devices">
+              {devices.data?.map((device) => {
+                const here = device.id === account?.deviceId
+                return (
+                  <li className="sh-dev" key={device.id}>
+                    <span className="sh-dev__ic" aria-hidden="true">
+                      ▭
+                    </span>
+                    <span className="sh-dev__text">
+                      <span className="sh-dev__t">
+                        {device.name}
+                        {here ? (
+                          <span className="sh-set-chip sh-set-chip--accent">
+                            THIS PC
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="sh-dev__d">
+                        {device.revoked
+                          ? 'Removed'
+                          : `Last seen ${new Date(device.last_seen).toLocaleString()}`}
+                      </span>
+                    </span>
+                    {!here && !device.revoked ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          actions.ask({
+                            text: `Remove ${device.name}? It is signed out of Cloud and stops syncing. Its saves stay in Cloud, and local saves on that PC remain intact.`,
+                            label: 'Remove PC',
+                            action: {
+                              type: 'revoke_device',
+                              device: device.id,
+                              confirmed: true,
+                            },
+                          })
+                        }
+                      >
+                        Remove…
+                      </Button>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="sh-set-note">
+              Removing a PC signs it out and stops its syncing. Its saves stay
+              in Cloud. To sign out this PC, use Account & security.
+            </p>
+          </section>
+
+          <ConfirmPanel actions={actions} busy={busy} onSignIn={signIn.open} />
+
+          <SettingsSection title="Encryption">
+            <SettingRow
+              title="Recovery key"
+              description="Only you can read your Cloud saves. Lose every signed-in PC and this key is the only way back in."
+            >
+              {account?.recoveryConfirmed ? (
+                <span className="sh-set-chip">Saved</span>
+              ) : (
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    actions.sensitive('recovery', async () => {
                       setRecovery(await ipc.setupRecovery())
                       setSaved(false)
                     })
                   }
                 >
                   Create or resume recovery setup
-                </button>
-                {recovery && (
-                  <div className="settings-form">
-                    <label>
-                      Private recovery key
-                      <textarea
-                        readOnly
-                        value={recovery}
-                        spellCheck={false}
-                        autoComplete="off"
-                      />
-                    </label>
-                    <p>
-                      Save this somewhere private outside SHADOW HUB. Do not
-                      send it to support or paste it into chats. It is hidden
-                      after confirmation.
-                    </p>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={saved}
-                        onChange={(e) => setSaved(e.target.checked)}
-                      />
-                      I saved this recovery key securely.
-                    </label>
-                    <button
-                      className="settings-button"
-                      disabled={busy || !saved}
-                      onClick={() =>
-                        sensitive('recovery', async () => {
-                          await ipc.action({ type: 'confirm_recovery', saved })
-                          setRecovery('')
-                          setSaved(false)
-                        })
-                      }
-                    >
-                      Confirm recovery backup
-                    </button>
-                  </div>
-                )}
-                <form
-                  className="settings-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const key = unlock
-                    sensitive(
-                      'recovery',
-                      async () => {
-                        try {
-                          await ipc.unlock(key)
-                        } finally {
-                          setUnlock('')
-                        }
-                      },
-                      false,
-                    )
-                  }}
-                >
-                  <label>
-                    Existing recovery key
-                    <input
-                      type="password"
-                      value={unlock}
-                      onChange={(e) => setUnlock(e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                  </label>
-                  <button
-                    className="settings-button secondary"
-                    disabled={busy || !unlock}
+                </Button>
+              )}
+            </SettingRow>
+            {!account?.recoveryConfirmed && recovery && (
+              <div className="sh-set-row sh-set-row--stacked sh-cloud-key">
+                <label className="sh-cloud-field">
+                  Private recovery key
+                  <textarea
+                    className="sh-input sh-cloud-key__value"
+                    readOnly
+                    value={recovery}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <p className="sh-set-note">
+                  Save this somewhere private outside SHADOW HUB. Do not send it
+                  to support or paste it into chats. It is hidden after
+                  confirmation.
+                </p>
+                <label className="sh-cloud-check">
+                  <input
+                    type="checkbox"
+                    checked={saved}
+                    onChange={(e) => setSaved(e.target.checked)}
+                  />
+                  I saved this recovery key securely.
+                </label>
+                <span className="sh-set-buttons">
+                  <Button
+                    variant="primary"
+                    disabled={busy || !saved}
+                    onClick={() =>
+                      actions.sensitive('recovery', async () => {
+                        await ipc.action({ type: 'confirm_recovery', saved })
+                        setRecovery('')
+                        setSaved(false)
+                      })
+                    }
                   >
-                    Unlock on this PC
-                  </button>
-                </form>
-                {retry?.where === 'recovery' && (
-                  <ReauthNotice keyStays={!!recovery} automatic={!!retry.run} />
-                )}
-              </>
-            )}
-            <h3>Devices</h3>
-            {devices.error && <p role="alert">{cloudError(devices.error)}</p>}
-            {devices.data?.map((device) => (
-              <div className="association-row" key={device.id}>
-                <span>
-                  {device.name}
-                  {device.id === account?.deviceId ? ' · This PC' : ''} ·{' '}
-                  {device.revoked
-                    ? 'Revoked'
-                    : `Last authenticated ${new Date(device.last_seen).toLocaleString()}`}
+                    Confirm recovery backup
+                  </Button>
                 </span>
-                <button
-                  className="settings-button secondary"
-                  disabled={busy || !!device.revoked}
-                  onClick={() =>
-                    setConfirm({
-                      text: `Revoke ${device.name}? It will lose Cloud access. Local saves on that PC remain intact.`,
-                      action: {
-                        type: 'revoke_device',
-                        device: device.id,
-                        confirmed: true,
-                      },
-                    })
-                  }
-                >
-                  Revoke device
-                </button>
               </div>
-            ))}
-            <details>
-              <summary>Retention and account controls</summary>
-              <div className="settings-form">
-                <button
-                  className="settings-button secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      text: 'Sign out and remove this PC’s Cloud keys and queued transfers? Keep your recovery key first. Local save history is unchanged. Offline sign-out cannot revoke the server token until it expires.',
-                      action: { type: 'sign_out', confirmed: true },
-                    })
-                  }
-                >
-                  Sign out
-                </button>
-                <button
-                  className="settings-button secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    setConfirm({
-                      text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Manage subscription. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
-                      action: { type: 'delete_account', confirmed: true },
-                    })
-                  }
-                >
-                  Delete Cloud account data
-                </button>
-              </div>
-            </details>
-          </>
-        )}
-        {confirm && (
-          <fieldset className="settings-form">
-            <legend>Confirm Cloud action</legend>
-            <p>{confirm.text}</p>
-            <div className="settings-actions">
-              <button
-                className="settings-button"
-                disabled={busy}
-                onClick={() =>
-                  sensitive('confirm', () => ipc.action(confirm.action))
-                }
+            )}
+            {!account?.recoveryConfirmed && (
+              <form
+                className="sh-set-row sh-cloud-unlock"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const key = unlock
+                  actions.sensitive(
+                    'recovery',
+                    async () => {
+                      try {
+                        await ipc.unlock(key)
+                      } finally {
+                        setUnlock('')
+                      }
+                    },
+                    false,
+                  )
+                }}
               >
-                Confirm action
-              </button>
-              <button
-                className="settings-button secondary"
-                onClick={() => setConfirm(null)}
-              >
-                Cancel
-              </button>
-            </div>
-            {retry?.where === 'confirm' && <ReauthNotice automatic />}
-          </fieldset>
-        )}
-        {action.isPending && <p role="status">Updating Cloud settings…</p>}
-        {action.error && !retry && (
-          <p role="alert">{cloudError(action.error)}</p>
-        )}
-        {notice && <p role="status">{notice}</p>}
-        {connected && account?.recoveryConfirmed && <CloudSaves />}
-        {connected && account?.recoveryConfirmed && (
-          <LibrarySync paid={paid} grace={grace} />
-        )}
+                <label className="sh-cloud-field">
+                  Existing recovery key
+                  <input
+                    className="sh-input"
+                    type="password"
+                    value={unlock}
+                    onChange={(e) => setUnlock(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <Button
+                  variant="secondary"
+                  type="submit"
+                  disabled={busy || !unlock}
+                >
+                  Unlock on this PC
+                </Button>
+              </form>
+            )}
+          </SettingsSection>
+          {actions.retry?.where === 'recovery' && (
+            <ReauthNotice
+              keyStays={!!recovery}
+              automatic={!!actions.retry.run}
+              onSignIn={signIn.open}
+            />
+          )}
+          <p className="sh-set-note">
+            A new PC asks for the recovery key once when you sign in. It is
+            never a payment, and we never see it.
+          </p>
+        </>
+      )}
+
+      {signIn.shown && (
+        <section className="sh-set-sec" aria-label="Sign in again">
+          <AccountSettings account={account} />
+        </section>
+      )}
+      <Feedback actions={actions} />
+
+      <TestService
+        account={account ?? null}
+        connected={connected}
+        busy={busy}
+        send={actions.send}
+      />
+    </>
+  )
+}
+
+/** The local loopback service: synthetic saves only, never production. */
+function TestService({
+  account,
+  connected,
+  busy,
+  send,
+}: {
+  account: CloudAccount | null
+  connected: boolean
+  busy: boolean
+  send: (value: CloudAction) => void
+}) {
+  const [endpoint, setEndpoint] = useState('http://127.0.0.1:8787')
+  const [fixture, setFixture] = useState('fixture-alice')
+  const [name, setName] = useState('My test PC')
+  const [synthetic, setSynthetic] = useState(false)
+  return (
+    <details className="sh-set-more">
+      <summary>
+        {connected
+          ? 'Reauthenticate local test connection'
+          : 'Connect to local test service'}
+      </summary>
+      <p className="sh-set-note">
+        Production sign-in requires owner configuration in Account & security.
+        This local development service accepts synthetic saves only. Paddle
+        Sandbox uses test payments, never live charges.
+      </p>
+      <form
+        className="sh-cloud-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send({
+            type: 'sign_in',
+            endpoint,
+            fixture,
+            device_name: name,
+            confirmed: synthetic,
+          })
+        }}
+      >
+        <label className="sh-cloud-field">
+          Loopback service URL
+          <input
+            className="sh-input"
+            value={endpoint}
+            onChange={(e) => setEndpoint(e.target.value)}
+            required
+          />
+        </label>
+        <label className="sh-cloud-field">
+          Fixture account
+          <input
+            className="sh-input"
+            value={fixture}
+            onChange={(e) => setFixture(e.target.value)}
+            maxLength={48}
+            required
+          />
+        </label>
+        <label className="sh-cloud-field">
+          Device name
+          <input
+            className="sh-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={80}
+            required
+          />
+        </label>
+        <label className="sh-cloud-check">
+          <input
+            type="checkbox"
+            checked={synthetic}
+            onChange={(e) => setSynthetic(e.target.checked)}
+          />
+          I will use synthetic saves only. This is not production
+          authentication.
+        </label>
+        <span className="sh-set-buttons">
+          <Button
+            variant="secondary"
+            type="submit"
+            disabled={busy || !synthetic}
+          >
+            Sign in to test service
+          </Button>
+          {account?.endpoint.startsWith('http://127.0.0.1:') && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() =>
+                send({ type: 'fixture_entitlement', confirmed: true })
+              }
+            >
+              Enable 24-hour mock entitlement
+            </Button>
+          )}
+        </span>
+      </form>
+    </details>
+  )
+}
+
+/**
+ * Account & security › This PC and Delete account (Batch F6): sign out of Cloud
+ * on this PC, and delete the Cloud account's data. Both ask again before running.
+ */
+export function CloudAccountControls() {
+  const view = useQuery({
+    queryKey: ['cloud', 'view'],
+    queryFn: ipc.view,
+    retry: false,
+    refetchInterval: 3000,
+  })
+  const actions = useCloudActions()
+  const busy = actions.action.isPending || !!view.data?.busy
+  if (!view.data?.account) return null
+  return (
+    <>
+      <SettingsSection title="This PC">
+        <SettingRow
+          title="Sign out of this PC"
+          description="Local games, backups and settings stay. Cloud stops syncing here."
+        >
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() =>
+              actions.ask({
+                text: 'Sign out and remove this PC’s Cloud keys and queued transfers? Keep your recovery key first. Local save history is unchanged. Offline sign-out cannot revoke the server token until it expires.',
+                label: 'Sign out',
+                action: { type: 'sign_out', confirmed: true },
+              })
+            }
+          >
+            Sign out
+          </Button>
+        </SettingRow>
+      </SettingsSection>
+      <section className="sh-set-sec" aria-labelledby="delete-account">
+        <h2 className="sh-set-sec__label" id="delete-account">
+          Delete account
+        </h2>
+        <div className="sh-set-grp sh-danger">
+          <SettingRow
+            title="Delete your Cloud data"
+            description="Deletes this account’s encrypted Cloud saves. Everything on this PC stays."
+          >
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                actions.ask({
+                  text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Plans & billing. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
+                  label: 'Delete Cloud data',
+                  action: { type: 'delete_account', confirmed: true },
+                })
+              }
+            >
+              Delete Cloud account data
+            </Button>
+          </SettingRow>
+        </div>
+        <p className="sh-set-note">
+          Cancel any running subscription first in Plans & billing.
+        </p>
       </section>
+      <ConfirmPanel
+        actions={actions}
+        busy={busy}
+        onSignIn={openSensitiveSignIn}
+      />
+      <Feedback actions={actions} />
+    </>
+  )
+}
+
+/** Settings › Account & security (Batch F6). */
+export function AccountPage() {
+  const view = useQuery({
+    queryKey: ['cloud', 'view'],
+    queryFn: ipc.view,
+    retry: false,
+    refetchInterval: 3000,
+  })
+  return (
+    <>
+      <AccountSettings account={view.data?.account} />
+      <CloudAccountControls />
     </>
   )
 }
@@ -469,33 +807,33 @@ export function CloudSettings() {
 function openSensitiveSignIn() {
   const panel = document.getElementById(SENSITIVE_SIGN_IN_ID)
   if (panel instanceof HTMLDetailsElement) panel.open = true
-  panel?.scrollIntoView({ block: 'center' })
+  panel?.scrollIntoView?.({ block: 'center' })
 }
 // Shown next to a sensitive action refused because the last sign-in is older
 // than 5 minutes. The recovery key on screen is kept, never regenerated.
 function ReauthNotice({
   keyStays = false,
   automatic,
+  onSignIn,
 }: {
   keyStays?: boolean
   automatic: boolean
+  onSignIn: () => void
 }) {
   return (
-    <div className="settings-form" role="alert">
-      <p>
+    <div className="sh-alert sh-alert--warning" role="alert">
+      <span>
         For your security, sign in again to finish.
         {keyStays ? ' Your key stays the same.' : ''}
         {automatic
           ? ' This finishes on its own after you sign in.'
           : ' Then enter your recovery key again.'}
-      </p>
-      <button
-        type="button"
-        className="settings-button secondary"
-        onClick={openSensitiveSignIn}
-      >
-        Sign in again
-      </button>
+      </span>
+      <span className="sh-alert__actions">
+        <Button variant="secondary" onClick={onSignIn}>
+          Sign in again
+        </Button>
+      </span>
     </div>
   )
 }

@@ -412,6 +412,97 @@
   border-top: none;
 }
 
+/* Cloud & devices (Batch F4 `.dev`), account danger zone (F6 `.danger`) */
+.sh-alert--stack {
+  flex-wrap: wrap;
+}
+.sh-alert--stack > .sh-alert {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+.sh-cloud-off {
+  margin-top: 4px;
+}
+.sh-dev-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-dev {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-dev:first-child {
+  border-top: none;
+}
+.sh-dev__ic {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--sh-sunk);
+  color: var(--sh-text-2);
+}
+.sh-dev__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sh-dev__t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-dev__d {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-danger {
+  background: color-mix(in srgb, var(--sh-problems) 10%, var(--sh-background));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--sh-problems) 40%, var(--sh-background));
+}
+.sh-cloud-form,
+.sh-cloud-key {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.sh-cloud-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 420px;
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-text-2);
+}
+.sh-cloud-key__value {
+  min-height: 72px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  resize: none;
+}
+.sh-cloud-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--sh-size-body);
+}
+.sh-cloud-unlock {
+  align-items: flex-end;
+}
+
 @media (max-width: 999px) {
   .sh-sum {
     grid-template-columns: 1fr;
