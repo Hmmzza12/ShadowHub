@@ -849,6 +849,13 @@ describe('TV settings (Batch E-TV)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Appearance' }),
     ).toBeVisible()
+    // A puts focus on the category's first option.
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute(
+        'data-tv-setting',
+        'theme',
+      ),
+    )
     act(() => emitAction('back'))
     expect(await screen.findByText('Choose a card to change it.')).toBeVisible()
     await waitFor(() =>

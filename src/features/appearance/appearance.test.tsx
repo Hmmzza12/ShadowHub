@@ -25,7 +25,7 @@ function state(changes: Partial<AppearanceState> = {}): AppearanceState {
 }
 
 function renderSettings(
-  initial = state(),
+  initial = state({ themes: [...builtInThemes].reverse() }),
   options: { ui?: Partial<UiPreferences>; couch?: Partial<CouchSettings> } = {},
 ) {
   vi.spyOn(appearanceIpc, 'state').mockResolvedValue(initial)
@@ -86,6 +86,12 @@ describe('appearance management', () => {
   it('hot-swaps the theme from its card without refetching persistent state', async () => {
     renderSettings()
     const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
+    // Obsidian first, as on the board, whatever order the backend lists them in.
+    expect(
+      within(themes)
+        .getAllByRole('radio')
+        .map((radio) => radio.querySelector('.sh-set-card__name')?.textContent),
+    ).toEqual(['Obsidian', 'Aurora'])
     const obsidian = within(themes).getByRole('radio', { name: /Obsidian/ })
     expect(obsidian).toHaveAttribute('aria-checked', 'true')
     expect(obsidian).toHaveTextContent('IN USE')

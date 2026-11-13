@@ -128,6 +128,13 @@ describe('Library & sources (Batch E3)', () => {
       store('steam-default', 'steam', 'Steam'),
       store('ea-local', 'ea', 'EA app', 'degraded'),
       store('ubisoft-local', 'ubisoft', 'Ubisoft Connect', 'unavailable'),
+      // Emulated games live under Settings › Emulators, not in the store list.
+      store(
+        'emulation-local',
+        'emulation',
+        'Emulated games',
+        'requiresConfiguration',
+      ),
     ])
     vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([
       {
@@ -175,6 +182,7 @@ describe('Library & sources (Batch E3)', () => {
         'Not installed on this PC · install it to add its games here',
       ),
     ).toBeVisible()
+    expect(within(stores).queryByText('Emulated games')).toBeNull()
     // Details says why; Retry scans that store again.
     fireEvent.click(within(stores).getByRole('button', { name: 'Details' }))
     const why = await screen.findByRole('dialog', {

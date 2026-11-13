@@ -1,5 +1,9 @@
 import { createContext, useContext } from 'react'
-import { fallbackAppearance, type AppearanceState } from '@/lib/appearance-ipc'
+import {
+  fallbackAppearance,
+  type AppearanceState,
+  type ThemeDefinition,
+} from '@/lib/appearance-ipc'
 import { setMotionConditions } from '@/features/motion/motion'
 
 export const APPEARANCE_QUERY_KEY = ['appearance'] as const
@@ -63,4 +67,13 @@ export const DERIVED_TOKENS: Record<string, string> = {
   '--sh-radius-dialog': 'calc(var(--sh-radius-card) + 4px)',
   // Cover art corners: two thirds of the card radius (8 px on Obsidian, 12 px on Aurora).
   '--sh-radius-tile': 'calc(var(--sh-radius-card) * 2 / 3)',
+}
+
+/** Themes in the order Settings shows them: Obsidian, Aurora, then custom themes by name. */
+export function orderedThemes(themes: ThemeDefinition[]): ThemeDefinition[] {
+  const rank = (theme: ThemeDefinition) =>
+    theme.id === 'obsidian' ? 0 : theme.id === 'aurora' ? 1 : 2
+  return [...themes].sort(
+    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
+  )
 }

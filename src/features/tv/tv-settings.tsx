@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PadKey } from '@/components/controller/pad-key'
-import { useAppearance } from '@/features/appearance/appearance-context'
+import {
+  orderedThemes,
+  useAppearance,
+} from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
 import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import { buttonActions, buttonHint } from '@/features/controller/input'
@@ -143,7 +146,7 @@ function useCategories(
   const label = (values: Values, value: string) =>
     values.find(([id]) => id === value)?.[1] ?? value
   const layoutName = label(TV_LAYOUTS, tv.layout)
-  const themes: Values = appearance.themes.map(
+  const themes: Values = orderedThemes(appearance.themes).map(
     (theme) => [theme.id, theme.name] as const,
   )
   const themeName = label(themes, appearance.resolvedThemeId)
@@ -703,6 +706,13 @@ export function TvSettings() {
     latest.current = categories
   })
   const screen = useRef<HTMLElement>(null)
+  // Where focus goes once the next screen is on the page (a selector), set by A and B.
+  const pendingFocus = useRef<string | null>(null)
+  useEffect(() => {
+    if (!pendingFocus.current) return
+    screen.current?.querySelector<HTMLElement>(pendingFocus.current)?.focus()
+    pendingFocus.current = null
+  })
 
   // ‹ › on the focused row: the D-pad left/right and L1/R1 change its value.
   useEffect(() => {
@@ -733,13 +743,8 @@ export function TvSettings() {
     const onBack = (event: Event) => {
       if (!open) return
       event.preventDefault()
-      const was = open
+      pendingFocus.current = `[data-tv-category="${open}"]`
       setOpen(null)
-      requestAnimationFrame(() =>
-        screen.current
-          ?.querySelector<HTMLElement>(`[data-tv-category="${was}"]`)
-          ?.focus(),
-      )
     }
     window.addEventListener('tv-direction', onDirection)
     window.addEventListener('tv-tab', onTab)
@@ -751,10 +756,12 @@ export function TvSettings() {
     }
   }, [open])
 
-  const focusFirstRow = () =>
-    requestAnimationFrame(() =>
-      screen.current?.querySelector<HTMLElement>('[data-tv-setting]')?.focus(),
-    )
+  const focusFirstRow = () => {
+    // Rows already on the page (Obsidian) get focus now; Aurora's appear after the next commit.
+    const row = screen.current?.querySelector<HTMLElement>('[data-tv-setting]')
+    if (row) row.focus()
+    else pendingFocus.current = '[data-tv-setting]'
+  }
   const problem = error ? (
     <p className="tv-set__error" role="alert">
       {error}

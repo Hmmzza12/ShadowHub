@@ -23,8 +23,11 @@ import {
 } from './settings-controls'
 import { SteamCredentials } from './steam-credentials'
 
-/** Library sources that are not stores: their games come from folders or the user. */
-const NOT_STORES = new Set(['folder', 'manual'])
+/**
+ * Library sources that are not stores: game folders (below), games added by you, and emulated games
+ * (Settings › Emulators).
+ */
+const NOT_STORES = new Set(['folder', 'manual', 'emulation'])
 
 function scannable(source: SourceDescriptor) {
   return (

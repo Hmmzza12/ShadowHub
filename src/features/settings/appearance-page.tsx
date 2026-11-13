@@ -8,7 +8,10 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
-import { useAppearance } from '@/features/appearance/appearance-context'
+import {
+  orderedThemes,
+  useAppearance,
+} from '@/features/appearance/appearance-context'
 import { TV_LAYOUTS, useTvSettings } from '@/features/tv/tv-data'
 import {
   appearanceIpc,
@@ -116,7 +119,7 @@ export function AppearancePage() {
 
       <SettingsSection title="Theme" plain>
         <div className="sh-set-themes" role="radiogroup" aria-label="Theme">
-          {appearance.themes.map((theme) => (
+          {orderedThemes(appearance.themes).map((theme) => (
             <ThemeCard
               key={theme.id}
               theme={theme}

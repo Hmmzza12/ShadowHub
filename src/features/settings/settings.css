@@ -19,6 +19,8 @@
 }
 .sh-settings__back {
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
@@ -74,6 +76,8 @@
 }
 .sh-settings__item {
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
