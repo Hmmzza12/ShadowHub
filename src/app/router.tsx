@@ -14,7 +14,6 @@ import { LibraryRoute } from '@/features/library/library-route'
 import { DetailsPage, type DetailsTab } from '@/features/details/details-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { ModeRoot } from '@/features/couch/mode-root'
-import { CouchSettingsPage } from '@/features/couch/couch-settings'
 import { TvLayout } from '@/features/tv/tv-layout'
 import { TvHome } from '@/features/tv/tv-home'
 import { TvLibrary } from '@/features/tv/tv-library'
@@ -22,6 +21,7 @@ import { TvDetails, type TvTab } from '@/features/tv/tv-details'
 import { TvCollections } from '@/features/tv/tv-collections'
 import { TvSaves } from '@/features/tv/tv-saves'
 import { TvSearch } from '@/features/tv/tv-search'
+import { TvSettings } from '@/features/tv/tv-settings'
 import { CouchGameRedirect } from '@/features/tv/couch-redirect'
 
 export interface LibrarySearch {
@@ -137,7 +137,7 @@ const tvSearch = createRoute({
 const tvSettings = createRoute({
   getParentRoute: () => tvRoute,
   path: '/settings',
-  component: CouchSettingsPage,
+  component: TvSettings,
 })
 const couchRedirect = createRoute({
   getParentRoute: () => rootRoute,

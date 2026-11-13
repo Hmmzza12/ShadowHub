@@ -13,6 +13,7 @@ import {
 } from '@/features/controller/desktop-controller'
 
 import { MODE_EVENT } from './navigation'
+import './couch.css'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
 import { useMinimizeOnLaunch } from '@/features/settings/minimize-on-launch'
 export function ModeRoot() {

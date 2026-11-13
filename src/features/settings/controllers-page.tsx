@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useController } from '@/features/controller/controller-context'
 import { padFamily, padName } from '@/features/controller/pad-info'
+import { usePressed } from '@/features/controller/use-pressed'
 import type { HintStyle } from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import {
@@ -36,31 +37,6 @@ const HINTS: readonly (readonly [HintStyle, string])[] = [
   ['playstation', 'PlayStation shapes'],
   ['keyboard', 'Keyboard keys'],
 ]
-
-/** The buttons held down on the active pad, read every frame while this page is open. */
-function usePressed(index: number | null) {
-  const [pressed, setPressed] = useState<number[]>([])
-  useEffect(() => {
-    if (index === null) return
-    let frame = 0
-    let last = ''
-    const read = () => {
-      const pad = navigator.getGamepads?.()[index]
-      const down = pad
-        ? pad.buttons.flatMap((button, i) => (button.pressed ? [i] : []))
-        : []
-      const key = down.join(',')
-      if (key !== last) {
-        last = key
-        setPressed(down)
-      }
-      frame = requestAnimationFrame(read)
-    }
-    frame = requestAnimationFrame(read)
-    return () => cancelAnimationFrame(frame)
-  }, [index])
-  return pressed
-}
 
 /** Controllers (Batch E5): the detected pad with a live button test, hint style and feel. */
 export function ControllersPage() {

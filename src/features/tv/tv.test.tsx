@@ -771,6 +771,92 @@ describe('TV mode follows Settings (5.7)', () => {
   })
 })
 
+describe('TV settings (Batch E-TV)', () => {
+  it('Obsidian: categories on the left, rows with their values on the right; ‹ › and L1/R1 change them', async () => {
+    configure()
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
+    open('/tv/settings')
+    const categories = await screen.findByRole('navigation', {
+      name: 'TV settings categories',
+    })
+    expect(
+      within(categories)
+        .getAllByRole('button')
+        .map((button) => button.textContent?.replace('›', '')),
+    ).toEqual([
+      'Appearance',
+      'Home layout',
+      'Library style',
+      'Controllers',
+      'Sound',
+      'Games & launching',
+      'System',
+    ])
+    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    const layout = document.querySelector<HTMLElement>(
+      '[data-tv-setting="layout"]',
+    )!
+    expect(layout).toHaveTextContent('Spotlight')
+    // Every switch says its state in words (A-T1).
+    expect(
+      screen.getByRole('switch', { name: /Open details first/ }),
+    ).toHaveTextContent('On')
+    act(() => layout.focus())
+    act(() => emitAction('right'))
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenCalledWith(
+        expect.objectContaining({ tvLayout: 'rows' }),
+      ),
+    )
+    act(() => emitAction('previous'))
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tvLayout: 'spotlight' }),
+      ),
+    )
+    const performance = screen.getByRole('switch', { name: /Performance mode/ })
+    act(() => performance.focus())
+    act(() => emitAction('confirm'))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ performanceMode: true }),
+        expect.anything(),
+      ),
+    )
+    // Focusing a category shows its rows.
+    act(() => within(categories).getByRole('button', { name: /Sound/ }).focus())
+    expect(await screen.findByRole('heading', { name: 'Sound' })).toBeVisible()
+    expect(screen.getByText('Always muted')).toBeVisible()
+  })
+
+  it('Aurora: categories as cards with their values; A opens one, B goes back to the cards', async () => {
+    configure({ theme: 'aurora' })
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    open('/tv/settings')
+    const cards = await screen.findByRole('region', { name: 'TV settings' })
+    expect(within(cards).getByText('Choose a card to change it.')).toBeVisible()
+    const appearance = within(cards).getByRole('button', {
+      name: /Appearance/,
+    })
+    expect(appearance).toHaveTextContent('Aurora · Rows')
+    // W-T1: Games & system has a neutral icon, not the power symbol.
+    const games = within(cards).getByRole('button', { name: /Games & system/ })
+    expect(games).toHaveTextContent('⚙')
+    expect(games).not.toHaveTextContent('⏻')
+    act(() => appearance.focus())
+    act(() => emitAction('confirm'))
+    expect(
+      await screen.findByRole('heading', { name: 'Appearance' }),
+    ).toBeVisible()
+    act(() => emitAction('back'))
+    expect(await screen.findByText('Choose a card to change it.')).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Appearance/ })).toHaveFocus(),
+    )
+  })
+})
+
 describe('TV collections (D4)', () => {
   it('opens a collection, and creates, renames and deletes one', async () => {
     configure()
