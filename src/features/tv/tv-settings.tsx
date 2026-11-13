@@ -799,14 +799,12 @@ export function TvSettings() {
           ))}
         </div>
         {problem}
-        <div className="tv-set__hintbar">
-          <TvHints
-            hints={[
-              { action: 'confirm', label: 'Open' },
-              { action: 'back', label: 'Back' },
-            ]}
-          />
-        </div>
+        <TvHints
+          hints={[
+            { action: 'confirm', label: 'Open' },
+            { action: 'back', label: 'Back' },
+          ]}
+        />
       </section>
     )
 
@@ -826,9 +824,7 @@ export function TvSettings() {
           ))}
         </div>
         {problem}
-        <div className="tv-set__hintbar">
-          <TvHints hints={SELECT_HINTS} />
-        </div>
+        <TvHints hints={SELECT_HINTS} />
       </section>
     )
   }
@@ -871,9 +867,7 @@ export function TvSettings() {
         </div>
         {problem}
       </div>
-      <div className="tv-set__hints">
-        <TvHints hints={SELECT_HINTS} />
-      </div>
+      <TvHints hints={SELECT_HINTS} />
     </section>
   )
 }

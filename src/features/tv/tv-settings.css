@@ -173,9 +173,9 @@
   font-size: var(--sh-tv-size-meta);
   color: var(--sh-problems);
 }
-.tv-set__hints {
-  position: absolute;
-  bottom: 26px;
+/* The hint bar positions itself (tv.css); here it sits where the board puts it. */
+.tv-set .tv-hints {
+  right: auto;
   left: 56px;
 }
 
@@ -324,12 +324,7 @@
   box-sizing: border-box;
   border-radius: 22px;
 }
-.tv-set__hintbar {
-  position: absolute;
-  bottom: 28px;
+.tv-set--aurora .tv-hints {
   left: 50%;
-  padding: 10px 22px;
-  border-radius: var(--sh-radius-pill);
-  background: color-mix(in srgb, var(--sh-sunk) 82%, transparent);
   transform: translateX(-50%);
 }
