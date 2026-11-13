@@ -246,10 +246,14 @@ export function CloudBilling() {
           ) : null}
         </span>
         <span className="sh-pc__p">
-          {p ? money(p.amount, p.currency) : '—'}{' '}
-          <small>
-            {p ? `/ ${p.interval}, tax included` : 'Price from Paddle'}
-          </small>
+          {p ? (
+            <>
+              {money(p.amount, p.currency)}{' '}
+              <small>/ {p.interval}, tax included</small>
+            </>
+          ) : (
+            <small>Price shown by Paddle</small>
+          )}
         </span>
         <ul>
           {features.map((feature) => (
