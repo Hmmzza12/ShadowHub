@@ -246,9 +246,11 @@ export function SavesPage() {
             {withLocation === 1 ? 'game' : 'games'}
           </div>
           <div className="sh-sum__m">
-            {withLocation === protectedGames
-              ? 'Every game with a save location has a backup'
-              : `${withLocation - protectedGames} not backed up yet`}
+            {withLocation === 0
+              ? 'No save locations yet'
+              : withLocation === protectedGames
+                ? 'Every game with a save location has a backup'
+                : `${withLocation - protectedGames} not backed up yet`}
           </div>
         </div>
         <div className="sh-sum__card">
@@ -265,7 +267,9 @@ export function SavesPage() {
         <div className="sh-sum__card">
           <div className="sh-sum__k">ON THIS PC</div>
           <div className="sh-sum__v">
-            {formatBytes(data.storedBytes ?? data.totalBytes)}
+            {copies === 0
+              ? 'Nothing yet'
+              : formatBytes(data.storedBytes ?? data.totalBytes)}
           </div>
           <div className="sh-sum__m">
             {copies} {copies === 1 ? 'copy' : 'copies'}

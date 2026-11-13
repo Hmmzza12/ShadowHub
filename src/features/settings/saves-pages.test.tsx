@@ -161,6 +161,10 @@ describe('Saves & backups (Batch F1)', () => {
     configure(view([]), [])
     await renderAt('/settings?page=saves')
     expect(await screen.findByText('No save locations yet.')).toBeTruthy()
+    const summary = screen.getByRole('group', { name: 'Summary' })
+    expect(summary.textContent).toContain('No save locations yet')
+    expect(summary.textContent).toContain('Nothing yet')
+    expect(summary.textContent).not.toContain('Every game with a save location')
     expect(
       screen.getByRole('button', { name: 'Back up all now' }),
     ).toBeDisabled()
