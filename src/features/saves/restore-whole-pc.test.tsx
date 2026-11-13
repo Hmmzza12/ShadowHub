@@ -70,7 +70,8 @@ function show(
     </QueryClientProvider>,
   )
 }
-function pickDate() {
+function pickDate(source = /^This PC’s backups as of a date/) {
+  fireEvent.click(screen.getByRole('radio', { name: source }))
   fireEvent.change(screen.getByLabelText('Date and time'), {
     target: { value: '2026-10-15T12:00' },
   })
@@ -80,9 +81,19 @@ it('previews every game from local history for free and restores after confirmin
   show(null)
   const local = vi.spyOn(ipc, 'restoreAtPreview').mockResolvedValue(preview)
   const restore = vi.spyOn(ipc, 'restoreAt').mockResolvedValue(batch({}))
-  expect(screen.queryByLabelText('Include Cloud history (Plus)')).toBeNull()
+  // Cloud history needs Cloud Plus: the choice is shown but cannot be picked (F3).
+  expect(
+    (
+      screen.getByRole('radio', {
+        name: /^Cloud · as of a date/,
+      }) as HTMLInputElement
+    ).disabled,
+  ).toBe(true)
+  expect(screen.getByRole('list', { name: 'Steps' }).textContent).toContain(
+    '1 · Source',
+  )
   pickDate()
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   const list = await screen.findByRole('list', { name: 'Restore preview' })
   expect(local).toHaveBeenCalledWith(new Date('2026-10-15T12:00').getTime())
   expect(list.textContent).toContain('Hades (Default): will change')
@@ -128,7 +139,7 @@ it('reports a failure part-way that was put back, and offers undo for a finished
     .spyOn(ipc, 'undoRestoreBatch')
     .mockResolvedValue(batch({ id: 'undo', kind: 'undo', canUndo: false }))
   pickDate()
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   fireEvent.click(
     await screen.findByRole('button', { name: 'Restore 1 game…' }),
   )
@@ -153,9 +164,17 @@ it('uses the Cloud history only when Plus and asked, and lists games not on this
   const cloud = vi
     .spyOn(cloudIpc, 'restoreAtPreview')
     .mockResolvedValue({ items: preview, notOnThisPc: 2 })
-  fireEvent.click(await screen.findByLabelText('Include Cloud history (Plus)'))
-  pickDate()
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole('radio', {
+          name: /^Cloud · as of a date/,
+        }) as HTMLInputElement
+      ).disabled,
+    ).toBe(false),
+  )
+  pickDate(/^Cloud · as of a date/)
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   expect(
     await screen.findByText(
       '2 games with Cloud saves are not on this PC and will be skipped.',
@@ -172,7 +191,7 @@ it('counts save profiles when a game has several, and marks unsaved changes (F31
     { ...item('Alpha', 'change'), profileId: 'p2', profileName: 'Profile B' },
   ])
   pickDate()
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   const list = await screen.findByRole('list', { name: 'Restore preview' })
   expect(list.textContent).toContain(
     'Alpha (Default): will change, current save (changed since',
@@ -194,8 +213,25 @@ it('shows why a restore had nothing to do', async () => {
     'save_restore_nothing_to_change',
   )
   pickDate()
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
   expect(
     await screen.findByText(/Nothing to restore: every game is already/),
   ).toBeTruthy()
+})
+
+it('reviews the newest copy of every game without a date, and goes back to the source', async () => {
+  show(null)
+  const local = vi.spyOn(ipc, 'restoreAtPreview').mockResolvedValue(preview)
+  expect(screen.queryByLabelText('Date and time')).toBeNull()
+  const before = Date.now()
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+  await screen.findByRole('list', { name: 'Restore preview' })
+  expect(local.mock.calls[0]?.[0]).toBeGreaterThanOrEqual(before)
+  expect(
+    screen.getByRole('listitem', { current: 'step' }).textContent,
+  ).toContain('2 · Review')
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('list', { name: 'Restore preview' })).toBeNull(),
+  )
 })

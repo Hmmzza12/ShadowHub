@@ -3,7 +3,6 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
-import { SaveManagement } from '@/features/saves/save-management'
 import { AppearancePage } from './appearance-page'
 import { ControllersPage } from './controllers-page'
 import { EmulationSettings } from './emulation-settings'
@@ -11,6 +10,7 @@ import { GamesPage } from './games-page'
 import { LibrarySourcesPage } from './library-sources-page'
 import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
+import { SaveHistoryPage, SavesPage } from './saves-pages'
 import { PrivacyPage, SoundPage } from './sound-privacy-pages'
 import { AboutPage, SystemPage } from './system-pages'
 import './settings.css'
@@ -22,6 +22,7 @@ export type SettingsPageId =
   | 'controllers'
   | 'sound'
   | 'saves'
+  | 'restore-pc'
   | 'cloud'
   | 'plans'
   | 'account'
@@ -41,6 +42,8 @@ interface SettingsPageEntry {
   /** Row titles and other words the search finds this page by. */
   keywords: string[]
   render: () => ReactNode
+  /** A page reached from another one, not listed: the list marks its parent. */
+  parent?: SettingsPageId
 }
 
 /**
@@ -144,12 +147,16 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'save location',
       'restore this pc',
     ],
-    render: () => (
-      <>
-        <SaveManagement />
-        <RestoreWholePc />
-      </>
-    ),
+    render: () => <SavesPage />,
+  },
+  {
+    id: 'restore-pc',
+    label: 'Restore this PC',
+    group: 'YOUR DATA',
+    parent: 'saves',
+    lead: 'Put every game’s saves back at once, for example after reinstalling Windows.',
+    keywords: ['restore this pc', 'reinstall', 'whole pc', 'date'],
+    render: () => <RestoreWholePc />,
   },
   {
     id: 'cloud',
@@ -271,7 +278,10 @@ function settingsPage(id: string | undefined): SettingsPageEntry {
 /** Settings (Batch E): the settings list on the left, the chosen page on the right. */
 export function SettingsPage() {
   const navigate = useNavigate()
-  const search = useSearch({ strict: false }) as { page?: string }
+  const search = useSearch({ strict: false }) as {
+    page?: string
+    game?: string
+  }
   const page = settingsPage(search.page)
   const [term, setTerm] = useState('')
   const main = useRef<HTMLDivElement>(null)
@@ -318,7 +328,9 @@ export function SettingsPage() {
           </p>
         ) : (
           GROUPS.map((group) => {
-            const items = matches.filter((entry) => entry.group === group)
+            const items = matches.filter(
+              (entry) => entry.group === group && !entry.parent,
+            )
             if (items.length === 0) return null
             return (
               <div key={group} role="group" aria-label={group}>
@@ -330,7 +342,9 @@ export function SettingsPage() {
                     key={entry.id}
                     type="button"
                     className="sh-settings__item"
-                    aria-current={entry.id === page.id ? 'page' : undefined}
+                    aria-current={
+                      entry.id === (page.parent ?? page.id) ? 'page' : undefined
+                    }
                     onClick={() => open(entry.id)}
                   >
                     {entry.label}
@@ -343,9 +357,15 @@ export function SettingsPage() {
       </nav>
       <div className="sh-settings__main" ref={main}>
         <div className="sh-settings__in">
-          <h1 className="sh-settings__title">{page.label}</h1>
-          <p className="sh-settings__lead">{page.lead}</p>
-          <div className="sh-settings__hosted">{page.render()}</div>
+          {page.id === 'saves' && search.game ? (
+            <SaveHistoryPage gameId={search.game} />
+          ) : (
+            <>
+              <h1 className="sh-settings__title">{page.label}</h1>
+              <p className="sh-settings__lead">{page.lead}</p>
+              <div className="sh-settings__hosted">{page.render()}</div>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -1,0 +1,426 @@
+/* Batch F (CloudSaves.html): summary cards, games list, alerts, timeline, Plus card, steps,
+   plans, devices. Values from the board, sizes on the type ramp. */
+.sh-sum {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+.sh-sum--loading {
+  min-height: 92px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  animation: sh-skeleton-pulse 1.2s ease-in-out infinite;
+}
+:root[data-motion='off'] .sh-sum--loading {
+  animation: none;
+}
+.sh-sum__card {
+  padding: 14px 16px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-sum__k {
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  color: var(--sh-text-3);
+}
+.sh-sum__v {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--sh-size-value);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-sum__m {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+  overflow-wrap: anywhere;
+}
+.sh-sum__bar {
+  height: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sh-line-2);
+}
+.sh-sum__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--sh-saves);
+}
+
+/* Alerts (problems / warning tints, the locked Batch B tokens) */
+.sh-alert {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--sh-radius-card);
+  font-size: var(--sh-size-body);
+  line-height: 1.5;
+}
+.sh-alert--problem {
+  background: var(--sh-problems-surface);
+  box-shadow: inset 0 0 0 1px var(--sh-problems-border);
+}
+.sh-alert--warning {
+  background: var(--sh-warning-surface);
+  box-shadow: inset 0 0 0 1px var(--sh-warning-border);
+}
+.sh-alert__actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Section head with buttons on the right */
+.sh-set-sec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+}
+.sh-set-sec__head .sh-set-sec__label {
+  margin: 0;
+}
+
+/* Games list (Batch F1 `.gl`) */
+.sh-glist {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 170px 110px 80px 130px;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 6px 18px;
+  border-top: 1px solid var(--sh-line);
+  font-size: var(--sh-size-body);
+}
+.sh-glist:first-child {
+  border-top: none;
+}
+.sh-glist--head {
+  min-height: 0;
+  padding: 10px 18px;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  color: var(--sh-text-3);
+}
+.sh-glist__art {
+  width: 24px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--sh-line-2);
+}
+.sh-glist__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-glist__name {
+  overflow: hidden;
+  font-weight: var(--sh-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-glist__muted {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-glist__action {
+  justify-self: end;
+}
+.sh-glist--empty {
+  padding: 16px 18px;
+  font-size: var(--sh-size-body);
+  line-height: 1.5;
+  color: var(--sh-text-2);
+}
+.sh-glist--empty p {
+  margin: 0;
+}
+.sh-glist--empty b {
+  color: var(--sh-foreground);
+}
+
+/* "More" disclosure for the earlier detailed controls */
+.sh-set-more {
+  margin-top: 24px;
+}
+.sh-set-more > summary {
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-text-2);
+  cursor: pointer;
+}
+.sh-set-more > summary:focus-visible {
+  outline: none;
+  border-radius: var(--sh-radius-chip);
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-ring);
+}
+
+/* Save history (Batch F2 `.tl` / `.sn`) */
+.sh-hist__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sh-hist__meta {
+  margin: 6px 0 0;
+  font-size: var(--sh-size-body);
+  color: var(--sh-text-2);
+}
+.sh-tl {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 22px;
+  list-style: none;
+}
+.sh-tl::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 7px;
+  width: 1px;
+  background: var(--sh-line-2);
+}
+.sh-sn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--sh-line);
+  background: var(--sh-raise);
+}
+.sh-sn:first-child {
+  border-top: none;
+  border-radius: var(--sh-radius-card) var(--sh-radius-card) 0 0;
+}
+.sh-sn:last-child {
+  border-radius: 0 0 var(--sh-radius-card) var(--sh-radius-card);
+}
+.sh-sn:only-child {
+  border-radius: var(--sh-radius-card);
+}
+.sh-sn::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -19px;
+  width: 9px;
+  height: 9px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--sh-text-3);
+}
+.sh-sn--current::before {
+  background: var(--sh-saves);
+}
+.sh-sn--kept::before {
+  background: var(--sh-foreground);
+}
+.sh-sn__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sh-sn__t {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-sn__d {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-sn__r {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Plus explainer (F37, Batch F2 `.plus`); its text uses text-2 for contrast (A-F2). */
+.sh-plus {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 18px;
+  border-radius: var(--sh-radius-card);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sh-accent) 10%, var(--sh-raise)),
+    var(--sh-raise)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--sh-accent) 30%, var(--sh-raise));
+}
+.sh-plus__ic {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-accent) 18%, transparent);
+  font-size: var(--sh-size-value);
+  color: var(--sh-foreground);
+}
+.sh-plus__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sh-plus__t {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-plus__d,
+.sh-plus__why {
+  font-size: var(--sh-size-small);
+  line-height: 1.5;
+  color: var(--sh-text-2);
+}
+.sh-plus__actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 240px;
+  text-align: right;
+}
+
+/* Restore this PC (Batch F3 `.steps` / `.radio`) */
+.sh-rpc {
+  display: flex;
+  flex-direction: column;
+}
+.sh-steps {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.sh-steps li {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--sh-raise);
+  font-size: var(--sh-size-small);
+  text-align: center;
+  color: var(--sh-text-3);
+}
+.sh-steps .sh-steps__on {
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-foreground);
+  box-shadow: inset 0 0 0 1px var(--sh-accent);
+}
+.sh-steps .sh-steps__done {
+  color: var(--sh-text-2);
+}
+.sh-radio {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--sh-line);
+  cursor: pointer;
+}
+.sh-radio:first-child {
+  border-top: none;
+}
+.sh-radio--off {
+  cursor: default;
+}
+.sh-radio--off .sh-radio__t {
+  color: var(--sh-text-2);
+}
+.sh-radio:has(input:focus-visible) {
+  border-radius: var(--sh-radius-card);
+  box-shadow: inset 0 0 0 2px var(--sh-ring);
+}
+.sh-radio__o {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--sh-line-2);
+}
+.sh-radio--on .sh-radio__o {
+  box-shadow: inset 0 0 0 5px var(--sh-accent);
+}
+.sh-radio__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sh-radio__t {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-radio__d {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-rpc__date {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: var(--sh-size-body);
+  color: var(--sh-text-2);
+}
+.sh-rpc__what {
+  margin-top: 24px;
+}
+.sh-rpc__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-rpc__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--sh-line);
+  font-size: var(--sh-size-body);
+}
+.sh-rpc__list li:first-child {
+  border-top: none;
+}
+
+@media (max-width: 999px) {
+  .sh-sum {
+    grid-template-columns: 1fr;
+  }
+  .sh-glist {
+    grid-template-columns: 34px minmax(0, 1fr) 130px;
+  }
+  .sh-glist > :nth-child(4),
+  .sh-glist > :nth-child(5) {
+    display: none;
+  }
+}

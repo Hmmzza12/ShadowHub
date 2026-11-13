@@ -66,8 +66,12 @@ const settingsRoute = createRoute({
   getParentRoute: () => desktopRoute,
   path: '/settings',
   // ?page=appearance | library | games | controllers | sound | saves | cloud | plans | account …
-  validateSearch: (search: Record<string, unknown>): { page?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { page?: string; game?: string } => ({
     page: typeof search.page === 'string' ? search.page : undefined,
+    // Saves & backups › one game's save history.
+    game: typeof search.game === 'string' ? search.game : undefined,
   }),
   component: SettingsPage,
 })
