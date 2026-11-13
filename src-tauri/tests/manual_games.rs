@@ -489,7 +489,7 @@ async fn a_removed_game_stays_out_through_rescans_and_undo_puts_it_back() {
         .await
         .unwrap();
     assert_eq!(again, id);
-    assert_eq!(listed(&f).await, [id.clone()]);
+    assert_eq!(listed(&f).await, std::slice::from_ref(&id));
     let (marked,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM removed_games WHERE game_id=?")
         .bind(&id)
         .fetch_one(f.database.pool())
