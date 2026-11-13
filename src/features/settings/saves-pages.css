@@ -490,7 +490,8 @@
 }
 .sh-cloud-key__value {
   min-height: 72px;
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
   resize: none;
 }
 .sh-cloud-check {
