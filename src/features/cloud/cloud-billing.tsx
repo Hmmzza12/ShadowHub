@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
+import {
+  SettingRow,
+  SettingsSection,
+  Segmented,
+} from '@/features/settings/settings-controls'
+import { cn } from '@/lib/utils'
+import '@/features/settings/saves-pages.css'
 import {
   billingIpc as ipc,
   billingError,
@@ -12,13 +20,7 @@ import {
   type Preview,
 } from '@/lib/billing-ipc'
 
-// Yearly first within each tier: the yearly plans are the promoted ones.
-const ORDER: Plan[] = [
-  'cloud_yearly',
-  'cloud_monthly',
-  'plus_yearly',
-  'plus_monthly',
-]
+type Interval = 'monthly' | 'yearly'
 
 function previewText(preview: Preview, current: string): string {
   const name = planName(preview.plan),
@@ -56,9 +58,10 @@ function previewText(preview: Preview, current: string): string {
 
 // One second more than the server's 30 s reconcile throttle.
 export const RECONCILE_POLL_MS = 31000
+/** Settings › Plans & billing (Batch F5). Paddle Sandbox shows TEST PAYMENTS. */
 export function CloudBilling() {
   const client = useQueryClient()
-  const [offers, setOffers] = useState(false)
+  const [chosen, choose] = useState<Interval | null>(null)
   const [waiting, setWaiting] = useState(false)
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState<{
@@ -75,7 +78,7 @@ export function CloudBilling() {
     queryKey: ['cloud', 'billing-plans'],
     queryFn: ipc.plans,
     retry: false,
-    enabled: offers && !!status.data?.configured,
+    enabled: !!status.data?.configured,
   })
   const refresh = () => client.invalidateQueries({ queryKey: ['cloud'] })
   const action = useMutation({
@@ -161,213 +164,347 @@ export function CloudBilling() {
     action.reset()
     setConfirm({ text, operation: { ...operation, confirmed: true } })
   }
+  // A running subscription, if any; a cancelled one buys again from the cards.
+  const current =
+    s?.subscriptionReference && s.status !== 'canceled' ? s.plan : null
+  const currentTier = current ? tierOf(current) : null
+  const ownInterval: Interval = s?.plan.endsWith('_yearly')
+    ? 'yearly'
+    : 'monthly'
+  const shown = chosen ?? ownInterval
+  const offers = plans.data?.plans ?? []
+  const offer = (plan: Plan) => offers.find((p) => p.plan === plan)
+  const saving = Math.max(
+    0,
+    ...(['cloud', 'plus'] as const).map((tier) => {
+      const month = offer(`${tier}_monthly`),
+        year = offer(`${tier}_yearly`)
+      return month && year
+        ? Math.floor(
+            100 - (Number(year.amount) / (Number(month.amount) * 12)) * 100,
+          )
+        : 0
+    }),
+  )
+  const yearly = (['cloud', 'plus'] as const)
+    .map((tier) => offer(`${tier}_yearly`))
+    .filter((p) => !!p)
+  const tierCard = (tier: 'cloud' | 'plus', features: string[]) => {
+    const p = offer(`${tier}_${shown}`)
+    const own = currentTier === tier
+    let button = null
+    if (p && s?.configured) {
+      if (!current)
+        button = (
+          <Button
+            variant={tier === 'cloud' ? 'primary' : 'secondary'}
+            disabled={busy || waiting}
+            onClick={() =>
+              ask(
+                `Open ${planName(p.plan)} checkout in your browser? ${money(p.amount, p.currency)} per ${p.interval}, tax included (${limitsText(p)}). Review the final price and renewal terms in Paddle before paying. Local features do not require a subscription.`,
+                { action: 'checkout', plan: p.plan },
+              )
+            }
+          >
+            Subscribe {planName(p.plan)}
+          </Button>
+        )
+      else if (current === p.plan)
+        button = s.subscriptionReference ? (
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() =>
+              ask(
+                'Open Paddle in your browser to manage your plan? No payment details are collected by SHADOW HUB.',
+                { action: 'portal' },
+              )
+            }
+          >
+            Manage plan
+          </Button>
+        ) : null
+      else
+        button = (
+          <Button
+            variant={tier === 'plus' ? 'primary' : 'secondary'}
+            disabled={busy || s.status !== 'active' || !!s.cancelAtEnd}
+            onClick={() => action.mutate({ action: 'preview', plan: p.plan })}
+          >
+            {currentTier === 'cloud' && tier === 'plus' && shown === ownInterval
+              ? 'Upgrade to Cloud Plus'
+              : `Switch to ${planName(p.plan)}`}
+          </Button>
+        )
+    }
+    return (
+      <li className={cn('sh-pc', own && 'sh-pc--on')}>
+        <span className="sh-pc__n">
+          {tier === 'plus' ? 'Cloud Plus' : 'Cloud'}
+          {own ? (
+            <span className="sh-set-chip sh-set-chip--accent">CURRENT</span>
+          ) : null}
+        </span>
+        <span className="sh-pc__p">
+          {p ? money(p.amount, p.currency) : '—'}{' '}
+          <small>
+            {p ? `/ ${p.interval}, tax included` : 'Price from Paddle'}
+          </small>
+        </span>
+        <ul>
+          {features.map((feature) => (
+            <li key={feature}>
+              <b aria-hidden="true">✓</b>
+              {feature}
+            </li>
+          ))}
+          {p ? (
+            <li>
+              <b aria-hidden="true">✓</b>
+              {limitsText(p)}
+            </li>
+          ) : null}
+        </ul>
+        <span className="sh-pc__a">{button}</span>
+      </li>
+    )
+  }
   return (
-    <section aria-labelledby="billing-title">
-      <h3 id="billing-title">Cloud subscription</h3>
-      <p>LOCAL BACKUPS — FREE · CLOUD SYNC — PAID</p>
-      <p>
-        Encrypted save synchronization across PCs. All local functionality stays
-        free.
-      </p>
-      {status.isPending && <p role="status">Loading billing status…</p>}
-      {status.error && <p role="alert">{billingError(status.error)}</p>}
+    <>
+      {status.isPending && (
+        <p className="sh-set-note" role="status">
+          Loading billing status…
+        </p>
+      )}
+      {status.error && (
+        <p className="sh-set-error" role="alert">
+          {billingError(status.error)}
+        </p>
+      )}
+      <div className="sh-plans-bar">
+        <Segmented
+          label="Billing interval"
+          value={shown}
+          options={[
+            ['monthly', 'Monthly'],
+            [
+              'yearly',
+              saving > 0 ? `Yearly · save up to ${saving}%` : 'Yearly',
+            ],
+          ]}
+          onChange={choose}
+        />
+        {shown === 'monthly' && yearly.length ? (
+          <span className="sh-set-note sh-plans-bar__note">
+            Yearly:{' '}
+            {yearly
+              .map(
+                (p) =>
+                  `${tierOf(p.plan) === 'plus' ? 'Cloud Plus' : 'Cloud'} ${money(p.amount, p.currency)}`,
+              )
+              .join(', ')}
+          </span>
+        ) : null}
+        {s?.environment === 'sandbox' ? (
+          <span className="sh-set-chip sh-set-chip--accent sh-plans-bar__test">
+            TEST PAYMENTS
+          </span>
+        ) : null}
+      </div>
       {s && !s.configured && (
-        <p>
+        <p className="sh-set-note">
           Billing is not configured. No checkout is available. Local features
           are unaffected.
         </p>
       )}
-      {s?.configured && (
-        <>
-          <p>
-            {s.environment === 'sandbox'
-              ? 'SANDBOX / TEST — test payments only'
-              : 'LIVE billing'}{' '}
-            · Plan: {planName(s.plan)} · Status: {s.status}
-            {s.cancelAtEnd ? ' · Cancellation scheduled' : ''}
-          </p>
-          {s.periodEnd && (
-            <p>
-              {s.cancelAtEnd || s.status === 'canceled'
-                ? 'Paid period ends'
-                : 'Billing period end'}
-              : {new Date(s.periodEnd).toLocaleString()}
-            </p>
-          )}
-          {s.pendingCheckout && (
-            <p role="status">
-              Existing checkout: {s.pendingCheckout}. Do not purchase twice.
-              Refresh after completing payment.
-            </p>
-          )}
-          <div className="settings-actions">
-            <button
-              className="settings-button secondary"
-              disabled={busy}
-              onClick={() => action.mutate({ action: 'reconcile' })}
-            >
-              Refresh subscription status
-            </button>
-            <button
-              className="settings-button secondary"
-              disabled={busy}
-              onClick={() => setOffers(!offers)}
-            >
-              {offers ? 'Hide plans' : 'View plans'}
-            </button>
-            {s.tier === 'cloud' && s.status === 'active' && !s.cancelAtEnd && (
-              <button
-                className="settings-button"
-                disabled={busy}
-                onClick={() =>
-                  action.mutate({
-                    action: 'preview',
-                    plan: s.plan.endsWith('_yearly')
-                      ? 'plus_yearly'
-                      : 'plus_monthly',
-                  })
-                }
-              >
-                Upgrade to Cloud Plus
-              </button>
-            )}
-            {s.subscriptionReference && (
-              <>
-                <button
-                  className="settings-button secondary"
+      {s?.configured && plans.isPending && (
+        <p className="sh-set-note" role="status">
+          Loading prices from Paddle…
+        </p>
+      )}
+      {plans.error && (
+        <p className="sh-set-error" role="alert">
+          Prices are unavailable. No estimated or placeholder price will be
+          charged.
+        </p>
+      )}
+      <ul className="sh-plans" aria-label="Plans">
+        <li className={cn('sh-pc', !current && 'sh-pc--on')}>
+          <span className="sh-pc__n">
+            Free
+            {!current ? (
+              <span className="sh-set-chip sh-set-chip--accent">CURRENT</span>
+            ) : null}
+          </span>
+          <span className="sh-pc__p">
+            {offers[0] ? money('0', offers[0].currency) : 'Free'}
+          </span>
+          <ul>
+            {[
+              'Everything local, forever',
+              'Backups on this PC',
+              'Collections, statuses, TV mode',
+            ].map((feature) => (
+              <li key={feature}>
+                <b aria-hidden="true">✓</b>
+                {feature}
+              </li>
+            ))}
+          </ul>
+          <span className="sh-pc__a">
+            {current &&
+              (s?.status === 'active' || s?.status === 'past_due') &&
+              !s.cancelAtEnd && (
+                <Button
+                  variant="ghost"
                   disabled={busy}
                   onClick={() =>
                     ask(
-                      'Open Paddle in your browser to manage payment details and your subscription? No payment details are collected by SHADOW HUB.',
-                      { action: 'portal' },
+                      'Cancel renewal at the end of the paid period? Cloud access continues until then, followed by download-only grace. Local backups stay free.',
+                      { action: 'cancel' },
                     )
                   }
                 >
-                  Manage subscription
-                </button>
-                {(s.status === 'active' || s.status === 'past_due') &&
-                  !s.cancelAtEnd && (
-                    <button
-                      className="settings-button secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        ask(
-                          'Cancel renewal at the end of the paid period? Cloud access continues until then, followed by download-only grace. Local backups stay free.',
-                          { action: 'cancel' },
-                        )
-                      }
-                    >
-                      Cancel renewal
-                    </button>
-                  )}
-                {s.status === 'active' && s.cancelAtEnd && (
-                  <button
-                    className="settings-button secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      ask(
-                        'Resume recurring billing by removing the scheduled cancellation?',
-                        { action: 'resume' },
-                      )
-                    }
-                  >
-                    Resume renewal
-                  </button>
-                )}
-              </>
+                  Cancel Cloud…
+                </Button>
+              )}
+            {current && s?.status === 'active' && s.cancelAtEnd && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  ask(
+                    'Resume recurring billing by removing the scheduled cancellation?',
+                    { action: 'resume' },
+                  )
+                }
+              >
+                Resume renewal
+              </Button>
             )}
-          </div>
-          {offers && (
-            <>
-              {plans.isPending && (
-                <p role="status">Loading prices from Paddle…</p>
-              )}
-              {plans.error && (
-                <p role="alert">
-                  Prices are unavailable. No estimated or placeholder price will
-                  be charged.
-                </p>
-              )}
-              {plans.data?.plans
-                .slice()
-                .sort((a, b) => ORDER.indexOf(a.plan) - ORDER.indexOf(b.plan))
-                .map((p) => (
-                  <div className="association-row" key={p.plan}>
-                    <span>
-                      {planName(p.plan)} — {money(p.amount, p.currency)} /{' '}
-                      {p.interval}, tax included. {limitsText(p)}.
-                      {p.plan.endsWith('_yearly') ? ' Best value.' : ''}
-                    </span>
-                    {!s.subscriptionReference || s.status === 'canceled' ? (
-                      <button
-                        className="settings-button"
-                        disabled={busy || waiting}
-                        onClick={() =>
-                          ask(
-                            `Open ${planName(p.plan)} checkout in your browser? ${money(p.amount, p.currency)} per ${p.interval}, tax included (${limitsText(p)}). Review the final price and renewal terms in Paddle before paying. Local features do not require a subscription.`,
-                            { action: 'checkout', plan: p.plan },
-                          )
-                        }
-                      >
-                        Subscribe {planName(p.plan)}
-                      </button>
-                    ) : (
-                      <button
-                        className="settings-button secondary"
-                        disabled={
-                          busy ||
-                          s.status !== 'active' ||
-                          s.cancelAtEnd ||
-                          s.plan === p.plan
-                        }
-                        onClick={() =>
-                          action.mutate({ action: 'preview', plan: p.plan })
-                        }
-                      >
-                        Preview change to {planName(p.plan)}
-                      </button>
-                    )}
-                  </div>
-                ))}
-            </>
-          )}
-          <details>
-            <summary>Billing support references</summary>
-            <p>
-              Provider: Paddle · Reference: {s.subscriptionReference ?? 'None'}{' '}
-              · Last verified:{' '}
-              {s.lastUpdated
-                ? new Date(s.lastUpdated).toLocaleString()
-                : 'Not yet'}
-            </p>
-          </details>
-        </>
-      )}
+          </span>
+        </li>
+        {tierCard('cloud', [
+          'Saves on every PC',
+          'Settings, collections and profile sync',
+          'End-to-end encrypted',
+        ])}
+        {tierCard('plus', [
+          'Everything in Cloud',
+          'Restore points · 10 per game',
+          'Longer history, early access, Plus badge',
+        ])}
+      </ul>
+
       {confirm && (
-        <fieldset className="settings-form">
-          <legend>Confirm billing action</legend>
-          <p>{confirm.text}</p>
-          <div className="settings-actions">
-            <button
-              className="settings-button"
-              disabled={busy}
-              onClick={() => action.mutate(confirm.operation)}
-            >
-              Confirm billing action
-            </button>
-            <button
-              className="settings-button secondary"
+        <div
+          className="sh-alert sh-alert--warning"
+          role="alertdialog"
+          aria-label="Confirm billing action"
+        >
+          <span>{confirm.text}</span>
+          <span className="sh-alert__actions">
+            <Button
+              variant="ghost"
+              data-safe-choice
               disabled={busy}
               onClick={() => setConfirm(null)}
             >
               Keep unchanged
-            </button>
-          </div>
-        </fieldset>
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => action.mutate(confirm.operation)}
+            >
+              Confirm billing action
+            </Button>
+          </span>
+        </div>
       )}
-      {busy && <p role="status">Contacting billing service…</p>}
-      {action.error && <p role="alert">{billingError(action.error)}</p>}
-      {notice && <p role="status">{notice}</p>}
-    </section>
+      {busy && (
+        <p className="sh-set-note" role="status">
+          Contacting billing service…
+        </p>
+      )}
+      {action.error && (
+        <p className="sh-set-error" role="alert">
+          {billingError(action.error)}
+        </p>
+      )}
+      {notice && (
+        <p className="sh-set-note" role="status">
+          {notice}
+        </p>
+      )}
+
+      {s?.configured && (
+        <SettingsSection title="Subscription">
+          <SettingRow
+            title={`${s.environment === 'sandbox' ? 'SANDBOX / TEST — test payments only' : 'LIVE billing'} · Plan: ${planName(s.plan)}`}
+            description={
+              <>
+                Status: {s.status}
+                {s.cancelAtEnd ? ' · Cancellation scheduled' : ''}
+                {s.periodEnd
+                  ? ` · ${s.cancelAtEnd || s.status === 'canceled' ? 'Paid period ends' : 'Billing period end'}: ${new Date(s.periodEnd).toLocaleString()}`
+                  : ''}
+              </>
+            }
+          >
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => action.mutate({ action: 'reconcile' })}
+            >
+              Refresh subscription status
+            </Button>
+          </SettingRow>
+          {s.pendingCheckout && (
+            <SettingRow
+              title="Checkout in progress"
+              description={`Existing checkout: ${s.pendingCheckout}. Do not purchase twice. Refresh after completing payment.`}
+            />
+          )}
+          <SettingRow
+            title="Card and billing details"
+            description="Handled by Paddle, our payment partner. SHADOW HUB never sees your card."
+          >
+            {s.subscriptionReference ? (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  ask(
+                    'Open Paddle in your browser to manage payment details and your subscription? No payment details are collected by SHADOW HUB.',
+                    { action: 'portal' },
+                  )
+                }
+              >
+                Manage subscription
+              </Button>
+            ) : (
+              <span className="sh-glist__muted">No subscription</span>
+            )}
+          </SettingRow>
+        </SettingsSection>
+      )}
+      <p className="sh-set-note">
+        Local backups are free; only Cloud sync is paid. Switching plans takes
+        effect now; Paddle shows the exact amount before you confirm.
+      </p>
+      {s?.configured && (
+        <details className="sh-set-more">
+          <summary>Billing support references</summary>
+          <p className="sh-set-note">
+            Provider: Paddle · Reference: {s.subscriptionReference ?? 'None'} ·
+            Last verified:{' '}
+            {s.lastUpdated
+              ? new Date(s.lastUpdated).toLocaleString()
+              : 'Not yet'}
+          </p>
+        </details>
+      )}
+    </>
   )
 }

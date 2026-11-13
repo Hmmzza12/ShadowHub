@@ -126,7 +126,8 @@ export function historyText(days: number): string {
 }
 export function gibibytes(bytes: number): string {
   const value = bytes / 1024 ** 3
-  return `${Number.isInteger(value) ? value : value.toFixed(1)} GiB`
+  // D46: binary units, labelled as Windows labels them ("10 GB").
+  return `${Number.isInteger(value) ? value : value.toFixed(1)} GB`
 }
 export function limitsText(limits: Limits): string {
   return `${gibibytes(limits.quotaBytes)} · ${limits.deviceLimit} PCs · ${historyText(limits.historyDays)}`

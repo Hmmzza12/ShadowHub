@@ -55,6 +55,15 @@ function show(status = free) {
   )
   return client
 }
+/** Waits for the plan cards and picks the billing interval. */
+async function plans(interval: 'monthly' | 'yearly') {
+  fireEvent.click(
+    await screen.findByRole('radio', {
+      name: interval === 'yearly' ? /^Yearly/ : 'Monthly',
+    }),
+  )
+  await screen.findAllByRole('listitem')
+}
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
@@ -69,18 +78,20 @@ it('keeps unconfigured billing explicit and offers no invented prices', async ()
   expect(
     screen.queryByRole('button', { name: /Subscribe/ }),
   ).not.toBeInTheDocument()
-  expect(screen.getByText(/LOCAL BACKUPS — FREE/)).toBeInTheDocument()
+  expect(
+    screen.getByText(/Local backups are free; only Cloud sync is paid/),
+  ).toBeInTheDocument()
 })
 it('fetches prices on request and confirms before opening checkout without granting entitlement', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({ opened: true })
   const client = show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
   )
   expect(action).not.toHaveBeenCalled()
   expect(
-    screen.getByText(/tax included \(5 GiB · 2 PCs · 30-day history\)/),
+    screen.getByText(/tax included \(5 GB · 2 PCs · 30-day history\)/),
   ).toBeInTheDocument()
   expect(screen.getByText(/Review the final price/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Keep unchanged' }))
@@ -109,7 +120,7 @@ it('fetches prices on request and confirms before opening checkout without grant
 it('fails visibly when provider prices are unavailable', async () => {
   show()
   vi.mocked(ipc.plans).mockRejectedValue('cloud_service_unavailable')
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Prices are unavailable',
   )
@@ -135,10 +146,10 @@ it('requires a provider preview followed by confirmation for a plan switch', asy
     status: 'active',
     subscriptionReference: 'sub_fixture',
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('yearly')
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Preview change to Cloud yearly',
+      name: 'Switch to Cloud yearly',
     }),
   )
   const text = await screen.findByText(
@@ -178,10 +189,10 @@ it('yearly to monthly names the charge and the unused time Paddle credits', asyn
     status: 'active',
     subscriptionReference: 'sub_fixture',
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Preview change to Cloud monthly',
+      name: 'Switch to Cloud monthly',
     }),
   )
   const text = await screen.findByText(
@@ -217,10 +228,10 @@ it('monthly to yearly names a credit only when Paddle reports one (F24)', async 
     status: 'active',
     subscriptionReference: 'sub_fixture',
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('yearly')
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Preview change to Cloud yearly',
+      name: 'Switch to Cloud yearly',
     }),
   )
   expect(
@@ -246,10 +257,10 @@ it('Plus monthly to Cloud yearly is charged now and keeps the never-delete downg
     status: 'active',
     subscriptionReference: 'sub_fixture',
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('yearly')
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Preview change to Cloud yearly',
+      name: 'Switch to Cloud yearly',
     }),
   )
   const text = await screen.findByText(/Charged now: .*22\.10/)
@@ -268,7 +279,7 @@ it('cancel renewal and management links need confirmation; no local feature is g
     status: 'active',
     subscriptionReference: 'sub_fixture',
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'Cancel renewal' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel Cloud…' }))
   expect(action).not.toHaveBeenCalled()
   expect(
     screen.getByText(/followed by download-only grace/),
@@ -288,7 +299,7 @@ it('cancel renewal and management links need confirmation; no local feature is g
 it('uncertain checkout warns against another charge', async () => {
   vi.spyOn(ipc, 'action').mockRejectedValue('billing_checkout_uncertain')
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('yearly')
   fireEvent.click(
     await screen.findByRole('button', { name: 'Subscribe Cloud yearly' }),
   )
@@ -302,7 +313,7 @@ it('a rejected checkout says nothing was charged and allows a retry', async () =
     .spyOn(ipc, 'action')
     .mockRejectedValue('billing_checkout_rejected')
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
   )
@@ -323,13 +334,16 @@ it('sandbox status says test payments only, not that no subscription exists', as
   })
   expect(
     await screen.findByText(/SANDBOX \/ TEST — test payments only/),
-  ).toHaveTextContent('Status: active')
+  ).toBeInTheDocument()
+  expect(screen.getByText(/^Status: active/)).toBeInTheDocument()
+  // The board's TEST PAYMENTS label sits next to the interval switch (F5).
+  expect(screen.getByText('TEST PAYMENTS')).toBeInTheDocument()
   expect(screen.queryByText(/no live subscription/)).not.toBeInTheDocument()
 })
 it('activation polling stops after four reconciliations and never repeats checkout', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue({ opened: true })
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
   )
@@ -370,7 +384,7 @@ it('activation polls stay outside the 30 s throttle and a throttled poll is not 
     return { opened: true }
   })
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
   )
@@ -411,23 +425,31 @@ it('formats provider minor units including zero-decimal currencies', () => {
   expect(money('400', 'JPY')).toContain('400')
   expect(() => money('invalid', 'USD')).toThrow()
 })
-it('lists yearly plans first with tax-included prices and limits', async () => {
+it('shows each tier for the chosen interval with tax-included prices and limits', async () => {
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
-  const subscribe = await screen.findAllByRole('button', {
-    name: /^Subscribe /,
-  })
-  expect(subscribe.map((b) => b.textContent)).toEqual([
-    'Subscribe Cloud yearly',
+  await plans('monthly')
+  await screen.findAllByRole('button', { name: /^Subscribe / })
+  const subscribe = () =>
+    screen
+      .getAllByRole('button', { name: /^Subscribe / })
+      .map((b) => b.textContent)
+  expect(subscribe()).toEqual([
     'Subscribe Cloud monthly',
-    'Subscribe Cloud Plus yearly',
     'Subscribe Cloud Plus monthly',
   ])
   expect(
-    screen.getByText(
-      /Cloud Plus yearly — .* \/ year, tax included\. 50 GiB · 5 PCs · 1-year history\. Best value\./,
-    ),
+    screen.getByText(/^Yearly: Cloud .*29\.40, Cloud Plus .*47\.88/),
   ).toBeInTheDocument()
+  expect(
+    screen.getByRole('radio', { name: /^Yearly · save up to 20%/ }),
+  ).toBeInTheDocument()
+  await plans('yearly')
+  expect(subscribe()).toEqual([
+    'Subscribe Cloud yearly',
+    'Subscribe Cloud Plus yearly',
+  ])
+  expect(screen.getByText('50 GB · 5 PCs · 1-year history')).toBeInTheDocument()
+  expect(screen.getAllByText('/ year, tax included')).toHaveLength(2)
   expect(
     screen.queryByRole('button', { name: 'Upgrade to Cloud Plus' }),
   ).toBeNull()
@@ -521,10 +543,10 @@ it('a downgrade preview says nothing is deleted and uploads pause above the limi
   expect(
     screen.queryByRole('button', { name: 'Upgrade to Cloud Plus' }),
   ).toBeNull()
-  fireEvent.click(await screen.findByRole('button', { name: 'View plans' }))
+  await plans('monthly')
   fireEvent.click(
     await screen.findByRole('button', {
-      name: 'Preview change to Cloud monthly',
+      name: 'Switch to Cloud monthly',
     }),
   )
   expect(
@@ -545,5 +567,5 @@ it('names plans and limits plainly', () => {
       deviceLimit: 2,
       historyDays: 30,
     }),
-  ).toBe('5 GiB · 2 PCs · 30-day history')
+  ).toBe('5 GB · 2 PCs · 30-day history')
 })
