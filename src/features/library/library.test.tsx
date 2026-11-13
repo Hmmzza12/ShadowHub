@@ -854,4 +854,14 @@ describe('Hidden games (owner fix, 2026-11-13)', () => {
       }),
     )
   })
+
+  it('goes back to All games once the last hidden game is shown again', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    vi.mocked(libraryIpc.counts).mockResolvedValue({ ...counts, hidden: 0 })
+    await renderLibrary('/library?filter=hidden')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /All games/ }),
+    ).toBeVisible()
+    expect(screen.queryByRole('list', { name: 'Hidden games' })).toBeNull()
+  })
 })

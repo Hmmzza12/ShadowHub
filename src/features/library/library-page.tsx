@@ -108,6 +108,13 @@ export function LibraryPage({
   const now = useNow(
     launches.data?.some((status) => status.state === 'running') ?? false,
   )
+  // The last hidden game was shown again: the sidebar entry is gone, so the
+  // empty Hidden games view goes back to All games (as TV does).
+  const hiddenLeft = counts.data?.hidden
+  useEffect(() => {
+    if (filter === 'hidden' && hiddenLeft === 0)
+      void navigate({ to: '/library', search: {}, replace: true })
+  }, [filter, hiddenLeft, navigate])
 
   useEffect(() => {
     if (revision.data === undefined) return
