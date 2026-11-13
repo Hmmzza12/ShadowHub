@@ -1065,7 +1065,7 @@ describe('TV saves (D5)', () => {
     open('/tv/saves')
     const games = await screen.findByRole('list', { name: 'Games with saves' })
     expect(within(games).getByText('B Game 1')).toBeVisible()
-    expect(await screen.findByText(/2 snapshots/)).toBeVisible()
+    expect(await screen.findByText(/2 copies/)).toBeVisible()
     // The newest snapshot is the latest, not necessarily what is on disk (after a restore it isn't).
     expect(document.querySelector('[data-snapshot-id="s1"]')).toHaveTextContent(
       'Latest',
@@ -1074,14 +1074,14 @@ describe('TV saves (D5)', () => {
     const older = document.querySelector<HTMLElement>(
       '[data-snapshot-id="s2"]',
     )!
-    // On a game in the list Y is Favorite; on a snapshot the hint bar says Pin.
+    // On a game in the list Y is Favorite; on a copy the hint bar says Keep.
     act(() => within(games).getByText('B Game 1').closest('button')!.focus())
     await waitFor(() =>
       expect(screen.getByLabelText('Controls')).toHaveTextContent('Favorite'),
     )
     act(() => older.focus())
     await waitFor(() =>
-      expect(screen.getByLabelText('Controls')).toHaveTextContent('Pin'),
+      expect(screen.getByLabelText('Controls')).toHaveTextContent('Keep'),
     )
     act(() => emitAction('favorite'))
     await waitFor(() => expect(saveIpc.pin).toHaveBeenCalledWith('s2', true))
@@ -1089,9 +1089,9 @@ describe('TV saves (D5)', () => {
     await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p1'))
     fireEvent.click(older)
     const question = await screen.findByRole('alertdialog', {
-      name: 'Restore this snapshot',
+      name: 'Restore this copy',
     })
-    expect(question).toHaveTextContent('kept as a safety copy')
+    expect(question).toHaveTextContent('A safety copy of your current save')
     expect(saveIpc.restore).not.toHaveBeenCalled()
     fireEvent.click(within(question).getByRole('button', { name: 'Restore' }))
     await waitFor(() => expect(saveIpc.restore).toHaveBeenCalledWith('s2'))

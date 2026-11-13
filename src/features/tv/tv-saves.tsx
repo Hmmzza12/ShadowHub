@@ -131,7 +131,7 @@ export function TvSaves() {
     },
   })
 
-  // X backs up, Y pins the focused snapshot; B closes the restore question first.
+  // X backs up, Y keeps the focused copy; B closes the restore question first.
   useEffect(() => {
     const onAction = (event: Event) => {
       const action = (event as CustomEvent).detail
@@ -236,16 +236,23 @@ export function TvSaves() {
           <div className="tv-saves__title">{current.title}</div>
           <div className="tv-hero-meta">
             {current.snapshots.length}{' '}
-            {current.snapshots.length === 1 ? 'snapshot' : 'snapshots'} ·{' '}
+            {current.snapshots.length === 1 ? 'copy' : 'copies'} ·{' '}
             {formatBytes(current.bytes)} on this PC
             {state(current.profileId)
               ? ` · ${state(current.profileId)!.text}`
               : ''}
           </div>
+          {state(current.profileId)?.problem ? (
+            <div className="tv-sheet__warning" role="status">
+              <b>{current.title} has a save conflict.</b> This PC and Cloud both
+              changed it. Nothing is lost until you choose, on the desktop in
+              the game’s Saves.
+            </div>
+          ) : null}
           {freeNote ? (
             <p className="tv-saves__note">
               Backed up on this PC. Cloud keeps your saves on every PC you play
-              on. Plans are on the desktop, in Cloud &amp; account.
+              on. Plans are on the desktop, in Plans &amp; billing.
             </p>
           ) : null}
           <div className="tv-collections__actions">
@@ -271,7 +278,7 @@ export function TvSaves() {
                     {when(snapshot.createdAt)}
                   </span>
                   <span className="tv-snapshot__reason">
-                    {snapshot.pinned ? '★ Pinned · ' : ''}
+                    {snapshot.pinned ? '★ Kept · ' : ''}
                     {reasonLabel(snapshot)}
                     {index === 0 ? ' · Latest' : ''}
                   </span>
@@ -283,8 +290,8 @@ export function TvSaves() {
             ))}
           </ol>
           <p className="tv-saves__note">
-            A on a snapshot: restore it. Your current save is kept as a safety
-            copy first.
+            A on a copy: restore it. A safety copy of your current save is made
+            first, so a restore can be undone.
           </p>
         </div>
       ) : null}
@@ -292,10 +299,10 @@ export function TvSaves() {
         <div
           className="tv-sheet__warning tv-saves__confirm"
           role="alertdialog"
-          aria-label="Restore this snapshot"
+          aria-label="Restore this copy"
         >
-          <b>Restore {when(restoring.createdAt)}?</b> Your current save is kept
-          as a safety copy first.
+          <b>Restore {when(restoring.createdAt)}?</b> A safety copy of your
+          current save is made first, so you can undo this.
           {restore.isError ? (
             <p role="alert">
               The restore didn’t finish. Your current save is unchanged.
@@ -326,13 +333,13 @@ export function TvSaves() {
           onSnapshot
             ? [
                 { action: 'confirm', label: 'Restore…' },
-                { action: 'favorite', label: 'Pin' },
+                { action: 'favorite', label: 'Keep' },
                 { action: 'options', label: 'Back up now' },
                 SEARCH_HINT,
                 { action: 'back', label: 'Back' },
               ]
             : [
-                { action: 'confirm', label: 'Snapshots' },
+                { action: 'confirm', label: 'Copies' },
                 FAVORITE_HINT,
                 { action: 'options', label: 'Back up now' },
                 SEARCH_HINT,
