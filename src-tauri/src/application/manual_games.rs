@@ -440,6 +440,11 @@ impl ManualGames {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        sqlx::query("DELETE FROM removed_games WHERE game_id=?")
+            .bind(&game_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         if shown.rows_affected() > 0 {
             self.bump(&mut tx).await.map_err(db)?;
         }
@@ -554,6 +559,15 @@ impl ManualGames {
         .await
         .map_err(db)?;
         self.hide(&mut tx, game_id, true).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO removed_games(game_id,removed_at) VALUES(?,?) \
+             ON CONFLICT(game_id) DO UPDATE SET removed_at=excluded.removed_at",
+        )
+        .bind(game_id)
+        .bind((self.clock)())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(entries
             .into_iter()
@@ -593,6 +607,11 @@ impl ManualGames {
             .map_err(db)?;
         }
         self.hide(&mut tx, game_id, false).await.map_err(db)?;
+        sqlx::query("DELETE FROM removed_games WHERE game_id=?")
+            .bind(game_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         if rows.is_empty() {
             return Ok(());

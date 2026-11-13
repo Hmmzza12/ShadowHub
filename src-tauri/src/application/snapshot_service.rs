@@ -9,7 +9,7 @@ use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, Sn
 
 const FORMAT: &str = "shadow-hub-library";
 const FORMAT_VERSION: u32 = 11;
-const MAX_SCHEMA_VERSION: i64 = 24;
+const MAX_SCHEMA_VERSION: i64 = 25;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -127,6 +127,17 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
         })
     {
         return Err(SnapshotError::Invalid("games added by you"));
+    }
+    // Games removed from the library (0025): each a known game, once.
+    let games: std::collections::BTreeSet<&str> =
+        snapshot.games.iter().map(|game| game.id.as_str()).collect();
+    let mut removed = std::collections::BTreeSet::new();
+    if snapshot.removed_games.iter().any(|entry| {
+        entry.removed_at < 0
+            || !games.contains(entry.game_id.as_str())
+            || !removed.insert(entry.game_id.as_str())
+    }) {
+        return Err(SnapshotError::Invalid("games removed from the library"));
     }
     snapshot
         .saves

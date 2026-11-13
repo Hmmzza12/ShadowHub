@@ -365,6 +365,24 @@ async fn listed(f: &Fixture) -> Vec<String> {
         .collect()
 }
 
+async fn hidden_list(f: &Fixture) -> (Vec<String>, i64) {
+    let service = LibraryService::new(&f.database);
+    let ids = service
+        .library_page(
+            LibraryPageRequest::new(0, 100)
+                .unwrap()
+                .filtered("hidden", "")
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.id.to_string())
+        .collect();
+    (ids, service.counts().await.unwrap().hidden)
+}
+
 async fn entry_state(f: &Fixture, id: &str) -> (i64, Option<String>, i64) {
     sqlx::query_as("SELECT favorite,status,hidden FROM collection_entries WHERE game_id=?")
         .bind(id)
@@ -444,16 +462,41 @@ async fn a_removed_game_stays_out_through_rescans_and_undo_puts_it_back() {
         .unwrap();
     assert_eq!(title, "My Game");
 
+    // Undo also takes it off the removed list.
+    assert_eq!(hidden_list(&f).await, (vec![], 0));
+
     // Removed again and then added again with + Add: it is shown again, as the same game.
     f.manual.remove(&id).await.unwrap();
     assert!(listed(&f).await.is_empty());
+    // A removed game is never in "Hidden games" (it was removed, not hidden).
+    assert_eq!(hidden_list(&f).await, (vec![], 0));
+    // A game the user hides is, with its count.
+    let shown = program(&f, "Shown", "Shown.exe");
+    let shown_id = f
+        .manual
+        .add("Shown", shown.to_str().unwrap(), None)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO collection_entries VALUES(?,0,NULL,1,7)")
+        .bind(&shown_id)
+        .execute(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(hidden_list(&f).await, (vec![shown_id.clone()], 1));
     let again = f
         .manual
         .add("My Game", exe.to_str().unwrap(), None)
         .await
         .unwrap();
     assert_eq!(again, id);
-    assert_eq!(listed(&f).await, [id]);
+    assert_eq!(listed(&f).await, [id.clone()]);
+    let (marked,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM removed_games WHERE game_id=?")
+        .bind(&id)
+        .fetch_one(f.database.pool())
+        .await
+        .unwrap();
+    assert_eq!(marked, 0);
+    assert_eq!(hidden_list(&f).await, (vec![shown_id], 1));
 }
 
 #[tokio::test]
