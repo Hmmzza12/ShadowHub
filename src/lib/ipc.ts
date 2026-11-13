@@ -130,6 +130,8 @@ export interface LibraryCounts {
   backlog: number
   playing: number
   completed: number
+  /** Games the user hid (not ones removed from the library). */
+  hidden?: number
   sources: { sourceInstanceId: string; displayName: string; count: number }[]
 }
 

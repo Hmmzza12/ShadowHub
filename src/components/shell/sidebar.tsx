@@ -261,6 +261,16 @@ export function Sidebar() {
             )}
           />
         </Section>
+        {(c?.hidden ?? 0) > 0 ? (
+          <div className="sh-sidebar__tail">
+            <NavItem
+              filter="hidden"
+              label="Hidden games"
+              icon="◌"
+              value={count(c?.hidden)}
+            />
+          </div>
+        ) : null}
       </div>
       <ProfileCard />
       {editing ? (

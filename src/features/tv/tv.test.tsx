@@ -771,6 +771,63 @@ describe('TV mode follows Settings (5.7)', () => {
   })
 })
 
+describe('TV hidden games (owner fix, 2026-11-13)', () => {
+  it('shows a Hidden filter only while games are hidden; the quick menu shows a hidden game again', async () => {
+    configure()
+    vi.mocked(libraryIpc.counts).mockResolvedValue({
+      ...(await libraryIpc.counts()),
+      hidden: 0,
+    })
+    const first = open('/tv/library')
+    const tabs = await screen.findByRole('tablist', { name: 'Filters' })
+    expect(within(tabs).queryByRole('tab', { name: /Hidden/ })).toBeNull()
+    first.unmount()
+
+    vi.mocked(libraryIpc.counts).mockResolvedValue({
+      ...(await libraryIpc.counts()),
+      hidden: 3,
+    })
+    vi.mocked(metadataIpc.details).mockResolvedValue({
+      gameId: 'game-0',
+      title: 'A Game 0',
+      revision: 2,
+      collection: {
+        gameId: 'game-0',
+        favorite: false,
+        status: null,
+        hidden: true,
+        updatedAt: 1,
+      },
+      fields: [],
+      artwork: [],
+      matches: [],
+      refresh: [],
+      audit: [],
+    })
+    const save = vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
+    open('/tv/library')
+    const hidden = await screen.findByRole('tab', { name: /Hidden/ })
+    expect(hidden).toHaveTextContent('3')
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-game-id]').length,
+      ).toBeGreaterThan(0),
+    )
+    act(() => document.querySelector<HTMLElement>('[data-game-id]')!.focus())
+    act(() => emitAction('menu'))
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    fireEvent.click(
+      await within(menu).findByRole('button', { name: /Show in library/ }),
+    )
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ gameId: 'game-0', hidden: false }),
+        2,
+      ),
+    )
+  })
+})
+
 describe('TV settings (Batch E-TV)', () => {
   it('Obsidian: categories on the left, rows with their values on the right; ‹ › and L1/R1 change them', async () => {
     configure()

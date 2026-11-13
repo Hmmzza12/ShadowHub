@@ -31,6 +31,7 @@ import {
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
+import { toasts } from '@/features/feedback/toast-queue'
 import { librarySelection } from './selection'
 
 function game(
@@ -784,5 +785,73 @@ describe('detail pane game summary', () => {
       await within(pane).findByText(/Install it in Steam; it shows here once/),
     ).toBeVisible()
     expect(within(pane).queryByRole('button', { name: 'Play' })).toBeNull()
+  })
+})
+
+describe('Hidden games (owner fix, 2026-11-13)', () => {
+  it('has an entry at the bottom of the sidebar and in the toolbar ··· only while games are hidden', async () => {
+    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
+    vi.mocked(libraryIpc.counts).mockResolvedValue({ ...counts, hidden: 0 })
+    const first = await renderLibrary()
+    expect(screen.queryByRole('link', { name: /Hidden games/ })).toBeNull()
+    first.unmount()
+
+    vi.mocked(libraryIpc.counts).mockResolvedValue({ ...counts, hidden: 2 })
+    await renderLibrary()
+    const entry = await screen.findByRole('link', { name: /Hidden games/ })
+    expect(entry).toHaveTextContent('2')
+    fireEvent.click(screen.getByRole('button', { name: 'Library tools' }))
+    expect(
+      await screen.findByRole('button', { name: 'Hidden games · 2' }),
+    ).toBeVisible()
+  })
+
+  it('lists each hidden game with Show in library, keeping its favourite and status', async () => {
+    configure({
+      page: () => ({
+        items: [game('g-1', 'Ashen Gate'), game('g-2', 'Pale Signal')],
+      }),
+    })
+    vi.mocked(libraryIpc.counts).mockResolvedValue({ ...counts, hidden: 2 })
+    vi.mocked(metadataIpc.details).mockResolvedValue({
+      gameId: 'g-2',
+      title: 'Pale Signal',
+      revision: 4,
+      collection: {
+        gameId: 'g-2',
+        favorite: true,
+        status: 'backlog',
+        hidden: true,
+        updatedAt: 9,
+      },
+    } as never)
+    const save = vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
+    const done = vi.spyOn(toasts, 'done')
+    await renderLibrary('/library?filter=hidden')
+    const list = await screen.findByRole('list', { name: 'Hidden games' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    fireEvent.click(
+      within(list).getByRole('button', {
+        name: 'Show Pale Signal in the library',
+      }),
+    )
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        {
+          gameId: 'g-2',
+          favorite: true,
+          status: 'backlog',
+          updatedAt: 9,
+          hidden: false,
+        },
+        4,
+      ),
+    )
+    await waitFor(() =>
+      expect(done).toHaveBeenCalledWith({
+        title: 'Shown in the library',
+        detail: 'Pale Signal',
+      }),
+    )
   })
 })

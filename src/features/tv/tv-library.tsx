@@ -22,8 +22,14 @@ const FILTERS = [
   ['favorites', 'Favorites'],
   ['completed', 'Completed'],
   ['not_installed', 'Not installed'],
+  ['hidden', 'Hidden'],
 ] as const
 type Filter = (typeof FILTERS)[number][0]
+
+/** The filters on screen: Hidden only while any games are hidden. */
+function shownFilters(count: (filter: Filter) => number | undefined) {
+  return FILTERS.filter(([id]) => id !== 'hidden' || (count('hidden') ?? 0) > 0)
+}
 
 const HINTS: TvHint[] = [
   { action: 'confirm', label: 'Details' },
@@ -72,7 +78,9 @@ export function TvLibrary() {
         ? c.all - c.installed
         : filter === 'all'
           ? c.all
-          : c[filter]
+          : filter === 'hidden'
+            ? (c.hidden ?? 0)
+            : c[filter]
   return libraryStyle === 'landscape' ? (
     <LandscapeRows count={count} />
   ) : (
@@ -92,6 +100,11 @@ function PortraitGrid({
   count: (filter: Filter) => number | undefined
 }) {
   const [filter, setFilter] = useState<Filter>('all')
+  // The last hidden game was shown again: the Hidden tab goes away, back to All.
+  const hiddenLeft = count('hidden')
+  useEffect(() => {
+    if (filter === 'hidden' && hiddenLeft === 0) setFilter('all')
+  }, [filter, hiddenLeft])
   const games = useGames(filter)
   const items = useMemo(
     () => games.data?.pages.flatMap((p) => p.items) ?? [],
@@ -173,8 +186,9 @@ function PortraitGrid({
 
   useHandlers({
     tab: (step) => {
-      const index = FILTERS.findIndex(([id]) => id === filter)
-      setFilter(FILTERS[(index + step + FILTERS.length) % FILTERS.length]![0])
+      const shown = shownFilters(count)
+      const index = shown.findIndex(([id]) => id === filter)
+      setFilter(shown[(index + step + shown.length) % shown.length]![0])
     },
     page: (step) => {
       const id = (document.activeElement as HTMLElement | null)?.dataset.gameId
@@ -253,19 +267,21 @@ function LandscapeRows({
     row: 0,
     index: 0,
   })
+  const rows: [Filter | 'recent', string][] =
+    (count('hidden') ?? 0) > 0 ? [...ROWS, ['hidden', 'Hidden games']] : ROWS
   // LB/RB move to the previous or next filter's row.
   useEffect(() => {
     const onTab = (event: Event) => {
       event.preventDefault()
       const step = (event as CustomEvent<1 | -1>).detail
-      const next = (focused.row + step + ROWS.length) % ROWS.length
+      const next = (focused.row + step + rows.length) % rows.length
       document
         .querySelector<HTMLElement>(`[data-row="${next}"] [data-game-id]`)
         ?.focus()
     }
     window.addEventListener('tv-tab', onTab)
     return () => window.removeEventListener('tv-tab', onTab)
-  }, [focused.row])
+  }, [focused.row, rows.length])
   return (
     <section
       className="tv-screen tv-library tv-library--landscape"
@@ -273,20 +289,20 @@ function LandscapeRows({
     >
       <Filters
         filter={
-          (ROWS[focused.row]?.[0] === 'recent'
+          (rows[focused.row]?.[0] === 'recent'
             ? 'all'
-            : ROWS[focused.row]?.[0]) as Filter
+            : rows[focused.row]?.[0]) as Filter
         }
         count={count}
         setFilter={(filter) => {
-          const row = ROWS.findIndex(([id]) => id === filter)
+          const row = rows.findIndex(([id]) => id === filter)
           document
             .querySelector<HTMLElement>(`[data-row="${row}"] [data-game-id]`)
             ?.focus()
         }}
       />
       <div className="tv-library__rows">
-        {ROWS.map(([filter, label], row) => (
+        {rows.map(([filter, label], row) => (
           <LandscapeRow
             key={filter}
             filter={filter}
@@ -415,7 +431,7 @@ function Filters({
       <span className="tv-filters__bumper" aria-hidden="true">
         ‹
       </span>
-      {FILTERS.map(([id, label]) => (
+      {shownFilters(count).map(([id, label]) => (
         <button
           key={id}
           type="button"

@@ -560,3 +560,10 @@
     background: transparent;
   }
 }
+
+/* "Hidden games" sits at the bottom of the list, only while any games are hidden. */
+.sh-sidebar__tail {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--sh-line);
+}

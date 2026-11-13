@@ -25,6 +25,7 @@ import {
 } from './library-states'
 import { LibraryToolbar } from './library-toolbar'
 import { LibraryTools } from './library-tools'
+import { HiddenGamesList } from './hidden-games'
 import { AddGameDialog } from './add-game-dialog'
 import { MergeControls } from './merge-controls'
 import { librarySelection, useLibrarySelection } from './selection'
@@ -282,35 +283,44 @@ export function LibraryPage({
               Showing the last loaded games; the latest refresh didn’t finish.
             </p>
           ) : null}
-          <LibraryGrid
-            layout={appearance.libraryLayout}
-            tileSize={appearance.tileSize}
-            items={items}
-            total={total}
-            hasNextPage={library.hasNextPage}
-            isFetchingNextPage={library.isFetchingNextPage}
-            fetchNextPage={() => void library.fetchNextPage()}
-            selectedId={selection.game?.id ?? null}
-            onSelect={(game) => librarySelection.select(game)}
-            onOpen={(game) =>
-              void navigate({
-                to: '/game/$gameId',
-                params: { gameId: game.id },
-              })
-            }
-            checkedIds={checked.map((game) => game.id)}
-            onToggleCheck={(game) => {
-              if (checked.length === 0)
-                setCheckedRevision(firstPage?.revision ?? 0)
-              setChecked((current) =>
-                current.some((item) => item.id === game.id)
-                  ? current.filter((item) => item.id !== game.id)
-                  : [...current, game],
-              )
-            }}
-            launches={launches.data}
-            now={now}
-          />
+          {filter === 'hidden' ? (
+            <HiddenGamesList
+              items={items}
+              hasNextPage={library.hasNextPage}
+              isFetchingNextPage={library.isFetchingNextPage}
+              onMore={() => void library.fetchNextPage()}
+            />
+          ) : (
+            <LibraryGrid
+              layout={appearance.libraryLayout}
+              tileSize={appearance.tileSize}
+              items={items}
+              total={total}
+              hasNextPage={library.hasNextPage}
+              isFetchingNextPage={library.isFetchingNextPage}
+              fetchNextPage={() => void library.fetchNextPage()}
+              selectedId={selection.game?.id ?? null}
+              onSelect={(game) => librarySelection.select(game)}
+              onOpen={(game) =>
+                void navigate({
+                  to: '/game/$gameId',
+                  params: { gameId: game.id },
+                })
+              }
+              checkedIds={checked.map((game) => game.id)}
+              onToggleCheck={(game) => {
+                if (checked.length === 0)
+                  setCheckedRevision(firstPage?.revision ?? 0)
+                setChecked((current) =>
+                  current.some((item) => item.id === game.id)
+                    ? current.filter((item) => item.id !== game.id)
+                    : [...current, game],
+                )
+              }}
+              launches={launches.data}
+              now={now}
+            />
+          )}
         </>
       )}
     </section>

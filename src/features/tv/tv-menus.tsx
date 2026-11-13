@@ -4,7 +4,11 @@ import { useNavigate } from '@tanstack/react-router'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { useBanner } from '@/features/feedback/banners'
 import { useRunningGame, useCollections } from '@/features/shell/shell-data'
-import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
+import {
+  collectionsIpc,
+  COLLECTIONS_QUERY_KEY,
+  LIBRARY_COUNTS_QUERY_KEY,
+} from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
@@ -13,6 +17,8 @@ import { cloudIpc } from '@/lib/cloud-ipc'
 import { storeLabel, formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { showInLibrary } from '@/features/library/show-in-library'
+import { toasts } from '@/features/feedback/toast-queue'
 import { TvHints } from './tv-hints'
 import { layoutName, nextLayout, useTvSettings } from './tv-data'
 import './tv.css'
@@ -161,6 +167,18 @@ export function QuickMenu({
     },
     onSettled: onClose,
   })
+  const hidden = details.data?.collection?.hidden ?? game?.hidden ?? false
+  const show = useMutation({
+    mutationFn: () => showInLibrary(game!.id),
+    onSuccess: () =>
+      toasts.done({ title: 'Shown in the library', detail: game!.title }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['metadata'] })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
+      onClose()
+    },
+  })
   const action = banner?.actions?.[0]
   const hero =
     details.data?.artwork.find(
@@ -205,6 +223,14 @@ export function QuickMenu({
             label="Add to collection…"
             onSelect={() => setPicking(true)}
           />
+          {hidden ? (
+            <Item
+              icon="◉"
+              label="Show in library"
+              detail="It is hidden now"
+              onSelect={() => show.mutate()}
+            />
+          ) : null}
           <Item
             icon="⟲"
             label="Saves & restore…"

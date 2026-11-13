@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { useLibraryCounts } from '@/features/shell/shell-data'
 import { metadataError, metadataIpc } from '@/lib/metadata-ipc'
 import { CatalogueAdd } from './catalogue-add'
 
@@ -8,6 +11,8 @@ import { CatalogueAdd } from './catalogue-add'
  * refresh metadata and artwork. Unchanged from before the redesign; their own screens come later.
  */
 export function LibraryTools() {
+  const navigate = useNavigate()
+  const hidden = useLibraryCounts().data?.hidden ?? 0
   const [title, setTitle] = useState('')
   const client = useQueryClient()
   const add = useMutation({
@@ -33,6 +38,16 @@ export function LibraryTools() {
   })
   return (
     <div className="collection-toolbar sh-library-tools" id="sh-library-tools">
+      {hidden > 0 ? (
+        <Button
+          variant="secondary"
+          onClick={() =>
+            void navigate({ to: '/library', search: { filter: 'hidden' } })
+          }
+        >
+          Hidden games · {hidden.toLocaleString()}
+        </Button>
+      ) : null}
       <details>
         <summary>Add a personal collection game</summary>
         <form
