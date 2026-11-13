@@ -569,3 +569,20 @@ it('names plans and limits plainly', () => {
     }),
   ).toBe('5 GB · 2 PCs · 30-day history')
 })
+it('signed out, the plans say where to sign in instead of a billing error', async () => {
+  vi.spyOn(ipc, 'status').mockRejectedValue('cloud_not_connected')
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <CloudBilling />
+    </QueryClientProvider>,
+  )
+  expect(
+    await screen.findByText(/Sign in under Account & security/),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('list', { name: 'Plans' })).toBeInTheDocument()
+})

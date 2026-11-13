@@ -276,11 +276,16 @@ export function CloudBilling() {
           Loading billing status…
         </p>
       )}
-      {status.error && (
+      {(status.error as unknown) === 'cloud_not_connected' ? (
+        <p className="sh-set-note">
+          Sign in under Account &amp; security to see prices and choose a Cloud
+          plan. Everything local stays free without an account.
+        </p>
+      ) : status.error ? (
         <p className="sh-set-error" role="alert">
           {billingError(status.error)}
         </p>
-      )}
+      ) : null}
       <div className="sh-plans-bar">
         <Segmented
           label="Billing interval"
