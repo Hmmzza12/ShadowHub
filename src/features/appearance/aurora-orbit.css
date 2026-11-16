@@ -94,7 +94,8 @@
   background: var(--sh-raise);
   box-shadow: var(--sh-shadow-card);
 }
-.sh-continue-banner__art {
+/* Doubled so it wins over .sh-landscape, whose stylesheet loads later. */
+.sh-continue-banner .sh-continue-banner__art {
   position: absolute;
   inset: 0;
   aspect-ratio: auto;
