@@ -611,3 +611,97 @@
   color: var(--sh-text-2);
   font-size: var(--sh-size-body);
 }
+
+/* OB2: eyebrow, last played, the spec strip and the sessions chart */
+.sh-hero__eyebrow {
+  margin: 0 0 8px;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.14em;
+  color: var(--sh-text-2);
+}
+.sh-hero__last {
+  align-self: center;
+  margin-left: 6px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-spec {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 40px;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-line);
+}
+.sh-spec__cell {
+  padding: 16px 18px;
+  background: var(--sh-raise);
+}
+.sh-spec__k {
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  color: var(--sh-text-3);
+}
+.sh-spec__v {
+  margin: 6px 0 0;
+  font-family: var(--sh-font-display);
+  font-size: 28px;
+  font-weight: var(--sh-weight-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.sh-spec__n {
+  margin: 4px 0 0;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-spec__cell:last-child .sh-spec__v {
+  color: var(--sh-saves);
+}
+.sh-sessions {
+  margin-bottom: 24px;
+}
+.sh-sessions__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sh-sessions__sum {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-sessions__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 88px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-sessions__bars i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--sh-accent) 45%, transparent);
+}
+.sh-sessions__bars .sh-sessions__hi {
+  background: var(--sh-accent);
+}
+.sh-sessions__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: var(--sh-size-meta);
+  color: var(--sh-text-3);
+}
+@media (max-width: 999px) {
+  .sh-spec {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 24px;
+  }
+}

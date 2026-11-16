@@ -24,6 +24,8 @@ import {
   type GameFacts,
 } from './details-data'
 import { PlayAction } from './play-action'
+import { SessionsChart, SpecStrip } from './details-spec'
+import { ago } from '@/features/shell/shell-data'
 import './details.css'
 
 export type DetailsTab = 'overview' | 'achievements' | 'saves' | 'news'
@@ -95,6 +97,7 @@ export function DetailsPage() {
           </>
         }
       />
+      <SpecStrip game={item} facts={facts} />
       <div className="sh-details__body">
         <div className="sh-details__main">
           <Tabs
@@ -159,6 +162,14 @@ function Hero({
     facts.genres[0] ?? null,
     game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
   ].filter(Boolean)
+  // OB2: STORE · YEAR · GENRES above the title.
+  const eyebrow = [
+    store,
+    facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
+    ...facts.genres.slice(0, 2),
+  ]
+    .filter((part): part is string => !!part)
+    .map((part) => part.toUpperCase())
   const art = facts.heroId ?? facts.coverId ?? game.coverId
   return (
     <section className="sh-hero">
@@ -190,6 +201,9 @@ function Hero({
         Library
       </button>
       <div className="sh-hero__content">
+        {eyebrow.length ? (
+          <p className="sh-hero__eyebrow">{eyebrow.join(' · ')}</p>
+        ) : null}
         <h1 id="details-title" className="sh-hero__title">
           {facts.logoId ? (
             <CachedArtwork
@@ -216,7 +230,14 @@ function Hero({
             <SaveStatus status={game.saveStatus ?? 'local'} />
           </span>
         </div>
-        <div className="sh-hero__actions">{actions}</div>
+        <div className="sh-hero__actions">
+          {actions}
+          {game.lastPlayedAt ? (
+            <span className="sh-hero__last">
+              Last played {ago(game.lastPlayedAt)}
+            </span>
+          ) : null}
+        </div>
       </div>
     </section>
   )
@@ -280,6 +301,7 @@ function Overview({
 }) {
   return (
     <>
+      <SessionsChart gameId={game.id} />
       <h2 className="sh-section-label">ABOUT</h2>
       {facts.summary ? (
         <p className="sh-prose">{facts.summary}</p>
