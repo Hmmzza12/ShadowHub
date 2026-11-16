@@ -232,7 +232,7 @@ describe('sidebar', () => {
     expect(
       within(nav).getByRole('link', { name: 'All games, 1,248' }),
     ).not.toHaveAttribute('aria-current')
-    const stores = within(nav).getByRole('region', { name: 'Platforms' })
+    const stores = within(nav).getByRole('region', { name: 'Stores' })
     expect(within(stores).queryByRole('link', { name: /EA App/ })).toBeNull()
     // A store that failed stays visible so the problem can be seen.
     expect(
@@ -254,7 +254,7 @@ describe('sidebar', () => {
     })
     await renderApp()
     const stores = await within(sidebar()).findByRole('region', {
-      name: 'Platforms',
+      name: 'Stores',
     })
     expect(within(stores).getAllByRole('link')).toHaveLength(5)
     expect(
@@ -548,5 +548,29 @@ describe('Ctrl K', () => {
       ).toBeNull(),
     )
     expect(opener).toHaveFocus()
+  })
+})
+
+describe('premium sidebar (OB1, D51)', () => {
+  beforeEach(() => configure())
+
+  it('uses the final group titles, and DISCOVER opens later-update pages with the sidebar kept', async () => {
+    await renderApp()
+    const nav = sidebar()
+    await within(nav).findByRole('link', { name: 'Epic Games, 412' })
+    expect(
+      within(nav)
+        .getAllByRole('region')
+        .map((region) => region.getAttribute('aria-label')),
+    ).toEqual(['Library', 'Discover', 'Status', 'Stores', 'Collections'])
+    const discover = within(nav).getByRole('region', { name: 'Discover' })
+    fireEvent.click(within(discover).getByRole('link', { name: 'Wishlist' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Wishlist' }),
+    ).toBeVisible()
+    expect(screen.getByText('Later update')).toBeInTheDocument()
+    expect(
+      within(sidebar()).getByRole('link', { name: 'Wishlist' }),
+    ).toHaveAttribute('aria-current', 'page')
   })
 })

@@ -23,6 +23,7 @@ import { TvSaves } from '@/features/tv/tv-saves'
 import { TvSearch } from '@/features/tv/tv-search'
 import { TvSettings } from '@/features/tv/tv-settings'
 import { CouchGameRedirect } from '@/features/tv/couch-redirect'
+import { DiscoverLater } from '@/components/shell/discover-later'
 import {
   WelcomePage,
   type WelcomeStep,
@@ -94,6 +95,12 @@ const desktopRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'desktop',
   component: Shell,
+})
+// DISCOVER › Store and Wishlist: "Later update" until Step 5C E (D47, D51).
+const discoverRoute = createRoute({
+  getParentRoute: () => desktopRoute,
+  path: '/discover/$page',
+  component: DiscoverLater,
 })
 // The welcome (onboarding, 5.9): shown on a new PC until finished or skipped.
 const STEPS: WelcomeStep[] = ['welcome', 'find', 'scan', 'yours', 'ready']
@@ -184,6 +191,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     designPreviewRoute,
     welcomeRoute,
+    discoverRoute,
   ]),
   tvRoute.addChildren([
     tvHome,

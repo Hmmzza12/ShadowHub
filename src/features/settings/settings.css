@@ -67,14 +67,28 @@
     0 0 0 2px var(--sh-sunk),
     0 0 0 4px var(--sh-accent);
 }
+/* OB1: group titles with a hairline; YOUR DATA in the saves colour (ice). */
 .sh-settings__group {
-  padding: 12px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 6px 4px;
   font-size: var(--sh-size-label);
   font-weight: var(--sh-weight-label);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   color: var(--sh-text-3);
 }
+.sh-settings__group::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--sh-line);
+}
+[aria-label='YOUR DATA'] > .sh-settings__group {
+  color: var(--sh-saves);
+}
 .sh-settings__item {
+  position: relative;
   display: flex;
   width: 100%;
   box-sizing: border-box;
@@ -94,10 +108,24 @@
   color: var(--sh-foreground);
 }
 .sh-settings__item[aria-current='page'] {
-  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
-  box-shadow: inset 3px 0 0 var(--sh-accent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sh-accent) 13%, transparent),
+    color-mix(in srgb, var(--sh-accent) 2%, transparent) 75%
+  );
   color: var(--sh-foreground);
   font-weight: var(--sh-weight-strong);
+}
+.sh-settings__item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--sh-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sh-accent) 55%, transparent);
 }
 .sh-settings__none {
   padding: 8px 12px;

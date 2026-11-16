@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
@@ -16,6 +16,9 @@ import {
   LIBRARY_COUNTS_QUERY_KEY,
   type UserCollection,
 } from '@/lib/collections-ipc'
+import { PlayAction } from '@/features/details/play-action'
+import { libraryIpc } from '@/lib/ipc'
+import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
 import './shell.css'
 
@@ -77,6 +80,126 @@ function NavItem({
         )}
       </span>
     </Link>
+  )
+}
+
+/** DISCOVER rows: pages, not library lists (Store and Wishlist arrive in 5C E). */
+function PageItem({
+  page,
+  label,
+  icon,
+}: {
+  page: string
+  label: string
+  icon: string
+}) {
+  const path = useRouterState({ select: (state) => state.location.pathname })
+  const active = path === `/discover/${page}`
+  return (
+    <Link
+      to="/discover/$page"
+      params={{ page }}
+      className="sh-nav-item"
+      aria-current={active ? 'page' : undefined}
+      title={label}
+    >
+      <span className="sh-nav-item__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="sh-nav-item__label">{label}</span>
+    </Link>
+  )
+}
+
+/** CONTINUE: the last game played, with the same Play as its page (OB1). */
+function ContinueCard() {
+  const navigate = useNavigate()
+  const last = useQuery({
+    queryKey: ['library', 'continue'],
+    queryFn: () =>
+      libraryIpc.page(0, 1, 'recent', '', {
+        sort: 'recent',
+        installedOnly: false,
+      }),
+    retry: false,
+  })
+  const game = last.data?.items[0]
+  if (!game?.lastPlayedAt) return null
+  return (
+    <div
+      className="sh-continue"
+      aria-label={`Continue: ${game.title}`}
+      role="group"
+    >
+      <button
+        type="button"
+        className="sh-continue__open"
+        onClick={() =>
+          void navigate({ to: '/game/$gameId', params: { gameId: game.id } })
+        }
+      >
+        <span className="sh-continue__k">CONTINUE</span>
+        <span className="sh-continue__t">{game.title}</span>
+      </button>
+      <PlayAction game={game} />
+    </div>
+  )
+}
+
+/** The saves meter (OB1 signature): how many games with a save location are backed up. */
+function SavesMeter() {
+  const navigate = useNavigate()
+  const view = useQuery({
+    queryKey: ['saves', null],
+    queryFn: () => saveIpc.view(null),
+    retry: false,
+  })
+  const games = new Map<string, boolean>()
+  for (const profile of view.data?.profiles ?? []) {
+    const copies = profile.history.some((s) => s.state !== 'pruned')
+    games.set(
+      profile.profile.gameId,
+      copies || !!games.get(profile.profile.gameId),
+    )
+  }
+  const total = games.size
+  if (!view.data || total === 0) return null
+  const safe = [...games.values()].filter(Boolean).length
+  const waiting = total - safe
+  return (
+    <div className="sh-meter">
+      <div className="sh-meter__t">
+        <span>Saves protected</span>
+        <b>
+          {safe} of {total}
+        </b>
+      </div>
+      <div
+        className="sh-meter__bar"
+        role="meter"
+        aria-label="Saves protected"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={safe}
+      >
+        <i style={{ width: `${(safe / total) * 100}%` }} />
+      </div>
+      {waiting > 0 ? (
+        <div className="sh-meter__d">
+          {waiting} {waiting === 1 ? 'game is' : 'games are'} not backed up yet
+          ·{' '}
+          <button
+            type="button"
+            className="sh-set-link"
+            onClick={() =>
+              void navigate({ to: '/settings', search: { page: 'saves' } })
+            }
+          >
+            Fix
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -148,6 +271,7 @@ export function Sidebar() {
   return (
     <nav className="sh-sidebar" aria-label="Library">
       <div className="sh-sidebar__scroll">
+        <ContinueCard />
         <Section title="Library">
           <NavItem
             filter="all"
@@ -175,13 +299,21 @@ export function Sidebar() {
           />
         </Section>
 
+        <Section title="Discover">
+          <PageItem page="store" label="Store" icon="▣" />
+          <PageItem page="wishlist" label="Wishlist" icon="♡" />
+        </Section>
+
         <Section title="Status">
-          <NavItem
-            filter="wanted"
-            label="Wanted"
-            icon="W"
-            value={count(c?.wanted)}
-          />
+          {/* Wanted moves into the Wishlist with the Store (D52, 5C E); listed while used. */}
+          {(c?.wanted ?? 0) > 0 ? (
+            <NavItem
+              filter="wanted"
+              label="Wanted"
+              icon="W"
+              value={count(c?.wanted)}
+            />
+          ) : null}
           <NavItem
             filter="backlog"
             label="Backlog"
@@ -203,7 +335,7 @@ export function Sidebar() {
         </Section>
 
         {stores.length > 0 ? (
-          <Section title="Platforms">
+          <Section title="Stores">
             <Overflowing
               noun="stores"
               items={stores}
@@ -272,6 +404,7 @@ export function Sidebar() {
           </div>
         ) : null}
       </div>
+      <SavesMeter />
       <ProfileCard />
       {editing ? (
         <EditCollection collection={editing} onDone={() => setEditing(null)} />

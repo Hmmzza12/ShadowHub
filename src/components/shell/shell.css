@@ -136,16 +136,28 @@
 .sh-section + .sh-section {
   margin-top: 10px;
 }
+/* OB1: a group title with a hairline running to the edge (`.gh`). */
 .sh-section__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
+  gap: 8px;
+  margin: 8px 6px 2px;
+  padding: 0;
   font-size: var(--sh-size-label);
   font-weight: var(--sh-weight-label);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--sh-text-3);
+}
+.sh-section__head::after {
+  content: '';
+  flex: 1;
+  order: 1;
+  height: 1px;
+  background: var(--sh-line);
+}
+.sh-section__head > .sh-section__add {
+  order: 2;
 }
 .sh-section__add {
   display: inline-grid;
@@ -169,15 +181,17 @@
   display: flex;
   align-items: center;
 }
+/* OB1 rows (`.r`): 32 px, an icon, the count in a pill. */
 .sh-nav-item {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 8px;
+  gap: 11px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
   color: var(--sh-text-2);
   text-decoration: none;
   font-size: var(--sh-size-body);
@@ -191,14 +205,51 @@
   color: var(--sh-foreground);
   background: color-mix(in srgb, var(--sh-foreground) 5%, transparent);
 }
+/* Active: a soft accent glow and a 3 px bar that glows (OB1). */
 .sh-nav-item[aria-current='page'] {
-  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
-  box-shadow: inset 3px 0 0 var(--sh-accent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sh-accent) 13%, transparent),
+    color-mix(in srgb, var(--sh-accent) 2%, transparent) 75%
+  );
   color: var(--sh-foreground);
   font-weight: var(--sh-weight-strong);
 }
+.sh-nav-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--sh-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sh-accent) 55%, transparent);
+}
+:root[data-motion='off'] .sh-nav-item[aria-current='page']::before {
+  box-shadow: none;
+}
 .sh-nav-item__icon {
-  display: none;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--sh-text-3);
+}
+.sh-nav-item[aria-current='page'] .sh-nav-item__icon {
+  color: var(--sh-accent);
+}
+/* STORES: letter tiles, never logos. */
+.sh-section[aria-label='Stores'] .sh-nav-item__icon {
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line-2);
+  font-size: 10.5px;
+  color: var(--sh-foreground);
 }
 .sh-nav-item__label {
   min-width: 0;
@@ -208,13 +259,24 @@
 }
 .sh-nav-item__count {
   flex: none;
-  font-size: var(--sh-size-small);
+  min-width: 14px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sh-raise);
+  font-size: var(--sh-size-meta);
   font-weight: var(--sh-weight-body);
+  text-align: center;
   color: var(--sh-text-3);
   font-variant-numeric: tabular-nums;
 }
 .sh-nav-item[aria-current='page'] .sh-nav-item__count {
-  color: var(--sh-text-2);
+  background: var(--sh-accent);
+  color: var(--sh-accent-foreground);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-nav-item--error .sh-nav-item__count {
+  background: transparent;
 }
 .sh-nav-item--error .sh-nav-item__count {
   display: inline-flex;
@@ -566,4 +628,110 @@
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--sh-line);
+}
+
+/* OB1: CONTINUE (`.cont`) */
+.sh-continue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sh-accent) 7%, var(--sh-sunk)),
+    var(--sh-sunk)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--sh-accent) 14%, var(--sh-line));
+}
+.sh-continue__open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-continue__open:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.sh-continue__k {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--sh-accent);
+}
+.sh-continue__t {
+  overflow: hidden;
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* OB1: the saves meter (`.prot`) */
+.sh-meter {
+  margin: 8px 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+}
+.sh-meter__t {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-meter__t b {
+  color: var(--sh-saves);
+  font-variant-numeric: tabular-nums;
+}
+.sh-meter__bar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sh-line-2);
+}
+.sh-meter__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--sh-saves);
+}
+.sh-meter__d {
+  margin-top: 8px;
+  font-size: var(--sh-size-meta);
+  color: var(--sh-text-2);
+}
+
+/* DISCOVER placeholders (Store, Wishlist) */
+.sh-later-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 560px;
+  padding: 32px 40px;
+}
+.sh-later-page__title {
+  margin: 0;
+  font-family: var(--sh-font-display);
+  font-size: var(--sh-size-page-title);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-later-page__text {
+  margin: 0;
+  font-size: var(--sh-size-body);
+  line-height: 1.55;
+  color: var(--sh-text-2);
 }

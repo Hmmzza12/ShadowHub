@@ -38,7 +38,7 @@ export type SettingsPageId =
 interface SettingsPageEntry {
   id: SettingsPageId
   label: string
-  group: 'APP' | 'YOUR DATA' | 'ADVANCED' | 'SHADOW HUB'
+  group: 'GENERAL' | 'YOUR DATA' | 'ADVANCED' | 'ABOUT'
   lead: string
   /** Row titles and other words the search finds this page by. */
   keywords: string[]
@@ -56,7 +56,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'appearance',
     label: 'Appearance',
-    group: 'APP',
+    group: 'GENERAL',
     lead: 'Themes change colours on the desktop and the whole style in TV mode.',
     keywords: [
       'theme',
@@ -75,7 +75,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'library',
     label: 'Library & sources',
-    group: 'APP',
+    group: 'GENERAL',
     lead: 'Where SHADOW HUB finds your games. It only reads what the stores already know; nothing is installed or uploaded.',
     keywords: [
       'stores',
@@ -95,7 +95,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'games',
     label: 'Games & launching',
-    group: 'APP',
+    group: 'GENERAL',
     lead: 'What happens around a game. SHADOW HUB goes quiet while you play.',
     keywords: [
       'window',
@@ -112,7 +112,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'controllers',
     label: 'Controllers',
-    group: 'APP',
+    group: 'GENERAL',
     lead: 'SHADOW HUB works with Xbox, PlayStation and most other controllers, and always with a keyboard.',
     keywords: [
       'controller',
@@ -131,7 +131,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'sound',
     label: 'Sound',
-    group: 'APP',
+    group: 'GENERAL',
     lead: 'Short interface sounds. Every sound has something you can see, so nothing depends on hearing it.',
     keywords: ['sound', 'volume', 'audio', 'sample'],
     render: () => <SoundPage />,
@@ -248,7 +248,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'system',
     label: 'System & updates',
-    group: 'SHADOW HUB',
+    group: 'ABOUT',
     lead: 'This copy of SHADOW HUB and where it keeps its data.',
     keywords: [
       'system',
@@ -262,15 +262,15 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'about',
-    label: 'About',
-    group: 'SHADOW HUB',
+    label: 'About SHADOW HUB',
+    group: 'ABOUT',
     lead: 'SHADOW HUB, a local game library for Windows.',
     keywords: ['about', 'version', 'licences', 'licenses'],
     render: () => <AboutPage />,
   },
 ]
 
-const GROUPS = ['APP', 'YOUR DATA', 'ADVANCED', 'SHADOW HUB'] as const
+const GROUPS = ['GENERAL', 'YOUR DATA', 'ADVANCED', 'ABOUT'] as const
 
 function settingsPage(id: string | undefined): SettingsPageEntry {
   return SETTINGS_PAGES.find((page) => page.id === id) ?? SETTINGS_PAGES[0]!

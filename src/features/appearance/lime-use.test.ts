@@ -42,6 +42,9 @@ describe('D25: where lime text is allowed', () => {
       'components/library/library.css: .sh-row__check',
       // A checked menu item's mark.
       'components/menu/menu.css: .sh-menu__check',
+      // OB1 (ObsidianPremium.html): the CONTINUE label and the active row's icon.
+      'components/shell/shell.css: .sh-continue__k',
+      "components/shell/shell.css: .sh-nav-item[aria-current='page'] .sh-nav-item__icon",
       // Favourite on (★ pressed).
       "features/details/details.css: .sh-icon-btn[aria-pressed='true']",
       // Positive review.

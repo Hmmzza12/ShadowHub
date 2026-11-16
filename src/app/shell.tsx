@@ -13,6 +13,8 @@ import { TitleBar } from '@/components/shell/title-bar'
 export function Shell() {
   const path = useRouterState({ select: (state) => state.location.pathname })
   const library = path === '/library'
+  // DISCOVER pages keep the sidebar (OB1).
+  const discover = path.startsWith('/discover/')
   return (
     <div className="sh-shell">
       <TitleBar />
@@ -24,6 +26,13 @@ export function Shell() {
             <Outlet />
           </main>
           <DetailPane />
+        </div>
+      ) : discover ? (
+        <div className="sh-shell__body">
+          <Sidebar />
+          <main id="main-content" className="sh-shell__main">
+            <Outlet />
+          </main>
         </div>
       ) : (
         <main id="main-content" className="sh-shell__main">

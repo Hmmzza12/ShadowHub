@@ -38,7 +38,7 @@ describe('settings shell (Batch E)', () => {
       within(nav)
         .getAllByRole('group')
         .map((group) => group.getAttribute('aria-label')),
-    ).toEqual(['APP', 'YOUR DATA', 'ADVANCED', 'SHADOW HUB'])
+    ).toEqual(['GENERAL', 'YOUR DATA', 'ADVANCED', 'ABOUT'])
     expect(
       within(within(nav).getByRole('group', { name: 'YOUR DATA' }))
         .getAllByRole('button')
