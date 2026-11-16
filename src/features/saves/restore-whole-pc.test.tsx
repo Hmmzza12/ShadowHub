@@ -235,3 +235,26 @@ it('reviews the newest copy of every game without a date, and goes back to the s
     expect(screen.queryByRole('list', { name: 'Restore preview' })).toBeNull(),
   )
 })
+
+it('on Cloud, restores every game from its newest Cloud save without a date; dated Cloud history stays Plus', async () => {
+  show('cloud')
+  const cloud = vi
+    .spyOn(cloudIpc, 'restoreAtPreview')
+    .mockResolvedValue({ items: preview, notOnThisPc: 0 })
+  const newest = await screen.findByRole('radio', {
+    name: /^Cloud · newest saves/,
+  })
+  await waitFor(() => expect((newest as HTMLInputElement).disabled).toBe(false))
+  expect(
+    (
+      screen.getByRole('radio', {
+        name: /^Cloud · as of a date/,
+      }) as HTMLInputElement
+    ).disabled,
+  ).toBe(true)
+  fireEvent.click(newest)
+  expect(screen.queryByLabelText('Date and time')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+  await screen.findByRole('list', { name: 'Restore preview' })
+  expect(cloud).toHaveBeenCalledWith(expect.any(Number), true)
+})

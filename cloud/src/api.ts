@@ -542,10 +542,13 @@ export async function api(
   }
   if (method === 'POST' && path === '/v1/restore-plan') {
     // "Whole PC at a date" from Cloud history is Plus (D16); history on the PC
-    // itself never needs the Cloud. It works in grace, like downloads.
+    // itself never needs the Cloud. The newest Cloud version of every save
+    // (`latest`, any PC's) is part of Cloud too. It works in grace, like downloads.
     entitled(actor, 'download')
+    const body = await json(request)
+    const latest = body.latest === true
     requireValue(
-      level(actor.account) === 'plus',
+      latest || level(actor.account) === 'plus',
       'cloud_restore_plus_only',
       403,
     )
@@ -555,9 +558,8 @@ export async function api(
       PIN_REQUESTS,
       'cloud_rate_limited',
     )
-    const body = await json(request)
-    const at = integer(body.at, 0, Number.MAX_SAFE_INTEGER)
     const now = Date.now()
+    const at = latest ? now : integer(body.at, 0, Number.MAX_SAFE_INTEGER)
     requireValue(
       at <= now && at >= now - actor.account.history_days * 86_400_000,
       'cloud_restore_plan_outside_window',

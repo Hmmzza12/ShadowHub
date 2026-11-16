@@ -211,10 +211,11 @@ export const cloudIpc = {
     invoke<void>('cloud_pin_delete', { snapshot, confirmed: true }),
   pinRestore: (snapshot: string) =>
     invoke<string>('cloud_pin_restore', { snapshot, confirmed: true }),
-  restoreAtPreview: (at: number) =>
-    invoke<CloudRestorePreview>('cloud_restore_at_preview', { at }),
-  restoreAt: (at: number) =>
-    invoke<RestoreBatch>('cloud_restore_at', { at, confirmed: true }),
+  /** `latest`: every save's newest Cloud version (Cloud and Plus); else Plus history at `at`. */
+  restoreAtPreview: (at: number, latest = false) =>
+    invoke<CloudRestorePreview>('cloud_restore_at_preview', { at, latest }),
+  restoreAt: (at: number, latest = false) =>
+    invoke<RestoreBatch>('cloud_restore_at', { at, latest, confirmed: true }),
 }
 // A sensitive Cloud action (recovery key, device revoke, data deletion) needs a
 // sign-in from the last 5 minutes. When it is refused for that, the Cloud view

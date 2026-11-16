@@ -261,19 +261,24 @@ pub async fn cloud_pin_restore(
 ) -> Result<String> {
     cloud.pin_restore(&snapshot, confirmed).await
 }
-/// Whole PC at a date with Cloud history (Plus).
+/// Whole PC at a date with Cloud history (Plus), or (`latest`) every save's
+/// newest Cloud version from any PC (Cloud and Plus).
 #[tauri::command]
 pub async fn cloud_restore_at_preview(
     cloud: State<'_, CloudService>,
     at: i64,
+    latest: Option<bool>,
 ) -> Result<CloudPreview> {
-    cloud.restore_at_preview(at).await
+    cloud.restore_at_preview(at, latest.unwrap_or(false)).await
 }
 #[tauri::command]
 pub async fn cloud_restore_at(
     cloud: State<'_, CloudService>,
     at: i64,
+    latest: Option<bool>,
     confirmed: bool,
 ) -> Result<Batch> {
-    cloud.restore_at(at, confirmed).await
+    cloud
+        .restore_at(at, latest.unwrap_or(false), confirmed)
+        .await
 }

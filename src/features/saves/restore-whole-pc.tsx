@@ -73,7 +73,7 @@ const stateLabel: Record<RestoreBatch['state'], string> = {
   failed: 'nothing changed',
 }
 
-type Source = 'newest' | 'date' | 'cloud'
+type Source = 'newest' | 'date' | 'latest' | 'cloud'
 
 /**
  * Restore this PC (Batch F3): Source → Review → Restore. Free from this PC's own history (D16);
@@ -93,9 +93,12 @@ export function RestoreWholePc() {
     retry: false,
   })
   const plus = status.data?.level === 'plus'
-  const cloud = plus && source === 'cloud'
-  const chosenAt =
-    source === 'newest' ? null : date ? new Date(date).getTime() : Number.NaN
+  const paid = plus || status.data?.level === 'cloud'
+  // Cloud's newest saves are part of Cloud; Cloud history at a date is Plus (D16).
+  const latest = paid && source === 'latest'
+  const cloud = latest || (plus && source === 'cloud')
+  const dated = source === 'date' || source === 'cloud'
+  const chosenAt = !dated ? null : date ? new Date(date).getTime() : Number.NaN
   const batches = useQuery({
     queryKey: ['saves', 'restore-batches'],
     queryFn: ipc.restoreBatches,
@@ -105,7 +108,7 @@ export function RestoreWholePc() {
     mutationFn: async (at: number) => {
       setReviewedAt(at)
       return cloud
-        ? cloudIpc.restoreAtPreview(at)
+        ? cloudIpc.restoreAtPreview(at, latest)
         : { items: await ipc.restoreAtPreview(at), notOnThisPc: 0 }
     },
     onMutate: () => {
@@ -121,7 +124,7 @@ export function RestoreWholePc() {
   }
   const apply = useMutation({
     mutationFn: (at: number) =>
-      cloud ? cloudIpc.restoreAt(at) : ipc.restoreAt(at),
+      cloud ? cloudIpc.restoreAt(at, latest) : ipc.restoreAt(at),
     onSuccess: done,
   })
   const undo = useMutation({
@@ -152,6 +155,14 @@ export function RestoreWholePc() {
       'This PC’s backups as of a date…',
       'Free. Pick a day; each game goes back to its newest copy before it.',
       true,
+    ],
+    [
+      'latest',
+      'Cloud · newest saves',
+      paid
+        ? 'Every game’s newest Cloud save, from any of your PCs.'
+        : 'Needs Cloud: the newest save of every game, from any of your PCs.',
+      paid,
     ],
     [
       'cloud',
@@ -205,7 +216,7 @@ export function RestoreWholePc() {
           </label>
         ))}
       </div>
-      {source !== 'newest' ? (
+      {dated ? (
         <label className="sh-rpc__date">
           Date and time{' '}
           <input
@@ -224,7 +235,7 @@ export function RestoreWholePc() {
           variant="primary"
           busy={preview.isPending}
           busyLabel="Checking…"
-          disabled={busy || (source !== 'newest' && !date)}
+          disabled={busy || (dated && !date)}
           onClick={() => preview.mutate(chosenAt ?? Date.now())}
         >
           Review

@@ -1129,6 +1129,19 @@ test('restore points: Plus pins with limits survive pruning, the restore plan pi
     (await result(await plan(Date.now() - day, [game]), 403)).error,
     'cloud_restore_plus_only',
   )
+  // The newest Cloud version of every save stays part of Cloud: no date, any PC.
+  const newest = (await result(
+    await call(
+      '/v1/restore-plan',
+      'POST',
+      { latest: true, profiles: [game] },
+      pc,
+    ),
+  )) as { versions: { profile_id: string }[] }
+  assert.deepEqual(
+    newest.versions.map((v) => v.profile_id),
+    [game],
+  )
   await maintain(env)
   const after = await result(await call('/v1/pins', 'GET', undefined, pc))
   assert.equal(after.read_only, true)

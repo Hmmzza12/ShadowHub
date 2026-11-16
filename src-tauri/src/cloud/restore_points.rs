@@ -327,7 +327,13 @@ impl CloudService {
     }
     /// For each profile on this PC: the newest version at or before `at` from
     /// this PC's history or the Cloud's (Plus), whichever is newer.
-    async fn cloud_plan(&self, at: i64) -> Result<(Vec<(PreviewItem, Option<Source>)>, usize)> {
+    /// `latest`: the newest Cloud version of every save (Cloud and Plus), not
+    /// Cloud history at a date (Plus, D16). The local side uses now.
+    async fn cloud_plan(
+        &self,
+        at: i64,
+        latest: bool,
+    ) -> Result<(Vec<(PreviewItem, Option<Source>)>, usize)> {
         let local = self.saves.restore_at_preview(at).await?;
         let bindings: BTreeMap<String, Binding> =
             sqlx::query_as::<_, Binding>("SELECT * FROM cloud_bindings")
@@ -356,7 +362,11 @@ impl CloudService {
                 Method::POST,
                 "/v1/restore-plan",
                 Some(&token),
-                Some(&json!({ "at": at, "profiles": bound })),
+                Some(&if latest {
+                    json!({ "latest": true, "profiles": bound })
+                } else {
+                    json!({ "at": at, "profiles": bound })
+                }),
             )
             .await?;
         let versions: BTreeMap<String, RemoteSnapshot> = plan
@@ -406,8 +416,8 @@ impl CloudService {
         }
         Ok((items, not_on_this_pc))
     }
-    pub async fn restore_at_preview(&self, at: i64) -> Result<CloudPreview> {
-        let (items, not_on_this_pc) = self.cloud_plan(at).await?;
+    pub async fn restore_at_preview(&self, at: i64, latest: bool) -> Result<CloudPreview> {
+        let (items, not_on_this_pc) = self.cloud_plan(at, latest).await?;
         Ok(CloudPreview {
             items: items.into_iter().map(|(item, _)| item).collect(),
             not_on_this_pc,
@@ -416,11 +426,11 @@ impl CloudService {
     /// Whole PC at a date with Cloud history (Plus). Cloud versions are
     /// downloaded and verified into local history first; then the local batch
     /// restore takes every safety snapshot before touching a save.
-    pub async fn restore_at(&self, at: i64, confirmed: bool) -> Result<Batch> {
+    pub async fn restore_at(&self, at: i64, latest: bool, confirmed: bool) -> Result<Batch> {
         if !confirmed {
             return Err("cloud_confirmation_required".into());
         }
-        let (items, _) = self.cloud_plan(at).await?;
+        let (items, _) = self.cloud_plan(at, latest).await?;
         let mut targets = Vec::new();
         for (item, source) in items {
             if !matches!(item.change, Change::Change | Change::Running) {

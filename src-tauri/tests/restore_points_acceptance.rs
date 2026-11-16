@@ -250,7 +250,7 @@ async fn plus_pins_and_whole_pc_restore_work_across_two_pcs_and_stay_after_a_dow
     assert_eq!(pins.pins[0].label.as_deref(), Some("Boss: first try"));
     assert!(!pins.pins[0].this_pc);
     assert_eq!(pins.pins[0].profile_id.as_deref(), Some(b.profile.as_str()));
-    let preview = b.cloud.restore_at_preview(at).await.unwrap();
+    let preview = b.cloud.restore_at_preview(at, false).await.unwrap();
     assert_eq!(preview.not_on_this_pc, 0);
     assert_eq!(preview.items.len(), 1);
     assert_eq!(preview.items[0].change, Change::Change);
@@ -264,7 +264,7 @@ async fn plus_pins_and_whole_pc_restore_work_across_two_pcs_and_stay_after_a_dow
         b.saves.restore_at_preview(at).await.unwrap()[0].change,
         Change::NoVersion
     );
-    let batch = b.cloud.restore_at(at, true).await.unwrap();
+    let batch = b.cloud.restore_at(at, false, true).await.unwrap();
     assert_eq!(batch.state, "completed");
     assert_eq!(content(&b).await, "v1 before the boss");
     let undo = b.saves.undo_restore_batch(&batch.id, true).await.unwrap();
@@ -288,9 +288,12 @@ async fn plus_pins_and_whole_pc_restore_work_across_two_pcs_and_stay_after_a_dow
         "cloud_pin_plus_only"
     );
     assert_eq!(
-        b.cloud.restore_at_preview(at).await.unwrap_err(),
+        b.cloud.restore_at_preview(at, false).await.unwrap_err(),
         "cloud_restore_plus_only"
     );
+    // The newest Cloud version of every save stays part of Cloud (no date).
+    let newest = b.cloud.restore_at_preview(0, true).await.unwrap();
+    assert_eq!(newest.items.len(), 1);
     std::fs::write(b.root.join("slot.sav"), b"B after downgrade").unwrap();
     b.cloud.pin_restore(&pinned, true).await.unwrap();
     assert_eq!(content(&b).await, "v1 before the boss");
