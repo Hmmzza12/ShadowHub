@@ -1,0 +1,85 @@
+/* D45 Aurora "soft orbit" (AuroraSoftOrbit.html AU1–AU3) on the desktop: the same markup as
+   Obsidian, restyled: a floating rounded rail, pill rows and filters, a floating peek card in
+   place of the fixed pane, art that fades into the page and pill tabs. */
+:root[data-theme='aurora'] .sh-shell__body {
+  gap: 12px;
+  padding: 12px;
+}
+
+/* AU1: the floating rail with the same group titles (D51) */
+:root[data-theme='aurora'] .sh-sidebar {
+  border: none;
+  border-radius: 20px;
+  background: var(--sh-raise);
+  box-shadow: var(--sh-shadow-card);
+  overflow: hidden;
+}
+:root[data-theme='aurora'] .sh-section__head::after {
+  display: none;
+}
+:root[data-theme='aurora'] .sh-nav-item {
+  border-radius: 999px;
+}
+:root[data-theme='aurora'] .sh-nav-item[aria-current='page'] {
+  background: color-mix(in srgb, var(--sh-accent) 18%, transparent);
+}
+:root[data-theme='aurora'] .sh-nav-item[aria-current='page']::before {
+  display: none;
+}
+:root[data-theme='aurora'] .sh-continue,
+:root[data-theme='aurora'] .sh-meter {
+  border-radius: 16px;
+}
+
+/* AU1: pill filters and the floating peek card */
+:root[data-theme='aurora'] .sh-pane {
+  border: none;
+  border-radius: 20px;
+  background: var(--sh-raise);
+  box-shadow: var(--sh-shadow-overlay);
+}
+:root[data-theme='aurora'] .sh-shell__main {
+  border-radius: 20px;
+}
+
+/* AU2: art fading into the page, pill tabs, soft cards */
+:root[data-theme='aurora'] .sh-hero {
+  background: transparent;
+}
+:root[data-theme='aurora'] .sh-hero__art {
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+}
+:root[data-theme='aurora'] .sh-tabs {
+  gap: 8px;
+  border-bottom: none;
+}
+:root[data-theme='aurora'] .sh-tab {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--sh-raise);
+}
+:root[data-theme='aurora'] .sh-tab[aria-selected='true'] {
+  background: color-mix(in srgb, var(--sh-accent) 22%, var(--sh-raise));
+  box-shadow: none;
+}
+:root[data-theme='aurora'] .sh-spec {
+  gap: 12px;
+  background: transparent;
+}
+:root[data-theme='aurora'] .sh-spec__cell,
+:root[data-theme='aurora'] .sh-sessions__bars {
+  border-radius: 18px;
+}
+
+/* Settings in Aurora: the same floating list */
+:root[data-theme='aurora'] .sh-settings__item {
+  border-radius: 999px;
+}
+:root[data-theme='aurora'] .sh-settings__item[aria-current='page'] {
+  background: color-mix(in srgb, var(--sh-accent) 18%, transparent);
+}
+:root[data-theme='aurora'] .sh-settings__item[aria-current='page']::before,
+:root[data-theme='aurora'] .sh-settings__group::after {
+  display: none;
+}

@@ -4,6 +4,7 @@ import { CommandPalette } from '@/components/shell/command-palette'
 import { DetailPane } from '@/components/shell/detail-pane'
 import { Sidebar } from '@/components/shell/sidebar'
 import { TitleBar } from '@/components/shell/title-bar'
+import '@/features/appearance/aurora-orbit.css'
 
 /**
  * Desktop shell (Step 5.3, NDesktopLibrary.html + States.html): the app's own title bar, the
