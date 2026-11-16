@@ -903,3 +903,79 @@ describe('details cards: saves and missing games', () => {
     ).toBeVisible()
   })
 })
+
+describe('Aurora soft orbit (D45 AU2, AU3)', () => {
+  const aurora = () =>
+    vi.spyOn(appearanceIpc, 'state').mockResolvedValue({
+      ...fallbackAppearance,
+      activeThemeId: 'aurora',
+      resolvedThemeId: 'aurora',
+    })
+  const item = (id: string, state: 'unlocked' | 'locked', rarity: number) => ({
+    id,
+    name: `Achievement ${id}`,
+    description: `Do ${id}`,
+    hidden: false,
+    state,
+    evidenceKind: 'official' as const,
+    userCorrected: false,
+    unlockedAt: state === 'unlocked' ? 1 : null,
+    globalPercent: rarity,
+    progressCurrent: null,
+    progressTarget: null,
+    iconPath: null,
+    iconLockedPath: null,
+  })
+
+  it('shows achievements, played and time to beat as rings on the Overview instead of the strip', async () => {
+    configure()
+    aurora()
+    await renderDetails()
+    const rings = await screen.findByRole('group', { name: 'Progress' })
+    expect(within(rings).getByText('45%')).toBeTruthy()
+    expect(within(rings).getByText('18 of 40')).toBeTruthy()
+    expect(within(rings).getByText('31 h')).toBeTruthy()
+    expect(within(rings).getByText('Beyond the story')).toBeTruthy()
+    expect(within(rings).getByText('22 h')).toBeTruthy()
+    expect(within(rings).getByText('IGDB')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Key numbers' })).toBeNull()
+    expect(screen.queryByLabelText('Key numbers')).toBeNull()
+  })
+
+  it('shows the Achievements tab as a big ring with counted pill filters and two columns', async () => {
+    configure({
+      achievements: achievements({
+        total: 3,
+        unlocked: 1,
+        completionPercent: 33.3,
+        items: [
+          item('a', 'unlocked', 1.8),
+          item('b', 'locked', 12.1),
+          item('c', 'locked', 40),
+        ],
+      }),
+    })
+    aurora()
+    await renderDetails('/game/g-1?tab=achievements')
+    const ring = await screen.findByRole('complementary', { name: 'Progress' })
+    expect(within(ring).getByText('1 / 3')).toBeTruthy()
+    expect(within(ring).getByText('33.3% unlocked')).toBeTruthy()
+    const filters = within(ring).getByLabelText('Achievement filters')
+    expect(
+      within(filters)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['All 3', 'Unlocked 1', 'Locked 2', 'Rare 1'])
+    expect(document.querySelector('.achievement-list--two')).toBeTruthy()
+    fireEvent.click(within(filters).getByRole('button', { name: 'Locked 2' }))
+    await waitFor(() => expect(screen.queryByText('Achievement a')).toBeNull())
+    expect(screen.getByText('Achievement b')).toBeTruthy()
+  })
+
+  it('keeps the Obsidian strip and list as they are', async () => {
+    configure()
+    await renderDetails()
+    expect(screen.getByLabelText('Key numbers')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Progress' })).toBeNull()
+  })
+})

@@ -25,6 +25,14 @@ export function useAppearance() {
   return value
 }
 
+/**
+ * D45: Aurora has its own "soft orbit" markup in places (rings, landscape cards, the Continue
+ * banner). Without a provider (component tests) it is Obsidian.
+ */
+export function useIsAurora() {
+  return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'aurora'
+}
+
 export function applyAppearance(appearance: AppearanceState) {
   const root = document.documentElement
   const theme =

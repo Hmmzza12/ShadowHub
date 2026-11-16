@@ -10,6 +10,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LaunchStatus, LibraryItem } from '@/lib/ipc'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
 import { GameArt } from '@/components/library/game-art'
+import { LandscapeArt } from '@/components/library/landscape-art'
 import { SaveStatus } from '@/components/library/save-status'
 import {
   formatPlaytime,
@@ -26,6 +27,8 @@ interface LibraryGridProps {
   layout?: LibraryLayout
   /** Smallest tile width in the grid. */
   tileSize?: number
+  /** D45 AU1 (Aurora): 16:9 cards with the title on the art instead of 2:3 covers. */
+  landscape?: boolean
   items: LibraryItem[]
   total: number
   hasNextPage: boolean
@@ -48,12 +51,15 @@ const GRID_GAP_COLUMN = 18
 const GRID_GAP_ROW = 22
 /** Title (20) + 2 + caption (17) under the 8 px gap below the art. */
 const TILE_TEXT = 8 + 20 + 2 + 17
+/** Landscape cards are this much wider than the cover size setting. */
+const LANDSCAPE_SCALE = 1.4
 const LIST_GAP = 4
 const LIST_ROW = { detailed_list: 72, compact_list: 48 } as const
 
 export function LibraryGrid({
   layout = 'cover_grid',
   tileSize = 180,
+  landscape = false,
   items,
   total,
   hasNextPage,
@@ -70,13 +76,15 @@ export function LibraryGrid({
   const scroller = useRef<HTMLDivElement>(null)
   const [scrollerWidth, setScrollerWidth] = useState(960)
   const grid = layout === 'cover_grid'
+  const wide = grid && landscape
+  const minTile = wide ? Math.round(tileSize * LANDSCAPE_SCALE) : tileSize
 
   const availableWidth = Math.max(240, scrollerWidth)
   const columns = grid
     ? Math.max(
         1,
         Math.floor(
-          (availableWidth + GRID_GAP_COLUMN) / (tileSize + GRID_GAP_COLUMN),
+          (availableWidth + GRID_GAP_COLUMN) / (minTile + GRID_GAP_COLUMN),
         ),
       )
     : 1
@@ -84,9 +92,11 @@ export function LibraryGrid({
     ? (availableWidth - (columns - 1) * GRID_GAP_COLUMN) / columns
     : availableWidth
   const gap = grid ? GRID_GAP_ROW : LIST_GAP
-  const rowHeight = grid
-    ? Math.round(tileWidth * 1.5) + TILE_TEXT + gap
-    : LIST_ROW[layout] + gap
+  const rowHeight = wide
+    ? Math.round((tileWidth * 9) / 16) + gap
+    : grid
+      ? Math.round(tileWidth * 1.5) + TILE_TEXT + gap
+      : LIST_ROW[layout] + gap
 
   useEffect(() => {
     const element = scroller.current
@@ -168,6 +178,7 @@ export function LibraryGrid({
       role="region"
       aria-label="Game library"
       data-layout={layout}
+      data-landscape={wide || undefined}
     >
       <div
         className="sh-virtual-canvas"
@@ -189,6 +200,7 @@ export function LibraryGrid({
                 item={item}
                 key={item.id}
                 layout={layout}
+                landscape={wide}
                 columns={columns}
                 selected={item.id === selectedId}
                 checked={checkedIds.includes(item.id)}
@@ -256,6 +268,7 @@ function Caption({
 function GameCard({
   item,
   layout,
+  landscape,
   columns,
   selected,
   checked,
@@ -267,6 +280,7 @@ function GameCard({
 }: {
   item: LibraryItem
   layout: LibraryLayout
+  landscape: boolean
   columns: number
   selected: boolean
   checked: boolean
@@ -333,7 +347,9 @@ function GameCard({
 
   return (
     <article
-      className={grid ? 'sh-tile' : 'sh-row'}
+      className={
+        landscape ? 'sh-tile sh-tile--landscape' : grid ? 'sh-tile' : 'sh-row'
+      }
       data-game-card
       tabIndex={0}
       aria-label={`${item.title}. ${status}.${checked ? ' Picked for merging.' : ''}`}
@@ -344,7 +360,20 @@ function GameCard({
       onDoubleClick={() => onOpen?.(item)}
       onKeyDown={onKeyDown}
     >
-      {grid ? (
+      {landscape ? (
+        <LandscapeArt
+          gameId={item.id}
+          coverId={item.coverId}
+          title={item.title}
+          greyed={!installed}
+          badge={badge}
+        >
+          <div className="sh-tile__title" title={item.title}>
+            {item.title}
+          </div>
+          <Caption item={item} launches={launches} now={now} inList={false} />
+        </LandscapeArt>
+      ) : grid ? (
         <>
           <GameArt
             coverId={item.coverId}

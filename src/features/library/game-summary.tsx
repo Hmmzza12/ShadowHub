@@ -10,6 +10,8 @@ import { FavoriteButton, MoreMenu } from '@/features/details/details-actions'
 import { InformationCard, SavesCard } from '@/features/details/details-cards'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
+import { GameRings } from '@/features/details/progress-rings'
+import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import { CachedArtwork } from './cached-artwork'
@@ -23,6 +25,7 @@ import '@/features/details/details.css'
  */
 export function GameSummary({ game }: { game: LibraryItem }) {
   const navigate = useNavigate()
+  const aurora = useIsAurora()
   const metadata = useGameMetadata(game.id)
   const revision = useQuery({
     queryKey: ['library', 'revision'],
@@ -76,14 +79,30 @@ export function GameSummary({ game }: { game: LibraryItem }) {
             size="pane"
           />
         </div>
-        <dl className="sh-stats">
-          {stats.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
+        {aurora ? (
+          // D45 AU1: the peek card shows achievements and play time as rings.
+          <>
+            <GameRings
+              game={game}
+              facts={facts}
+              only={['achievements', 'played']}
+              size="sm"
+            />
+            <div className="sh-orbit-fact">
+              <span className="sh-section-label">LAST PLAYED</span>
+              <b>{game.lastPlayedAt ? ago(game.lastPlayedAt) : 'Never'}</b>
             </div>
-          ))}
-        </dl>
+          </>
+        ) : (
+          <dl className="sh-stats">
+            {stats.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <SavesCard game={game} compact />
         {facts.summary ? (
           <section aria-labelledby={`about-${game.id}`}>

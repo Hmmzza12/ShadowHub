@@ -20,11 +20,14 @@ import {
   sentenceCase,
   useGame,
   useGameExtras,
+  useAchievements,
   useGameMetadata,
   type GameFacts,
 } from './details-data'
 import { PlayAction } from './play-action'
 import { SessionsChart, SpecStrip } from './details-spec'
+import { GameRings } from './progress-rings'
+import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import './details.css'
 
@@ -44,6 +47,7 @@ export function DetailsPage() {
   const { gameId } = useParams({ strict: false }) as { gameId: string }
   const search = useSearch({ strict: false }) as { tab?: DetailsTab }
   const navigate = useNavigate()
+  const aurora = useIsAurora()
   const game = useGame(gameId)
   const metadata = useGameMetadata(gameId)
   // Steam reviews and news are asked for here only, not from the pane or the grid.
@@ -97,7 +101,8 @@ export function DetailsPage() {
           </>
         }
       />
-      <SpecStrip game={item} facts={facts} />
+      {/* D45 AU2: Aurora shows the key numbers as rings on the Overview instead. */}
+      {aurora ? null : <SpecStrip game={item} facts={facts} />}
       <div className="sh-details__body">
         <div className="sh-details__main">
           <Tabs
@@ -118,7 +123,12 @@ export function DetailsPage() {
             className="sh-details__panel"
           >
             {tab === 'overview' ? (
-              <Overview game={item} facts={facts} extras={extras.data} />
+              <Overview
+                game={item}
+                facts={facts}
+                extras={extras.data}
+                rings={aurora}
+              />
             ) : tab === 'achievements' ? (
               <AchievementPanel gameId={gameId} />
             ) : tab === 'saves' ? (
@@ -294,13 +304,16 @@ function Overview({
   game,
   facts,
   extras,
+  rings = false,
 }: {
   game: LibraryItem
   facts: GameFacts
   extras: GameExtras | undefined
+  rings?: boolean
 }) {
   return (
     <>
+      {rings ? <OverviewRings game={game} facts={facts} /> : null}
       <SessionsChart gameId={game.id} />
       <h2 className="sh-section-label">ABOUT</h2>
       {facts.summary ? (
@@ -319,5 +332,21 @@ function Overview({
         series"), built in Step 5C. No data and no code for them yet.
       */}
     </>
+  )
+}
+
+/** D45 AU2: achievements (from the provider, as the tab counts them), played and time to beat. */
+function OverviewRings({
+  game,
+  facts,
+}: {
+  game: LibraryItem
+  facts: GameFacts
+}) {
+  const achievements = useAchievements(game.id)
+  return (
+    <section className="sh-orbit-card" aria-label="Progress rings">
+      <GameRings game={game} facts={facts} achievements={achievements.data} />
+    </section>
   )
 }

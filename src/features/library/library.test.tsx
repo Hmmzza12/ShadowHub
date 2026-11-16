@@ -865,3 +865,64 @@ describe('Hidden games (owner fix, 2026-11-13)', () => {
     expect(screen.queryByRole('list', { name: 'Hidden games' })).toBeNull()
   })
 })
+
+describe('Aurora soft orbit (D45 AU1)', () => {
+  const played = game('g-1', 'Ashen Gate', {
+    lastPlayedAt: Date.now() - 9 * 24 * 3_600_000,
+    playedMs: 42 * 3_600_000,
+    achievementTotal: 50,
+    achievementUnlocked: 9,
+  })
+  const aurora = { activeThemeId: 'aurora', resolvedThemeId: 'aurora' }
+
+  it('shows the Continue playing banner and landscape cards with the title on the art', async () => {
+    configure({
+      appearance: aurora,
+      page: () => ({ items: [played, game('g-2', 'Star Drift')], total: 2 }),
+    })
+    await renderLibrary()
+    const banner = await screen.findByRole('region', { name: 'Ashen Gate' })
+    expect(within(banner).getByText('CONTINUE PLAYING')).toBeTruthy()
+    expect(
+      within(banner).getByText('42 h played · last played 9 days ago'),
+    ).toBeTruthy()
+    expect(within(banner).getByRole('button', { name: /Play/ })).toBeTruthy()
+    const scroller = screen.getByRole('region', { name: 'Game library' })
+    expect(scroller.dataset.landscape).toBe('true')
+    const card = within(scroller).getByRole('article', { name: /Star Drift/ })
+    expect(card.classList.contains('sh-tile--landscape')).toBe(true)
+    expect(card.querySelector('.sh-landscape__text')?.textContent).toContain(
+      'Star Drift',
+    )
+    fireEvent.click(within(banner).getByRole('button', { name: 'Details' }))
+    await screen.findByRole('heading', { level: 1, name: 'Ashen Gate' })
+  })
+
+  it('shows achievements and play time as rings in the peek card', async () => {
+    configure({
+      appearance: aurora,
+      page: () => ({ items: [played], total: 1 }),
+    })
+    await renderLibrary()
+    fireEvent.click(
+      await within(
+        screen.getByRole('region', { name: 'Game library' }),
+      ).findByRole('article', { name: /Ashen Gate/ }),
+    )
+    const pane = await screen.findByRole('complementary', { name: 'Details' })
+    const rings = await within(pane).findByRole('group', { name: 'Progress' })
+    expect(within(rings).getByText('18%')).toBeTruthy()
+    expect(within(rings).getByText('9 of 50')).toBeTruthy()
+    expect(within(rings).getByText('42 h')).toBeTruthy()
+    expect(within(rings).queryByText('Time to beat')).toBeNull()
+    expect(within(pane).getByText('LAST PLAYED')).toBeTruthy()
+  })
+
+  it('keeps covers and no banner in Obsidian', async () => {
+    configure({ page: () => ({ items: [played], total: 1 }) })
+    await renderLibrary()
+    const scroller = await screen.findByRole('region', { name: 'Game library' })
+    expect(scroller.dataset.landscape).toBeUndefined()
+    expect(screen.queryByText('CONTINUE PLAYING')).toBeNull()
+  })
+})

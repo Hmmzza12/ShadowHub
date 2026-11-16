@@ -1,0 +1,79 @@
+/* D45 progress rings (AuroraSoftOrbit AU1–AU6): achievements in the accent, played in the saves
+   colour, time to beat in amber. The value sits inside; the label and a short note under it. */
+.sh-rings {
+  display: flex;
+  justify-content: space-around;
+  gap: 16px;
+}
+.sh-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  text-align: center;
+}
+.sh-ring__dial {
+  position: relative;
+  width: var(--sh-ring-size, 88px);
+  aspect-ratio: 1;
+}
+.sh-ring--sm {
+  --sh-ring-size: 72px;
+}
+.sh-ring--lg {
+  --sh-ring-size: 156px;
+}
+.sh-ring__dial svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.sh-ring__track,
+.sh-ring__arc {
+  fill: none;
+  stroke-width: 8;
+}
+.sh-ring__track {
+  stroke: var(--sh-line-2);
+}
+.sh-ring__arc {
+  stroke: var(--sh-ring-tone);
+  stroke-linecap: round;
+}
+.sh-ring--accent {
+  --sh-ring-tone: var(--sh-accent);
+}
+.sh-ring--saves {
+  --sh-ring-tone: var(--sh-saves);
+}
+.sh-ring--warning {
+  --sh-ring-tone: var(--sh-warning);
+}
+.sh-ring__value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-body-lg);
+  font-weight: var(--sh-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.sh-ring--lg .sh-ring__value {
+  font-size: var(--sh-size-page-title);
+}
+.sh-ring__caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sh-ring__label {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-ring__note {
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}

@@ -6,7 +6,10 @@ import {
 } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
-import { useAppearance } from '@/features/appearance/appearance-context'
+import {
+  useAppearance,
+  useIsAurora,
+} from '@/features/appearance/appearance-context'
 import { useCollections, useLibraryCounts } from '@/features/shell/shell-data'
 import { appearanceIpc, type LibraryLayout } from '@/lib/appearance-ipc'
 import { libraryIpc, type LibraryItem, type LibrarySort } from '@/lib/ipc'
@@ -31,6 +34,7 @@ import { MergeControls } from './merge-controls'
 import { librarySelection, useLibrarySelection } from './selection'
 import { LibraryGrid } from './virtual-library-grid'
 import { ArtworkProgress } from './artwork-progress'
+import { ContinueBanner } from './continue-banner'
 import '@/components/library/library.css'
 
 const PAGE_SIZE = 100
@@ -61,6 +65,7 @@ export function LibraryPage({
   initialSearch?: string
 }) {
   const { appearance, replace } = useAppearance()
+  const aurora = useIsAurora()
   const navigate = useNavigate()
   const params = useSearch({ strict: false }) as { filter?: string }
   const filter = params.filter ?? 'all'
@@ -227,6 +232,9 @@ export function LibraryPage({
       />
       {toolsOpen ? <LibraryTools /> : null}
       {adding ? <AddGameDialog onDone={() => setAdding(false)} /> : null}
+      {aurora && filter === 'all' && !searchTerm.trim() && !firstRun ? (
+        <ContinueBanner />
+      ) : null}
       <header className="sh-library__head">
         <h1 id="library-title">{title}</h1>
         {firstPage && !firstRun ? (
@@ -301,6 +309,7 @@ export function LibraryPage({
             <LibraryGrid
               layout={appearance.libraryLayout}
               tileSize={appearance.tileSize}
+              landscape={aurora}
               items={items}
               total={total}
               hasNextPage={library.hasNextPage}

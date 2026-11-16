@@ -5,11 +5,14 @@ import {
   type AchievementDetails,
   type AchievementItem,
 } from '@/lib/achievement-ipc'
+import { useIsAurora } from '@/features/appearance/appearance-context'
+import { Ring } from '@/features/details/progress-rings'
 
 type Filter = 'all' | 'unlocked' | 'locked' | 'rare'
 
 export function AchievementPanel({ gameId }: { gameId: string }) {
   const client = useQueryClient()
+  const aurora = useIsAurora()
   const [filter, setFilter] = useState<Filter>('all')
   const [correction, setCorrection] = useState<{
     item: AchievementItem
@@ -98,9 +101,94 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
   const mutationError =
     select.error ?? refresh.error ?? cancel.error ?? correct.error
 
+  const counts: Record<Filter, number> = {
+    all: data.items.length,
+    unlocked: data.items.filter((item) => item.state === 'unlocked').length,
+    locked: data.items.filter((item) => item.state === 'locked').length,
+    rare: data.items.filter(
+      (item) => item.globalPercent !== null && item.globalPercent <= 10,
+    ).length,
+  }
+  const filterButtons = (withCounts: boolean) =>
+    (['all', 'unlocked', 'locked', 'rare'] as const).map((value) => (
+      <button
+        type="button"
+        key={value}
+        aria-pressed={filter === value}
+        onClick={() => setFilter(value)}
+      >
+        {filterLabel(value)}
+        {withCounts ? ` ${counts[value]}` : ''}
+      </button>
+    ))
+  const list = visible.length ? (
+    <ul
+      className={
+        aurora ? 'achievement-list achievement-list--two' : 'achievement-list'
+      }
+    >
+      {visible.map((item) => (
+        <AchievementRow
+          key={item.id}
+          item={item}
+          local={data.providerKind === 'local'}
+          correctionPending={correct.isPending}
+          onCorrect={(unlocked) =>
+            setCorrection({
+              item,
+              unlocked,
+              reason: '',
+              reviewed: false,
+            })
+          }
+        />
+      ))}
+    </ul>
+  ) : (
+    <p>No achievements match this filter.</p>
+  )
+
   return (
-    <section className="achievement-panel" aria-label="Achievements">
-      <div className="achievement-heading">
+    <section
+      className={
+        aurora
+          ? 'achievement-panel achievement-panel--orbit'
+          : 'achievement-panel'
+      }
+      aria-label="Achievements"
+    >
+      {/* D45 AU3: in Aurora a big ring with pill filters sits beside the list in two columns. */}
+      {aurora && data.items.length ? (
+        <div className="achievement-orbit">
+          <aside className="achievement-orbit__ring" aria-label="Progress">
+            <Ring
+              size="lg"
+              spec={{
+                key: 'achievements',
+                ratio: data.total ? data.unlocked / data.total : 0,
+                value: `${data.unlocked} / ${data.total}`,
+                label:
+                  data.completionPercent === null
+                    ? 'Unlocked'
+                    : `${formatPercent(data.completionPercent)} unlocked`,
+                note: data.providerName ?? '',
+                tone: 'accent',
+              }}
+            />
+            <div
+              className="achievement-orbit__filters"
+              aria-label="Achievement filters"
+            >
+              {filterButtons(true)}
+            </div>
+          </aside>
+          {list}
+        </div>
+      ) : null}
+      <div
+        className="achievement-heading"
+        hidden={aurora && !!data.items.length}
+      >
         <div>
           <h3>Achievements</h3>
           <p className="achievement-total" aria-live="polite">
@@ -121,7 +209,11 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
         </span>
       </div>
 
-      <div className="achievement-progress" aria-hidden="true">
+      <div
+        className="achievement-progress"
+        aria-hidden="true"
+        hidden={aurora && !!data.items.length}
+      >
         <span style={{ width: `${data.completionPercent ?? 0}%` }} />
       </div>
 
@@ -202,42 +294,12 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
         </details>
       ) : null}
 
-      {data.items.length ? (
+      {aurora && data.items.length ? null : data.items.length ? (
         <>
           <div className="achievement-filters" aria-label="Achievement filters">
-            {(['all', 'unlocked', 'locked', 'rare'] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {filterLabel(value)}
-              </button>
-            ))}
+            {filterButtons(false)}
           </div>
-          {visible.length ? (
-            <ul className="achievement-list">
-              {visible.map((item) => (
-                <AchievementRow
-                  key={item.id}
-                  item={item}
-                  local={data.providerKind === 'local'}
-                  correctionPending={correct.isPending}
-                  onCorrect={(unlocked) =>
-                    setCorrection({
-                      item,
-                      unlocked,
-                      reason: '',
-                      reviewed: false,
-                    })
-                  }
-                />
-              ))}
-            </ul>
-          ) : (
-            <p>No achievements match this filter.</p>
-          )}
+          {list}
         </>
       ) : (
         <p className="achievement-empty">
