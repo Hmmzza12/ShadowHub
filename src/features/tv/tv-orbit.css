@@ -97,3 +97,190 @@
 .tv-landscape__text .tv-landscape__title {
   margin-top: 0;
 }
+
+/* AU5: details over full-screen art, the rings in a floating card by the title */
+.tv-details--orbit .tv-orbit__eyebrow {
+  margin-bottom: 8px;
+}
+.tv-details--orbit[data-tab='overview'] > .tv-details__hero {
+  padding-right: 440px;
+}
+.tv-orbit__rings {
+  position: absolute;
+  top: 100px;
+  right: var(--sh-tv-gutter-details);
+  z-index: 2;
+  width: 400px;
+  padding: 22px 16px;
+  box-sizing: border-box;
+  border-radius: var(--sh-radius-dialog);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+  box-shadow: var(--sh-shadow-overlay);
+}
+.tv-details--orbit .tv-details__tabs {
+  align-items: center;
+}
+.tv-details--orbit .tv-details__tab[aria-selected='true']::after {
+  display: none;
+}
+.tv-details--orbit .tv-details__tab {
+  padding: 8px 18px;
+}
+.tv-details--orbit[data-tab='overview'] .tv-details__panel {
+  height: 168px;
+}
+.tv-orbit__cards {
+  grid-template-columns: 2fr 1fr 1fr;
+  height: 100%;
+}
+.tv-orbit__cards .tv-card {
+  border-radius: var(--sh-radius-dialog);
+}
+.tv-orbit__prose {
+  display: -webkit-box;
+  margin: 10px 0 0;
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-meta);
+  line-height: var(--sh-tv-leading-body);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.tv-orbit__news {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--sh-tv-size-meta);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* AU6: on the other tabs the art shrinks to a band and the title gets smaller */
+.tv-details--orbit:not([data-tab='overview']) .tv-backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+  mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+}
+.tv-details--orbit:not([data-tab='overview']) > .tv-details__hero {
+  flex: none;
+}
+.tv-details--orbit:not([data-tab='overview']) .tv-hero-title--details {
+  font-size: 40px;
+}
+.tv-details--orbit:not([data-tab='overview']) .tv-hero-meta {
+  display: none;
+}
+.tv-details--orbit:not([data-tab='overview']) .tv-hero-actions {
+  margin-top: 14px;
+}
+.tv-details--orbit:not([data-tab='overview']) .tv-details__panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+/* AU6 Achievements: the ring card and two columns of soft pills */
+.tv-orbit-ach {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.tv-orbit-ach__ring {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 18px;
+  border-radius: var(--sh-radius-dialog);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+}
+.tv-orbit-ach__filters {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 4px;
+}
+.tv-orbit-ach__filter {
+  height: 40px;
+  border: none;
+  border-radius: var(--sh-radius-pill);
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  font-size: var(--sh-tv-size-meta);
+  font-weight: var(--sh-weight-strong);
+}
+.tv-orbit-ach__filter[aria-pressed='true'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+}
+.tv-orbit-ach__items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.tv-orbit-ach__item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--sh-radius-dialog);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+  outline: none;
+}
+.tv-orbit-ach__item:focus {
+  box-shadow: var(--sh-focus-ring);
+}
+.tv-orbit-ach__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
+  color: var(--sh-text-3);
+  font-size: 20px;
+}
+.tv-orbit-ach__item[data-state='unlocked'] .tv-orbit-ach__icon {
+  background: color-mix(in srgb, var(--sh-warning) 22%, transparent);
+  color: var(--sh-warning);
+}
+.tv-orbit-ach__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.tv-orbit-ach__text b {
+  overflow: hidden;
+  color: var(--sh-foreground);
+  font-size: var(--sh-tv-size-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-orbit-ach__date {
+  color: var(--sh-saves);
+}
+.tv-orbit-ach__text .tv-meter {
+  flex: none;
+  margin-top: 6px;
+}
+.tv-orbit-ach__rarity {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  font-variant-numeric: tabular-nums;
+}
+.tv-orbit-ach__count {
+  margin: 12px 4px 0;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}

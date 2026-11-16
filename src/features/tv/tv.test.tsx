@@ -25,6 +25,7 @@ import {
   defaultCouchSettings,
   type CouchSettings,
 } from '@/lib/couch-ipc'
+import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { collectionsIpc } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
@@ -1179,5 +1180,87 @@ describe('TV Aurora screens (D44)', () => {
       expect(document.querySelector('.tv-saves__band')).not.toBeNull(),
     )
     expect(document.querySelector('.tv-saves--timeline')).not.toBeNull()
+  })
+})
+
+describe('TV Aurora game details (D45 AU5, AU6)', () => {
+  const achievement = (
+    id: string,
+    state: 'unlocked' | 'locked',
+    extra: Record<string, unknown> = {},
+  ) => ({
+    id,
+    name: `Feat ${id}`,
+    description: `Do ${id}`,
+    hidden: false,
+    state,
+    evidenceKind: 'official' as const,
+    userCorrected: false,
+    unlockedAt: state === 'unlocked' ? Date.UTC(2026, 10, 3) : null,
+    globalPercent: 1.8,
+    progressCurrent: null,
+    progressTarget: null,
+    iconPath: null,
+    iconLockedPath: null,
+    ...extra,
+  })
+  const withAchievements = () =>
+    vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+      gameId: 'game-0',
+      selectionMode: 'auto',
+      providerId: 'steam',
+      providerName: 'Steam',
+      providerKind: 'official',
+      providers: [],
+      sync: null,
+      total: 3,
+      unlocked: 1,
+      completionPercent: 33,
+      items: [
+        achievement('a', 'unlocked'),
+        achievement('b', 'locked', { progressCurrent: 31, progressTarget: 50 }),
+        achievement('c', 'locked', { hidden: true }),
+      ],
+      message: '',
+    })
+
+  it('shows the rings card, About and saves cards, and LB/RB tabs on the Overview', async () => {
+    configure({ theme: 'aurora' })
+    withAchievements()
+    open('/tv/game/game-0')
+    const screenEl = await waitFor(() => {
+      const found = document.querySelector('.tv-details--orbit')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(screenEl.dataset.tab).toBe('overview')
+    const rings = await screen.findByRole('group', { name: 'Progress' })
+    expect(within(rings).getByText('33%')).toBeVisible()
+    expect(within(rings).getByText('1 of 3')).toBeVisible()
+    expect(within(rings).getByText('3 h')).toBeVisible()
+    expect(screen.getByText('ABOUT')).toBeVisible()
+    expect(screen.getByText('SAVES')).toBeVisible()
+    act(() => emitAction('next'))
+    await waitFor(() => expect(screenEl.dataset.tab).toBe('achievements'))
+    // AU6: the rings card goes; the big ring and two columns come in.
+    expect(screen.queryByRole('group', { name: 'Progress' })).toBeNull()
+    expect(await screen.findByText('1 / 3')).toBeVisible()
+    expect(screen.getByText(/^Unlocked (3 Nov|Nov 3)$/)).toBeVisible()
+    expect(screen.getByText('Hidden achievement')).toBeVisible()
+    expect(screen.getByText('Showing 3 of 3')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Locked 2' }))
+    expect(await screen.findByText('Showing 2 of 3')).toBeVisible()
+    expect(screen.queryByText('Feat a')).toBeNull()
+  })
+
+  it('keeps Obsidian TV details as they are', async () => {
+    configure()
+    withAchievements()
+    open('/tv/game/game-0')
+    await waitFor(() =>
+      expect(document.querySelector('.tv-details')).not.toBeNull(),
+    )
+    expect(document.querySelector('.tv-details--orbit')).toBeNull()
+    expect(document.querySelector('.tv-orbit__rings')).toBeNull()
   })
 })
