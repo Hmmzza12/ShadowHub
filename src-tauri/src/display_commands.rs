@@ -70,6 +70,21 @@ pub async fn save_ui_preferences(
     Ok(preferences)
 }
 
+/// Whether the welcome still shows on this PC (onboarding, 5.9).
+#[tauri::command]
+pub async fn onboarding_state(database: State<'_, Database>) -> Result<String, String> {
+    crate::application::ui_preferences::onboarding(database.pool()).await
+}
+
+#[tauri::command]
+pub async fn set_onboarding_state(
+    state: String,
+    database: State<'_, Database>,
+) -> Result<String, String> {
+    crate::application::ui_preferences::set_onboarding(database.pool(), &state).await?;
+    Ok(state)
+}
+
 #[tauri::command]
 pub fn set_couch_fullscreen(
     fullscreen: bool,

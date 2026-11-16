@@ -126,3 +126,17 @@ async fn preferences_travel_in_a_library_snapshot_and_old_snapshots_restore_defa
         UiPreferences::default()
     );
 }
+
+#[tokio::test]
+async fn a_new_data_root_shows_the_welcome_until_it_is_done() {
+    use shadow_hub_lib::application::ui_preferences::{onboarding, set_onboarding};
+    let (_temporary, database) = database().await;
+    assert_eq!(onboarding(database.pool()).await.unwrap(), "pending");
+    set_onboarding(database.pool(), "done").await.unwrap();
+    assert_eq!(onboarding(database.pool()).await.unwrap(), "done");
+    assert!(set_onboarding(database.pool(), "skipped").await.is_err());
+    assert_eq!(onboarding(database.pool()).await.unwrap(), "done");
+    // "Show the welcome again" in Settings.
+    set_onboarding(database.pool(), "pending").await.unwrap();
+    assert_eq!(onboarding(database.pool()).await.unwrap(), "pending");
+}

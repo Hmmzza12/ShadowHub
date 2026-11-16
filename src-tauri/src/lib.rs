@@ -507,6 +507,8 @@ pub fn run() -> Result<(), StartupError> {
             display_commands::save_couch_settings,
             display_commands::ui_preferences,
             display_commands::save_ui_preferences,
+            display_commands::onboarding_state,
+            display_commands::set_onboarding_state,
             display_commands::set_couch_fullscreen,
             achievement_commands::achievement_details,
             achievement_commands::set_achievement_provider,

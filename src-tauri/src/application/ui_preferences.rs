@@ -45,6 +45,26 @@ const SELECT: &str = "SELECT motion_ignore_system,performance_mode,open_details_
      hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where \
      FROM ui_preferences WHERE singleton=1";
 
+/// Whether this PC still shows the welcome (onboarding, 5.9): "pending" or "done".
+pub async fn onboarding(pool: &SqlitePool) -> Result<String, String> {
+    sqlx::query_scalar("SELECT onboarding FROM ui_preferences WHERE singleton=1")
+        .fetch_one(pool)
+        .await
+        .map_err(|_| "Settings could not be read.".to_owned())
+}
+
+pub async fn set_onboarding(pool: &SqlitePool, state: &str) -> Result<(), String> {
+    if !matches!(state, "pending" | "done") {
+        return Err("That setting is not available.".into());
+    }
+    sqlx::query("UPDATE ui_preferences SET onboarding=? WHERE singleton=1")
+        .bind(state)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| "Settings could not be saved.".to_owned())
+}
+
 impl UiPreferences {
     pub fn validate(&self) -> Result<(), &'static str> {
         let window = |value: &str| matches!(value, "stay" | "minimize");
