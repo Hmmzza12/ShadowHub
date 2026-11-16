@@ -249,8 +249,8 @@ describe('TV Library', () => {
     )
   })
 
-  it('shows landscape rows on Aurora, one row per filter', async () => {
-    configure({ theme: 'aurora' })
+  it('keeps landscape rows, one row per filter, when Obsidian picks Landscape', async () => {
+    configure({ settings: { tvLibraryStyle: 'landscape' } })
     open('/tv/library')
     expect(await screen.findByText('All games')).toBeVisible()
     expect(await screen.findByText('Recently played')).toBeVisible()
@@ -259,6 +259,38 @@ describe('TV Library', () => {
         0,
       ),
     )
+  })
+
+  it('shows the AU4 grid on Aurora: focused art on top, four cards a row, title on the art', async () => {
+    configure({ theme: 'aurora', total: 40 })
+    open('/tv/library')
+    expect(await screen.findByText('ALL · 40')).toBeVisible()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'A Game 0' }),
+    ).toBeVisible()
+    expect(screen.getByText('Steam · Played for 3 hours')).toBeVisible()
+    await waitFor(() =>
+      expect(
+        document.querySelector('.tv-library--orbit .tv-library__row'),
+      ).not.toBeNull(),
+    )
+    const row = document.querySelector('.tv-library--orbit .tv-library__row')!
+    expect(row.querySelectorAll('.tv-landscape')).toHaveLength(4)
+    expect(
+      row.querySelector('.tv-landscape__art .tv-landscape__title')?.textContent,
+    ).toBe('A Game 0')
+    // The hero follows focus.
+    const second = row.querySelectorAll<HTMLElement>('.tv-landscape')[1]!
+    act(() => second.focus())
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'B Game 1' }),
+    ).toBeVisible()
+    // LB/RB still switch the filter pills, as on Obsidian (D44).
+    act(() => emitAction('next'))
+    expect(
+      await screen.findByRole('tab', { name: /Installed/, selected: true }),
+    ).toBeVisible()
+    expect(await screen.findByText('INSTALLED · 40')).toBeVisible()
   })
 
   it('jumps A–Z by first letter', () => {

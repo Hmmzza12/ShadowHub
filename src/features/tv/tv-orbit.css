@@ -1,0 +1,99 @@
+/* D45 Aurora "soft orbit" in TV mode (AuroraSoftOrbit AU4–AU6). Obsidian's TV is unchanged:
+   every rule here is under Aurora or on markup only Aurora renders. */
+
+/* The nav tabs as one pill group */
+:root[data-theme='aurora'] .tv-tabs {
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--sh-radius-pill);
+  background: color-mix(in srgb, var(--sh-background) 70%, transparent);
+}
+:root[data-theme='aurora'] .tv-tab[aria-current='page'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+}
+
+/* AU4: the focused game's art fills the top */
+.tv-orbit__backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent 78%);
+  mask-image: linear-gradient(180deg, #000 45%, transparent 78%);
+}
+.tv-orbit__blur > img {
+  filter: blur(28px) brightness(0.7);
+  transform: scale(1.2);
+}
+.tv-orbit__hero {
+  position: absolute;
+  top: 96px;
+  right: var(--sh-tv-gutter);
+  left: var(--sh-tv-gutter);
+  z-index: 2;
+}
+.tv-orbit__eyebrow {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-strong);
+  letter-spacing: 0.14em;
+}
+.tv-orbit__title {
+  margin: 6px 0 4px;
+  overflow: hidden;
+  font-size: 48px;
+  font-weight: var(--sh-weight-strong);
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-orbit__meta {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-meta);
+}
+.tv-library--orbit .tv-filters {
+  top: 228px;
+}
+.tv-library--orbit .tv-filter {
+  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
+}
+.tv-library--orbit .tv-filter[aria-selected='true'],
+:root[data-theme='aurora'] .tv-details__tab[aria-selected='true'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+}
+.tv-library--orbit .tv-filter[aria-selected='true'] .tv-filter__count {
+  color: inherit;
+}
+.tv-library--orbit .tv-library__scroller {
+  top: 280px;
+}
+.tv-library--orbit .tv-library__row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* AU4 cards: the title on the art; the focused card grows a little */
+.tv-library--orbit .tv-landscape,
+.tv-library--orbit .tv-landscape:focus {
+  width: auto;
+  transition: transform var(--sh-motion-fast) ease-out;
+}
+.tv-library--orbit .tv-landscape:focus {
+  position: relative;
+  z-index: 1;
+  transform: scale(1.04);
+}
+:root[data-motion='off'] .tv-library--orbit .tv-landscape:focus {
+  transform: none;
+}
+.tv-landscape__text {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 28px 16px 12px;
+  background: linear-gradient(180deg, transparent, var(--sh-art-scrim) 65%);
+}
+.tv-landscape__text .tv-landscape__title {
+  margin-top: 0;
+}

@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { PadKey } from '@/components/controller/pad-key'
+import { storeLabel } from '@/components/library/game-text'
+import { useIsAurora } from '@/features/appearance/appearance-context'
+import { useController } from '@/features/controller/controller-context'
+import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
+import { CachedArtwork } from '@/features/library/cached-artwork'
 import { usePrioritizeArt } from '@/features/library/library-data'
 import { useLibraryCounts } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
@@ -9,7 +15,9 @@ import {
   FAVORITE_HINT,
   SEARCH_HINT,
   jumpIndex,
+  playedFor,
   quickPlay,
+  useArt,
   useTvSettings,
 } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
@@ -66,9 +74,13 @@ function useGames(filter: Filter) {
   })
 }
 
-/** TV Library (D6): Portrait grid on Obsidian, Landscape rows on Aurora (its own setting). */
+/**
+ * TV Library (D6): Portrait grid on Obsidian, Landscape on Aurora (its own setting). Landscape in
+ * Aurora is the D45 AU4 grid: the focused game's art fills the top, four cards a row.
+ */
 export function TvLibrary() {
   const { libraryStyle } = useTvSettings()
+  const aurora = useIsAurora()
   const counts = useLibraryCounts()
   const c = counts.data
   const count = (filter: Filter) =>
@@ -82,7 +94,11 @@ export function TvLibrary() {
             ? (c.hidden ?? 0)
             : c[filter]
   return libraryStyle === 'landscape' ? (
-    <LandscapeRows count={count} />
+    aurora ? (
+      <PortraitGrid count={count} orbit />
+    ) : (
+      <LandscapeRows count={count} />
+    )
   ) : (
     <PortraitGrid count={count} />
   )
@@ -94,12 +110,19 @@ function useOpen() {
     void navigate({ to: '/tv/game/$gameId', params: { gameId: game.id } })
 }
 
+/** AU4 card rows: (1280 - 2 x 56 - 3 x 22) / 4 wide at 16:9, plus the 22 px gap. */
+const ORBIT_ROW = 177
+
 function PortraitGrid({
   count,
+  orbit = false,
 }: {
   count: (filter: Filter) => number | undefined
+  /** D45 AU4: landscape cards four a row under the focused game's art. */
+  orbit?: boolean
 }) {
   const [filter, setFilter] = useState<Filter>('all')
+  const [focused, setFocused] = useState<LibraryItem | null>(null)
   // The last hidden game was shown again: the Hidden tab goes away, back to All.
   const hiddenLeft = count('hidden')
   useEffect(() => {
@@ -113,13 +136,13 @@ function PortraitGrid({
   const total = games.data?.pages[0]?.total ?? 0
   const open = useOpen()
   const scroller = useRef<HTMLDivElement>(null)
-  const columns = 6
+  const columns = orbit ? 4 : 6
   const rows = Math.ceil(total / columns)
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: rows,
     getScrollElement: () => scroller.current,
-    estimateSize: () => 300,
+    estimateSize: () => (orbit ? ORBIT_ROW : 300),
     overscan: 2,
     initialRect: { width: 1168, height: 520 },
     // The scroller has a fixed size on the 1280 × 720 canvas; fall back to it before layout.
@@ -156,7 +179,7 @@ function PortraitGrid({
       lastRow * columns >= items.length - columns * 2
     )
       void games.fetchNextPage()
-  }, [games, items.length, lastRow])
+  }, [columns, games, items.length, lastRow])
 
   // LT/RT: jump to the next or previous letter, loading more pages until it is found.
   const pendingJump = useRef<{ from: number; step: 1 | -1 } | null>(null)
@@ -206,12 +229,32 @@ function PortraitGrid({
     },
   })
 
+  const shown =
+    focused && items.some((item) => item.id === focused.id)
+      ? focused
+      : (items[0] ?? null)
   return (
     <section
-      className="tv-screen tv-library tv-library--portrait"
+      className={
+        orbit
+          ? 'tv-screen tv-library tv-library--orbit'
+          : 'tv-screen tv-library tv-library--portrait'
+      }
       aria-label="Library"
     >
-      <Filters filter={filter} setFilter={setFilter} count={count} />
+      {orbit && shown ? (
+        <OrbitHero
+          game={shown}
+          label={FILTERS.find(([id]) => id === filter)![1]}
+          total={total}
+        />
+      ) : null}
+      <Filters
+        filter={filter}
+        setFilter={setFilter}
+        count={count}
+        bumpers={orbit}
+      />
       {games.isSuccess && total === 0 ? (
         <EmptyFilter filter={filter} />
       ) : (
@@ -232,14 +275,25 @@ function PortraitGrid({
               >
                 {items
                   .slice(row.index * columns, row.index * columns + columns)
-                  .map((game, index) => (
-                    <TvCover
-                      key={game.id}
-                      game={game}
-                      first={row.index === 0 && index === 0}
-                      onOpen={() => open(game)}
-                    />
-                  ))}
+                  .map((game, index) =>
+                    orbit ? (
+                      <TvLandscape
+                        key={game.id}
+                        game={game}
+                        overlay
+                        first={row.index === 0 && index === 0}
+                        onFocusGame={setFocused}
+                        onOpen={() => open(game)}
+                      />
+                    ) : (
+                      <TvCover
+                        key={game.id}
+                        game={game}
+                        first={row.index === 0 && index === 0}
+                        onOpen={() => open(game)}
+                      />
+                    ),
+                  )}
               </div>
             ))}
           </div>
@@ -417,20 +471,83 @@ function LandscapeRow({
   )
 }
 
+/** AU4: the focused game's art behind the top, with the list, its title and its line. */
+function OrbitHero({
+  game,
+  label,
+  total,
+}: {
+  game: LibraryItem
+  label: string
+  total: number
+}) {
+  const hero = useArt(game.id, 'hero')
+  const achievements = game.achievementTotal
+    ? `${Math.round(((game.achievementUnlocked ?? 0) / game.achievementTotal) * 100)}% achievements`
+    : null
+  const meta = [storeLabel(game), playedFor(game), achievements].filter(Boolean)
+  return (
+    <>
+      <div className="tv-backdrop tv-orbit__backdrop" aria-hidden="true">
+        {hero ? (
+          <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
+        ) : game.coverId ? (
+          <CachedArtwork
+            id={game.coverId}
+            alt=""
+            className="tv-backdrop__image tv-orbit__blur"
+          />
+        ) : null}
+      </div>
+      <div className="tv-orbit__hero">
+        <p className="tv-orbit__eyebrow">
+          {label.toUpperCase()} · {total.toLocaleString()}
+        </p>
+        <h1 className="tv-orbit__title">{game.title}</h1>
+        <p className="tv-orbit__meta">{meta.join(' · ')}</p>
+      </div>
+    </>
+  )
+}
+
+/** LB and RB as the pad draws them, either side of a pill row (AU4, AU5); arrows without a pad. */
+export function Bumper({ side }: { side: 'left' | 'right' }) {
+  const { pads, active } = useController()
+  const style = useHintStyle()
+  const detected = pads.find((candidate) => candidate.index === active)
+  const { showPad, model } = hintGlyphs(detected, style)
+  return showPad ? (
+    <PadKey
+      model={model}
+      button={side === 'left' ? 'leftBumper' : 'rightBumper'}
+    />
+  ) : (
+    <span className="tv-filters__bumper" aria-hidden="true">
+      {side === 'left' ? '‹' : '›'}
+    </span>
+  )
+}
+
 function Filters({
   filter,
   setFilter,
   count,
+  bumpers = false,
 }: {
   filter: Filter
   setFilter: (filter: Filter) => void
   count: (filter: Filter) => number | undefined
+  bumpers?: boolean
 }) {
   return (
     <div className="tv-filters" role="tablist" aria-label="Filters">
-      <span className="tv-filters__bumper" aria-hidden="true">
-        ‹
-      </span>
+      {bumpers ? (
+        <Bumper side="left" />
+      ) : (
+        <span className="tv-filters__bumper" aria-hidden="true">
+          ‹
+        </span>
+      )}
       {shownFilters(count).map(([id, label]) => (
         <button
           key={id}
@@ -449,9 +566,13 @@ function Filters({
           ) : null}
         </button>
       ))}
-      <span className="tv-filters__bumper" aria-hidden="true">
-        ›
-      </span>
+      {bumpers ? (
+        <Bumper side="right" />
+      ) : (
+        <span className="tv-filters__bumper" aria-hidden="true">
+          ›
+        </span>
+      )}
     </div>
   )
 }

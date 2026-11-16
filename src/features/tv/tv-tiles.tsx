@@ -69,6 +69,7 @@ export function TvLandscape({
   className,
   first = false,
   progress,
+  overlay = false,
 }: {
   game: LibraryItem
   onOpen: () => void
@@ -76,8 +77,20 @@ export function TvLandscape({
   className?: string
   first?: boolean
   progress?: { label: string; ratio: number } | null
+  /** D45 AU4: the title and line sit on the art, over a dark scrim. */
+  overlay?: boolean
 }) {
   const hero = useArt(game.id, 'hero')
+  const text = progress ? (
+    <span className="tv-landscape__progress">
+      <span className="tv-meter" aria-hidden="true">
+        <span style={{ width: `${Math.min(100, progress.ratio * 100)}%` }} />
+      </span>
+      {progress.label}
+    </span>
+  ) : (
+    <span className="tv-landscape__meta">{playedFor(game)}</span>
+  )
   return (
     <button
       type="button"
@@ -109,19 +122,18 @@ export function TvLandscape({
             />
           </span>
         )}
-      </span>
-      <span className="tv-landscape__title">{game.title}</span>
-      {progress ? (
-        <span className="tv-landscape__progress">
-          <span className="tv-meter" aria-hidden="true">
-            <span
-              style={{ width: `${Math.min(100, progress.ratio * 100)}%` }}
-            />
+        {overlay ? (
+          <span className="tv-landscape__text">
+            <span className="tv-landscape__title">{game.title}</span>
+            {text}
           </span>
-          {progress.label}
-        </span>
-      ) : (
-        <span className="tv-landscape__meta">{playedFor(game)}</span>
+        ) : null}
+      </span>
+      {overlay ? null : (
+        <>
+          <span className="tv-landscape__title">{game.title}</span>
+          {text}
+        </>
       )}
     </button>
   )

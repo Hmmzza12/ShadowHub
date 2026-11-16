@@ -30,6 +30,7 @@ import { tvFocus } from './tv-focus'
 import { PowerMenu, QuickMenu } from './tv-menus'
 import { configureRumble, pulse } from './rumble'
 import './tv.css'
+import './tv-orbit.css'
 
 const TABS = [
   ['/tv', 'Home'],
