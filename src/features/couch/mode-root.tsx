@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { couchIpc } from '@/lib/couch-ipc'
+import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import {
   ACTION_EVENT,
   ACTIVITY_EVENT,
@@ -31,11 +32,24 @@ export function ModeRoot() {
   const initialized = useRef(false)
   const changing = useRef(false)
   const [error, setError] = useState('')
+  // A new PC opens the welcome first (5.9); a failed read never blocks the app.
+  const onboarding = useQuery({
+    queryKey: ONBOARDING_KEY,
+    queryFn: uiIpc.onboarding,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const ready = !onboarding.isPending
+  const onWelcome = useRouterState({
+    select: (s) => s.location.pathname === '/welcome',
+  })
   useEffect(() => {
-    if (!state.data || initialized.current) return
+    if (!state.data || !ready || initialized.current) return
     initialized.current = true
-    if (state.data.fullscreen) void navigate({ to: '/tv' })
-  }, [state.data, navigate])
+    if (onboarding.data === 'pending') {
+      if (!onWelcome) void navigate({ to: '/welcome' })
+    } else if (state.data.fullscreen) void navigate({ to: '/tv' })
+  }, [state.data, ready, onboarding.data, onWelcome, navigate])
   useEffect(() => {
     const change = async (enabled: boolean) => {
       if (changing.current) return

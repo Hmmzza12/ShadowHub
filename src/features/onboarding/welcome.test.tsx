@@ -1,0 +1,195 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { App } from '@/app/app'
+import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { couchIpc, defaultCouchSettings } from '@/lib/couch-ipc'
+import { libraryIpc, sourceIpc, type SourceDescriptor } from '@/lib/ipc'
+import { saveIpc, type SaveView } from '@/lib/save-ipc'
+import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
+
+const store = (
+  id: string,
+  name: string,
+  over: Partial<SourceDescriptor> = {},
+): SourceDescriptor => ({
+  sourceInstanceId: id,
+  sourceTypeId: id.split('-')[0]!,
+  displayName: name,
+  availability: 'available',
+  availabilityMessage: null,
+  libraryScan: true,
+  configurationFields: [],
+  ...over,
+})
+const saves: SaveView = {
+  profiles: [],
+  jobs: [],
+  settings: { autoBackup: true, keepLatest: 10, dailyDays: 30, capBytes: null },
+  totalBytes: 0,
+  busy: false,
+  gameTitles: {},
+}
+
+function configure(onboarding: 'pending' | 'done' = 'pending') {
+  vi.spyOn(appearanceIpc, 'state').mockResolvedValue(fallbackAppearance)
+  vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+  vi.spyOn(uiIpc, 'onboarding').mockResolvedValue(onboarding)
+  const done = vi.spyOn(uiIpc, 'setOnboarding').mockResolvedValue('done')
+  vi.spyOn(couchIpc, 'state').mockResolvedValue({
+    preferences: defaultCouchSettings,
+    fullscreen: false,
+  })
+  const couch = vi
+    .spyOn(couchIpc, 'save')
+    .mockImplementation(async (settings) => settings)
+  vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([
+    store('steam-local', 'Steam'),
+    store('epic-local', 'Epic Games', {
+      availability: 'unavailable',
+      availabilityMessage: 'Not installed',
+    }),
+    store('folder-local', 'Game folders'),
+    store('manual-local', 'Added by you'),
+  ])
+  vi.spyOn(sourceIpc, 'paths').mockResolvedValue([])
+  vi.spyOn(saveIpc, 'view').mockResolvedValue(saves)
+  return { done, couch }
+}
+
+function renderAt(path: string) {
+  render(<App history={createMemoryHistory({ initialEntries: [path] })} />)
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('the welcome (Batch G)', () => {
+  it('opens first on a new PC, with one clear start and sign-in for existing accounts (G1)', async () => {
+    configure('pending')
+    renderAt('/library')
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome to SHADOW HUB' }),
+    ).toBeVisible()
+    expect(screen.getByText(/No account needed\./)).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'I have an account · Sign in' }),
+    )
+    expect(
+      await screen.findByRole('dialog', { name: 'Sign in to SHADOW HUB' }),
+    ).toBeVisible()
+  })
+
+  it('ticks the stores found on this PC and says why others are not (G2)', async () => {
+    configure()
+    renderAt('/welcome?step=find')
+    const stores = await screen.findByRole('list', { name: 'Stores' })
+    await within(stores).findByText('Steam')
+    expect(
+      within(stores).getByRole('checkbox', { name: /Steam/ }),
+    ).toBeChecked()
+    const epic = within(stores).getByRole('checkbox', { name: /Epic Games/ })
+    expect(epic).toBeDisabled()
+    expect(await within(stores).findByText('Not installed')).toBeTruthy()
+    // Folders are added with their own button; manual games are not a store.
+    expect(within(stores).queryByText('Added by you')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: '+ Add a game folder' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Scan 1 store' })).toBeVisible()
+    fireEvent.click(within(stores).getByRole('checkbox', { name: /Steam/ }))
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
+  })
+
+  it('scans each chosen store on its own line and lets you continue at once (G3)', async () => {
+    configure()
+    const start = vi.spyOn(sourceIpc, 'start').mockResolvedValue({
+      runId: 'run-1',
+      sourceInstanceId: 'steam-local',
+      state: 'running',
+    } as never)
+    vi.spyOn(sourceIpc, 'statuses').mockResolvedValue([
+      {
+        runId: 'run-1',
+        sourceInstanceId: 'steam-local',
+        state: 'running',
+        committedObservations: 3,
+      } as never,
+    ])
+    renderAt('/welcome?step=find')
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan 1 store' }))
+    await waitFor(() => expect(start).toHaveBeenCalledWith('steam-local'))
+    const scans = await screen.findByRole('list', { name: 'Scans' })
+    expect(await within(scans).findByText('Scanning… 3 so far')).toBeVisible()
+    expect(screen.getByText(/^3 found so far\./)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Make it yours' }),
+    ).toBeVisible()
+  })
+
+  it('asks once about a controller; Yes makes TV mode the start-up choice (G4, G4b)', async () => {
+    const { couch } = configure()
+    renderAt('/welcome?step=yours')
+    const question = await screen.findByRole('dialog', {
+      name: 'Do you play with a controller?',
+    })
+    expect(question).toHaveTextContent(
+      'No controller found yet: plug one in or press a button',
+    )
+    fireEvent.click(
+      within(question).getByRole('button', { name: 'Yes, open in TV mode' }),
+    )
+    await waitFor(() =>
+      expect(couch).toHaveBeenCalledWith(
+        expect.objectContaining({ startupFullscreen: true }),
+      ),
+    )
+    expect(
+      screen.queryByRole('dialog', { name: 'Do you play with a controller?' }),
+    ).toBeNull()
+    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
+    expect(
+      screen.getByRole('switch', { name: 'Back up saves after playing' }),
+    ).toBeInTheDocument()
+  })
+
+  it('Esc is Not now and keeps the desktop (G4b)', async () => {
+    const { couch } = configure()
+    renderAt('/welcome?step=yours')
+    await screen.findByRole('dialog', {
+      name: 'Do you play with a controller?',
+    })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', {
+          name: 'Do you play with a controller?',
+        }),
+      ).toBeNull(),
+    )
+    expect(couch).not.toHaveBeenCalled()
+  })
+
+  it('ends with the library count, one optional Cloud card, and is not shown again (G5)', async () => {
+    const { done } = configure()
+    vi.spyOn(libraryIpc, 'counts').mockResolvedValue({
+      all: 5,
+      sources: [
+        { sourceInstanceId: 'steam-local', displayName: 'Steam', count: 5 },
+      ],
+    } as never)
+    renderAt('/welcome?step=ready')
+    expect(
+      await screen.findByText('5 games from 1 store. Covers fill in shortly.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Play on more than one PC?')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Open my library' }))
+    await waitFor(() => expect(done).toHaveBeenCalledWith('done'))
+  })
+})

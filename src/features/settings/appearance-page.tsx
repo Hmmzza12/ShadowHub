@@ -273,7 +273,8 @@ export function AppearancePage() {
   )
 }
 
-function ThemeCard({
+/** One theme as a card with a small preview (Appearance, and the welcome's Make it yours). */
+export function ThemeCard({
   theme,
   selected,
   disabled,

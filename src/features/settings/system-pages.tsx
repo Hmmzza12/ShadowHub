@@ -1,4 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import { appIpc } from '@/lib/app-ipc'
 import { RecoveryPanel } from './recovery-panel'
 import { LaterUpdate, SettingRow, SettingsSection } from './settings-controls'
@@ -58,6 +61,29 @@ export function SystemPage() {
   )
 }
 
+/** Opens the welcome again (onboarding, 5.9). */
+function ShowWelcome() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const again = useMutation({
+    mutationFn: () => uiIpc.setOnboarding('pending'),
+    onSuccess: () => {
+      queryClient.setQueryData(ONBOARDING_KEY, 'pending')
+      void navigate({ to: '/welcome' })
+    },
+  })
+  return (
+    <Button
+      variant="secondary"
+      busy={again.isPending}
+      busyLabel="Opening…"
+      onClick={() => again.mutate()}
+    >
+      Show the welcome again
+    </Button>
+  )
+}
+
 /** About (W-E4). */
 export function AboutPage() {
   const about = useAbout()
@@ -67,6 +93,12 @@ export function AboutPage() {
         title={`Version ${about.data?.version ?? '…'}`}
         description="Every local feature is free. Cloud is optional."
       />
+      <SettingRow
+        title="Welcome"
+        description="The first-launch steps: find your games, theme and start-up."
+      >
+        <ShowWelcome />
+      </SettingRow>
       <SettingRow
         title="Open-source licences"
         description="The licences of the software SHADOW HUB is built with."

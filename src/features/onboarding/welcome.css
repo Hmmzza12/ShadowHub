@@ -1,0 +1,272 @@
+/* Batch G (Onboarding.html G1–G5, G10) and G4b (ObsidianPremium.html). One layout in every
+   theme: only the tokens change. */
+.sh-wel {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 100%;
+  overflow: auto;
+}
+.sh-wel__center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 40px;
+  text-align: center;
+}
+.sh-wel__page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 24px 32px;
+}
+.sh-wel__logo {
+  width: 88px;
+  height: 88px;
+  margin-bottom: 8px;
+  border-radius: 22px;
+}
+.sh-wel__title {
+  margin: 0;
+  font-family: var(--sh-font-display);
+  font-size: var(--sh-size-page-title);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-wel__h {
+  margin: 12px 0 0;
+  font-family: var(--sh-font-display);
+  font-size: var(--sh-size-page-title);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-wel__lead {
+  max-width: 52ch;
+  margin: 0;
+  font-size: var(--sh-size-body);
+  line-height: 1.55;
+  color: var(--sh-text-2);
+}
+.sh-wel__lead--left {
+  margin: 6px 0 20px;
+}
+.sh-wel__go {
+  min-width: 180px;
+  height: 42px;
+  font-size: var(--sh-size-body);
+}
+
+/* Step count and dots (`.stepdots`) */
+.sh-wel__steps {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.sh-wel__count {
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  color: var(--sh-text-3);
+}
+.sh-wel__dots {
+  display: flex;
+  gap: 8px;
+}
+.sh-wel__dots i {
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sh-line-2);
+}
+.sh-wel__dots .sh-wel__dot--on {
+  background: var(--sh-accent);
+}
+
+/* Stores (`.grp` rows with `.chk`) */
+.sh-wel__grp {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  list-style: none;
+}
+.sh-wel__grp > li + li {
+  border-top: 1px solid var(--sh-line);
+}
+.sh-wel__store {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  cursor: pointer;
+}
+.sh-wel__store--off {
+  cursor: default;
+}
+.sh-wel__store--off .sh-wel__store-t {
+  color: var(--sh-text-2);
+}
+.sh-wel__store:has(input:focus-visible) {
+  border-radius: var(--sh-radius-card);
+  box-shadow: inset 0 0 0 2px var(--sh-ring);
+}
+.sh-wel__chk {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 2px var(--sh-line-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+.sh-wel__chk--on {
+  background: var(--sh-accent);
+  box-shadow: none;
+  color: var(--sh-accent-foreground);
+}
+.sh-wel__store-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sh-wel__store-t {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-wel__store-d {
+  margin-top: 2px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-wel__path {
+  overflow-wrap: anywhere;
+}
+.sh-wel__scan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+}
+.sh-wel__busy {
+  color: var(--sh-foreground);
+}
+.sh-wel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}
+.sh-wel__foot--end {
+  justify-content: flex-end;
+}
+.sh-wel__rows {
+  margin-top: 20px;
+}
+
+/* G5: the one Cloud card */
+.sh-wel__cloud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 420px;
+  margin-top: 24px;
+  padding: 16px 18px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-wel__cloud-t {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-wel__cloud-d {
+  font-size: var(--sh-size-small);
+  line-height: 1.5;
+  color: var(--sh-text-2);
+}
+
+/* G4b: the controller question (`.ov` / `.modal`) */
+.sh-cq {
+  position: fixed;
+  inset: var(--sh-titlebar-height) 0 0 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--sh-scrim) 100%, transparent);
+}
+.sh-cq__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 460px;
+  max-width: calc(100% - 32px);
+  padding: 28px;
+  border-radius: calc(var(--sh-radius-card) + 4px);
+  background: var(--sh-raise);
+  box-shadow: var(--sh-shadow-overlay);
+  text-align: center;
+}
+.sh-cq__pad {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sh-cq__key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background: var(--sh-sunk);
+  font-size: var(--sh-size-small);
+  font-style: normal;
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-text-2);
+}
+.sh-cq__t {
+  margin: 0;
+  font-size: var(--sh-size-pane-title);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-cq__d {
+  margin: 0;
+  font-size: var(--sh-size-body);
+  line-height: 1.55;
+  color: var(--sh-text-2);
+}
+.sh-cq__found {
+  margin: 0;
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-foreground);
+}
+.sh-cq__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.sh-cq__note {
+  margin: 0;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-3);
+}
+
+@media (max-width: 760px) {
+  .sh-wel__foot {
+    flex-wrap: wrap;
+  }
+}

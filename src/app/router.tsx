@@ -23,6 +23,10 @@ import { TvSaves } from '@/features/tv/tv-saves'
 import { TvSearch } from '@/features/tv/tv-search'
 import { TvSettings } from '@/features/tv/tv-settings'
 import { CouchGameRedirect } from '@/features/tv/couch-redirect'
+import {
+  WelcomePage,
+  type WelcomeStep,
+} from '@/features/onboarding/welcome-page'
 
 export interface LibrarySearch {
   filter?: string
@@ -90,6 +94,20 @@ const desktopRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'desktop',
   component: Shell,
+})
+// The welcome (onboarding, 5.9): shown on a new PC until finished or skipped.
+const STEPS: WelcomeStep[] = ['welcome', 'find', 'scan', 'yours', 'ready']
+const welcomeRoute = createRoute({
+  getParentRoute: () => desktopRoute,
+  path: '/welcome',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { step?: WelcomeStep } => ({
+    step: STEPS.includes(search.step as WelcomeStep)
+      ? (search.step as WelcomeStep)
+      : undefined,
+  }),
+  component: WelcomePage,
 })
 // TV mode (5.6). Couch mode's old addresses redirect here.
 const tvRoute = createRoute({
@@ -165,6 +183,7 @@ const routeTree = rootRoute.addChildren([
     gameRoute,
     settingsRoute,
     designPreviewRoute,
+    welcomeRoute,
   ]),
   tvRoute.addChildren([
     tvHome,

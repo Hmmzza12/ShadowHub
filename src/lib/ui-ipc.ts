@@ -39,4 +39,10 @@ export const uiIpc = {
   get: () => invoke<UiPreferences>('ui_preferences'),
   save: (preferences: UiPreferences) =>
     invoke<UiPreferences>('save_ui_preferences', { preferences }),
+  /** Whether this PC still shows the welcome (onboarding, 5.9). */
+  onboarding: () => invoke<OnboardingState>('onboarding_state'),
+  setOnboarding: (state: OnboardingState) =>
+    invoke<OnboardingState>('set_onboarding_state', { state }),
 }
+export type OnboardingState = 'pending' | 'done'
+export const ONBOARDING_KEY = ['onboarding'] as const
