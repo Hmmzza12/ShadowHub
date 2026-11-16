@@ -290,7 +290,7 @@ it('cancel renewal and management links need confirmation; no local feature is g
   await waitFor(() =>
     expect(action).toHaveBeenCalledWith({ action: 'cancel', confirmed: true }),
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Manage subscription' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }))
   expect(action).toHaveBeenCalledTimes(1)
   expect(
     screen.getByText(/No payment details are collected/),

@@ -485,12 +485,12 @@ export function CloudBilling() {
                 disabled={busy}
                 onClick={() =>
                   ask(
-                    'Open Paddle in your browser to manage payment details and your subscription? No payment details are collected by SHADOW HUB.',
+                    'Open Paddle’s billing page in your browser to manage payment details, invoices and your subscription? No payment details are collected by SHADOW HUB.',
                     { action: 'portal' },
                   )
                 }
               >
-                Manage subscription
+                Manage billing
               </Button>
             ) : (
               <span className="sh-glist__muted">No subscription</span>
