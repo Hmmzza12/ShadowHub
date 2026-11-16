@@ -679,6 +679,7 @@
 
 /* OB1: the saves meter (`.prot`) */
 .sh-meter {
+  flex: none;
   margin: 8px 12px 0;
   padding: 12px;
   border-radius: 12px;
