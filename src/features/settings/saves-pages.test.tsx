@@ -216,6 +216,16 @@ describe('Save history (Batch F2)', () => {
     expect(
       screen.getByText('Pin up to 10 moments per game, kept in Cloud forever'),
     ).toBeTruthy()
+    // The save folder opens in File Explorer; a missing one says so.
+    const open = vi
+      .spyOn(saveIpc, 'openFolder')
+      .mockRejectedValueOnce('save_folder_missing')
+      .mockResolvedValue(undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Open save folder' }))
+    await waitFor(() => expect(open).toHaveBeenCalledWith('p-a'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The save folder was not found',
+    )
     fireEvent.click(screen.getByRole('button', { name: '‹ All games' }))
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Saves & backups' }),

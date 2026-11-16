@@ -182,6 +182,9 @@ export const saveIpc = {
   restoreAt: (at: number) =>
     invoke<RestoreBatch>('save_restore_at', { at, confirmed: true }),
   restoreBatches: () => invoke<RestoreBatch[]>('save_restore_batches'),
+  /** Opens the profile's save folder in File Explorer. */
+  openFolder: (profileId: string) =>
+    invoke<void>('save_open_folder', { profileId }),
   undoRestoreBatch: (batchId: string) =>
     invoke<RestoreBatch>('save_restore_batch_undo', {
       batchId,
@@ -203,6 +206,9 @@ export function saveError(error: unknown): string {
       'The saves changed since the preview. Preview again before restoring.',
     save_game_still_running:
       'A game in this restore is running. Close it, then try again.',
+    save_folder_missing:
+      'The save folder was not found. It may have moved; choose it again in the game’s Saves.',
+    save_folder_open_failed: 'File Explorer could not be opened.',
   }
   if (exact[code]) return exact[code]
   if (code.includes('cap_reached'))

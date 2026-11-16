@@ -550,6 +550,9 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
       saveIpc.pin(snapshot.id, !snapshot.pinned),
     onSettled: refresh,
   })
+  const openFolder = useMutation({
+    mutationFn: () => saveIpc.openFolder(active!.profile.id),
+  })
   const plus = profile.kind === 'plus'
 
   return (
@@ -575,6 +578,13 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
           </Button>
           <Button
             variant="ghost"
+            disabled={!active}
+            onClick={() => openFolder.mutate()}
+          >
+            Open save folder
+          </Button>
+          <Button
+            variant="ghost"
             onClick={() =>
               void navigate({ to: '/settings', search: { page: 'saves' } })
             }
@@ -583,9 +593,9 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
           </Button>
         </span>
       </div>
-      {view.isError ? (
+      {view.isError || openFolder.isError ? (
         <p className="sh-set-error" role="alert">
-          {saveError(view.error)}
+          {saveError(view.error ?? openFolder.error)}
         </p>
       ) : null}
 

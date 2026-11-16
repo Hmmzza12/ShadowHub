@@ -479,6 +479,7 @@ pub fn run() -> Result<(), StartupError> {
             save_commands::save_recover,
             save_commands::save_restore_at_preview,
             save_commands::save_restore_at,
+            save_commands::save_open_folder,
             save_commands::save_restore_batches,
             save_commands::save_restore_batch_undo,
             save_commands::save_manifest,
