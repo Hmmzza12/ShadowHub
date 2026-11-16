@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   createMemoryHistory,
@@ -19,6 +26,8 @@ import {
 import { saveIpc, type SaveView } from '@/lib/save-ipc'
 import { billingIpc } from '@/lib/billing-ipc'
 import { authIpc } from '@/lib/auth-ipc'
+// 32 synthetic bytes in the service's form (G8 shows them as 16 blocks).
+const SYNTHETIC_KEY = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8'
 const disconnected: CloudView = {
   account: null,
   bindings: [],
@@ -136,9 +145,7 @@ it('requires synthetic-data consent before fixture sign-in', async () => {
   )
 })
 it('recovery confirmation is gated and the displayed secret is cleared afterwards', async () => {
-  vi.spyOn(ipc, 'setupRecovery').mockResolvedValue(
-    'synthetic-recovery-material',
-  )
+  vi.spyOn(ipc, 'setupRecovery').mockResolvedValue(SYNTHETIC_KEY)
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
   const client = show(connected)
   fireEvent.click(
@@ -146,18 +153,20 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
       name: 'Create or resume recovery setup',
     }),
   )
-  expect(await screen.findByLabelText('Private recovery key')).toHaveValue(
-    'synthetic-recovery-material',
+  // G8: the same 32 bytes as 16 numbered blocks; Save as a file… goes through Windows' dialog.
+  const grid = await screen.findByRole('list', { name: 'Private recovery key' })
+  const blocks = within(grid).getAllByRole('listitem')
+  expect(blocks).toHaveLength(16)
+  expect(blocks[0]).toHaveTextContent('10001')
+  const file = vi.spyOn(ipc, 'saveKeyFile').mockResolvedValue(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Save as a file…' }))
+  await waitFor(() =>
+    expect(file).toHaveBeenCalledWith(expect.arrayContaining(['0001', '1E1F'])),
   )
-  expect(
-    screen.getByRole('button', { name: 'Confirm recovery backup' }),
-  ).toBeDisabled()
-  fireEvent.click(
-    screen.getByLabelText('I saved my recovery key somewhere safe'),
-  )
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Confirm recovery backup' }),
-  )
+  expect(await screen.findByText(/^Saved\. Keep the file/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  fireEvent.click(screen.getByLabelText('I’ve written it down'))
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
   await waitFor(() =>
     expect(action).toHaveBeenCalledWith({
       type: 'confirm_recovery',
@@ -166,7 +175,7 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
   )
   await waitFor(() =>
     expect(
-      screen.queryByLabelText('Private recovery key'),
+      screen.queryByRole('list', { name: 'Private recovery key' }),
     ).not.toBeInTheDocument(),
   )
   expect(
@@ -176,7 +185,7 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
         .getAll()
         .map((q) => q.state.data),
     ),
-  ).not.toContain('synthetic-recovery-material')
+  ).not.toContain(SYNTHETIC_KEY)
 })
 it('device revocation requires a second explicit confirmation and cancel does not dispatch', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
@@ -389,7 +398,7 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
   const setup = vi
     .spyOn(ipc, 'setupRecovery')
     .mockRejectedValueOnce(reauth)
-    .mockResolvedValue('synthetic-recovery-key')
+    .mockResolvedValue(SYNTHETIC_KEY)
   show(connected)
   fireEvent.click(
     await screen.findByRole('button', {
@@ -408,7 +417,7 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
   await signedInAgain()
   await waitFor(() => expect(setup).toHaveBeenCalledTimes(2))
   expect(
-    await screen.findByDisplayValue('synthetic-recovery-key'),
+    await screen.findByRole('list', { name: 'Private recovery key' }),
   ).toBeInTheDocument()
   expect(screen.queryByText(/For your security/)).toBeNull()
   // Confirming later than 5 minutes: the same key stays on screen until it works.
@@ -418,16 +427,16 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
     .mockResolvedValue()
   fireEvent.click(
     screen.getByRole('checkbox', {
-      name: 'I saved my recovery key somewhere safe',
+      name: 'I’ve written it down',
     }),
   )
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Confirm recovery backup' }),
-  )
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(
     await screen.findByText(/Your key stays the same\./),
   ).toBeInTheDocument()
-  expect(screen.getByDisplayValue('synthetic-recovery-key')).toBeInTheDocument()
+  expect(
+    screen.getByRole('list', { name: 'Private recovery key' }),
+  ).toHaveTextContent('10001')
   await signedInAgain()
   await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2))
   expect(confirmAction).toHaveBeenLastCalledWith({
@@ -435,6 +444,18 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
     saved: true,
   })
   expect(setup).toHaveBeenCalledTimes(2)
+})
+it('unlock accepts the key as typed blocks (G8)', async () => {
+  const unlock = vi.spyOn(ipc, 'unlock').mockResolvedValue()
+  show(connected)
+  fireEvent.change(await screen.findByLabelText('Existing recovery key'), {
+    target: {
+      value:
+        '0001-0203 0405-0607-0809-0a0b-0c0d-0e0f-1011-1213-1415-1617-1819-1a1b-1c1d-1e1f',
+    },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Unlock on this PC' }))
+  await waitFor(() => expect(unlock).toHaveBeenCalledWith(SYNTHETIC_KEY))
 })
 it('a refused unlock never reuses the typed recovery key', async () => {
   const unlock = vi.spyOn(ipc, 'unlock').mockRejectedValue(reauth)

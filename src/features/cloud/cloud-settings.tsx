@@ -13,6 +13,7 @@ import {
   type CloudAccount,
 } from '@/lib/cloud-ipc'
 import { historyText, levelName } from '@/lib/billing-ipc'
+import { recoveryBlocks, recoveryFromInput } from '@/lib/recovery-key'
 import {
   SettingRow,
   SettingsSection,
@@ -211,6 +212,11 @@ export function CloudSettings() {
   const [unlock, setUnlock] = useState('')
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
+  const blocks = recovery ? recoveryBlocks(recovery) : null
+  // G8 "Save as a file…": Windows' Save dialog; nothing is saved anywhere on its own.
+  const saveFile = useMutation({
+    mutationFn: (value: string[]) => ipc.saveKeyFile(value),
+  })
   const busy = actions.action.isPending || !!view.data?.busy
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
@@ -506,36 +512,50 @@ export function CloudSettings() {
                   you ever lose every signed-in PC, this key is the only way
                   back in. We can’t reset it for you.
                 </p>
-                <label className="sh-cloud-field sh-cloud-field--wide">
-                  Private recovery key
-                  <textarea
-                    className="sh-input sh-cloud-key__value"
-                    readOnly
-                    value={recovery}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                </label>
+                <RecoveryBlocks value={recovery} />
                 <span className="sh-set-buttons">
                   <Button
                     variant="secondary"
                     onClick={() => {
                       void navigator.clipboard
-                        ?.writeText(recovery)
+                        ?.writeText(blocks?.join('-') ?? recovery)
                         .then(() => setCopied(true))
                         .catch(() => setCopied(false))
                     }}
                   >
                     {copied ? 'Copied' : 'Copy'}
                   </Button>
+                  {blocks ? (
+                    <Button
+                      variant="secondary"
+                      busy={saveFile.isPending}
+                      busyLabel="Saving…"
+                      onClick={() => saveFile.mutate(blocks)}
+                    >
+                      Save as a file…
+                    </Button>
+                  ) : null}
                 </span>
+                {saveFile.data ? (
+                  <p className="sh-set-note" role="status">
+                    Saved. Keep the file somewhere private, away from this PC if
+                    you can.
+                  </p>
+                ) : null}
+                {saveFile.isError ? (
+                  <p className="sh-set-error" role="alert">
+                    {typeof (saveFile.error as unknown) === 'string'
+                      ? String(saveFile.error as unknown)
+                      : 'The file could not be saved.'}
+                  </p>
+                ) : null}
                 <label className="sh-cloud-check">
                   <input
                     type="checkbox"
                     checked={saved}
                     onChange={(e) => setSaved(e.target.checked)}
                   />
-                  I saved my recovery key somewhere safe
+                  I’ve written it down
                 </label>
                 <p className="sh-set-note">
                   Never share it. SHADOW HUB will never ask for it by email or
@@ -553,7 +573,7 @@ export function CloudSettings() {
                       })
                     }
                   >
-                    Confirm recovery backup
+                    Continue
                   </Button>
                 </span>
               </div>
@@ -563,7 +583,8 @@ export function CloudSettings() {
                 className="sh-set-row sh-cloud-unlock"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  const key = unlock
+                  // The 16 blocks (any spacing or dashes) or the service's own form.
+                  const key = recoveryFromInput(unlock)
                   actions.sensitive(
                     'recovery',
                     async () => {
@@ -820,6 +841,27 @@ export function AccountPage() {
       <AccountSettings account={view.data?.account} />
       <CloudAccountControls />
     </>
+  )
+}
+
+/** G8: the key as 16 numbered blocks in a 4×4 grid (the raw form if it is not a key). */
+function RecoveryBlocks({ value }: { value: string }) {
+  const blocks = recoveryBlocks(value)
+  if (!blocks)
+    return (
+      <p className="sh-cloud-key__raw" aria-label="Private recovery key">
+        {value}
+      </p>
+    )
+  return (
+    <ol className="sh-kw" aria-label="Private recovery key">
+      {blocks.map((block, index) => (
+        <li key={index}>
+          <b>{index + 1}</b>
+          {block}
+        </li>
+      ))}
+    </ol>
   )
 }
 

@@ -211,6 +211,9 @@ export const cloudIpc = {
     invoke<void>('cloud_pin_delete', { snapshot, confirmed: true }),
   pinRestore: (snapshot: string) =>
     invoke<string>('cloud_pin_restore', { snapshot, confirmed: true }),
+  /** G8 "Save as a file…": Windows' Save dialog for a .txt with the key's 16 blocks. */
+  saveKeyFile: (blocks: string[]) =>
+    invoke<boolean>('save_recovery_key_file', { blocks }),
   /** `latest`: every save's newest Cloud version (Cloud and Plus); else Plus history at `at`. */
   restoreAtPreview: (at: number, latest = false) =>
     invoke<CloudRestorePreview>('cloud_restore_at_preview', { at, latest }),

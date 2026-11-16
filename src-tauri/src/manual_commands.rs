@@ -71,6 +71,59 @@ pub async fn pick_folder(app: AppHandle, title: Option<String>) -> Option<String
     pick(app, &title, None, true).await
 }
 
+/// The text of a recovery key file: the 16 blocks only (never the service's own form), so the
+/// page cannot write anything else through this command.
+pub fn recovery_key_text(blocks: &[String]) -> Result<String, String> {
+    let valid = blocks.len() == 16
+        && blocks
+            .iter()
+            .all(|b| b.len() == 4 && b.chars().all(|c| c.is_ascii_hexdigit()));
+    if !valid {
+        return Err("This recovery key could not be saved.".into());
+    }
+    let rows: Vec<String> = blocks
+        .chunks(4)
+        .enumerate()
+        .map(|(row, chunk)| {
+            chunk
+                .iter()
+                .enumerate()
+                .map(|(i, b)| format!("{:>2}. {}", row * 4 + i + 1, b.to_ascii_uppercase()))
+                .collect::<Vec<_>>()
+                .join("   ")
+        })
+        .collect();
+    Ok(format!(
+        "SHADOW HUB Cloud recovery key\r\n\r\n{}\r\n\r\nKeep this file somewhere private, away from this PC if you can.\r\n\
+         It is the only way back into your Cloud saves if you lose every signed-in PC.\r\n\
+         SHADOW HUB will never ask for it by email or chat.\r\n",
+        rows.join("\r\n")
+    ))
+}
+
+/// G8 "Save as a file…": Windows' Save dialog for a plain .txt. The file is written only where
+/// the user chose; nothing is saved anywhere automatically. False when cancelled.
+#[tauri::command]
+pub async fn save_recovery_key_file(app: AppHandle, blocks: Vec<String>) -> Result<bool, String> {
+    let text = recovery_key_text(&blocks)?;
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save your recovery key")
+        .set_file_name("SHADOW HUB recovery key.txt")
+        .add_filter("Text", &["txt"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(handle) = dialog.save_file().await else {
+        return Ok(false);
+    };
+    let path = handle.path().to_path_buf();
+    tokio::task::spawn_blocking(move || std::fs::write(path, text))
+        .await
+        .map_err(|_| "The file could not be saved.".to_owned())?
+        .map_err(|_| "The file could not be saved. Choose another folder.".to_owned())?;
+    Ok(true)
+}
+
 /// Adds a game by hand; returns its id.
 #[tauri::command]
 pub async fn add_manual_game(
@@ -131,4 +184,30 @@ pub async fn run_game_uninstaller(
         return Err("Confirm before uninstalling.".into());
     }
     manual.run_uninstaller(&game_id).await
+}
+
+#[cfg(test)]
+mod recovery_file_tests {
+    use super::recovery_key_text;
+
+    #[test]
+    fn writes_only_sixteen_numbered_blocks() {
+        let blocks: Vec<String> = (0..16).map(|i| format!("{:04x}", i * 4369)).collect();
+        let text = recovery_key_text(&blocks).unwrap();
+        assert!(text.starts_with("SHADOW HUB Cloud recovery key"));
+        assert!(text.contains(" 1. 0000"));
+        assert!(text.contains("16. FFFF"));
+        let rows = text
+            .lines()
+            .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+            .count();
+        assert_eq!(rows, 4);
+        // Anything else is refused: wrong count, wrong length, not hex.
+        assert!(recovery_key_text(&blocks[..15]).is_err());
+        let mut odd = blocks.clone();
+        odd[3] = "12345".into();
+        assert!(recovery_key_text(&odd).is_err());
+        odd[3] = "ZZZZ".into();
+        assert!(recovery_key_text(&odd).is_err());
+    }
 }

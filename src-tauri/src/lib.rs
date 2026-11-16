@@ -544,6 +544,7 @@ pub fn run() -> Result<(), StartupError> {
             manual_commands::pick_game_program,
             manual_commands::pick_cover_image,
             manual_commands::pick_folder,
+            manual_commands::save_recovery_key_file,
             manual_commands::add_manual_game,
             manual_commands::remove_from_library,
             manual_commands::restore_to_library,
