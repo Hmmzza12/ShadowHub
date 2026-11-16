@@ -250,7 +250,9 @@ function FindGames({
     enabled: !!folder,
     retry: false,
   })
-  const found = (s: SourceDescriptor) => s.availability === 'available'
+  // Degraded still scans this PC's own libraries (Steam without a Web API key, for example).
+  const found = (s: SourceDescriptor) =>
+    s.availability === 'available' || s.availability === 'degraded'
   const ticked = chosen ?? [
     ...listed.filter(found).map((s) => s.sourceInstanceId),
     ...(folder && folderPaths.data?.length ? [folder.sourceInstanceId] : []),
@@ -332,7 +334,9 @@ function FindGames({
                   <span className="sh-wel__store-d">
                     {usable
                       ? 'Found on this PC'
-                      : (store.availabilityMessage ?? 'Not installed')}
+                      : store.availability === 'requiresConfiguration'
+                        ? 'Needs setting up in Settings › Library & sources'
+                        : 'Not found on this PC'}
                   </span>
                 </span>
               </label>

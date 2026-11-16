@@ -53,8 +53,9 @@ function configure(onboarding: 'pending' | 'done' = 'pending') {
     store('steam-local', 'Steam'),
     store('epic-local', 'Epic Games', {
       availability: 'unavailable',
-      availabilityMessage: 'Not installed',
+      availabilityMessage: 'No Epic manifest folder found.',
     }),
+    store('gog-local', 'GOG Galaxy', { availability: 'degraded' }),
     store('folder-local', 'Game folders'),
     store('manual-local', 'Added by you'),
   ])
@@ -95,14 +96,21 @@ describe('the welcome (Batch G)', () => {
     ).toBeChecked()
     const epic = within(stores).getByRole('checkbox', { name: /Epic Games/ })
     expect(epic).toBeDisabled()
-    expect(await within(stores).findByText('Not installed')).toBeTruthy()
+    expect(await within(stores).findByText('Not found on this PC')).toBeTruthy()
     // Folders are added with their own button; manual games are not a store.
     expect(within(stores).queryByText('Added by you')).toBeNull()
     expect(
       screen.getByRole('button', { name: '+ Add a game folder' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Scan 1 store' })).toBeVisible()
+    // A store that scans this PC's libraries without its online key is found too.
+    expect(
+      within(stores).getByRole('checkbox', { name: /GOG Galaxy/ }),
+    ).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Scan 2 stores' })).toBeVisible()
     fireEvent.click(within(stores).getByRole('checkbox', { name: /Steam/ }))
+    fireEvent.click(
+      within(stores).getByRole('checkbox', { name: /GOG Galaxy/ }),
+    )
     expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
   })
 
@@ -122,6 +130,7 @@ describe('the welcome (Batch G)', () => {
       } as never,
     ])
     renderAt('/welcome?step=find')
+    fireEvent.click(await screen.findByRole('checkbox', { name: /GOG Galaxy/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Scan 1 store' }))
     await waitFor(() => expect(start).toHaveBeenCalledWith('steam-local'))
     const scans = await screen.findByRole('list', { name: 'Scans' })
