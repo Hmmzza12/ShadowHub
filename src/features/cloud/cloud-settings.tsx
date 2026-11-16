@@ -210,6 +210,7 @@ export function CloudSettings() {
   const [recovery, setRecovery] = useState('')
   const [unlock, setUnlock] = useState('')
   const [saved, setSaved] = useState(false)
+  const [copied, setCopied] = useState(false)
   const busy = actions.action.isPending || !!view.data?.busy
   const account = view.data?.account
   const grace = status.data?.access_state === 'grace'
@@ -499,7 +500,13 @@ export function CloudSettings() {
             </SettingRow>
             {!account?.recoveryConfirmed && recovery && (
               <div className="sh-set-row sh-set-row--stacked sh-cloud-key">
-                <label className="sh-cloud-field">
+                <h3 className="sh-cloud-key__h">Save your recovery key</h3>
+                <p className="sh-set-note">
+                  Your Cloud saves are encrypted so only you can read them. If
+                  you ever lose every signed-in PC, this key is the only way
+                  back in. We can’t reset it for you.
+                </p>
+                <label className="sh-cloud-field sh-cloud-field--wide">
                   Private recovery key
                   <textarea
                     className="sh-input sh-cloud-key__value"
@@ -509,19 +516,31 @@ export function CloudSettings() {
                     autoComplete="off"
                   />
                 </label>
-                <p className="sh-set-note">
-                  Save this somewhere private outside SHADOW HUB. Do not send it
-                  to support or paste it into chats. It is hidden after
-                  confirmation.
-                </p>
+                <span className="sh-set-buttons">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(recovery)
+                        .then(() => setCopied(true))
+                        .catch(() => setCopied(false))
+                    }}
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </Button>
+                </span>
                 <label className="sh-cloud-check">
                   <input
                     type="checkbox"
                     checked={saved}
                     onChange={(e) => setSaved(e.target.checked)}
                   />
-                  I saved this recovery key securely.
+                  I saved my recovery key somewhere safe
                 </label>
+                <p className="sh-set-note">
+                  Never share it. SHADOW HUB will never ask for it by email or
+                  chat. It is hidden once you continue.
+                </p>
                 <span className="sh-set-buttons">
                   <Button
                     variant="primary"

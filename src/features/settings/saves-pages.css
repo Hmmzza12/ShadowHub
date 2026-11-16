@@ -622,10 +622,36 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
+/* G7: six boxes drawn behind one field (one input, so paste and screen readers just work). */
 .sh-code-input {
-  width: 140px;
+  box-sizing: content-box;
+  width: calc(6 * 48px - 8px);
+  height: 46px;
+  padding: 0 0 0 15px;
+  border: none;
+  background: repeating-linear-gradient(
+      90deg,
+      var(--sh-sunk) 0 40px,
+      transparent 40px 48px
+    )
+    0 0 / calc(6 * 48px - 8px) 100% no-repeat;
+  box-shadow: none;
+  font-size: var(--sh-size-value);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.3em;
+  font-weight: var(--sh-weight-strong);
+  letter-spacing: 34px;
+}
+.sh-code-input:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+.sh-cloud-key__h {
+  margin: 0;
+  font-size: var(--sh-size-body-lg);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-cloud-field--wide {
+  max-width: 560px;
 }
 
 @media (max-width: 999px) {

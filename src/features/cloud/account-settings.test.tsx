@@ -281,3 +281,18 @@ it('shows the signed-in email masked, with password and two-step as rows (F6)', 
   expect(screen.getByText('Two-step verification')).toBeInTheDocument()
   expect(screen.getByText('Manage…')).toBeInTheDocument()
 })
+it('a pasted two-step code keeps only its six digits and is never prefilled (G7)', async () => {
+  show({
+    ...signedOut,
+    status: 'mfa_required',
+    factors: [{ id: 'factor', name: 'Primary', status: 'verified' }],
+  })
+  const code = (await screen.findByLabelText(
+    'Authenticator code for Primary',
+  )) as HTMLInputElement
+  expect(code.value).toBe('')
+  expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+  code.value = '12 34-567'
+  fireEvent.input(code)
+  expect(code.value).toBe('123456')
+})

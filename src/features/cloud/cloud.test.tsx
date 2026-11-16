@@ -152,7 +152,9 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
   expect(
     screen.getByRole('button', { name: 'Confirm recovery backup' }),
   ).toBeDisabled()
-  fireEvent.click(screen.getByLabelText('I saved this recovery key securely.'))
+  fireEvent.click(
+    screen.getByLabelText('I saved my recovery key somewhere safe'),
+  )
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm recovery backup' }),
   )
@@ -416,7 +418,7 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
     .mockResolvedValue()
   fireEvent.click(
     screen.getByRole('checkbox', {
-      name: 'I saved this recovery key securely.',
+      name: 'I saved my recovery key somewhere safe',
     }),
   )
   fireEvent.click(

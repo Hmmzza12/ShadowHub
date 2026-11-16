@@ -328,6 +328,11 @@ export function AccountSettings({
               Authenticator code for {factor.name}
               <input
                 className="sh-input sh-code-input"
+                // G7: a pasted code with spaces or dashes keeps its six digits.
+                onInput={(event) => {
+                  const input = event.currentTarget
+                  input.value = input.value.replace(/\D/g, '').slice(0, 6)
+                }}
                 name="code"
                 autoComplete="one-time-code"
                 inputMode="numeric"
