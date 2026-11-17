@@ -955,7 +955,9 @@ describe('TV settings (Batch E-TV)', () => {
 })
 
 describe('TV collections (D4)', () => {
-  it('opens a collection, and creates, renames and deletes one', async () => {
+  // One long test chained a dozen waits through the TV keyboard and timed out under full-suite
+  // load; each part now stands alone.
+  async function collections() {
     configure()
     const racing = {
       id: 'c1',
@@ -976,6 +978,11 @@ describe('TV collections (D4)', () => {
     const lists = await screen.findByRole('list', { name: 'Your collections' })
     const item = (await within(lists).findByText('Racing')).closest('button')!
     fireEvent.focus(item)
+    return item
+  }
+
+  it('opens a collection and shows its games', async () => {
+    await collections()
     await waitFor(() =>
       expect(libraryIpc.page).toHaveBeenCalledWith(
         0,
@@ -985,7 +992,10 @@ describe('TV collections (D4)', () => {
         expect.anything(),
       ),
     )
-    // Rename on the keyboard: B cancels, Done saves.
+  })
+
+  it('renames a collection on the keyboard: B cancels, Done saves', async () => {
+    await collections()
     fireEvent.click(await screen.findByRole('button', { name: 'Rename' }))
     const field = await screen.findByRole('textbox', {
       name: 'Collection name',
@@ -1005,7 +1015,10 @@ describe('TV collections (D4)', () => {
     await waitFor(() =>
       expect(collectionsIpc.rename).toHaveBeenCalledWith('c1', 'Racings'),
     )
-    // Delete asks first; Cancel is the first choice.
+  })
+
+  it('asks before deleting a collection, with Cancel as the first choice', async () => {
+    await collections()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete collection…' }),
     )
@@ -1021,8 +1034,13 @@ describe('TV collections (D4)', () => {
     await waitFor(() =>
       expect(collectionsIpc.remove).toHaveBeenCalledWith('c1'),
     )
-    // A new collection.
-    fireEvent.click(screen.getByRole('button', { name: '+ New collection' }))
+  })
+
+  it('creates a collection on the keyboard', async () => {
+    await collections()
+    fireEvent.click(
+      await screen.findByRole('button', { name: '+ New collection' }),
+    )
     for (const key of ['r', 'p', 'g'])
       fireEvent.click(await screen.findByRole('button', { name: key }))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
