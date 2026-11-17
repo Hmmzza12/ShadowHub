@@ -1900,10 +1900,21 @@
   width: 220px;
 }
 .tv-saves--timeline .tv-snapshot {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   height: 100%;
   padding: 16px 16px 16px 36px;
   border-radius: var(--sh-radius-card);
   background: color-mix(in srgb, var(--sh-foreground) 6%, transparent);
+}
+/* D5: a timeline card stacks when, why, then the size; beside the note it squeezed the note. */
+.tv-saves--timeline .tv-snapshot__size {
+  grid-row: auto;
+  grid-column: 1;
+  margin-top: 10px;
+}
+.tv-saves--timeline .tv-snapshot::before {
+  top: 28px;
 }
 :root[data-theme='aurora'] .tv-inspector__row,
 :root[data-theme='aurora'] .tv-snapshot {
