@@ -104,7 +104,10 @@
   border-top-color: currentColor;
   animation: sh-spin 800ms linear infinite;
 }
-:root[data-motion='off'] .sh-spinner {
+:root[data-motion='off'] .sh-spinner,
+/* A button's busy label is always laid out (so its width never jumps) but hidden while the
+   button is not busy; its spinner must not keep the page animating while idle (idle CPU). */
+.sh-btn:not([aria-busy='true']) .sh-spinner {
   animation: none;
 }
 @keyframes sh-spin {
