@@ -977,7 +977,10 @@ describe('TV collections (D4)', () => {
     open('/tv/collections')
     const lists = await screen.findByRole('list', { name: 'Your collections' })
     const item = (await within(lists).findByText('Racing')).closest('button')!
-    fireEvent.focus(item)
+    // Real focus, not just a focus event: the first-focus loop keeps waiting while nothing in
+    // the screen has focus, and under load it then focused Favorites over the test's choice.
+    act(() => item.focus())
+    expect(item).toHaveFocus()
     return item
   }
 
