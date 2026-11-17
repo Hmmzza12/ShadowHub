@@ -93,7 +93,12 @@ impl LibrarySource for ManualSource {
         let mut batches = 0;
         let mut games = games.into_iter().peekable();
         while games.peek().is_some() {
-            let chunk: Vec<_> = games.by_ref().take(200).collect();
+            // The scanner refuses a batch over its own size (100 by default), which failed the
+            // whole refresh once more than that many games were added by hand.
+            let chunk: Vec<_> = games
+                .by_ref()
+                .take(context.max_batch_size().get())
+                .collect();
             sink.send(context.batch(chunk)?).await?;
             batches += 1;
         }

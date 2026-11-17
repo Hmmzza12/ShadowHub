@@ -611,6 +611,26 @@ async fn a_cover_can_be_up_to_20_mb_and_a_bigger_one_is_refused_with_the_reason(
 }
 
 #[tokio::test]
+async fn more_than_a_scan_batch_of_games_can_be_added_by_hand() {
+    let f = fixture(vec![]).await;
+    // The scanner takes at most 100 games per batch; the 101st used to fail every refresh.
+    for i in 1..=120 {
+        let exe = program(&f, &format!("Game {i:03}"), &format!("Game{i:03}.exe"));
+        f.manual
+            .add(&format!("Game {i:03}"), exe.to_str().unwrap(), None)
+            .await
+            .unwrap_or_else(|error| panic!("game {i}: {error}"));
+    }
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM game_sources WHERE source_instance_id='manual-local'",
+    )
+    .fetch_one(f.database.pool())
+    .await
+    .unwrap();
+    assert_eq!(count, 120);
+}
+
+#[tokio::test]
 async fn bad_input_adds_nothing() {
     let f = fixture(vec![]).await;
     let exe = program(&f, "Game", "Game.exe");
