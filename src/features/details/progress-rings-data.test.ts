@@ -33,13 +33,11 @@ describe('gameRings (D45)', () => {
     expect(played!.note).toBe('Beyond the story')
   })
 
-  it('says what is not known instead of inventing it', () => {
+  it('leaves out the rings it cannot know and keeps play time', () => {
     const rings = gameRings({}, null)
-    expect(rings.map((ring) => [ring.value, ring.note, ring.ratio])).toEqual([
-      ['—', 'None yet', 0],
-      ['—', 'Not played yet', 0],
-      ['—', 'Not known yet', 0],
+    expect(rings.map((ring) => [ring.key, ring.value, ring.note])).toEqual([
+      ['played', '—', 'Not played yet'],
     ])
-    expect(gameRings({ playedMs: 2 * HOUR }, null)[1]!.note).toBe('On this PC')
+    expect(gameRings({ playedMs: 2 * HOUR }, null)[0]!.note).toBe('On this PC')
   })
 })

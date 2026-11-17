@@ -17,7 +17,8 @@ export interface RingSpec {
 
 /**
  * The three rings for a game: achievements unlocked, time played against the main story, and the
- * time to beat. Unknown values say so; nothing is invented.
+ * time to beat. A ring SHADOW HUB cannot know (no achievements from the store, no time to beat)
+ * is left out rather than shown empty; play time is always known (it may be none yet).
  */
 export function gameRings(
   game: Pick<
@@ -32,7 +33,7 @@ export function gameRings(
   const played = game.playedMs ?? 0
   const mainMinutes = facts?.completion?.mainMinutes
   const main = mainMinutes ? mainMinutes * 60_000 : 0
-  return [
+  const rings: RingSpec[] = [
     {
       key: 'achievements',
       ratio: total ? unlocked / total : 0,
@@ -64,4 +65,9 @@ export function gameRings(
       tone: 'warning',
     },
   ]
+  return rings.filter(
+    (ring) =>
+      (ring.key !== 'achievements' || total > 0) &&
+      (ring.key !== 'beat' || main > 0),
+  )
 }
