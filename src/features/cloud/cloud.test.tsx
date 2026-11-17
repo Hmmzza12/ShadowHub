@@ -153,15 +153,15 @@ it('recovery confirmation is gated and the displayed secret is cleared afterward
       name: 'Create or resume recovery setup',
     }),
   )
-  // G8: the same 32 bytes as 16 numbered blocks; Save as a file… goes through Windows' dialog.
+  // G8: the same 32 bytes as 24 numbered words; Save as a file… goes through Windows' dialog.
   const grid = await screen.findByRole('list', { name: 'Private recovery key' })
   const blocks = within(grid).getAllByRole('listitem')
-  expect(blocks).toHaveLength(16)
-  expect(blocks[0]).toHaveTextContent('10001')
+  expect(blocks).toHaveLength(24)
+  expect(blocks[0]).toHaveTextContent('1abandon')
   const file = vi.spyOn(ipc, 'saveKeyFile').mockResolvedValue(true)
   fireEvent.click(screen.getByRole('button', { name: 'Save as a file…' }))
   await waitFor(() =>
-    expect(file).toHaveBeenCalledWith(expect.arrayContaining(['0001', '1E1F'])),
+    expect(file).toHaveBeenCalledWith(expect.arrayContaining(['abandon'])),
   )
   expect(await screen.findByText(/^Saved\. Keep the file/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
@@ -436,7 +436,7 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
   ).toBeInTheDocument()
   expect(
     screen.getByRole('list', { name: 'Private recovery key' }),
-  ).toHaveTextContent('10001')
+  ).toHaveTextContent('1abandon')
   await signedInAgain()
   await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2))
   expect(confirmAction).toHaveBeenLastCalledWith({
@@ -444,6 +444,20 @@ it('a recovery step refused for an old sign-in explains it in place and finishes
     saved: true,
   })
   expect(setup).toHaveBeenCalledTimes(2)
+})
+it('unlock names a word that does not look right and sends nothing (G8)', async () => {
+  const unlock = vi.spyOn(ipc, 'unlock').mockResolvedValue()
+  show(connected)
+  const words = Array.from({ length: 24 }, () => 'abandon')
+  words[6] = 'qqqq'
+  fireEvent.change(await screen.findByLabelText('Existing recovery key'), {
+    target: { value: words.join(' ') },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Unlock on this PC' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Word 7 doesn’t look right.',
+  )
+  expect(unlock).not.toHaveBeenCalled()
 })
 it('unlock accepts the key as typed blocks (G8)', async () => {
   const unlock = vi.spyOn(ipc, 'unlock').mockResolvedValue()
@@ -461,7 +475,7 @@ it('a refused unlock never reuses the typed recovery key', async () => {
   const unlock = vi.spyOn(ipc, 'unlock').mockRejectedValue(reauth)
   show(connected)
   fireEvent.change(await screen.findByLabelText('Existing recovery key'), {
-    target: { value: 'typed-key' },
+    target: { value: SYNTHETIC_KEY },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Unlock on this PC' }))
   expect(

@@ -71,26 +71,28 @@ pub async fn pick_folder(app: AppHandle, title: Option<String>) -> Option<String
     pick(app, &title, None, true).await
 }
 
-/// The text of a recovery key file: the 16 blocks only (never the service's own form), so the
-/// page cannot write anything else through this command.
-pub fn recovery_key_text(blocks: &[String]) -> Result<String, String> {
-    let valid = blocks.len() == 16
-        && blocks
+/// The text of a recovery key file: 24 numbered words only (the BIP39 words the page shows,
+/// never the service's own form), so the page cannot write anything else through this command.
+pub fn recovery_key_text(words: &[String]) -> Result<String, String> {
+    let valid = words.len() == 24
+        && words
             .iter()
-            .all(|b| b.len() == 4 && b.chars().all(|c| c.is_ascii_hexdigit()));
+            .all(|w| (3..=8).contains(&w.len()) && w.chars().all(|c| c.is_ascii_lowercase()));
     if !valid {
         return Err("This recovery key could not be saved.".into());
     }
-    let rows: Vec<String> = blocks
+    let rows: Vec<String> = words
         .chunks(4)
         .enumerate()
         .map(|(row, chunk)| {
             chunk
                 .iter()
                 .enumerate()
-                .map(|(i, b)| format!("{:>2}. {}", row * 4 + i + 1, b.to_ascii_uppercase()))
+                .map(|(i, w)| format!("{:>2}. {:<8}", row * 4 + i + 1, w))
                 .collect::<Vec<_>>()
-                .join("   ")
+                .join("  ")
+                .trim_end()
+                .to_owned()
         })
         .collect();
     Ok(format!(
@@ -104,8 +106,8 @@ pub fn recovery_key_text(blocks: &[String]) -> Result<String, String> {
 /// G8 "Save as a file…": Windows' Save dialog for a plain .txt. The file is written only where
 /// the user chose; nothing is saved anywhere automatically. False when cancelled.
 #[tauri::command]
-pub async fn save_recovery_key_file(app: AppHandle, blocks: Vec<String>) -> Result<bool, String> {
-    let text = recovery_key_text(&blocks)?;
+pub async fn save_recovery_key_file(app: AppHandle, words: Vec<String>) -> Result<bool, String> {
+    let text = recovery_key_text(&words)?;
     let mut dialog = rfd::AsyncFileDialog::new()
         .set_title("Save your recovery key")
         .set_file_name("SHADOW HUB recovery key.txt")
@@ -191,23 +193,25 @@ mod recovery_file_tests {
     use super::recovery_key_text;
 
     #[test]
-    fn writes_only_sixteen_numbered_blocks() {
-        let blocks: Vec<String> = (0..16).map(|i| format!("{:04x}", i * 4369)).collect();
-        let text = recovery_key_text(&blocks).unwrap();
+    fn writes_only_twenty_four_numbered_words() {
+        let words: Vec<String> = (0..24)
+            .map(|i| format!("word{}", (b'a' + i as u8) as char))
+            .collect();
+        let text = recovery_key_text(&words).unwrap();
         assert!(text.starts_with("SHADOW HUB Cloud recovery key"));
-        assert!(text.contains(" 1. 0000"));
-        assert!(text.contains("16. FFFF"));
+        assert!(text.contains(" 1. worda"));
+        assert!(text.contains("24. wordx"));
         let rows = text
             .lines()
             .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
             .count();
-        assert_eq!(rows, 4);
-        // Anything else is refused: wrong count, wrong length, not hex.
-        assert!(recovery_key_text(&blocks[..15]).is_err());
-        let mut odd = blocks.clone();
-        odd[3] = "12345".into();
+        assert_eq!(rows, 6);
+        // Anything else is refused: wrong count, not lowercase letters, too long.
+        assert!(recovery_key_text(&words[..23]).is_err());
+        let mut odd = words.clone();
+        odd[3] = "Word4".into();
         assert!(recovery_key_text(&odd).is_err());
-        odd[3] = "ZZZZ".into();
+        odd[3] = "abcdefghij".into();
         assert!(recovery_key_text(&odd).is_err());
     }
 }

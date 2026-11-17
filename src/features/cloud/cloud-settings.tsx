@@ -13,7 +13,7 @@ import {
   type CloudAccount,
 } from '@/lib/cloud-ipc'
 import { historyText, levelName } from '@/lib/billing-ipc'
-import { recoveryBlocks, recoveryFromInput } from '@/lib/recovery-key'
+import { parseRecovery, recoveryWords } from '@/lib/recovery-key'
 import {
   SettingRow,
   SettingsSection,
@@ -212,7 +212,8 @@ export function CloudSettings() {
   const [unlock, setUnlock] = useState('')
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
-  const blocks = recovery ? recoveryBlocks(recovery) : null
+  const words = recovery ? recoveryWords(recovery) : null
+  const [unlockError, setUnlockError] = useState<string | null>(null)
   // G8 "Save as a file…": Windows' Save dialog; nothing is saved anywhere on its own.
   const saveFile = useMutation({
     mutationFn: (value: string[]) => ipc.saveKeyFile(value),
@@ -512,25 +513,25 @@ export function CloudSettings() {
                   you ever lose every signed-in PC, this key is the only way
                   back in. We can’t reset it for you.
                 </p>
-                <RecoveryBlocks value={recovery} />
+                <RecoveryWords value={recovery} />
                 <span className="sh-set-buttons">
                   <Button
                     variant="secondary"
                     onClick={() => {
                       void navigator.clipboard
-                        ?.writeText(blocks?.join('-') ?? recovery)
+                        ?.writeText(words?.join(' ') ?? recovery)
                         .then(() => setCopied(true))
                         .catch(() => setCopied(false))
                     }}
                   >
                     {copied ? 'Copied' : 'Copy'}
                   </Button>
-                  {blocks ? (
+                  {words ? (
                     <Button
                       variant="secondary"
                       busy={saveFile.isPending}
                       busyLabel="Saving…"
-                      onClick={() => saveFile.mutate(blocks)}
+                      onClick={() => saveFile.mutate(words)}
                     >
                       Save as a file…
                     </Button>
@@ -583,8 +584,15 @@ export function CloudSettings() {
                 className="sh-set-row sh-cloud-unlock"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  // The 16 blocks (any spacing or dashes) or the service's own form.
-                  const key = recoveryFromInput(unlock)
+                  // The 24 words (first four letters are enough), the 16 hex blocks from
+                  // testing, or the service's own form. A typo is named before anything is sent.
+                  const parsed = parseRecovery(unlock)
+                  if ('error' in parsed) {
+                    setUnlockError(parsed.error)
+                    return
+                  }
+                  setUnlockError(null)
+                  const key = parsed.key
                   actions.sensitive(
                     'recovery',
                     async () => {
@@ -604,7 +612,12 @@ export function CloudSettings() {
                     className="sh-input"
                     type="password"
                     value={unlock}
-                    onChange={(e) => setUnlock(e.target.value)}
+                    aria-invalid={unlockError ? true : undefined}
+                    aria-describedby={unlockError ? 'unlock-error' : undefined}
+                    onChange={(e) => {
+                      setUnlock(e.target.value)
+                      setUnlockError(null)
+                    }}
                     autoComplete="off"
                     spellCheck={false}
                   />
@@ -616,6 +629,11 @@ export function CloudSettings() {
                 >
                   Unlock on this PC
                 </Button>
+                {unlockError ? (
+                  <p id="unlock-error" className="sh-set-error" role="alert">
+                    {unlockError}
+                  </p>
+                ) : null}
               </form>
             )}
           </SettingsSection>
@@ -844,10 +862,10 @@ export function AccountPage() {
   )
 }
 
-/** G8: the key as 16 numbered blocks in a 4×4 grid (the raw form if it is not a key). */
-function RecoveryBlocks({ value }: { value: string }) {
-  const blocks = recoveryBlocks(value)
-  if (!blocks)
+/** G8: the key as 24 numbered words in a 6×4 grid (the raw form if it is not a key). */
+function RecoveryWords({ value }: { value: string }) {
+  const words = recoveryWords(value)
+  if (!words)
     return (
       <p className="sh-cloud-key__raw" aria-label="Private recovery key">
         {value}
@@ -855,10 +873,10 @@ function RecoveryBlocks({ value }: { value: string }) {
     )
   return (
     <ol className="sh-kw" aria-label="Private recovery key">
-      {blocks.map((block, index) => (
+      {words.map((word, index) => (
         <li key={index}>
           <b>{index + 1}</b>
-          {block}
+          {word}
         </li>
       ))}
     </ol>
