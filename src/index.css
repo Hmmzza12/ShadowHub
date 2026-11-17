@@ -793,7 +793,8 @@ figcaption {
   height: 100%;
   max-width: 100%;
   border-radius: inherit;
-  background: var(--color-primary);
+  /* Achievement progress may be lime (D25); --color-primary never existed. */
+  background: var(--sh-accent);
 }
 .achievement-tools {
   align-items: end;
@@ -825,7 +826,7 @@ figcaption {
 .achievement-panel button:focus-visible,
 .achievement-panel select:focus-visible,
 .achievement-panel input:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--sh-ring);
   outline-offset: 2px;
 }
 .achievement-status,
@@ -835,8 +836,10 @@ figcaption {
   font-size: 0.85rem;
 }
 .achievement-warning {
-  border-left: 3px solid var(--color-primary);
-  padding-left: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-warning-surface);
+  box-shadow: inset 0 0 0 1px var(--sh-warning-border);
 }
 .achievement-list {
   display: grid;
