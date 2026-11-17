@@ -25,7 +25,7 @@ import {
   type GameFacts,
 } from './details-data'
 import { PlayAction } from './play-action'
-import { SessionsChart, SpecStrip } from './details-spec'
+import { InstalledChip, SessionsChart, SpecStrip } from './details-spec'
 import { GameRings } from './progress-rings'
 import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
@@ -239,6 +239,7 @@ function Hero({
           <span className="sh-pill-chip">
             <SaveStatus status={game.saveStatus ?? 'local'} />
           </span>
+          <InstalledChip gameId={game.id} />
         </div>
         <div className="sh-hero__actions">
           {actions}

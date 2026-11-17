@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { formatPlaytime } from '@/components/library/game-text'
+import { achievementIpc } from '@/lib/achievement-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { formatBytes, type GameFacts } from './details-data'
@@ -14,7 +15,22 @@ function usePlaytime(gameId: string) {
   })
 }
 
-/** OB2: four big numbers under the hero. Unknown values say so; nothing is invented. */
+/** The locked, visible achievement most players have: the likely next one (OB2). */
+function useNextAchievement(gameId: string, enabled: boolean) {
+  const details = useQuery({
+    queryKey: ['achievements', 'details', gameId],
+    queryFn: () => achievementIpc.details(gameId),
+    enabled,
+    retry: false,
+  })
+  return (details.data?.items ?? [])
+    .filter(
+      (a) => a.state !== 'unlocked' && !a.hidden && a.globalPercent !== null,
+    )
+    .sort((a, b) => b.globalPercent! - a.globalPercent!)[0]
+}
+
+/** OB2: big numbers under the hero. A value SHADOW HUB cannot know is left out, not guessed. */
 export function SpecStrip({
   game,
   facts,
@@ -28,6 +44,13 @@ export function SpecStrip({
     queryFn: () => saveIpc.view(game.id),
     retry: false,
   })
+  const rank = useQuery({
+    queryKey: ['playtime', 'rank', game.id],
+    queryFn: () => playIpc.playtimeRank(game.id),
+    enabled: !!game.playedMs,
+    retry: false,
+  })
+  const next = useNextAchievement(game.id, !!game.achievementTotal)
   const sessions = time.data?.sessions.length ?? 0
   const total = game.achievementTotal ?? 0
   const unlocked = game.achievementUnlocked ?? 0
@@ -39,34 +62,38 @@ export function SpecStrip({
     (sum, p) => sum + p.bytes,
     0,
   )
-  const cells: [string, string, string][] = [
-    [
+  const cells: [string, string, string][] = []
+  if (game.playedMs)
+    cells.push([
       'PLAY TIME',
-      game.playedMs ? formatPlaytime(game.playedMs) : '—',
-      game.playedMs
-        ? `${sessions} ${sessions === 1 ? 'session' : 'sessions'} on this PC`
-        : 'Not played yet',
-    ],
-    [
+      formatPlaytime(game.playedMs),
+      rank.data
+        ? rank.data.rank === 1
+          ? 'Your most played game'
+          : `#${rank.data.rank} most played in your library`
+        : `${sessions} ${sessions === 1 ? 'session' : 'sessions'} on this PC`,
+    ])
+  if (total)
+    cells.push([
       'ACHIEVEMENTS',
-      total ? `${unlocked} / ${total}` : '—',
-      total
-        ? `${Math.round((unlocked / total) * 100)}% unlocked`
-        : 'None for this game yet',
-    ],
-    [
+      `${unlocked} / ${total}`,
+      next
+        ? `Next: ${next.name} · ${formatPercent(next.globalPercent!)} of players`
+        : `${Math.round((unlocked / total) * 100)}% unlocked`,
+    ])
+  if (main)
+    cells.push([
       'TIME TO BEAT',
-      main ? formatPlaytime(main * 60_000) : '—',
-      main ? `Main story · ${facts.completion!.source}` : 'Not known yet',
-    ],
-    [
+      formatPlaytime(main * 60_000),
+      `Main story · ${facts.completion!.source}`,
+    ])
+  if (saves.data?.profiles.length)
+    cells.push([
       'SAVES',
-      saves.data?.profiles.length ? String(copies.length) : '—',
-      saves.data?.profiles.length
-        ? `${copies.length === 1 ? 'copy' : 'copies'} · ${formatBytes(bytes)}`
-        : 'No save folder yet',
-    ],
-  ]
+      String(copies.length),
+      `${copies.length === 1 ? 'copy' : 'copies'} · ${formatBytes(bytes)}`,
+    ])
+  if (!cells.length) return null
   return (
     <dl className="sh-spec" aria-label="Key numbers">
       {cells.map(([key, value, note]) => (
@@ -77,6 +104,27 @@ export function SpecStrip({
         </div>
       ))}
     </dl>
+  )
+}
+
+function formatPercent(value: number) {
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)}%`
+}
+
+/** OB2: "Installed · D: · 48 GB" when the size is known. */
+export function InstalledChip({ gameId }: { gameId: string }) {
+  const size = useQuery({
+    queryKey: ['install-size', gameId],
+    queryFn: () => playIpc.installSize(gameId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  if (!size.data) return null
+  return (
+    <span className="sh-pill-chip">
+      Installed{size.data.drive ? ` · ${size.data.drive}` : ''} ·{' '}
+      {formatBytes(size.data.bytes)}
+    </span>
   )
 }
 

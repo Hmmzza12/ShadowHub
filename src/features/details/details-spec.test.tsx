@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { playIpc, type LibraryItem, type PlaytimeView } from '@/lib/ipc'
+import { achievementIpc } from '@/lib/achievement-ipc'
 import { saveIpc } from '@/lib/save-ipc'
-import { SessionsChart, SpecStrip } from './details-spec'
+import { InstalledChip, SessionsChart, SpecStrip } from './details-spec'
 import type { GameFacts } from './details-data'
 
 const HOUR = 3_600_000
@@ -56,10 +57,24 @@ function show(node: React.ReactNode) {
 }
 afterEach(() => vi.restoreAllMocks())
 
-it('shows four big numbers and says what is not known instead of inventing it (OB2)', async () => {
+it('shows the play-time rank and the next achievement, and leaves out what it cannot know (OB2)', async () => {
   vi.spyOn(playIpc, 'time').mockResolvedValue(
     playtime([session(Date.now() - HOUR * 5, HOUR)]),
   )
+  vi.spyOn(playIpc, 'playtimeRank').mockResolvedValue({ rank: 3, played: 12 })
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+    items: [
+      { name: 'Rare', state: 'locked', hidden: false, globalPercent: 1.8 },
+      {
+        name: 'Ember Collector',
+        state: 'locked',
+        hidden: false,
+        globalPercent: 62,
+      },
+      { name: 'Secret', state: 'locked', hidden: true, globalPercent: 90 },
+      { name: 'Done', state: 'unlocked', hidden: false, globalPercent: 95 },
+    ],
+  } as never)
   vi.spyOn(saveIpc, 'view').mockResolvedValue({
     profiles: [],
     jobs: [],
@@ -75,11 +90,50 @@ it('shows four big numbers and says what is not known instead of inventing it (O
   })
   show(<SpecStrip game={game} facts={facts} />)
   const glance = screen.getByLabelText('Key numbers')
-  expect(await within(glance).findByText('1 session on this PC')).toBeVisible()
+  expect(
+    await within(glance).findByText('#3 most played in your library'),
+  ).toBeVisible()
   expect(glance).toHaveTextContent('10 / 40')
-  expect(glance).toHaveTextContent('25% unlocked')
+  expect(
+    await within(glance).findByText('Next: Ember Collector · 62% of players'),
+  ).toBeVisible()
   expect(glance).toHaveTextContent('Main story · IGDB')
-  expect(glance).toHaveTextContent('No save folder yet')
+  // No save folder: the SAVES number is left out rather than shown as unknown.
+  expect(glance).not.toHaveTextContent('SAVES')
+})
+
+it('shows nothing when no number is known (OB2)', async () => {
+  vi.spyOn(playIpc, 'time').mockResolvedValue(playtime([]))
+  vi.spyOn(saveIpc, 'view').mockResolvedValue({
+    profiles: [],
+    jobs: [],
+    settings: {
+      autoBackup: true,
+      keepLatest: 10,
+      dailyDays: 30,
+      capBytes: null,
+    },
+    totalBytes: 0,
+    busy: false,
+    gameTitles: {},
+  })
+  show(
+    <SpecStrip
+      game={{ ...game, playedMs: 0, achievementTotal: 0 }}
+      facts={{ ...facts, completion: null } as GameFacts}
+    />,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.queryByLabelText('Key numbers')).toBeNull()
+})
+
+it('names the drive and size of an installed game, and nothing when it is unknown (OB2)', async () => {
+  vi.spyOn(playIpc, 'installSize').mockResolvedValueOnce({
+    bytes: 48 * 1024 ** 3,
+    drive: 'D:',
+  })
+  show(<InstalledChip gameId="g-1" />)
+  expect(await screen.findByText('Installed · D: · 48.0 GB')).toBeVisible()
 })
 
 it('draws the last 30 days of sessions and sums them (OB2)', async () => {

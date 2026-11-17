@@ -58,6 +58,17 @@ export const playIpc = {
     invoke<void>('store_handoff', { gameId, associationId, action }),
   openFolder: (gameId: string) =>
     invoke<void>('open_install_folder', { gameId }),
+  /** OB2: installed size (Steam's own figure, else the install folder's); null when unknown. */
+  installSize: (gameId: string) =>
+    invoke<{ bytes: number; drive: string | null } | null>(
+      'game_install_size',
+      { gameId },
+    ),
+  /** OB2: this game's place among the library's played games; null when not played. */
+  playtimeRank: (gameId: string) =>
+    invoke<{ rank: number; played: number } | null>('game_playtime_rank', {
+      gameId,
+    }),
   launch: (gameId: string, associationId: string | null) =>
     invoke<LaunchStatus>('launch_game', { gameId, associationId }),
   statuses: () => invoke<LaunchStatus[]>('launch_statuses'),
