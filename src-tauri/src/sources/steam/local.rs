@@ -411,3 +411,37 @@ fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
 fn registry_steam_root() -> Result<Option<PathBuf>, SteamRootError> {
     Ok(None)
 }
+
+/// Steam's own installed size for a game (game details, OB2): `SizeOnDisk` from its app
+/// manifest. None when the manifest cannot be read or has no size.
+pub fn manifest_size_on_disk(manifest: &Path) -> Option<u64> {
+    let contents = read_bounded(manifest, APP_MANIFEST_LIMIT).ok()?;
+    let parsed = vdf::parse(&contents).ok()?;
+    let Value::Object(state) = vdf::field(&parsed, "AppState")? else {
+        return None;
+    };
+    string_field(state, "SizeOnDisk")?
+        .parse::<u64>()
+        .ok()
+        .filter(|bytes| *bytes > 0)
+}
+
+#[cfg(test)]
+mod size_on_disk_tests {
+    use super::manifest_size_on_disk;
+
+    #[test]
+    fn reads_size_on_disk_from_a_synthetic_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("appmanifest_10.acf");
+        std::fs::write(
+            &manifest,
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n\t\"SizeOnDisk\"\t\t\"51539607552\"\n}\n",
+        )
+        .unwrap();
+        assert_eq!(manifest_size_on_disk(&manifest), Some(51_539_607_552));
+        std::fs::write(&manifest, "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n}\n").unwrap();
+        assert_eq!(manifest_size_on_disk(&manifest), None);
+        assert_eq!(manifest_size_on_disk(&dir.path().join("missing.acf")), None);
+    }
+}

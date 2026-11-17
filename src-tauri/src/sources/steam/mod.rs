@@ -6,8 +6,8 @@ mod vdf;
 
 pub use api::{SteamApiError, SteamOwnedGamesClient, SteamOwnershipProvider};
 pub use local::{
-    LocalInstallState, LocalSteamGame, LocalSteamIssue, LocalSteamIssueKind, LocalSteamScan,
-    LocalSteamScanner, SteamRootError,
+    manifest_size_on_disk, LocalInstallState, LocalSteamGame, LocalSteamIssue, LocalSteamIssueKind,
+    LocalSteamScan, LocalSteamScanner, SteamRootError,
 };
 pub use source::{
     SteamCredentialProvider, SteamCredentialProviderError, SteamSource, SteamSourceCredentials,

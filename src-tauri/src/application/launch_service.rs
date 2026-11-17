@@ -12,7 +12,7 @@ use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -407,6 +407,51 @@ impl LaunchService {
         Ok(target)
     }
 
+    /// Installed size (OB2): Steam's own figure from its app manifest, else the size of the
+    /// verified install folder. None when unknown; nothing is estimated.
+    pub async fn install_size(&self, game: &str) -> Result<Option<InstallSize>, String> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT i.install_path, s.source_type_id, gs.external_id FROM installations i \
+             JOIN game_sources gs ON gs.id=i.game_source_id \
+             JOIN source_instances s ON s.id=gs.source_instance_id \
+             WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL \
+             ORDER BY i.location_key LIMIT 16",
+        )
+        .bind(game)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "Could not read the install folder.")?;
+        for (path, kind, external) in rows {
+            let folder = PathBuf::from(&path);
+            if !folder.is_absolute() || !folder.is_dir() || folder.ancestors().any(reparse) {
+                continue;
+            }
+            let drive = drive_of(&folder);
+            let steam = (kind == "steam" && external.chars().all(|c| c.is_ascii_digit()))
+                .then(|| folder.parent().and_then(Path::parent))
+                .flatten()
+                .map(|apps| apps.join(format!("appmanifest_{external}.acf")))
+                .and_then(|manifest| crate::sources::steam::manifest_size_on_disk(&manifest));
+            let bytes = match steam {
+                Some(bytes) => Some(bytes),
+                None => tokio::task::spawn_blocking(move || folder_size(&folder))
+                    .await
+                    .ok()
+                    .flatten(),
+            };
+            if let Some(bytes) = bytes {
+                return Ok(Some(InstallSize { bytes, drive }));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Where this game stands among the library's played games by total play time (OB2), as
+    /// (rank, games played). None when it has not been played.
+    pub async fn playtime_rank(&self, game: &str) -> Result<Option<(i64, i64)>, String> {
+        playtime_rank(&self.pool, game).await
+    }
+
     /// Opens the game's installed folder in File Explorer. Only a verified installed directory
     /// that is not a link or junction is opened.
     pub async fn open_install_folder(&self, game: &str) -> Result<(), String> {
@@ -637,5 +682,105 @@ impl LaunchService {
         }
         state.active.clear();
         Ok(())
+    }
+}
+
+/// Installed size for game details (OB2).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallSize {
+    pub bytes: u64,
+    /// The drive, as "D:", when the install folder has one.
+    pub drive: Option<String>,
+}
+
+/// At most this many files and folders are visited when a store does not report a size; past
+/// it the size is unknown rather than guessed.
+const SIZE_WALK_LIMIT: usize = 200_000;
+
+/// The total size of the files under `folder`, never following links or junctions. None when
+/// the folder is too large to walk or cannot be read.
+pub fn folder_size(folder: &Path) -> Option<u64> {
+    let mut total = 0_u64;
+    let mut visited = 0_usize;
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
+            visited += 1;
+            if visited > SIZE_WALK_LIMIT {
+                return None;
+            }
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            if meta.file_type().is_symlink() || reparse(&path) {
+                continue;
+            }
+            if meta.is_dir() {
+                pending.push(path);
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    Some(total)
+}
+
+fn drive_of(path: &Path) -> Option<String> {
+    match path.components().next()? {
+        std::path::Component::Prefix(prefix) => {
+            let text = prefix.as_os_str().to_string_lossy().into_owned();
+            let text = text.trim_start_matches(r"\\?\");
+            (text.len() == 2 && text.ends_with(':')).then(|| text.to_ascii_uppercase())
+        }
+        _ => None,
+    }
+}
+
+/// Where `game` stands among the library's played games by total play time, as
+/// (rank, games played): sessions plus corrections, removed games left out. None when not played.
+pub async fn playtime_rank(pool: &SqlitePool, game: &str) -> Result<Option<(i64, i64)>, String> {
+    let row: Option<(i64, i64, i64)> = sqlx::query_as(
+        "WITH played AS (SELECT g.id, \
+               (SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
+                  FROM play_sessions p LEFT JOIN session_tracking t ON t.session_id=p.id WHERE p.game_id=g.id) \
+               + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=g.id) AS ms \
+             FROM games g WHERE NOT EXISTS (SELECT 1 FROM removed_games r WHERE r.game_id=g.id)) \
+             SELECT (SELECT COUNT(*) FROM played WHERE ms > me.ms) + 1, \
+                    (SELECT COUNT(*) FROM played WHERE ms > 0), me.ms \
+             FROM played me WHERE me.id=?",
+    )
+    .bind(game)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "Could not read play time.")?;
+    Ok(row.and_then(|(rank, played, ms)| (ms > 0).then_some((rank, played))))
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::{drive_of, folder_size};
+    use std::path::Path;
+
+    #[test]
+    fn adds_up_files_under_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("game.exe"), vec![0_u8; 1000]).unwrap();
+        std::fs::write(dir.path().join("data").join("pak.bin"), vec![0_u8; 2500]).unwrap();
+        assert_eq!(folder_size(dir.path()), Some(3500));
+        assert_eq!(folder_size(&dir.path().join("missing")), None);
+    }
+
+    #[test]
+    fn names_the_drive_of_a_windows_path() {
+        if cfg!(windows) {
+            assert_eq!(
+                drive_of(Path::new(r"d:\Games\Ashen")).as_deref(),
+                Some("D:")
+            );
+            assert_eq!(drive_of(Path::new(r"\\?\E:\Shelf")).as_deref(), Some("E:"));
+        }
+        assert_eq!(drive_of(Path::new("relative")), None);
     }
 }

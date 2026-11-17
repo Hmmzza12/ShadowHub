@@ -583,6 +583,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::split_library_game,
             commands::set_preferred_source,
             commands::library_revision,
+            commands::game_install_size,
+            commands::game_playtime_rank,
             commands::library_counts,
             commands::list_collections,
             commands::create_collection,

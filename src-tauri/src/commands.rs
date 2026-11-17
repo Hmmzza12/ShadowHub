@@ -55,6 +55,25 @@ pub async fn open_install_folder(
 ) -> Result<(), String> {
     launches.open_install_folder(&game_id).await
 }
+/// Installed size for game details (OB2); None when unknown.
+#[tauri::command]
+pub async fn game_install_size(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Option<crate::application::launch_service::InstallSize>, String> {
+    launches.install_size(&game_id).await
+}
+/// This game's place among the played games by play time (OB2); None when not played.
+#[tauri::command]
+pub async fn game_playtime_rank(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Option<serde_json::Value>, String> {
+    Ok(launches
+        .playtime_rank(&game_id)
+        .await?
+        .map(|(rank, played)| serde_json::json!({ "rank": rank, "played": played })))
+}
 /// Steam reviews and news for one game's details (D30). Never asks Steam while a game runs.
 #[tauri::command]
 pub async fn game_extras(
