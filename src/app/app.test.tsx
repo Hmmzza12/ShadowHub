@@ -1,6 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setEventsLive } from '@/lib/app-events'
 import { App } from './app'
 import {
   libraryIpc,
@@ -195,7 +196,7 @@ describe('cached library route', () => {
     )
   })
 
-  it('invalidates cached pages when the persisted revision changes', async () => {
+  it('does not poll while idle; a new revision shows once the window regains focus', async () => {
     let currentRevision = 1
     let pageCalls = 0
     configureIpc({
@@ -207,10 +208,20 @@ describe('cached library route', () => {
     })
     renderLibrary()
     await waitFor(() => expect(pageCalls).toBeGreaterThanOrEqual(1))
-    const before = pageCalls
+    // As in the app, where the backend's events arrive.
+    setEventsLive(true)
+    const revisions = vi.mocked(libraryIpc.revision).mock.calls.length
     currentRevision = 2
+    await new Promise((resolve) => setTimeout(resolve, 2_200))
+    expect(vi.mocked(libraryIpc.revision).mock.calls.length).toBe(revisions)
+    const before = pageCalls
+    // Changes made outside the app: one refresh when the window regains focus.
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
     await waitFor(() => expect(pageCalls).toBeGreaterThan(before), {
       timeout: 2_500,
     })
-  }, 3_000)
+    setEventsLive(false)
+  }, 6_000)
 })

@@ -17,6 +17,7 @@ mod commands;
 mod display_commands;
 pub mod domain;
 mod emulation_commands;
+pub mod events;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
@@ -607,6 +608,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::remove_steam_settings
         ])
         .setup(move |app| {
+            events::install(app.handle().clone());
             create_main_window(app, webview_data, fullscreen)?;
             Ok(())
         })

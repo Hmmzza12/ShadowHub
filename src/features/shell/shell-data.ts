@@ -9,6 +9,7 @@ import {
 } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { whileBusy } from '@/lib/poll'
 
 /** Sidebar counts and collections follow the library revision, like the library page. */
 export function useLibraryCounts() {
@@ -16,7 +17,7 @@ export function useLibraryCounts() {
   const revision = useQuery({
     queryKey: ['library', 'revision'],
     queryFn: libraryIpc.revision,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
   useEffect(() => {
@@ -44,7 +45,7 @@ export function useFailingSources() {
   const statuses = useQuery({
     queryKey: ['sources', 'scan-statuses'],
     queryFn: libraryIpc.sourceStatuses,
-    refetchInterval: 5_000,
+    refetchInterval: whileBusy(5_000),
     retry: false,
   })
   return new Set(
@@ -59,7 +60,7 @@ export function useRunningGame() {
   const statuses = useQuery({
     queryKey: ['launch', 'statuses'],
     queryFn: playIpc.statuses,
-    refetchInterval: 5_000,
+    refetchInterval: whileBusy(5_000),
     retry: false,
   })
   const running = statuses.data?.find((status) => status.state === 'running')

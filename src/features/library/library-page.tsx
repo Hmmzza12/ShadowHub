@@ -36,6 +36,7 @@ import { LibraryGrid } from './virtual-library-grid'
 import { ArtworkProgress } from './artwork-progress'
 import { ContinueBanner } from './continue-banner'
 import '@/components/library/library.css'
+import { whileBusy } from '@/lib/poll'
 
 const PAGE_SIZE = 100
 const LIBRARY_QUERY_KEY = ['library', 'pages'] as const
@@ -102,7 +103,7 @@ export function LibraryPage({
   const revision = useQuery({
     queryKey: ['library', 'revision'],
     queryFn: libraryIpc.revision,
-    refetchInterval: 1_000,
+    refetchInterval: whileBusy(1_000),
     retry: false,
   })
   const counts = useLibraryCounts()

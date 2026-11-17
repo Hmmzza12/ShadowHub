@@ -368,8 +368,16 @@ impl SaveEngine {
         }
         self.store.roots(profile).await
     }
-    /// The owned task retains admission if the IPC caller disappears.
+    /// A backup; the page is told when one is made.
     pub async fn backup(&self, profile: String, reason: &str) -> Result<BackupResult> {
+        let result = self.backup_now(profile, reason).await;
+        if result.is_ok() {
+            crate::events::notify("saves");
+        }
+        result
+    }
+    /// The owned task retains admission if the IPC caller disappears.
+    async fn backup_now(&self, profile: String, reason: &str) -> Result<BackupResult> {
         if !matches!(reason, "manual" | "post_session" | "external") {
             return Err("invalid_save_reason".into());
         }

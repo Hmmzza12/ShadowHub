@@ -5,6 +5,7 @@ import { Button } from '@/components/feedback/button'
 import { useLibraryCounts } from '@/features/shell/shell-data'
 import { metadataError, metadataIpc } from '@/lib/metadata-ipc'
 import { CatalogueAdd } from './catalogue-add'
+import { whileBusy } from '@/lib/poll'
 
 /**
  * Library tools behind the toolbar's "···": add a personal game, add from the catalogue, and
@@ -25,7 +26,7 @@ export function LibraryTools() {
   const progress = useQuery({
     queryKey: ['metadata', 'progress'],
     queryFn: metadataIpc.progress,
-    refetchInterval: 1500,
+    refetchInterval: whileBusy(1500),
     retry: false,
   })
   const refresh = useMutation({

@@ -475,7 +475,7 @@ impl LaunchService {
                 }
             };
             let result=match action {
-                WatchAction::Start=>match now_ms() {Ok(at)=>self.store.start(&active.status.association_id,at).await.map(|session|{active.session_clock=Some((at,Instant::now()));active.status.session_id=Some(session);active.status.started_at=Some(at);active.status.state="running".into();active.status.message="Game process verified; local tracking is active.".into();}),Err(e)=>Err(e)},
+                WatchAction::Start=>match now_ms() {Ok(at)=>self.store.start(&active.status.association_id,at).await.map(|session|{active.session_clock=Some((at,Instant::now()));active.status.session_id=Some(session);active.status.started_at=Some(at);active.status.state="running".into();active.status.message="Game process verified; local tracking is active.".into();crate::events::notify("launch");}),Err(e)=>Err(e)},
                 WatchAction::Observe=>{
                     let (start, clock)=active.session_clock.ok_or("Missing session clock.")?;
                     let elapsed=i64::try_from(clock.elapsed().as_millis()).map_err(|_|"Session duration overflow.")?;
@@ -516,6 +516,7 @@ impl LaunchService {
         status: &str,
         message: &str,
     ) -> Result<(), String> {
+        crate::events::notify("launch");
         if let Some(session) = &active.status.session_id {
             self.store
                 .finish(session, status != "completed", message)

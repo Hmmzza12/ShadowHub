@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { playIpc, type LibraryItem, type PlaytimeCorrection } from '@/lib/ipc'
+import { whileBusy } from '@/lib/poll'
 
 export function PlayPanel({ game }: { game: LibraryItem }) {
   const client = useQueryClient()
@@ -20,13 +21,13 @@ export function PlayPanel({ game }: { game: LibraryItem }) {
   const statuses = useQuery({
     queryKey: ['play', 'statuses'],
     queryFn: playIpc.statuses,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
   const time = useQuery({
     queryKey: ['playtime', game.id],
     queryFn: () => playIpc.time(game.id),
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
   const selected =

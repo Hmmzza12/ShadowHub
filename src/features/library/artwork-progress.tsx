@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { whileBusy } from '@/lib/poll'
 
 /** "Getting artwork · 42 of 180" while Steam art is being fetched; nothing otherwise. */
 export function ArtworkProgress() {
   const progress = useQuery({
     queryKey: ['artwork', 'progress'],
     queryFn: metadataIpc.artProgress,
-    refetchInterval: 1_500,
+    refetchInterval: whileBusy(1_500),
     retry: false,
   })
   const data = progress.data

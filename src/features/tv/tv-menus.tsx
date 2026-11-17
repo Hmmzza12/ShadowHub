@@ -22,6 +22,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { TvHints } from './tv-hints'
 import { layoutName, nextLayout, useTvSettings } from './tv-data'
 import './tv.css'
+import { whileBusy } from '@/lib/poll'
 
 /** A TV sheet (Obsidian: right edge; Aurora: centred card), modal, closed by B or Esc. */
 function Sheet({
@@ -400,13 +401,13 @@ function useSavesBusy() {
     queryKey: ['saves', 'view', 'all'],
     queryFn: () => saveIpc.view(null),
     retry: false,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
   })
   const cloud = useQuery({
     queryKey: ['cloud', 'view'],
     queryFn: cloudIpc.view,
     retry: false,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
   })
   return !!saves.data?.busy || !!cloud.data?.busy
 }

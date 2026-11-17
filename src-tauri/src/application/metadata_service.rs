@@ -227,6 +227,7 @@ impl MetadataService {
             p.cancelled = *cancellation.borrow();
             p.current_game = None;
             p.current_provider = None;
+            crate::events::notify("metadata");
         });
         *job = Some(Job { cancel, handle });
         Ok(())

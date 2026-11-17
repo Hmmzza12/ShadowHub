@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { libraryIpc, playIpc, sourceIpc } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { whileBusy } from '@/lib/poll'
 
 export const LAUNCH_STATUSES_QUERY_KEY = ['launch', 'statuses'] as const
 
@@ -10,7 +11,7 @@ export function useLaunchStatuses() {
   return useQuery({
     queryKey: LAUNCH_STATUSES_QUERY_KEY,
     queryFn: playIpc.statuses,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
 }
@@ -40,7 +41,7 @@ export function useScanStatuses() {
   return useQuery({
     queryKey: ['sources', 'scan-statuses'],
     queryFn: libraryIpc.sourceStatuses,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
 }

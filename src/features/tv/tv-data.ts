@@ -13,6 +13,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import { pulse } from './rumble'
 import type { TvHint } from './tv-hints'
+import { whileBusy } from '@/lib/poll'
 
 /** Y on a focused game is Favorite on every TV screen; View / Create opens search. */
 export const FAVORITE_HINT: TvHint = { action: 'favorite', label: 'Favorite' }
@@ -94,7 +95,7 @@ export function useTvGames(
   const revision = useQuery({
     queryKey: ['library', 'revision'],
     queryFn: libraryIpc.revision,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
   useEffect(() => {

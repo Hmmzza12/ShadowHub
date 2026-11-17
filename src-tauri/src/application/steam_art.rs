@@ -246,6 +246,7 @@ impl SteamArtService {
             }
             self.shared.progress.lock().expect("art progress").done += 1;
         }
+        crate::events::notify("artwork");
         if let Some(error) = first_error {
             return Err(error);
         }

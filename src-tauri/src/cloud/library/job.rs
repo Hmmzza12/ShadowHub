@@ -673,6 +673,7 @@ impl CloudService {
             .execute(&self.pool)
             .await
             .map_err(db)?;
+            crate::events::notify("cloud");
             *followups = plan.followups;
             return Ok(Outcome::Synced {
                 summary: plan.summary,

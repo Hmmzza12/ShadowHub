@@ -129,6 +129,7 @@ impl ScanCoordinator {
         let run_id = progress.run_id.clone();
         tokio::spawn(async move {
             coordinator.run_supervised(run_id, source, receiver).await;
+            crate::events::notify("scan");
         });
         Ok(progress)
     }

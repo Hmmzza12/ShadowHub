@@ -4,6 +4,7 @@ import { playIpc } from '@/lib/ipc'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { useUiPreferencesQuery } from './ui-preferences'
+import { whileBusy } from '@/lib/poll'
 
 /**
  * D39: when a game SHADOW HUB launched is running, the window minimizes if Settings says so for
@@ -15,7 +16,7 @@ export function useMinimizeOnLaunch(tv: boolean) {
   const statuses = useQuery({
     queryKey: ['launch', 'statuses'],
     queryFn: playIpc.statuses,
-    refetchInterval: 2_000,
+    refetchInterval: whileBusy(2_000),
     retry: false,
   })
   const seen = useRef<Set<string> | null>(null)
