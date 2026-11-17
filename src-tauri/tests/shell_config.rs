@@ -42,7 +42,12 @@ fn shell_grants_no_remote_or_native_command_permissions() {
     let capability: Value =
         serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
     assert_eq!(capability["windows"], json!(["main"]));
-    assert_eq!(capability["permissions"], json!([]));
+    // Only listening to the backend's change events (screens refresh on them instead of
+    // polling); no command, file, shell or network permission.
+    assert_eq!(
+        capability["permissions"],
+        json!(["core:event:allow-listen", "core:event:allow-unlisten"])
+    );
     assert_eq!(capability["local"], true);
     assert!(capability.get("remote").is_none());
 }
