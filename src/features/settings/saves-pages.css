@@ -488,12 +488,6 @@
   font-weight: var(--sh-weight-strong);
   color: var(--sh-text-2);
 }
-.sh-cloud-key__value {
-  min-height: 72px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  resize: none;
-}
 .sh-cloud-check {
   display: flex;
   align-items: center;
@@ -678,9 +672,6 @@
   margin: 0;
   font-size: var(--sh-size-body-lg);
   font-weight: var(--sh-weight-strong);
-}
-.sh-cloud-field--wide {
-  max-width: 560px;
 }
 
 @media (max-width: 999px) {
