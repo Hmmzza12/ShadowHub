@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Local shell only; no application or plugin commands are exposed yet.",
+  "description": "Local shell: the page may listen to the backend's change events (idle CPU); no other plugin commands.",
   "local": true,
   "windows": ["main"],
-  "permissions": []
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }
