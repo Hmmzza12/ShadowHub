@@ -210,6 +210,9 @@ describe('cached library route', () => {
     await waitFor(() => expect(pageCalls).toBeGreaterThanOrEqual(1))
     // As in the app, where the backend's events arrive.
     setEventsLive(true)
+    // A poll timer armed before the events were live (the sidebar's counts, 2 s) fires once more
+    // and then stays off; let it pass, then count.
+    await new Promise((resolve) => setTimeout(resolve, 2_200))
     const revisions = vi.mocked(libraryIpc.revision).mock.calls.length
     currentRevision = 2
     await new Promise((resolve) => setTimeout(resolve, 2_200))
@@ -223,5 +226,5 @@ describe('cached library route', () => {
       timeout: 2_500,
     })
     setEventsLive(false)
-  }, 6_000)
+  }, 10_000)
 })

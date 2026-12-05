@@ -1,3 +1,4 @@
+import { StudioColumns } from './studio-columns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   useInfiniteQuery,
@@ -9,6 +10,7 @@ import { Button } from '@/components/feedback/button'
 import {
   useAppearance,
   useIsAurora,
+  useIsStudio,
 } from '@/features/appearance/appearance-context'
 import { useCollections, useLibraryCounts } from '@/features/shell/shell-data'
 import { appearanceIpc, type LibraryLayout } from '@/lib/appearance-ipc'
@@ -67,6 +69,7 @@ export function LibraryPage({
 }) {
   const { appearance, replace } = useAppearance()
   const aurora = useIsAurora()
+  const studio = useIsStudio()
   const navigate = useNavigate()
   const params = useSearch({ strict: false }) as { filter?: string }
   const filter = params.filter ?? 'all'
@@ -307,36 +310,39 @@ export function LibraryPage({
               onMore={() => void library.fetchNextPage()}
             />
           ) : (
-            <LibraryGrid
-              layout={appearance.libraryLayout}
-              tileSize={appearance.tileSize}
-              landscape={aurora}
-              items={items}
-              total={total}
-              hasNextPage={library.hasNextPage}
-              isFetchingNextPage={library.isFetchingNextPage}
-              fetchNextPage={() => void library.fetchNextPage()}
-              selectedId={selection.game?.id ?? null}
-              onSelect={(game) => librarySelection.select(game)}
-              onOpen={(game) =>
-                void navigate({
-                  to: '/game/$gameId',
-                  params: { gameId: game.id },
-                })
-              }
-              checkedIds={checked.map((game) => game.id)}
-              onToggleCheck={(game) => {
-                if (checked.length === 0)
-                  setCheckedRevision(firstPage?.revision ?? 0)
-                setChecked((current) =>
-                  current.some((item) => item.id === game.id)
-                    ? current.filter((item) => item.id !== game.id)
-                    : [...current, game],
-                )
-              }}
-              launches={launches.data}
-              now={now}
-            />
+            <>
+              {studio && !grid ? <StudioColumns /> : null}
+              <LibraryGrid
+                layout={appearance.libraryLayout}
+                tileSize={appearance.tileSize}
+                landscape={aurora}
+                items={items}
+                total={total}
+                hasNextPage={library.hasNextPage}
+                isFetchingNextPage={library.isFetchingNextPage}
+                fetchNextPage={() => void library.fetchNextPage()}
+                selectedId={selection.game?.id ?? null}
+                onSelect={(game) => librarySelection.select(game)}
+                onOpen={(game) =>
+                  void navigate({
+                    to: '/game/$gameId',
+                    params: { gameId: game.id },
+                  })
+                }
+                checkedIds={checked.map((game) => game.id)}
+                onToggleCheck={(game) => {
+                  if (checked.length === 0)
+                    setCheckedRevision(firstPage?.revision ?? 0)
+                  setChecked((current) =>
+                    current.some((item) => item.id === game.id)
+                      ? current.filter((item) => item.id !== game.id)
+                      : [...current, game],
+                  )
+                }}
+                launches={launches.data}
+                now={now}
+              />
+            </>
           )}
         </>
       )}

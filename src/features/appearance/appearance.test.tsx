@@ -91,7 +91,7 @@ describe('appearance management', () => {
       within(themes)
         .getAllByRole('radio')
         .map((radio) => radio.querySelector('.sh-set-card__name')?.textContent),
-    ).toEqual(['Obsidian', 'Aurora'])
+    ).toEqual(['Obsidian', 'Aurora', 'Studio'])
     const obsidian = within(themes).getByRole('radio', { name: /Obsidian/ })
     expect(obsidian).toHaveAttribute('aria-checked', 'true')
     expect(obsidian).toHaveTextContent('IN USE')
@@ -284,7 +284,7 @@ describe('appearance management', () => {
     )
   })
 
-  it('ships the two launch themes, colour and radius only', () => {
+  it('ships the three launch themes, colour and radius only', () => {
     expect(builtInThemes.map(({ id, name, tokens }) => ({ id, name, tokens })))
       .toMatchInlineSnapshot(`
       [
@@ -296,6 +296,11 @@ describe('appearance management', () => {
         {
           "id": "aurora",
           "name": "Aurora",
+          "tokens": {},
+        },
+        {
+          "id": "studio",
+          "name": "Studio",
           "tokens": {},
         },
       ]

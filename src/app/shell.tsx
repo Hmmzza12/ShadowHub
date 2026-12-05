@@ -4,9 +4,12 @@ import { BannerArea } from '@/components/feedback/banner'
 import { CommandPalette } from '@/components/shell/command-palette'
 import { DetailPane } from '@/components/shell/detail-pane'
 import { Sidebar } from '@/components/shell/sidebar'
+import { StudioPlayerBar } from '@/components/shell/studio-player'
 import { TitleBar } from '@/components/shell/title-bar'
+import { useIsStudio } from '@/features/appearance/appearance-context'
 import { riseIn } from '@/features/motion/moments'
 import '@/features/appearance/aurora-orbit.css'
+import '@/features/appearance/studio.css'
 
 /**
  * D54: a page that replaces another (Library to Details and back) fades in over 180 ms and rises
@@ -37,8 +40,11 @@ export function Shell() {
   const library = path === '/library'
   // DISCOVER pages keep the sidebar (OB1).
   const discover = path.startsWith('/discover/')
+  const studio = useIsStudio()
+  // D56: Studio's player bar sits under the library, the discover pages and a game's page.
+  const player = studio && (library || discover || path.startsWith('/game/'))
   return (
-    <div className="sh-shell">
+    <div className="sh-shell" data-player={player || undefined}>
       <TitleBar />
       <BannerArea />
       {library ? (
@@ -61,6 +67,7 @@ export function Shell() {
           <RouteTransition />
         </main>
       )}
+      {player ? <StudioPlayerBar /> : null}
       <CommandPalette />
     </div>
   )

@@ -3,17 +3,9 @@ import { formatPlaytime } from '@/components/library/game-text'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
-import { formatBytes, type GameFacts } from './details-data'
+import { formatBytes, usePlaytime, type GameFacts } from './details-data'
 
 const DAY = 86_400_000
-
-function usePlaytime(gameId: string) {
-  return useQuery({
-    queryKey: ['playtime', gameId],
-    queryFn: () => playIpc.time(gameId),
-    retry: false,
-  })
-}
 
 /** The locked, visible achievement most players have: the likely next one (OB2). */
 function useNextAchievement(gameId: string, enabled: boolean) {

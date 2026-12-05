@@ -1,3 +1,4 @@
+import { useIsStudio } from '@/features/appearance/appearance-context'
 import { staggerFade } from '@/features/motion/moments'
 import {
   useEffect,
@@ -217,6 +218,7 @@ export function LibraryGrid({
                 layout={layout}
                 landscape={wide}
                 columns={columns}
+                ordinal={row.index * columns + row.items.indexOf(item) + 1}
                 selected={item.id === selectedId}
                 checked={checkedIds.includes(item.id)}
                 onSelect={onSelect}
@@ -285,6 +287,7 @@ function GameCard({
   layout,
   landscape,
   columns,
+  ordinal,
   selected,
   checked,
   onSelect,
@@ -297,6 +300,8 @@ function GameCard({
   layout: LibraryLayout
   landscape: boolean
   columns: number
+  /** Position in the list (Studio's track number). */
+  ordinal: number
   selected: boolean
   checked: boolean
   onSelect?: (game: LibraryItem) => void
@@ -306,6 +311,8 @@ function GameCard({
   now: number
 }) {
   const grid = layout === 'cover_grid'
+  // D56: in Studio a list is a track list with columns; the grid stays the grid.
+  const studio = useIsStudio() && !grid
   const installed = isInstalled(item)
   const running = launchStateFor(item.id, launches)?.kind === 'running'
   const store = storeLabel(item)
@@ -363,7 +370,13 @@ function GameCard({
   return (
     <article
       className={
-        landscape ? 'sh-tile sh-tile--landscape' : grid ? 'sh-tile' : 'sh-row'
+        landscape
+          ? 'sh-tile sh-tile--landscape'
+          : grid
+            ? 'sh-tile'
+            : studio
+              ? 'sh-row sh-row--studio'
+              : 'sh-row'
       }
       data-game-card
       tabIndex={0}
@@ -400,6 +413,35 @@ function GameCard({
             {item.title}
           </div>
           <Caption item={item} launches={launches} now={now} inList={false} />
+        </>
+      ) : studio ? (
+        <>
+          <span className="sh-row__no" aria-hidden="true">
+            {selected ? '▸' : String(ordinal).padStart(2, '0')}
+          </span>
+          <GameArt
+            className="sh-row__art"
+            coverId={item.coverId}
+            title={item.title}
+            greyed={!installed}
+            badge={badge}
+          />
+          <div className="sh-row__main">
+            <div className="sh-row__title" title={item.title}>
+              {item.title}
+            </div>
+            <Caption item={item} launches={launches} now={now} inList />
+          </div>
+          <div className="sh-row__store">{storeLabel(item) ?? '—'}</div>
+          <div className="sh-row__num">
+            {item.playedMs ? formatPlaytime(item.playedMs) : '—'}
+          </div>
+          <div className="sh-row__meta">
+            {item.lastPlayedAt ? ago(item.lastPlayedAt, now) : 'Never'}
+          </div>
+          <div className="sh-row__saves">
+            {item.saveStatus ? <SaveStatus status={item.saveStatus} /> : '—'}
+          </div>
         </>
       ) : (
         <>

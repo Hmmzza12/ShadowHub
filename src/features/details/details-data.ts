@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import { extrasIpc, libraryIpc } from '@/lib/ipc'
+import { extrasIpc, libraryIpc, playIpc } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc } from '@/lib/save-ipc'
 
@@ -134,6 +134,14 @@ export function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+}
+
+export function usePlaytime(gameId: string) {
+  return useQuery({
+    queryKey: ['playtime', gameId],
+    queryFn: () => playIpc.time(gameId),
+    retry: false,
+  })
 }
 
 export function useAchievements(gameId: string) {

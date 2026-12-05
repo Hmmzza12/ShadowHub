@@ -33,6 +33,14 @@ export function useIsAurora() {
   return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'aurora'
 }
 
+/**
+ * D56: Studio is the third launch theme: a track-list library, a player bar, album-style details.
+ * Without a provider (component tests) it is Obsidian.
+ */
+export function useIsStudio() {
+  return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'studio'
+}
+
 export function applyAppearance(appearance: AppearanceState) {
   const root = document.documentElement
   const theme =
@@ -80,7 +88,13 @@ export const DERIVED_TOKENS: Record<string, string> = {
 /** Themes in the order Settings shows them: Obsidian, Aurora, then custom themes by name. */
 export function orderedThemes(themes: ThemeDefinition[]): ThemeDefinition[] {
   const rank = (theme: ThemeDefinition) =>
-    theme.id === 'obsidian' ? 0 : theme.id === 'aurora' ? 1 : 2
+    theme.id === 'obsidian'
+      ? 0
+      : theme.id === 'aurora'
+        ? 1
+        : theme.id === 'studio'
+          ? 2
+          : 3
   return [...themes].sort(
     (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
   )

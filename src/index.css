@@ -206,6 +206,49 @@
   --sh-radius-tile: 12px;
 }
 
+/*
+ * Palette: Studio (D56, StudioDesktop.html / StudioTV.html). Charcoal and sand, with electric blue
+ * only for the main action, focus and the active item. Radii 6–8 px. Contrast (WCAG 2.x), measured:
+ * text on bg 14.4, on raise 13.3, on raise-2 11.7; text-2 on bg 8.3, on raise 7.7, on raise-2 6.8;
+ * text-3 on bg 5.0, on raise 4.6 (AA), on raise-2 4.1 (AA for large text and UI only: it is never
+ * body text on raise-2); accent on bg 5.7, on raise 5.2, on raise-2 4.6; on-accent on accent 6.1;
+ * saves 10.5, warning 10.4, problems 7.3 on bg. Hairlines (--sh-line, 1.3) are decoration, not
+ * information. The guard test `studio-contrast.test.ts` keeps these.
+ */
+:root[data-theme='studio'] {
+  --sh-background: #171715;
+  --sh-sunk: #121210;
+  --sh-raise: #1f1f1c;
+  --sh-raise-2: #2a2925;
+  --sh-foreground: #ece6d8;
+  --sh-text-2: #b8b09f;
+  --sh-text-3: #8e877a;
+  --sh-line: #2e2d29;
+  --sh-line-2: #3b3a35;
+  --sh-accent: #5b8cff;
+  --sh-accent-hover: #7aa2ff;
+  --sh-accent-foreground: #0d0f14;
+  --sh-saves: #9bd3ae;
+  --sh-problems: #f08a6e;
+  --sh-warning: #e5c07b;
+  --sh-on-problems: #0d0f14;
+  --sh-warning-surface: #24201a;
+  --sh-warning-border: #5a4a2c;
+  --sh-problems-surface: #261c19;
+  --sh-problems-border: #6b3f33;
+  --sh-art-scrim: rgb(23 23 21 / 88%);
+  --sh-radius-chip: 6px;
+  --sh-radius-card: 8px;
+  --sh-radius-dialog: 8px;
+  --sh-radius-tile: 6px;
+  /* Headings are Segoe UI Variable Light; numbers are monospaced (Cascadia Mono, Consolas). */
+  --sh-font-display:
+    'Segoe UI Variable Display', 'Segoe UI Light', 'Segoe UI', system-ui,
+    sans-serif;
+  --sh-font-numbers: 'Cascadia Mono', Consolas, monospace;
+  --sh-weight-heading: 300;
+}
+
 @layer base {
   * {
     @apply border-border;

@@ -27,9 +27,13 @@ import {
 } from './details-data'
 import { PlayAction } from './play-action'
 import { InstalledChip, SessionsChart, SpecStrip } from './details-spec'
+import { SessionTracks } from './session-tracks'
 import { GameRings } from './progress-rings'
 import { ringsToShow } from './progress-rings-data'
-import { useIsAurora } from '@/features/appearance/appearance-context'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import './details.css'
 
@@ -315,10 +319,15 @@ function Overview({
   extras: GameExtras | undefined
   rings?: boolean
 }) {
+  const studio = useIsStudio()
   return (
     <>
       {rings ? <OverviewRings game={game} facts={facts} /> : null}
-      <SessionsChart gameId={game.id} />
+      {studio ? (
+        <SessionTracks gameId={game.id} />
+      ) : (
+        <SessionsChart gameId={game.id} />
+      )}
       <h2 className="sh-section-label">ABOUT</h2>
       {facts.summary ? (
         <p className="sh-prose">{facts.summary}</p>

@@ -38,10 +38,12 @@ const PREVIEW: Record<
 > = {
   obsidian: { bg: '#07080a', side: '#040405', acc: '#c6ff3d', t2: '#a9a7a2' },
   aurora: { bg: '#120f1c', side: '#0c0a13', acc: '#dcc2ff', t2: '#c4b8d4' },
+  studio: { bg: '#171715', side: '#121210', acc: '#5b8cff', t2: '#b8b09f' },
 }
 const BLURB: Record<string, string> = {
   obsidian: 'Near-black, lime and ice · default',
   aurora: 'Deep violet, lavender and mint',
+  studio: 'Charcoal, sand and one electric blue',
 }
 
 type Motion = 'system' | 'on' | 'off'
@@ -75,7 +77,9 @@ export function AppearancePage() {
   const defaults =
     appearance.resolvedThemeId === 'aurora'
       ? { layout: 'rows' as TvLayout, style: 'Landscape rows' }
-      : { layout: 'spotlight' as TvLayout, style: 'Portrait grid' }
+      : appearance.resolvedThemeId === 'studio'
+        ? { layout: 'inspector' as TvLayout, style: 'Portrait grid' }
+        : { layout: 'spotlight' as TvLayout, style: 'Portrait grid' }
   const motion: Motion = appearance.reduceMotion
     ? 'on'
     : ui.preferences.motionIgnoreSystem
@@ -125,7 +129,16 @@ export function AppearancePage() {
               theme={theme}
               selected={theme.id === appearance.resolvedThemeId}
               disabled={save.isPending}
-              onSelect={() => update({ themeId: theme.id })}
+              onSelect={() =>
+                update({
+                  themeId: theme.id,
+                  // Studio's library is a track list (D56); the grid is one toggle away.
+                  ...(theme.id === 'studio' &&
+                  appearance.libraryLayout === 'cover_grid'
+                    ? { libraryLayout: 'detailed_list' as const }
+                    : {}),
+                })
+              }
             />
           ))}
           <div className="sh-set-card sh-set-card--more">
@@ -148,6 +161,60 @@ export function AppearancePage() {
           </p>
         ) : null}
       </SettingsSection>
+
+      {appearance.resolvedThemeId === 'studio' ? (
+        <SettingsSection title="Studio">
+          <SettingRow
+            title="Library view"
+            description="Tracks lists your games as a sortable list; Grid shows the covers."
+          >
+            <Segmented
+              label="Library view"
+              value={
+                appearance.libraryLayout === 'cover_grid' ? 'grid' : 'tracks'
+              }
+              options={[
+                ['tracks', 'Tracks'],
+                ['grid', 'Grid'],
+              ]}
+              onChange={(view) =>
+                update({
+                  libraryLayout:
+                    view === 'grid' ? 'cover_grid' : 'detailed_list',
+                })
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            title="Sidebar"
+            description="The slim rail opens over the page when you point at it. Pinned keeps the full sidebar open."
+          >
+            <Segmented
+              label="Sidebar"
+              value={ui.preferences.sidebarPinned ? 'pinned' : 'rail'}
+              options={[
+                ['rail', 'Rail'],
+                ['pinned', 'Pinned open'],
+              ]}
+              onChange={(mode) =>
+                ui.update({ sidebarPinned: mode === 'pinned' })
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            id="player-bar"
+            title="Player bar"
+            description="The last game you played, Play, your progress through the story and your saves, along the bottom."
+          >
+            <Toggle
+              label="Player bar"
+              describedBy="player-bar-desc"
+              checked={ui.preferences.playerBar}
+              onChange={(on) => ui.update({ playerBar: on })}
+            />
+          </SettingRow>
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection title="TV mode">
         <SettingRow

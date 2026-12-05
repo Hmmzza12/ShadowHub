@@ -47,6 +47,9 @@ describe('D25: where lime text is allowed', () => {
       // OB1 (ObsidianPremium.html): the CONTINUE label and the active row's icon.
       'components/shell/shell.css: .sh-continue__k',
       "components/shell/shell.css: .sh-nav-item[aria-current='page'] .sh-nav-item__icon",
+      // Studio (D56): the active row's title and ▸ are the theme's one blue (active item).
+      "features/appearance/studio.css: :root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__no",
+      "features/appearance/studio.css: :root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__title",
       // Favourite on (★ pressed).
       "features/details/details.css: .sh-icon-btn[aria-pressed='true']",
       // Positive review.

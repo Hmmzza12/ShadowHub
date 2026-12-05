@@ -939,6 +939,50 @@ describe('Aurora soft orbit (D45 AU1)', () => {
     expect(within(pane).queryByRole('group', { name: 'Progress' })).toBeNull()
   })
 
+  it('lists games as numbered tracks with store, played, last played and saves in Studio (D56)', async () => {
+    configure({
+      appearance: {
+        activeThemeId: 'studio',
+        resolvedThemeId: 'studio',
+        libraryLayout: 'detailed_list',
+      },
+      page: () => ({
+        items: [played, game('g-2', 'Star Drift')],
+        total: 2,
+      }),
+    })
+    await renderLibrary()
+    const rows = await screen.findAllByRole('article')
+    expect(rows).toHaveLength(2)
+    const first = rows[0]!
+    expect(first).toHaveClass('sh-row--studio')
+    expect(first.querySelector('.sh-row__no')).toHaveTextContent('01')
+    expect(rows[1]!.querySelector('.sh-row__no')).toHaveTextContent('02')
+    expect(first.querySelector('.sh-row__store')).toHaveTextContent('Steam')
+    expect(first.querySelector('.sh-row__num')).toHaveTextContent('42 h')
+    expect(first.querySelector('.sh-row__saves')).toHaveTextContent(
+      /backed up/i,
+    )
+    expect(rows[1]!.querySelector('.sh-row__num')).toHaveTextContent('—')
+    // The column titles sit above the rows.
+    expect(document.querySelector('.sh-columns')).toHaveTextContent('TITLE')
+  })
+
+  it('keeps the grid a grid in Studio', async () => {
+    configure({
+      appearance: {
+        activeThemeId: 'studio',
+        resolvedThemeId: 'studio',
+        libraryLayout: 'cover_grid',
+      },
+      page: () => ({ items: [played], total: 1 }),
+    })
+    await renderLibrary()
+    await screen.findByRole('article', { name: /Ashen Gate/ })
+    expect(document.querySelector('.sh-columns')).toBeNull()
+    expect(document.querySelector('.sh-row--studio')).toBeNull()
+  })
+
   it('keeps covers and no banner in Obsidian', async () => {
     configure({ page: () => ({ items: [played], total: 1 }) })
     await renderLibrary()

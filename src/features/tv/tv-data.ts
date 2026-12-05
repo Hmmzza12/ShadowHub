@@ -43,6 +43,9 @@ export function useTvDefaults(): {
   libraryStyle: TvLibraryStyle
 } {
   const { appearance } = useAppearance()
+  // Studio's TV Home is the big typographic list beside the art (STV1): the Inspector template.
+  if (appearance.resolvedThemeId === 'studio')
+    return { layout: 'inspector', libraryStyle: 'portrait' }
   return appearance.resolvedThemeId === 'aurora'
     ? { layout: 'rows', libraryStyle: 'landscape' }
     : { layout: 'spotlight', libraryStyle: 'portrait' }

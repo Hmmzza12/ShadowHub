@@ -1,0 +1,111 @@
+/* Studio's player bar (ST1): cover and title, a round blue Play, the story line, the saves line. */
+.sh-player {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.1fr) auto minmax(160px, 2fr) minmax(
+      160px,
+      1fr
+    );
+  align-items: center;
+  gap: 24px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--sh-line);
+  background: var(--sh-raise);
+}
+.sh-player__game {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-player__game:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 3px;
+  border-radius: var(--sh-radius-chip);
+}
+.sh-player__art {
+  flex: none;
+  width: 40px;
+  height: 52px;
+  border-radius: var(--sh-radius-tile);
+  overflow: hidden;
+}
+.sh-player__text {
+  display: grid;
+  min-width: 0;
+}
+.sh-player__title {
+  overflow: hidden;
+  font-weight: var(--sh-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-player__sub {
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Play is the one blue button on the bar, round. */
+.sh-player__play .sh-btn,
+.sh-player__play button {
+  min-width: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+}
+.sh-player__play button svg {
+  width: 16px;
+  height: 16px;
+}
+.sh-player__story {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sh-player__bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--sh-line-2);
+}
+.sh-player__bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sh-foreground);
+}
+.sh-player__row {
+  display: flex;
+  justify-content: space-between;
+}
+.sh-player__time {
+  color: var(--sh-text-3);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.sh-player__saves {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  white-space: nowrap;
+}
+@media (max-width: 1099px) {
+  .sh-player {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .sh-player__saves {
+    display: none;
+  }
+}

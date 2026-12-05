@@ -22,6 +22,8 @@ export interface UiPreferences {
   soundWhere: SoundWhere
   /** D53: the full sidebar stays open over the content; off, the slim rail is shown. */
   sidebarPinned: boolean
+  /** D56: Studio's player bar (the last game, Play, story progress, saves). */
+  playerBar: boolean
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -36,6 +38,7 @@ export const defaultUiPreferences: UiPreferences = {
   soundVolume: 60,
   soundWhere: 'tv',
   sidebarPinned: false,
+  playerBar: true,
 }
 
 export const uiIpc = {

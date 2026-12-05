@@ -1,0 +1,161 @@
+/* D56 Studio (StudioDesktop.html ST1–ST14): charcoal and sand, one electric blue, light headings,
+   monospaced numbers, hairline rules and 6–8 px corners. A music-app idea: the library is a sortable
+   track list, game details are an album page. Tokens are in index.css; this is the skin and the
+   per-theme layout (like Aurora's, D45). Blue is for the main action, focus and the active item only. */
+
+/* Headings: Segoe UI Variable Light. Small caps labels keep their own weight. */
+:root[data-theme='studio']
+  :is(h1, h2):not(.sh-section-label):not(.sh-set-sec__label):not(
+    .tv-card__label
+  ) {
+  font-family: var(--sh-font-display);
+  font-weight: var(--sh-weight-heading);
+  letter-spacing: -0.01em;
+}
+:root[data-theme='studio'] #library-title {
+  font-size: 40px;
+  line-height: 1.1;
+}
+
+/* Numbers: counts, times, ranks and the track numbers are monospaced. */
+:root[data-theme='studio'] .sh-library__meta,
+:root[data-theme='studio'] .sh-nav-item__count,
+:root[data-theme='studio'] .sh-row__no,
+:root[data-theme='studio'] .sh-row__num,
+:root[data-theme='studio'] .sh-columns,
+:root[data-theme='studio'] .sh-meter__t b,
+:root[data-theme='studio'] .sh-player__time,
+:root[data-theme='studio'] .sh-track__no,
+:root[data-theme='studio'] .sh-track__time {
+  font-family: var(--sh-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The library page: the title first, then the filters and the search on its right (ST1). */
+:root[data-theme='studio'] .sh-library {
+  position: relative;
+  padding-top: 22px;
+}
+:root[data-theme='studio'] .sh-library__head {
+  order: -2;
+  margin-top: 0;
+  gap: 14px;
+}
+:root[data-theme='studio'] .sh-library-toolbar {
+  order: -1;
+  margin-bottom: 4px;
+}
+
+/* Sidebar and rail: flat, with hairlines; the active row is blue (D25's lime is Obsidian's). */
+:root[data-theme='studio'] .sh-sidebar {
+  background: var(--sh-sunk);
+  border-right: 1px solid var(--sh-line);
+}
+:root[data-theme='studio'] .sh-nav-item[aria-current='page'] {
+  background: color-mix(in srgb, var(--sh-accent) 12%, transparent);
+}
+:root[data-theme='studio'] .sh-nav-item[aria-current='page']::before {
+  box-shadow: none;
+  border-radius: 0;
+}
+:root[data-theme='studio'] .sh-continue {
+  display: none;
+}
+
+/* The track list (ST1): number, art, title, store, played, last played, saves. */
+:root[data-theme='studio'] .sh-columns,
+:root[data-theme='studio'] .sh-row--studio {
+  display: grid;
+  grid-template-columns:
+    32px 56px minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr)
+    minmax(0, 1.2fr);
+  align-items: center;
+  gap: 16px;
+}
+:root[data-theme='studio'] .sh-columns {
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--sh-line);
+  color: var(--sh-text-3);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+:root[data-theme='studio'] .sh-row--studio {
+  padding: 6px 12px;
+  border-radius: var(--sh-radius-card);
+  border-bottom: 1px solid transparent;
+}
+:root[data-theme='studio'] .sh-row--studio:hover {
+  background: var(--sh-raise);
+}
+:root[data-theme='studio'] .sh-row--studio .sh-row__no {
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}
+:root[data-theme='studio'] .sh-row--studio .sh-row__art {
+  width: 44px;
+  height: 56px;
+  border-radius: var(--sh-radius-tile);
+}
+:root[data-theme='studio'] .sh-row--studio .sh-row__store,
+:root[data-theme='studio'] .sh-row--studio .sh-row__meta {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+}
+:root[data-theme='studio'] .sh-row--studio .sh-row__num {
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-small);
+}
+:root[data-theme='studio'] .sh-row--studio .sh-row__saves {
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+/* The row in use: a blue outline, the title in blue and a ▸ in the number column. */
+:root[data-theme='studio'] .sh-row--studio[aria-current='true'] {
+  background: var(--sh-raise);
+  box-shadow: 0 0 0 1.5px var(--sh-accent);
+}
+:root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__title,
+:root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__no {
+  color: var(--sh-accent);
+}
+
+/* Cards, dialogs and pills take the smaller radii from the tokens; rows of settings are hairline lists. */
+:root[data-theme='studio'] .sh-pill,
+:root[data-theme='studio'] .sh-set-card {
+  border-radius: var(--sh-radius-chip);
+}
+
+/* The player bar is a fourth row under the page, only when Studio shows it. */
+:root[data-theme='studio'] .sh-shell[data-player] {
+  grid-template-rows: var(--sh-titlebar-height) auto minmax(0, 1fr) auto;
+}
+
+/* Album page (ST4): the sessions listed like tracks. */
+:root[data-theme='studio'] .sh-tracks__list {
+  display: grid;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-theme='studio'] .sh-track {
+  display: grid;
+  grid-template-columns: 36px 1.4fr 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--sh-line);
+  font-size: var(--sh-size-body);
+}
+:root[data-theme='studio'] .sh-track__no,
+:root[data-theme='studio'] .sh-track__start {
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}
+:root[data-theme='studio'] .sh-track__start {
+  font-family: var(--sh-font-numbers);
+}
+:root[data-theme='studio'] .sh-track__time {
+  color: var(--sh-foreground);
+  text-align: right;
+}

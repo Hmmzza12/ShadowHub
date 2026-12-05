@@ -65,6 +65,17 @@ export const builtInThemes: ThemeDefinition[] = [
     builtin: true,
     tokens: {},
   },
+  {
+    id: 'studio',
+    name: 'Studio',
+    version: 'builtin',
+    author: 'SHADOW HUB',
+    description:
+      'Charcoal and sand with one electric blue. Light headings, monospaced numbers, a track-list library.',
+    compatibilityVersion: 1,
+    builtin: true,
+    tokens: {},
+  },
 ]
 
 export const fallbackAppearance: AppearanceState = {
