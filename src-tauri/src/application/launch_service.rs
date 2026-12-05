@@ -643,14 +643,13 @@ impl LaunchService {
                 .iter()
                 .map(|r| path_key(std::path::Path::new(r)))
                 .collect();
-            let running = snapshot
-                .paths
-                .iter()
-                .chain(snapshot.processes.iter().map(|p| &p.path))
-                .any(|p| {
-                    p.ancestors().any(|a| keys.contains(&path_key(a)))
-                        || direct.iter().any(|d| path_key(d) == path_key(p))
-                });
+            let running = game_running(
+                &snapshot,
+                &keys,
+                &direct,
+                std::process::id(),
+                std::env::current_exe().ok().as_deref(),
+            );
             if running {
                 return Err("save_game_still_running".to_string());
             }
@@ -755,6 +754,93 @@ pub async fn playtime_rank(pool: &SqlitePool, game: &str) -> Result<Option<(i64,
     .await
     .map_err(|_| "Could not read play time.")?;
     Ok(row.and_then(|(rank, played, ms)| (ms > 0).then_some((rank, played))))
+}
+
+/// Whether a game that keeps its saves under `keys` (or runs from one of `direct`) is running.
+/// SHADOW HUB's own process never counts: a game added by hand can sit in the same folder as the
+/// program (a test install does exactly that), and the program is not that game.
+pub(crate) fn game_running(
+    snapshot: &crate::infrastructure::launch::ProcessSnapshot,
+    keys: &[crate::infrastructure::launch::PathKey],
+    direct: &[std::path::PathBuf],
+    own_process: u32,
+    own_program: Option<&std::path::Path>,
+) -> bool {
+    use crate::infrastructure::launch::path_key;
+    let own_key = own_program.map(path_key);
+    snapshot
+        .paths
+        .iter()
+        .filter(|p| own_key.as_ref() != Some(&path_key(p)))
+        .chain(
+            snapshot
+                .processes
+                .iter()
+                .filter(|p| p.process_id != own_process)
+                .map(|p| &p.path),
+        )
+        .any(|p| {
+            p.ancestors().any(|a| keys.contains(&path_key(a)))
+                || direct.iter().any(|d| path_key(d) == path_key(p))
+        })
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::game_running;
+    use crate::infrastructure::launch::{path_key, ProcessInfo, ProcessSnapshot};
+    use std::path::PathBuf;
+
+    fn snapshot(own: &str, other: Option<&str>) -> ProcessSnapshot {
+        let mut snapshot = ProcessSnapshot::default();
+        snapshot.paths.push(PathBuf::from(own));
+        snapshot.processes.push(ProcessInfo {
+            process_id: 100,
+            path: PathBuf::from(own),
+        });
+        if let Some(other) = other {
+            snapshot.paths.push(PathBuf::from(other));
+            snapshot.processes.push(ProcessInfo {
+                process_id: 200,
+                path: PathBuf::from(other),
+            });
+        }
+        snapshot
+    }
+
+    #[test]
+    fn the_program_itself_is_never_the_running_game() {
+        let own = r"E:\Test\app\shadow-hub.exe";
+        let folder = vec![path_key(std::path::Path::new(r"E:\Test\app"))];
+        let direct = vec![PathBuf::from(r"E:\Test\app\uninstall.exe")];
+        let program = PathBuf::from(own);
+        assert!(!game_running(
+            &snapshot(own, None),
+            &folder,
+            &direct,
+            100,
+            Some(&program)
+        ));
+    }
+
+    #[test]
+    fn a_real_game_in_the_same_folder_still_counts() {
+        let own = r"E:\Test\app\shadow-hub.exe";
+        let folder = vec![path_key(std::path::Path::new(r"E:\Test\app"))];
+        let program = PathBuf::from(own);
+        let both = snapshot(own, Some(r"E:\Test\app\bin\game.exe"));
+        assert!(game_running(&both, &folder, &[], 100, Some(&program)));
+        let direct = vec![PathBuf::from(r"E:\Test\app\bin\game.exe")];
+        assert!(game_running(&both, &[], &direct, 100, Some(&program)));
+        // Nothing of the game running: nothing counts.
+        assert!(!game_running(
+            &snapshot(own, Some(r"E:\Other\thing.exe")),
+            &folder,
+            &direct,
+            100,
+            Some(&program)
+        ));
+    }
 }
 
 #[cfg(test)]
