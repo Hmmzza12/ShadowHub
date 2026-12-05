@@ -363,6 +363,6 @@ export function cloudError(error: unknown): string {
   }
   return (
     messages[code] ??
-    'Cloud operation could not complete. Refresh status, check the local test connection, and retry. Local backups remain available.'
+    'Cloud operation could not complete. Refresh status and try again. Local backups remain available.'
   )
 }

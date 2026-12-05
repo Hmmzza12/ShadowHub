@@ -3,7 +3,7 @@ import { authError } from './auth-ipc'
 import { cloudError, pollUnlessSessionEnded, sessionEnded } from './cloud-ipc'
 
 const generic =
-  'Cloud operation could not complete. Refresh status, check the local test connection, and retry. Local backups remain available.'
+  'Cloud operation could not complete. Refresh status and try again. Local backups remain available.'
 
 describe('identity error messages', () => {
   const cases: [string, RegExp][] = [
