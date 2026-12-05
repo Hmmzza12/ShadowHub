@@ -80,9 +80,82 @@ describe('Privacy & diagnostics (Batch E6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open logs folder' }))
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getAllByText('Later update')).toHaveLength(2)
+    expect(screen.getAllByText('Later update')).toHaveLength(1)
     expect(
       await screen.findByText('No diagnostic entries are available.'),
     ).toBeVisible()
+  })
+
+  it('lists every file in the zip before saving, and saves exactly that export', async () => {
+    vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
+      entries: [],
+      nextCursor: null,
+      malformedEntriesSkipped: 0,
+    })
+    const prepare = vi.spyOn(diagnosticIpc, 'prepareExport').mockResolvedValue({
+      id: 'export-1',
+      fileName: 'SHADOW HUB diagnostics 20261205-1220.zip',
+      totalBytes: 4096,
+      files: [
+        { name: 'README.txt', bytes: 600, what: 'What is in this zip.' },
+        { name: 'about.txt', bytes: 200, what: 'The versions.' },
+        { name: 'logs/shadow-hub.jsonl', bytes: 3000, what: 'The log.' },
+      ],
+    })
+    const save = vi.spyOn(diagnosticIpc, 'saveExport').mockResolvedValue(true)
+    render(<PrivacyPage />, { wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'Export…' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Save diagnostics',
+    })
+    // The list is shown before anything is saved, and nothing was saved yet.
+    expect(save).not.toHaveBeenCalled()
+    const files = within(dialog).getByRole('list', { name: 'Files in the zip' })
+    expect(
+      within(files)
+        .getAllByRole('listitem')
+        .map((item) => item.querySelector('b')?.textContent),
+    ).toEqual(['README.txt', 'about.txt', 'logs/shadow-hub.jsonl'])
+    expect(within(dialog).getByText(/no saves, accounts, tokens/)).toBeVisible()
+    // Cancel is the safe choice and saves nothing.
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save zip…' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith('export-1'))
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('stays open when the Save dialog is cancelled, and says when preparing fails', async () => {
+    vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
+      entries: [],
+      nextCursor: null,
+      malformedEntriesSkipped: 0,
+    })
+    const prepare = vi
+      .spyOn(diagnosticIpc, 'prepareExport')
+      .mockRejectedValueOnce('The logs could not be read.')
+      .mockResolvedValue({
+        id: 'export-2',
+        fileName: 'x.zip',
+        totalBytes: 10,
+        files: [{ name: 'README.txt', bytes: 10, what: 'About.' }],
+      })
+    vi.spyOn(diagnosticIpc, 'saveExport').mockResolvedValue(false)
+    render(<PrivacyPage />, { wrapper })
+    fireEvent.click(screen.getByRole('button', { name: 'Export…' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The logs could not be read.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Export…' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Save diagnostics',
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save zip…' }))
+    await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2))
+    expect(
+      screen.getByRole('dialog', { name: 'Save diagnostics' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })

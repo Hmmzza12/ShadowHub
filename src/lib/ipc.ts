@@ -341,6 +341,27 @@ export const diagnosticIpc = {
   openFolder() {
     return invoke<void>('open_logs_folder')
   },
+  /** Builds the diagnostics zip and lists what is in it; nothing is saved yet. */
+  prepareExport() {
+    return invoke<DiagnosticsExport>('diagnostics_export_prepare')
+  },
+  /** Windows' Save dialog for the prepared zip; false when cancelled. The page passes no path. */
+  saveExport(id: string) {
+    return invoke<boolean>('diagnostics_export_save', { id })
+  },
+}
+
+export interface DiagnosticsExportFile {
+  name: string
+  bytes: number
+  what: string
+}
+
+export interface DiagnosticsExport {
+  id: string
+  files: DiagnosticsExportFile[]
+  totalBytes: number
+  fileName: string
 }
 
 export const recoveryIpc = {

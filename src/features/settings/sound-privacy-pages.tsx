@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { diagnosticIpc } from '@/lib/ipc'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
+import { ExportDiagnostics } from './export-diagnostics'
 import {
   LaterUpdate,
   Segmented,
@@ -105,9 +106,9 @@ export function PrivacyPage() {
         </SettingRow>
         <SettingRow
           title="Export diagnostics"
-          description="A file you can attach to a bug report. You see everything in it before you send it."
+          description="A zip you can send with a bug report: logs, versions and a few settings. You see the file list before you save it."
         >
-          <LaterUpdate />
+          <ExportDiagnostics />
         </SettingRow>
         <SettingRow
           title="Send crash reports"
