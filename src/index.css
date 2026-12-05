@@ -355,7 +355,7 @@
 
   .path-value {
     overflow-wrap: anywhere;
-    font-family: ui-monospace, 'Cascadia Mono', monospace;
+    font-family: 'Cascadia Mono', Consolas, monospace;
     font-size: 0.75rem;
   }
 
