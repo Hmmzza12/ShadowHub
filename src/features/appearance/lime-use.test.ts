@@ -36,6 +36,8 @@ function limeText() {
 describe('D25: where lime text is allowed', () => {
   it('colours text lime only for active, pressed, positive and selected states', () => {
     expect(limeText()).toEqual([
+      // D54: the star of an achievement unlock card (achievement progress is lime, D25).
+      'components/feedback/feedback.css: .sh-toast__star',
       // Active filter (the Installed toggle and other pressed pills).
       "components/library/library.css: .sh-pill[aria-pressed='true']",
       // The selected rows' check mark.

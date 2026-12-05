@@ -1,3 +1,4 @@
+import { scaleIn } from '@/features/motion/moments'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useController } from '@/features/controller/controller-context'
@@ -51,6 +52,7 @@ export function ModalDialog({
           : null
       element.showModal()
       element.querySelector<HTMLElement>('[data-safe-choice]')?.focus()
+      void scaleIn(element)
     } else if (!open && element.open) {
       element.close()
       if (opener.current?.isConnected) opener.current.focus()

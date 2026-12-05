@@ -160,8 +160,21 @@
   padding: 0 18px;
 }
 .sh-icon-btn {
+  position: relative;
   width: var(--sh-control-height-lg);
   font-size: var(--sh-size-value);
+}
+/* D54: the six dots of the favourite burst (made and removed by `popStar`). */
+.sh-burst-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--sh-accent);
+  pointer-events: none;
 }
 .sh-icon-btn--pane {
   width: 46px;

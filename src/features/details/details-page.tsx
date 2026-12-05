@@ -191,6 +191,7 @@ function Hero({
             id={art}
             alt=""
             className="sh-hero__image"
+            fade
             fallback={<HeroFallback title={game.title} />}
           />
         ) : (

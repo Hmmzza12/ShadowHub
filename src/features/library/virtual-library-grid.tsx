@@ -1,3 +1,4 @@
+import { staggerFade } from '@/features/motion/moments'
 import {
   useEffect,
   useMemo,
@@ -107,6 +108,20 @@ export function LibraryGrid({
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+
+  // D54: the first time items arrive they fade in 20 ms apart (never again on scroll or filter).
+  const faded = useRef(false)
+  const itemCount = items.length
+  useEffect(() => {
+    if (faded.current || itemCount === 0) return
+    faded.current = true
+    requestAnimationFrame(() =>
+      staggerFade(
+        scroller.current?.querySelectorAll<HTMLElement>('.sh-tile, .sh-row') ??
+          [],
+      ),
+    )
+  }, [itemCount])
 
   const rowCount = Math.ceil(total / columns)
   // TanStack Virtual intentionally exposes mutable measurement functions.

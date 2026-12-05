@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
@@ -6,6 +6,7 @@ import { Menu, MenuItem } from '@/components/menu/menu'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { isInstalled, unlinked } from '@/components/library/game-text'
 import { banners } from '@/features/feedback/banners'
+import { popStar } from '@/features/motion/moments'
 import { toasts } from '@/features/feedback/toast-queue'
 import { GameAssociations } from '@/features/library/game-associations'
 import { MediaEditor } from '@/features/library/media-editor'
@@ -59,6 +60,13 @@ export function FavoriteButton({
     save.isPending && save.variables?.favorite !== undefined
       ? save.variables.favorite
       : (details?.collection?.favorite ?? game.favorite ?? false)
+  const star = useRef<HTMLSpanElement>(null)
+  const was = useRef(favorite)
+  useEffect(() => {
+    // D54: a pop and a six-dot burst, only when it becomes a favorite (never on the first draw).
+    if (favorite && !was.current && star.current) void popStar(star.current)
+    was.current = favorite
+  }, [favorite])
   return (
     <button
       type="button"
@@ -69,7 +77,9 @@ export function FavoriteButton({
       disabled={!details}
       onClick={() => save.mutate({ favorite: !favorite })}
     >
-      <span aria-hidden="true">{favorite ? '★' : '☆'}</span>
+      <span ref={star} aria-hidden="true">
+        {favorite ? '★' : '☆'}
+      </span>
     </button>
   )
 }

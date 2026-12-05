@@ -67,6 +67,12 @@ describe('buttons', () => {
     ['the reduce-motion setting', { reduceMotion: true }],
     ['a running game', { gameRunning: true }],
   ])('holds the spinner still with %s', (_label, condition) => {
+    // Windows asks for no less motion here (the test setup turns it on for the other tests).
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
     act(() => setMotionConditions(condition))
     expect(document.documentElement.dataset.motion).toBe('off')
     act(() =>

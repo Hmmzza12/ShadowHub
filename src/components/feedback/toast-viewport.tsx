@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+import { popStar, riseIn } from '@/features/motion/moments'
 import { cn } from '@/lib/utils'
 import {
   toasts as appToasts,
@@ -49,9 +51,18 @@ function ToastItem({
   queue: ToastQueue
   tv: boolean
 }) {
+  const card = useRef<HTMLLIElement>(null)
+  const star = useRef<HTMLSpanElement>(null)
+  const achievement = toast.variant === 'achievement'
+  useEffect(() => {
+    // D54: a toast rises into place; an achievement card also pops its star.
+    if (card.current) void riseIn(card.current)
+    if (achievement && star.current) void popStar(star.current)
+  }, [achievement])
   return (
     <li
-      className="sh-toast"
+      ref={card}
+      className={cn('sh-toast', achievement && 'sh-toast--achievement')}
       onMouseEnter={() => queue.hold(toast.id)}
       onMouseLeave={() => queue.release(toast.id)}
       onFocus={() => queue.hold(toast.id)}
@@ -66,10 +77,16 @@ function ToastItem({
         }
       }}
     >
-      <span
-        className={cn('sh-dot', toast.tone === 'saves' && 'sh-dot--saves')}
-        aria-hidden="true"
-      />
+      {achievement ? (
+        <span ref={star} className="sh-toast__star" aria-hidden="true">
+          ★
+        </span>
+      ) : (
+        <span
+          className={cn('sh-dot', toast.tone === 'saves' && 'sh-dot--saves')}
+          aria-hidden="true"
+        />
+      )}
       <div>
         <div className="sh-toast__title">{toast.title}</div>
         {toast.detail ? (

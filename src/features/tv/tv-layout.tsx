@@ -1,3 +1,4 @@
+import { focusRelease, focusSpring } from '@/features/motion/moments'
 import { useEffect, useRef, useState } from 'react'
 import {
   Link,
@@ -79,6 +80,30 @@ export function TvLayout() {
   useEffect(() => {
     preferences.current = ui
   }, [ui])
+
+  // D54: the focused tile's art springs to 1.09 and settles at 1.06 (260 ms); it goes back when
+  // focus leaves. Instant (steady 1.06 only) with reduced motion, performance mode or a game.
+  useEffect(() => {
+    const art = (target: EventTarget | null) =>
+      (target as HTMLElement | null)
+        ?.closest?.('.tv-cover, .tv-landscape')
+        ?.querySelector<HTMLElement>('.tv-cover__art, .tv-landscape__art') ??
+      null
+    const enter = (event: FocusEvent) => {
+      const element = art(event.target)
+      if (element) void focusSpring(element)
+    }
+    const leave = (event: FocusEvent) => {
+      const element = art(event.target)
+      if (element) void focusRelease(element)
+    }
+    document.addEventListener('focusin', enter)
+    document.addEventListener('focusout', leave)
+    return () => {
+      document.removeEventListener('focusin', enter)
+      document.removeEventListener('focusout', leave)
+    }
+  }, [])
 
   // First focus (D44: the same in both themes) lands once the screen's content has loaded.
   useEffect(() => {

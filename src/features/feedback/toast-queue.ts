@@ -10,6 +10,9 @@ import { announce } from './announce'
 /** Dot colour: the saves colour for "your saves are safe", the text colour otherwise. */
 export type ToastTone = 'saves' | 'neutral'
 
+/** An achievement unlock is a small card of its own (D54), not a plain confirmation. */
+export type ToastVariant = 'achievement'
+
 export interface ToastAction {
   label: string
   run: () => void
@@ -23,6 +26,7 @@ export interface ToastInput {
   action?: ToastAction
   /** Milliseconds; defaults to 5 s, or 10 s with an action. */
   duration?: number
+  variant?: ToastVariant
 }
 
 export interface Toast {
@@ -31,6 +35,7 @@ export interface Toast {
   detail?: string
   tone: ToastTone
   action?: ToastAction
+  variant?: ToastVariant
 }
 
 export interface ToastQueueOptions {
@@ -81,12 +86,13 @@ export function createToastQueue({
   const listeners = new Set<() => void>()
 
   function publish() {
-    snapshot = visible.map(({ id, title, detail, tone, action }) => ({
+    snapshot = visible.map(({ id, title, detail, tone, action, variant }) => ({
       id,
       title,
       detail,
       tone,
       action,
+      variant,
     }))
     for (const listener of listeners) listener()
   }
@@ -129,6 +135,7 @@ export function createToastQueue({
       detail,
       tone: toast.tone ?? 'neutral',
       action: toast.action,
+      variant: toast.variant,
       duration: ms,
       remaining: ms,
       startedAt: null,

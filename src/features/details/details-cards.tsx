@@ -100,6 +100,7 @@ export function SavesCard({
     <section
       className={cn('sh-card', compact && 'sh-card--compact')}
       aria-labelledby={`saves-${game.id}`}
+      data-saves-pulse
     >
       <div className="sh-card__head">
         <span className="sh-card__label">SAVES</span>

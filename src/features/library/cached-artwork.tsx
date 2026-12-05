@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { limiter } from '@/lib/limit'
+import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { metadataIpc } from '@/lib/metadata-ipc'
 
 const limitImages = limiter(4)
@@ -12,6 +13,7 @@ export function CachedArtwork({
   alt,
   className = '',
   fallback,
+  fade = false,
 }: {
   id?: string | null
   preview?: string | null
@@ -19,6 +21,8 @@ export function CachedArtwork({
   className?: string
   /** Shown instead of the default letter while there is no image. */
   fallback?: ReactNode
+  /** D54: the image crossfades in over 250 ms when it arrives (backgrounds). */
+  fade?: boolean
 }) {
   const container = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(
@@ -56,7 +60,7 @@ export function CachedArtwork({
   return (
     <span ref={container} className={`cached-artwork ${className}`}>
       {bytes.data ? (
-        <Raster data={bytes.data} alt={alt} />
+        <Raster data={bytes.data} alt={alt} fade={fade} />
       ) : fallback !== undefined ? (
         fallback
       ) : (
@@ -71,12 +75,28 @@ export function CachedArtwork({
     </span>
   )
 }
-function Raster({ data, alt }: { data: ArrayBuffer; alt: string }) {
+function Raster({
+  data,
+  alt,
+  fade,
+}: {
+  data: ArrayBuffer
+  alt: string
+  fade: boolean
+}) {
   const img = useRef<HTMLImageElement>(null)
   useEffect(() => {
     const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
-    if (img.current) img.current.src = url
+    if (img.current) {
+      if (fade && motionAllowed()) {
+        const element = img.current
+        element.style.opacity = '0'
+        element.onload = () =>
+          void animateTo(element, { opacity: 1 }, { duration: 250 })
+      }
+      img.current.src = url
+    }
     return () => URL.revokeObjectURL(url)
-  }, [data])
+  }, [data, fade])
   return <img ref={img} alt={alt} loading="lazy" decoding="async" />
 }

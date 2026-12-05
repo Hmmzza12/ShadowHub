@@ -1,5 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import type { QueryClient } from '@tanstack/react-query'
+import { pulse } from '@/features/motion/moments'
 
 /** What each backend "changed" topic refreshes (src-tauri/src/events.rs). */
 const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
@@ -40,6 +41,11 @@ export function subscribeAppEvents(client: QueryClient) {
   let cancelled = false
   listen<string>('shadow:changed', (event) => {
     void refreshFor(client, event.payload)
+    // D54: a save backup finished: the saves colour on screen swells once.
+    if (event.payload === 'saves')
+      document
+        .querySelectorAll<HTMLElement>('[data-saves-pulse]')
+        .forEach((element) => void pulse(element))
   })
     .then((unlisten) => {
       if (cancelled) unlisten()

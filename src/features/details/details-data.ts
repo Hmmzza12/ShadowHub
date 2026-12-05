@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { toasts } from '@/features/feedback/toast-queue'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { extrasIpc, libraryIpc } from '@/lib/ipc'
@@ -135,11 +137,36 @@ export function formatBytes(bytes: number) {
 }
 
 export function useAchievements(gameId: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ['achievements', 'details', gameId],
     queryFn: () => achievementIpc.details(gameId),
     retry: false,
   })
+  // D54: an achievement that unlocks while this game's page is open (a refresh after play) shows
+  // as an unlock card. The first read of the list never does; only a later one that has more.
+  const seen = useRef<Set<string> | null>(null)
+  const items = query.data?.items
+  useEffect(() => {
+    if (!items) return
+    const unlocked = items.filter((item) => item.state === 'unlocked')
+    if (seen.current) {
+      const fresh = unlocked.filter((item) => !seen.current!.has(item.id))
+      if (fresh.length > 3)
+        toasts.done({
+          title: `${fresh.length} achievements unlocked`,
+          variant: 'achievement',
+        })
+      else
+        for (const item of fresh)
+          toasts.done({
+            title: 'Achievement unlocked',
+            detail: item.name,
+            variant: 'achievement',
+          })
+    }
+    seen.current = new Set(unlocked.map((item) => item.id))
+  }, [items])
+  return query
 }
 
 /** Steam reviews and news (D30), cached by the backend; only the details page asks. */

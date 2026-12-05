@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
-import { afterEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 
 // jsdom has no layout/scrolling implementation; native/browser smoke tests cover rendering.
 vi.stubGlobal('scrollTo', vi.fn())
@@ -23,5 +23,17 @@ Object.assign(globalThis, {
 // Long screen tests (TV collections, saves) can take over a second to settle when the whole
 // suite runs in parallel; give findBy / waitFor 3 s instead of 1 s.
 configure({ asyncUtilTimeout: 3000 })
+
+// Windows' "reduce motion" is on in tests: the motion moments (D54) then apply their final state
+// at once, as they do for a person who asked for less motion, so screens never wait on a fade.
+// Tests of the motion guard itself set their own conditions.
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(prefers-reduced-motion: reduce)',
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+})
 
 afterEach(cleanup)

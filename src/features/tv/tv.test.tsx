@@ -225,6 +225,25 @@ describe('TV shell', () => {
 })
 
 describe('TV Library', () => {
+  it('shows the focused tile at its steady 1.06 and puts it back when focus leaves (D54 spring, instant here)', async () => {
+    configure()
+    open('/tv/library')
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-cover').length).toBeGreaterThan(1),
+    )
+    const [first, second] = [
+      ...document.querySelectorAll<HTMLElement>('.tv-cover'),
+    ]
+    const art = (tile: HTMLElement) =>
+      tile.querySelector<HTMLElement>('.tv-cover__art')!
+    fireEvent.focusIn(first!)
+    await waitFor(() => expect(art(first!).style.transform).toBe('scale(1.06)'))
+    fireEvent.focusOut(first!)
+    fireEvent.focusIn(second!)
+    await waitFor(() => expect(art(first!).style.transform).toBe(''))
+    expect(art(second!).style.transform).toBe('scale(1.06)')
+  })
+
   it('keeps a 5,000-game portrait grid virtualized and switches filters with LB/RB', async () => {
     configure()
     open('/tv/library')
