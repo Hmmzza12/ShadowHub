@@ -775,6 +775,59 @@ mod tests {
         assert_eq!(clock(1_796_473_200).1, "20261205-1220");
     }
 
+    /// Windows' own PowerShell opens the zip, and what it extracts is the listed files: same names,
+    /// same sizes, same bytes.
+    #[cfg(windows)]
+    #[test]
+    fn windows_expands_the_zip_exactly_as_listed() {
+        let package = package(parts());
+        let temp = tempfile::tempdir().unwrap();
+        let zip = temp.path().join("diagnostics.zip");
+        let out = temp.path().join("out");
+        std::fs::write(&zip, &package.zip).unwrap();
+        let result = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!(
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                zip.display(),
+                out.display()
+            ))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "Expand-Archive failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let mut extracted = Vec::new();
+        for file in &package.files {
+            let path = out.join(file.name.replace('/', "\\"));
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|_| panic!("{} was not extracted", file.name));
+            assert_eq!(bytes.len() as u64, file.bytes, "{}", file.name);
+            extracted.push((file.name.clone(), bytes));
+        }
+        // Nothing extra came out, and the bytes are the ones that were zipped.
+        let count = walk(&out);
+        assert_eq!(count, package.files.len());
+        assert_eq!(extracted, unzip(&package.zip));
+    }
+
+    #[cfg(windows)]
+    fn walk(folder: &Path) -> usize {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path)
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
     async fn database(root: &Path) -> Database {
         std::fs::create_dir_all(root.join("data/backups")).unwrap();
         let data = root.join("data");
