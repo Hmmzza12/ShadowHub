@@ -51,8 +51,12 @@ if (Object.keys(scan.page).length) {
 }
 
 const folder = join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
-const installer = readdirSync(folder).find((name) =>
-  name.endsWith('-setup.exe'),
+// Earlier versions' installers stay in this folder; take the one for the version just built.
+const version = JSON.parse(
+  readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+).version
+const installer = readdirSync(folder).find(
+  (name) => name.includes(`_${version}_`) && name.endsWith('-setup.exe'),
 )
 if (!installer) {
   console.error('No installer was made in', folder)
