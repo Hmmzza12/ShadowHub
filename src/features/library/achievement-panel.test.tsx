@@ -120,10 +120,45 @@ it('renders cached official progress without exposing locked hidden details', as
 it('filters rare achievements without treating missing rarity as zero', async () => {
   show()
   await screen.findByText('Open the Door')
-  fireEvent.click(screen.getByRole('button', { name: 'Rare' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Rare/ }))
   expect(screen.getByText('Hidden achievement')).toBeVisible()
   expect(screen.queryByText('Open the Door')).not.toBeInTheDocument()
   expect(screen.queryByText('Clouded')).not.toBeInTheDocument()
+})
+
+it('counts every filter, including Hidden, and sorts rarest first with unknown rarity last (H1)', async () => {
+  show()
+  await screen.findByText('Open the Door')
+  const bar = screen.getByLabelText('Achievement filters')
+  const names = Array.from(bar.querySelectorAll('button')).map(
+    (button) => button.textContent,
+  )
+  expect(names).toEqual([
+    'All 3',
+    'Unlocked 1',
+    'Locked 1',
+    'Hidden 1',
+    'Rare 1',
+  ])
+  fireEvent.change(screen.getByLabelText('Sort'), {
+    target: { value: 'rarest' },
+  })
+  const rows = Array.from(document.querySelectorAll('.achievement-name strong'))
+  expect(rows.map((row) => row.textContent)).toEqual([
+    'Hidden achievement',
+    'Open the Door',
+    'Clouded',
+  ])
+  fireEvent.click(screen.getByRole('button', { name: /^Hidden/ }))
+  expect(document.querySelectorAll('.achievement-row')).toHaveLength(1)
+})
+
+it('shows when it unlocked and how many players have it on the right (H1)', async () => {
+  show()
+  await screen.findByText('Open the Door')
+  const side = document.querySelectorAll('.achievement-side')[0]!
+  expect(side).toHaveTextContent(/Unlocked .*2023/)
+  expect(side).toHaveTextContent('82.5% of players')
 })
 
 it('persists explicit provider selection and supports returning to Auto', async () => {

@@ -983,7 +983,7 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
       within(filters)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['All 3', 'Unlocked 1', 'Locked 2', 'Rare 1'])
+    ).toEqual(['All 3', 'Unlocked 1', 'Locked 2', 'Hidden 0', 'Rare 1'])
     expect(document.querySelector('.achievement-list--two')).toBeTruthy()
     fireEvent.click(within(filters).getByRole('button', { name: 'Locked 2' }))
     await waitFor(() => expect(screen.queryByText('Achievement a')).toBeNull())

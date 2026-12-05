@@ -5,15 +5,45 @@ import {
   type AchievementDetails,
   type AchievementItem,
 } from '@/lib/achievement-ipc'
-import { useIsAurora } from '@/features/appearance/appearance-context'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
 import { Ring } from '@/features/details/progress-rings'
+import './achievement-panel.css'
 
-type Filter = 'all' | 'unlocked' | 'locked' | 'rare'
+type Filter = 'all' | 'unlocked' | 'locked' | 'hidden' | 'rare'
+type Sort = 'default' | 'rarest' | 'newest' | 'name'
+const FILTERS: Filter[] = ['all', 'unlocked', 'locked', 'hidden', 'rare']
+const SORTS: [Sort, string][] = [
+  ['default', 'Provider order'],
+  ['rarest', 'Rarest first'],
+  ['newest', 'Newest unlock first'],
+  ['name', 'A to Z'],
+]
+
+/** H1: rarest first puts the lowest share of players first; unknown rarity goes last. */
+function sorted(items: AchievementItem[], sort: Sort) {
+  if (sort === 'default') return items
+  const list = [...items]
+  if (sort === 'rarest')
+    list.sort(
+      (a, b) =>
+        (a.globalPercent ?? Infinity) - (b.globalPercent ?? Infinity) ||
+        a.name.localeCompare(b.name),
+    )
+  else if (sort === 'newest')
+    list.sort((a, b) => (b.unlockedAt ?? -1) - (a.unlockedAt ?? -1))
+  else list.sort((a, b) => a.name.localeCompare(b.name))
+  return list
+}
 
 export function AchievementPanel({ gameId }: { gameId: string }) {
   const client = useQueryClient()
   const aurora = useIsAurora()
+  const studio = useIsStudio()
   const [filter, setFilter] = useState<Filter>('all')
+  const [sort, setSort] = useState<Sort>('default')
   const [correction, setCorrection] = useState<{
     item: AchievementItem
     unlocked: boolean
@@ -89,36 +119,31 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
   const refreshAvailable =
     selectedProvider?.availability === 'available' ||
     selectedProvider?.availability === 'degraded'
-  const visible = data.items.filter((item) => {
-    if (filter === 'unlocked') return item.state === 'unlocked'
-    if (filter === 'locked') return item.state === 'locked'
-    if (filter === 'rare')
-      return item.globalPercent !== null && item.globalPercent <= 10
-    return true
-  })
+  const visible = sorted(
+    data.items.filter((item) => matches(item, filter)),
+    sort,
+  )
   const providerValue = data.selectionMode === 'explicit' ? data.providerId : ''
   const lastSync = data.sync?.lastSuccessAt ?? data.sync?.lastAttemptAt
   const mutationError =
     select.error ?? refresh.error ?? cancel.error ?? correct.error
 
-  const counts: Record<Filter, number> = {
-    all: data.items.length,
-    unlocked: data.items.filter((item) => item.state === 'unlocked').length,
-    locked: data.items.filter((item) => item.state === 'locked').length,
-    rare: data.items.filter(
-      (item) => item.globalPercent !== null && item.globalPercent <= 10,
-    ).length,
-  }
-  const filterButtons = (withCounts: boolean) =>
-    (['all', 'unlocked', 'locked', 'rare'] as const).map((value) => (
+  const counts = Object.fromEntries(
+    FILTERS.map((value) => [
+      value,
+      data.items.filter((item) => matches(item, value)).length,
+    ]),
+  ) as Record<Filter, number>
+  const filterButtons = () =>
+    FILTERS.map((value) => (
       <button
         type="button"
         key={value}
         aria-pressed={filter === value}
         onClick={() => setFilter(value)}
       >
-        {filterLabel(value)}
-        {withCounts ? ` ${counts[value]}` : ''}
+        {filterLabel(value)}{' '}
+        <span className="achievement-count">{counts[value]}</span>
       </button>
     ))
   const list = visible.length ? (
@@ -127,10 +152,11 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
         aurora ? 'achievement-list achievement-list--two' : 'achievement-list'
       }
     >
-      {visible.map((item) => (
+      {visible.map((item, index) => (
         <AchievementRow
           key={item.id}
           item={item}
+          rank={studio ? index + 1 : null}
           local={data.providerKind === 'local'}
           correctionPending={correct.isPending}
           onCorrect={(unlocked) =>
@@ -180,7 +206,7 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
               className="achievement-orbit__filters"
               aria-label="Achievement filters"
             >
-              {filterButtons(true)}
+              {filterButtons()}
             </div>
           </aside>
           {list}
@@ -297,8 +323,26 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
 
       {aurora && data.items.length ? null : data.items.length ? (
         <>
-          <div className="achievement-filters" aria-label="Achievement filters">
-            {filterButtons(false)}
+          <div className="achievement-bar">
+            <div
+              className="achievement-filters"
+              aria-label="Achievement filters"
+            >
+              {filterButtons()}
+            </div>
+            <label className="achievement-sort">
+              Sort
+              <select
+                value={sort}
+                onChange={(event) => setSort(event.target.value as Sort)}
+              >
+                {SORTS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           {list}
         </>
@@ -382,13 +426,25 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
   )
 }
 
+function matches(item: AchievementItem, filter: Filter) {
+  if (filter === 'unlocked') return item.state === 'unlocked'
+  if (filter === 'locked') return item.state === 'locked'
+  if (filter === 'hidden') return item.hidden
+  if (filter === 'rare')
+    return item.globalPercent !== null && item.globalPercent <= 10
+  return true
+}
+
 function AchievementRow({
   item,
+  rank,
   local,
   correctionPending,
   onCorrect,
 }: {
   item: AchievementItem
+  /** Studio numbers its rows like tracks (ST5). */
+  rank: number | null
   local: boolean
   correctionPending: boolean
   onCorrect: (unlocked: boolean) => void
@@ -400,6 +456,11 @@ function AchievementRow({
       : (item.iconLockedPath ?? item.iconPath)
   return (
     <li className={`achievement-row achievement-${item.state}`}>
+      {rank === null ? null : (
+        <span className="achievement-rank" aria-hidden="true">
+          {String(rank).padStart(2, '0')}
+        </span>
+      )}
       <AchievementIcon path={icon} alt={concealed ? '' : item.name} />
       <div>
         <div className="achievement-name">
@@ -412,17 +473,13 @@ function AchievementRow({
             ? 'Unlock this achievement to reveal its details.'
             : (item.description ?? 'No description provided.')}
         </p>
-        <p className="achievement-meta">
-          {item.unlockedAt && item.state === 'unlocked'
-            ? `Unlocked ${new Date(item.unlockedAt).toLocaleString()} · `
-            : ''}
-          {item.globalPercent === null
-            ? 'Global rarity unavailable'
-            : `${formatPercent(item.globalPercent)} of players`}
-          {item.progressCurrent !== null && item.progressTarget !== null
-            ? ` · Progress ${item.progressCurrent} / ${item.progressTarget}`
-            : ''}
-        </p>
+        {item.progressCurrent !== null &&
+        item.progressTarget !== null &&
+        item.progressTarget > 0 ? (
+          <p className="achievement-meta">
+            Progress {item.progressCurrent} / {item.progressTarget}
+          </p>
+        ) : null}
         {local ? (
           <button
             type="button"
@@ -431,6 +488,40 @@ function AchievementRow({
           >
             Correct to {item.state === 'unlocked' ? 'locked' : 'unlocked'}
           </button>
+        ) : null}
+      </div>
+      <div className="achievement-side">
+        <span>
+          {item.state === 'unlocked' && item.unlockedAt
+            ? `Unlocked ${new Date(item.unlockedAt).toLocaleDateString(
+                undefined,
+                { year: 'numeric', month: 'short', day: 'numeric' },
+              )}`
+            : stateLabel(item.state)}
+        </span>
+        <span>
+          {item.globalPercent === null
+            ? 'Global rarity unavailable'
+            : `${formatPercent(item.globalPercent)} of players`}
+        </span>
+        {item.state === 'locked' &&
+        item.progressTarget !== null &&
+        item.progressTarget > 0 &&
+        item.progressCurrent !== null ? (
+          <span
+            className="achievement-mini"
+            role="progressbar"
+            aria-label="Progress"
+            aria-valuemin={0}
+            aria-valuemax={item.progressTarget}
+            aria-valuenow={item.progressCurrent}
+          >
+            <i
+              style={{
+                width: `${Math.min(100, (item.progressCurrent / item.progressTarget) * 100)}%`,
+              }}
+            />
+          </span>
         ) : null}
       </div>
     </li>
@@ -488,6 +579,7 @@ function filterLabel(value: Filter) {
     all: 'All',
     unlocked: 'Unlocked',
     locked: 'Locked',
+    hidden: 'Hidden',
     rare: 'Rare',
   }[value]
 }

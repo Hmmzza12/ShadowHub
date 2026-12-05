@@ -1,0 +1,140 @@
+/* H3 Emulators & ROMs and H4 Extensions (LibraryTools.html): quiet sections with small-caps labels,
+   rows on a raised panel, status dots, permission chips and an On/Off state. */
+.settings-tools {
+  display: grid;
+  gap: 24px;
+}
+.settings-tools__lead {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--sh-text-2);
+}
+.settings-tools__label {
+  margin: 0 0 8px;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.settings-tools .emulation-settings-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.settings-tools .tool-row,
+.settings-tools .extension-row {
+  padding: 14px 18px;
+  border: none;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.settings-tools .tool-row + .tool-row {
+  margin-top: 8px;
+}
+.settings-tools .tool-row h3 {
+  font-size: var(--sh-size-body);
+}
+.settings-tools .tool-row p {
+  margin: 2px 0 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.tool-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--sh-text-3);
+}
+.tool-dot--available {
+  background: var(--sh-saves);
+}
+.tool-dot--unavailable {
+  background: var(--sh-warning);
+}
+.tool-dot--invalid {
+  background: var(--sh-danger);
+}
+.settings-tools .text-action,
+.settings-tools .extension-row button {
+  min-height: 36px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-pill);
+  background: none;
+  color: var(--sh-foreground);
+}
+.settings-tools .text-action:hover,
+.settings-tools .extension-row button:hover:not(:disabled) {
+  background: var(--sh-raise-2, var(--color-muted));
+}
+.tool-systems {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.tool-systems li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--sh-line);
+}
+.tool-systems li:first-child {
+  border-top: none;
+}
+.tool-systems li span:last-child {
+  color: var(--sh-text-2);
+}
+
+.settings-tools .extension-list {
+  gap: 8px;
+}
+.settings-tools .extension-row {
+  display: grid;
+  gap: 4px;
+}
+.extension-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.extension-row__head h3 {
+  margin: 0;
+  font-size: var(--sh-size-body);
+}
+.ext-state {
+  padding: 2px 12px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-pill);
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.ext-state--on {
+  border-color: var(--sh-saves);
+  color: var(--sh-saves);
+}
+.ext-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ext-chip {
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: var(--sh-raise-2, var(--color-muted));
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ext-chip--ask {
+  color: var(--sh-warning);
+}

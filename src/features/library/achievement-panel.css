@@ -1,0 +1,82 @@
+/* H1 (LibraryTools.html): filters with counts and a sort on one line; each row has its icon, name
+   and description on the left and, on the right, when it unlocked, how many players have it and, for
+   a locked one with progress, a small bar. Studio numbers the rows (ST5). */
+.achievement-panel .achievement-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.achievement-panel .achievement-filters button {
+  min-height: 36px;
+  padding: 4px 14px;
+  border-radius: var(--sh-radius-pill);
+}
+.achievement-count {
+  margin-left: 6px;
+  color: var(--sh-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.achievement-panel .achievement-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.achievement-panel .achievement-sort select {
+  min-height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--sh-radius-pill);
+  background: var(--color-background);
+  color: var(--color-foreground);
+  padding-inline: 12px;
+}
+.achievement-panel .achievement-row {
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  align-items: center;
+}
+.achievement-panel .achievement-row:has(.achievement-rank) {
+  grid-template-columns: 2rem 3.5rem minmax(0, 1fr) auto;
+}
+.achievement-panel .achievement-row > .achievement-side {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-width: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  text-align: right;
+}
+.achievement-rank {
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers, inherit);
+  font-size: var(--sh-size-small);
+}
+.achievement-mini {
+  display: block;
+  width: 132px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sh-line-2, var(--color-muted));
+}
+.achievement-mini i {
+  display: block;
+  height: 100%;
+  background: var(--sh-accent);
+}
+.achievement-locked .achievement-icon-fallback,
+.achievement-locked > img {
+  opacity: 0.7;
+}
+/* Two columns (Aurora): the side facts go under the text. */
+.achievement-list--two .achievement-row {
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+}
+.achievement-list--two .achievement-row > .achievement-side {
+  grid-column: 2;
+  justify-items: start;
+  text-align: left;
+}

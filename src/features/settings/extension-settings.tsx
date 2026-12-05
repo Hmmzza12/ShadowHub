@@ -5,8 +5,19 @@ import {
   type ExtensionPermission,
   type ExtensionView,
 } from '@/lib/extension-ipc'
+import './settings-tools.css'
 
 const key = ['extensions'] as const
+/** H4: each permission as a short chip beside the extension. */
+const permissionChips: Record<ExtensionPermission, string> = {
+  source_observations: 'Adds games',
+  metadata_patches: 'Suggests metadata',
+  achievement_evidence: 'Achievement evidence',
+  selected_game: 'Reads selected game',
+  storage: 'Own settings',
+  events: 'App events',
+  context_actions: 'Menu actions',
+}
 const permissionLabels: Record<ExtensionPermission, string> = {
   source_observations: 'Provide library observations in its own source',
   metadata_patches: 'Suggest metadata (your edits stay protected)',
@@ -43,14 +54,17 @@ export function ExtensionSettings() {
   })
   return (
     <section
-      className="settings-panel extension-settings"
+      className="settings-tools extension-settings"
       aria-labelledby="extensions-title"
     >
-      <h2 id="extensions-title">Extensions</h2>
-      <p>
-        Local WebAssembly packages only. No network, file, credential, SQL or
-        process access. Imported library data stays when an extension is
-        removed.
+      <h2 id="extensions-title" className="sr-only">
+        Extensions
+      </h2>
+      <p className="settings-tools__lead">
+        Add small features made by others. Each one only gets the permissions
+        you allow. Local WebAssembly packages only: no network, file,
+        credential, SQL or process access. Imported library data stays when an
+        extension is removed.
       </p>
       <form
         className="settings-form"
@@ -124,6 +138,11 @@ export function ExtensionSettings() {
           started.
         </p>
       )}
+      {list.data?.length ? (
+        <h3 className="settings-tools__label">
+          Installed · {list.data.length}
+        </h3>
+      ) : null}
       <div className="extension-list">
         {list.data?.map((item) => (
           <ExtensionRow
@@ -183,13 +202,34 @@ function ExtensionRow({
   )
   return (
     <article className="extension-row" aria-label={manifest?.name ?? item.id}>
-      <h3>{manifest?.name ?? item.id}</h3>
+      <div className="extension-row__head">
+        <h3>{manifest?.name ?? item.id}</h3>
+        <span className={`ext-state ${item.enabled ? 'ext-state--on' : ''}`}>
+          {item.enabled ? 'On' : 'Off'}
+        </span>
+      </div>
       <p>
         {item.enabled ? 'Enabled' : 'Disabled'} · {item.status}
       </p>
       {manifest ? (
         <>
           <p>{manifest.description}</p>
+          {manifest.permissions.length ? (
+            <ul className="ext-chips" aria-label="Permissions">
+              {manifest.permissions.map((permission) => (
+                <li
+                  key={permission}
+                  className={
+                    item.grants.includes(permission)
+                      ? 'ext-chip'
+                      : 'ext-chip ext-chip--ask'
+                  }
+                >
+                  {permissionChips[permission]}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <p className="field-help">
             Version {manifest.version} by {manifest.author}. API{' '}
             {manifest.apiVersion} / {manifest.runtime}.

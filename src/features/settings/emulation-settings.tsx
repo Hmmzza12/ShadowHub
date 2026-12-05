@@ -9,6 +9,7 @@ import {
   type RomSourceInput,
 } from '@/lib/emulation-ipc'
 import { sourceIpc } from '@/lib/ipc'
+import './settings-tools.css'
 
 const EMULATION_KEY = ['settings', 'emulation'] as const
 const emptyProfile: EmulatorProfileInput = {
@@ -84,21 +85,17 @@ export function EmulationSettings() {
   }
 
   return (
-    <section className="settings-panel" aria-labelledby="emulation-title">
-      <div className="settings-panel-heading">
-        <div>
-          <p className="eyebrow">Local library source</p>
-          <h2 id="emulation-title">Emulation</h2>
-        </div>
-        <span className="configuration-state">
-          {sources.data?.length
-            ? `${sources.data.length} ${sources.data.length === 1 ? 'directory' : 'directories'}`
-            : 'No ROM directories'}
-        </span>
-      </div>
-      <p>
-        Emulator paths and ROM directories stay local. SHADOW HUB never bundles
-        emulators, downloads ROMs, or runs a shell command.
+    <section
+      className="settings-tools emulation-page"
+      aria-labelledby="emulation-title"
+    >
+      <h2 id="emulation-title" className="sr-only">
+        Emulation
+      </h2>
+      <p className="settings-tools__lead">
+        Play your own ROMs through the emulators on this PC. Emulator paths and
+        ROM folders stay local. SHADOW HUB never bundles emulators, downloads
+        ROMs or BIOS files, or runs a shell command.
       </p>
       {profiles.isError || sources.isError || presets.isError ? (
         <p className="form-error" role="alert">
@@ -118,6 +115,10 @@ export function EmulationSettings() {
             profiles={profiles.data ?? []}
             sources={sources.data ?? []}
             onSaved={refresh}
+          />
+          <Systems
+            profiles={profiles.data ?? []}
+            sources={sources.data ?? []}
           />
         </div>
       )}
@@ -179,17 +180,23 @@ function ProfileList({
   const [draft, setDraft] = useState<EmulatorProfileInput | null>(null)
   return (
     <section aria-labelledby="emulator-profiles-title">
-      <h3 id="emulator-profiles-title">Emulator profiles</h3>
-      <p>
-        Each profile describes one executable, platform, and safe argument
-        vector.
+      <h3 id="emulator-profiles-title" className="settings-tools__label">
+        Emulators on this PC
+      </h3>
+      <p className="field-help">
+        Each emulator describes one program, its system and a safe argument
+        template.
       </p>
       {profiles.length === 0 ? <p>No emulator profiles configured.</p> : null}
       {profiles.map((profile) => (
-        <div className="source-control" key={profile.id}>
+        <div className="source-control tool-row" key={profile.id}>
           <div>
             <h3>{profile.name}</h3>
             <p>
+              <span
+                className={`tool-dot tool-dot--${profile.status}`}
+                aria-hidden="true"
+              />
               {profile.platform} · {profile.status}
               {profile.statusMessage ? ` — ${profile.statusMessage}` : ''}
             </p>
@@ -402,13 +409,15 @@ function SourceList({
   const [draft, setDraft] = useState<RomSourceInput | null>(null)
   return (
     <section aria-labelledby="rom-sources-title">
-      <h3 id="rom-sources-title">ROM directories</h3>
-      <p>
-        Each directory has its own platform, extensions, and default emulator.
+      <h3 id="rom-sources-title" className="settings-tools__label">
+        ROM folders
+      </h3>
+      <p className="field-help">
+        Each folder has its own system, file types and default emulator.
       </p>
       {sources.length === 0 ? <p>No ROM directories configured.</p> : null}
       {sources.map((source) => (
-        <div className="source-control" key={source.id}>
+        <div className="source-control tool-row" key={source.id}>
           <div>
             <h3>{source.label}</h3>
             <p>
@@ -449,6 +458,39 @@ function SourceList({
       {profiles.length === 0 ? (
         <p className="field-help">Create an emulator profile first.</p>
       ) : null}
+    </section>
+  )
+}
+
+/** H3: which emulator plays each system, read from the ROM folders already set up. */
+function Systems({
+  profiles,
+  sources,
+}: {
+  profiles: EmulatorProfile[]
+  sources: RomSource[]
+}) {
+  if (sources.length === 0) return null
+  const rows = new Map<string, string>()
+  for (const source of sources)
+    rows.set(
+      source.platform,
+      profiles.find((profile) => profile.id === source.emulatorProfileId)
+        ?.name ?? 'No emulator',
+    )
+  return (
+    <section aria-labelledby="rom-systems-title">
+      <h3 id="rom-systems-title" className="settings-tools__label">
+        Systems · which emulator plays what
+      </h3>
+      <ul className="tool-systems">
+        {[...rows].map(([platform, emulator]) => (
+          <li key={platform}>
+            <span>{platform}</span>
+            <span>{emulator}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

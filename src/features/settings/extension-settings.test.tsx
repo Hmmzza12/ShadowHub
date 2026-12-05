@@ -124,3 +124,22 @@ it('isolates install errors and retains the entered package path', async () => {
     'C:\\fixture.shadowext',
   )
 })
+it('shows each extension with its permissions as chips and On or Off (H4)', async () => {
+  show([
+    fixture,
+    {
+      ...fixture,
+      id: 'ext-two',
+      enabled: true,
+      grants: ['source_observations'],
+      manifest: { ...fixture.manifest!, id: 'ext-two', name: 'Second' },
+    },
+  ])
+  await screen.findByRole('heading', { name: 'Second' })
+  expect(screen.getByText('Installed · 2')).toBeVisible()
+  const chips = screen.getAllByRole('list', { name: 'Permissions' })
+  expect(chips).toHaveLength(2)
+  expect(chips[0]).toHaveTextContent('Adds games')
+  expect(screen.getByText('On')).toBeVisible()
+  expect(screen.getByText('Off')).toBeVisible()
+})

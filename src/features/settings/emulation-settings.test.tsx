@@ -99,3 +99,26 @@ it('creates a profile from a preset without executing it', async () => {
     ),
   )
 })
+
+it('lists which emulator plays each system, from the ROM folders set up (H3)', async () => {
+  mocks()
+  vi.spyOn(emulationIpc, 'sources').mockResolvedValue([
+    {
+      id: 'rom-1',
+      label: 'Wii games',
+      directoryPath: 'D:/ROMs/Wii',
+      platform: 'gamecube',
+      emulatorProfileId: 'profile-1',
+      supportedExtensions: ['iso'],
+      recursive: true,
+      enabled: true,
+      status: 'available',
+      statusMessage: null,
+    },
+  ])
+  show()
+  const heading = await screen.findByText(/Systems · which emulator plays what/)
+  const list = heading.nextElementSibling as HTMLElement
+  expect(list).toHaveTextContent('gamecube')
+  expect(list).toHaveTextContent('Dolphin')
+})
