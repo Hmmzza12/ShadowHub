@@ -977,6 +977,28 @@
   margin-top: 12px;
   transform: none;
 }
+/* D7 in a details tab: the same centred card, sitting in the panel instead of the screen. */
+.tv-empty--panel {
+  position: static;
+  align-items: center;
+  margin: 12px auto 0;
+  text-align: center;
+  transform: none;
+}
+.tv-empty--panel h2 {
+  margin: 0;
+  font-size: var(--sh-tv-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.tv-empty--panel .tv-empty__icon {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-foreground) 10%, var(--sh-raise));
+  font-size: var(--sh-tv-size-body);
+}
 
 /* On-screen keyboard (D3): Obsidian an A–Z grid */
 .tv-kb {

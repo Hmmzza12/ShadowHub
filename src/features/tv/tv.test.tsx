@@ -1274,6 +1274,33 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
     expect(screen.queryByText('Feat a')).toBeNull()
   })
 
+  it.each(['obsidian', 'aurora'])(
+    'shows the D7 empty card when the store has no achievements (%s)',
+    async (theme) => {
+      configure({ theme })
+      vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+        gameId: 'game-0',
+        selectionMode: 'auto',
+        providerId: null,
+        providerName: null,
+        providerKind: null,
+        providers: [],
+        sync: null,
+        total: 0,
+        unlocked: 0,
+        completionPercent: null,
+        items: [],
+        message: '',
+      })
+      open('/tv/game/game-0?tab=achievements')
+      const title = await screen.findByText('Not available for this store yet')
+      const card = title.closest('.tv-empty')!
+      expect(card).not.toBeNull()
+      expect(card.querySelector('.tv-empty__icon')).not.toBeNull()
+      expect(document.querySelector('.tv-list-empty')).toBeNull()
+    },
+  )
+
   it('keeps Obsidian TV details as they are', async () => {
     configure()
     withAchievements()

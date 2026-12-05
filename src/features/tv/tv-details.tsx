@@ -10,6 +10,7 @@ import {
 } from '@/components/library/game-text'
 import { useIsAurora } from '@/features/appearance/appearance-context'
 import { GameRings, Ring } from '@/features/details/progress-rings'
+import { ringsToShow } from '@/features/details/progress-rings-data'
 import {
   formatBytes,
   gameFacts,
@@ -133,7 +134,9 @@ export function TvDetails() {
           <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
         ) : null}
       </div>
-      {aurora && tab === 'overview' ? (
+      {aurora &&
+      tab === 'overview' &&
+      ringsToShow(item, facts, achievements.data).length > 0 ? (
         <div className="tv-orbit__rings">
           <GameRings
             game={item}
@@ -443,13 +446,10 @@ function OrbitAchievements({
   const items = data?.items ?? []
   if (!data || !items.length)
     return (
-      <div className="tv-list-empty">
-        {added
-          ? 'No achievements for games added by you.'
-          : data?.providers.length === 0
-            ? 'Not available for this store yet.'
-            : 'No achievements loaded yet.'}
-      </div>
+      <AchievementsEmpty
+        added={added}
+        noProvider={data?.providers.length === 0}
+      />
     )
   const unlocked = items.filter((item) => item.state === 'unlocked').length
   const counts: Record<OrbitFilter, number> = {
@@ -479,6 +479,7 @@ function OrbitAchievements({
               : 'Unlocked',
             note: '',
             tone: 'accent',
+            known: true,
           }}
         />
         <div className="tv-orbit-ach__filters" aria-label="Achievement filters">
@@ -562,18 +563,45 @@ function OrbitAchievements({
   )
 }
 
+/** D7: an empty tab is a centred card with a round icon, as on the other TV screens. */
+function AchievementsEmpty({
+  added,
+  noProvider,
+}: {
+  added: boolean
+  noProvider: boolean
+}) {
+  const [title, line] = added
+    ? ['No achievements here', 'Games added by you have none to show.']
+    : noProvider
+      ? [
+          'Not available for this store yet',
+          'Achievements arrive with a later update.',
+        ]
+      : [
+          'No achievements loaded yet',
+          'They appear once the store has shared them.',
+        ]
+  return (
+    <div className="tv-empty tv-empty--panel">
+      <span className="tv-empty__icon" aria-hidden="true">
+        ★
+      </span>
+      <h2>{title}</h2>
+      <p>{line}</p>
+    </div>
+  )
+}
+
 function Achievements({ gameId, added }: { gameId: string; added: boolean }) {
   const achievements = useAchievements(gameId)
   const items = achievements.data?.items ?? []
   if (!items.length)
     return (
-      <div className="tv-list-empty">
-        {added
-          ? 'No achievements for games added by you.'
-          : achievements.data?.providers.length === 0
-            ? 'Not available for this store yet.'
-            : 'No achievements loaded yet.'}
-      </div>
+      <AchievementsEmpty
+        added={added}
+        noProvider={achievements.data?.providers.length === 0}
+      />
     )
   return (
     <ul className="tv-list">
