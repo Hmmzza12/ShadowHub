@@ -22,6 +22,9 @@ pub struct UiPreferences {
     pub sound_enabled: bool,
     pub sound_volume: i64,
     pub sound_where: String,
+    /// D53: the full sidebar stays open over the content (the rail is the default).
+    #[serde(default)]
+    pub sidebar_pinned: bool,
 }
 
 impl Default for UiPreferences {
@@ -37,13 +40,14 @@ impl Default for UiPreferences {
             sound_enabled: true,
             sound_volume: 60,
             sound_where: "tv".into(),
+            sidebar_pinned: false,
         }
     }
 }
 
 const SELECT: &str = "SELECT motion_ignore_system,performance_mode,open_details_first,hint_style,\
-     hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where \
-     FROM ui_preferences WHERE singleton=1";
+     hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where,\
+     sidebar_pinned FROM ui_preferences WHERE singleton=1";
 
 /// Whether this PC still shows the welcome (onboarding, 5.9): "pending" or "done".
 pub async fn onboarding(pool: &SqlitePool) -> Result<String, String> {
@@ -105,7 +109,7 @@ impl UiPreferences {
         sqlx::query::<Sqlite>(
             "UPDATE ui_preferences SET motion_ignore_system=?,performance_mode=?,\
              open_details_first=?,hint_style=?,hold_power_menu=?,launch_window_desktop=?,\
-             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=? WHERE singleton=1",
+             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=?,sidebar_pinned=? WHERE singleton=1",
         )
         .bind(self.motion_ignore_system)
         .bind(self.performance_mode)
@@ -117,6 +121,7 @@ impl UiPreferences {
         .bind(self.sound_enabled)
         .bind(self.sound_volume)
         .bind(&self.sound_where)
+        .bind(self.sidebar_pinned)
         .execute(executor)
         .await
         .map_err(|_| "Settings could not be saved.".to_owned())?;

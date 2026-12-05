@@ -56,6 +56,7 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "sound_enabled",
             "sound_volume",
             "sound_where",
+            "sidebar_pinned",
             "onboarding",
         ],
     ),

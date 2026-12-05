@@ -30,6 +30,8 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     assert!(preferences.open_details_first);
     assert!(!preferences.performance_mode && !preferences.motion_ignore_system);
     assert_eq!(preferences.hint_style, "auto");
+    // The rail is the default; pinning the full sidebar open is the person's choice (D53).
+    assert!(!preferences.sidebar_pinned);
     assert_eq!(
         (
             preferences.launch_window_desktop.as_str(),
@@ -57,6 +59,7 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         sound_enabled: false,
         sound_volume: 25,
         sound_where: "everywhere".into(),
+        sidebar_pinned: true,
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
