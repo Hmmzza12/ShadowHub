@@ -2,7 +2,7 @@
 .sh-media {
   display: grid;
   gap: 16px;
-  min-width: min(860px, 80vw);
+  min-width: 0;
 }
 .sh-media__body {
   display: grid;
@@ -76,6 +76,7 @@
 }
 .sh-media__choices {
   display: grid;
+  min-width: 0;
   gap: 14px;
 }
 .sh-media__bar {
