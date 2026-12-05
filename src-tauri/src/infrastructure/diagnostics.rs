@@ -177,6 +177,12 @@ impl DiagnosticsLogReader {
         })
     }
 
+    /// The app's own log files, newest first: the one a diagnostics export may include. Other
+    /// files in the folder are never listed.
+    pub fn log_files(&self) -> Result<Vec<PathBuf>, DiagnosticsReadError> {
+        self.known_log_files()
+    }
+
     fn known_log_files(&self) -> Result<Vec<PathBuf>, DiagnosticsReadError> {
         let mut files = Vec::new();
         for entry in fs::read_dir(&self.directory).map_err(DiagnosticsReadError::Read)? {

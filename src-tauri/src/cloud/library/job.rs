@@ -269,6 +269,9 @@ impl Pacing {
 /// Background library sync after the first sync (see `Pacing`). A first sync
 /// or a large change is never applied here; it waits for the user's review.
 pub async fn run_scheduler(cloud: CloudService) {
+    if !cloud.edition.cloud_enabled() {
+        return;
+    }
     let mut pacing = Pacing {
         seen: marker(&cloud.pool).await,
         ..Default::default()
@@ -349,6 +352,7 @@ impl CloudService {
             .map_err(db)
     }
     pub async fn library_enable(&self, enabled: bool) -> Result<()> {
+        self.require_cloud()?;
         sqlx::query("UPDATE library_sync_state SET enabled=?,pending_review=0,error_code=NULL WHERE singleton=1")
             .bind(enabled)
             .execute(&self.pool)
@@ -479,6 +483,7 @@ impl CloudService {
 
     /// One sync pass. `confirm` answers a previous `Outcome::Review`.
     pub async fn library_sync(&self, confirm: Option<Confirm>) -> Result<Outcome> {
+        self.require_cloud()?;
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
         let mut followups = Vec::new();
         let result = self.library_pass(confirm, &mut followups).await;
@@ -686,6 +691,7 @@ impl CloudService {
 
     /// Games the last synced document knows that are not on this PC.
     pub async fn library_remote_games(&self) -> Result<Vec<super::collect::RemoteGame>> {
+        self.require_cloud()?;
         let base: Option<String> =
             sqlx::query_scalar("SELECT base_json FROM library_sync_state WHERE singleton=1")
                 .fetch_one(&self.pool)
@@ -704,6 +710,7 @@ impl CloudService {
     /// Undo (F25): puts this PC back to its state before the first sync or a large
     /// change and pauses library sync on this PC only. Nothing is published.
     pub async fn library_undo(&self) -> Result<Summary> {
+        self.require_cloud()?;
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
         let account = self.account().await?.ok_or("cloud_not_connected")?;
         undo_local(&self.pool, &account.device_id).await

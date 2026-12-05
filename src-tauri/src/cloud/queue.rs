@@ -62,6 +62,9 @@ impl CloudService {
     /// Called after local backup publication. This only inserts bounded queue
     /// rows; no network operation can change the local backup result.
     pub async fn queue_game(&self, game: &str) -> Result<()> {
+        if !self.edition.cloud_enabled() {
+            return Ok(());
+        }
         if self.account().await?.is_none_or(|a| !a.recovery_confirmed) {
             return Ok(());
         }
@@ -111,6 +114,9 @@ impl CloudService {
     /// Exactly one worker owns the gate. Bounded failures persist across restart;
     /// authentication failures pause until explicit user reauthentication/retry.
     pub async fn run_one(&self) -> Result<bool> {
+        if !self.edition.cloud_enabled() {
+            return Ok(false);
+        }
         let Ok(_guard) = self.gate.clone().try_lock_owned() else {
             return Ok(false);
         };

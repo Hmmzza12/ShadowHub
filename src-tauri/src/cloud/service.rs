@@ -4,6 +4,7 @@ use super::{
     transport::{Remote, Result},
 };
 use crate::{
+    edition::{Edition, CLOUD_CLOSED},
     infrastructure::{
         credentials::{CredentialStore, StoredCredential},
         diagnostics::identity_flow_failed,
@@ -36,6 +37,8 @@ pub struct CloudService {
     pub(crate) cancel: Arc<AtomicBool>,
     /// Applies synced artwork choices and matches on this PC (they need the network).
     pub(crate) metadata: Option<crate::application::metadata_service::MetadataService>,
+    /// The beta closes every path that could reach the Cloud Worker, sign-in or Paddle.
+    pub(crate) edition: Edition,
 }
 pub(crate) fn db(_: sqlx::Error) -> String {
     "cloud_database_failed".into()
@@ -59,6 +62,20 @@ impl CloudService {
             gate: Arc::new(Mutex::new(())),
             cancel: Arc::new(AtomicBool::new(false)),
             metadata: None,
+            edition: Edition::Standard,
+        }
+    }
+    pub fn with_edition(mut self, edition: Edition) -> Self {
+        self.edition = edition;
+        self
+    }
+    /// Every path that could touch the network starts here: the beta refuses before any
+    /// connection, credential or request exists.
+    pub(crate) fn require_cloud(&self) -> Result<()> {
+        if self.edition.cloud_enabled() {
+            Ok(())
+        } else {
+            Err(CLOUD_CLOSED.into())
         }
     }
     pub fn with_metadata(
@@ -93,6 +110,7 @@ impl CloudService {
             .map_err(|_| "cloud_keychain_unavailable".into())
     }
     pub(crate) async fn connection(&self) -> Result<(AccountBinding, Credentials, Remote)> {
+        self.require_cloud()?;
         let account = self.account().await?.ok_or("cloud_not_connected")?;
         let mut credentials = self.load(&account)?;
         let remote = self.identity_connection(&account, &mut credentials).await?;
@@ -132,6 +150,7 @@ impl CloudService {
         device_name: &str,
         confirmed_synthetic: bool,
     ) -> Result<()> {
+        self.require_cloud()?;
         let _guard = self.gate.try_lock().map_err(|_| "cloud_busy")?;
         if !confirmed_synthetic {
             return Err("cloud_synthetic_confirmation_required".into());

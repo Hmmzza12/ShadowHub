@@ -14,8 +14,10 @@ pub mod application;
 pub mod cloud;
 mod cloud_commands;
 mod commands;
+mod diagnostics_export;
 mod display_commands;
 pub mod domain;
+pub mod edition;
 mod emulation_commands;
 pub mod events;
 mod extension_commands;
@@ -300,7 +302,8 @@ pub fn run() -> Result<(), StartupError> {
         &storage.paths().root,
         Arc::new(NativeCredentialStore),
     )
-    .with_metadata(metadata.clone());
+    .with_metadata(metadata.clone())
+    .with_edition(edition::Edition::current());
     let shutdown_cloud = cloud.clone();
     let cloud_worker = cloud.clone();
     tauri::async_runtime::spawn(async move {
@@ -429,6 +432,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_settings)
         .manage(sources)
         .manage(diagnostic_logs)
+        .manage(diagnostics_export::ExportStaging::default())
         .manage(about)
         .manage(source_paths)
         .manage(playtime)
@@ -600,6 +604,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::start_source_scan,
             commands::open_logs_folder,
             app_info::app_about,
+            diagnostics_export::diagnostics_export_prepare,
+            diagnostics_export::diagnostics_export_save,
             commands::cancel_source_scan,
             commands::diagnostic_logs,
             commands::export_library_snapshot,
@@ -656,7 +662,7 @@ fn create_main_window(
     fullscreen: bool,
 ) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("SHADOW HUB")
+        .title(edition::Edition::current().window_title())
         // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
         // borders, shadow and Windows snapping. Minimum 960 x 600 (D33).
         .decorations(false)

@@ -12,6 +12,8 @@ pub struct AppAbout {
     pub portable: bool,
     /// Where this copy keeps its library, logs and backups.
     pub data_folder: String,
+    /// "beta" for the friends' build (no Cloud), otherwise "standard".
+    pub edition: String,
 }
 
 impl AppAbout {
@@ -20,6 +22,7 @@ impl AppAbout {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             portable: mode == StorageMode::Portable,
             data_folder: paths.root.to_string_lossy().into_owned(),
+            edition: crate::edition::Edition::current().name().to_owned(),
         }
     }
 }

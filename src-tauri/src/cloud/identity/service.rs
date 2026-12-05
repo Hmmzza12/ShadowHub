@@ -175,6 +175,13 @@ impl CloudService {
             .map_err(|_| "cloud_keychain_unavailable".into())
     }
     pub async fn auth_state(&self) -> Result<AuthState> {
+        if !self.edition.cloud_enabled() {
+            // Nothing is read or refreshed: the beta is signed out, always.
+            return Ok(AuthState {
+                status: "signed_out".into(),
+                ..AuthState::default()
+            });
+        }
         let mut state = self.identity.lock().await.state.clone();
         if state.status.is_empty() {
             state.status = if self
@@ -459,6 +466,9 @@ impl CloudService {
         Ok((account, stored))
     }
     pub async fn auth_action(&self, action: Action) -> Result<Value> {
+        if !matches!(action, Action::Cancel) {
+            self.require_cloud()?;
+        }
         // Each action logs one line per failure: stage and code only. A password change
         // logs its own stages, and cancelling cannot fail.
         let stage = match &action {

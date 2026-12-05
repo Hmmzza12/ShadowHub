@@ -37,6 +37,7 @@ impl BillingAction {
 }
 impl CloudService {
     pub async fn billing_read(&self, plans: bool) -> Result<Value> {
+        self.require_cloud()?;
         let (_, credentials, remote) = self.connection().await?;
         remote
             .json(
@@ -58,6 +59,7 @@ impl CloudService {
         version: Option<String>,
         confirmed: bool,
     ) -> Result<Value> {
+        self.require_cloud()?;
         if !confirmed && !matches!(action, BillingAction::Preview | BillingAction::Reconcile) {
             return Err("billing_confirmation_required".into());
         }
