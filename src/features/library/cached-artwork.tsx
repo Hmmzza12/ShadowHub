@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { limiter } from '@/lib/limit'
 import { metadataIpc } from '@/lib/metadata-ipc'
+
+const limitImages = limiter(4)
 
 // Only local, validated raster bytes reach the WebView. No remote image URLs.
 export function CachedArtwork({
@@ -38,7 +41,13 @@ export function CachedArtwork({
   }, [])
   const bytes = useQuery({
     queryKey: ['artwork', id ?? preview],
-    queryFn: () => (id ? metadataIpc.image(id) : metadataIpc.preview(preview!)),
+    // Four at a time, and a tile that scrolled away before its turn asks for nothing.
+    queryFn: ({ signal }) =>
+      limitImages(() => {
+        // The query was cancelled: nobody reads this result, so skip the work quietly.
+        if (signal.aborted) return Promise.resolve(new ArrayBuffer(0))
+        return id ? metadataIpc.image(id) : metadataIpc.preview(preview!)
+      }),
     enabled: visible && Boolean(id || preview),
     staleTime: Infinity,
     gcTime: 30_000,
