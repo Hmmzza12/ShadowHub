@@ -718,7 +718,7 @@ fn walk_theme_files(
 }
 
 fn builtin_ids() -> HashSet<&'static str> {
-    ["obsidian", "aurora"].into_iter().collect()
+    ["obsidian", "aurora", "studio"].into_iter().collect()
 }
 
 /// Built-in ids and the Phase 5 ids that now point at them; custom themes may not use them.
@@ -746,6 +746,11 @@ fn builtin_themes() -> Vec<ThemeDefinition> {
             "aurora",
             "Aurora",
             "Calm violet with soft corners. Saves show in green.",
+        ),
+        (
+            "studio",
+            "Studio",
+            "Charcoal and sand with one electric blue. Light headings, monospaced numbers, a track-list library.",
         ),
     ]
     .into_iter()
@@ -987,7 +992,7 @@ mod tests {
                 .iter()
                 .map(|theme| theme.id.as_str())
                 .collect::<Vec<_>>(),
-            ["aurora", "obsidian"]
+            ["aurora", "obsidian", "studio"]
         );
         assert_eq!(state.active_theme_id, "obsidian");
     }
@@ -1057,7 +1062,13 @@ mod tests {
         assert_eq!(state.warnings.len(), 1);
         assert!(state.warnings[0].contains("colours and corner radius"));
 
-        for reserved in ["obsidian", "aurora", "shadow-dark", "console-blue"] {
+        for reserved in [
+            "obsidian",
+            "aurora",
+            "studio",
+            "shadow-dark",
+            "console-blue",
+        ] {
             assert!(
                 service
                     .import_theme(vec![encoded("theme.json", &manifest(reserved))])

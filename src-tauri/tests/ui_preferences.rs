@@ -32,6 +32,8 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     assert_eq!(preferences.hint_style, "auto");
     // The rail is the default; pinning the full sidebar open is the person's choice (D53).
     assert!(!preferences.sidebar_pinned);
+    // Studio's player bar is on until the person turns it off (D56).
+    assert!(preferences.player_bar);
     assert_eq!(
         (
             preferences.launch_window_desktop.as_str(),
@@ -60,6 +62,7 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         sound_volume: 25,
         sound_where: "everywhere".into(),
         sidebar_pinned: true,
+        player_bar: false,
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
