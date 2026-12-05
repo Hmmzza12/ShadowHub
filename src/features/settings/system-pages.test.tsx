@@ -26,6 +26,7 @@ describe('System & updates and About (W-E4)', () => {
       version: '0.1.0',
       portable: true,
       dataFolder: 'E:\\Shelf\\SHADOW HUB\\data',
+      edition: 'standard',
     })
     vi.spyOn(recoveryIpc, 'exportSnapshot').mockResolvedValue('{}')
     render(<SystemPage />, { wrapper })
@@ -53,8 +54,28 @@ describe('System & updates and About (W-E4)', () => {
       version: '0.1.0',
       portable: false,
       dataFolder: 'C:\\Data',
+      edition: 'standard',
     })
     render(<AboutPage />, { wrapper })
     expect(await screen.findByText('Version 0.1.0')).toBeVisible()
+  })
+
+  it('says Beta on About in the friends’ build', async () => {
+    Object.assign(globalThis, { __BETA__: true })
+    try {
+      vi.spyOn(appIpc, 'about').mockResolvedValue({
+        version: '0.9.0-beta.1',
+        portable: false,
+        dataFolder: 'C:\Data',
+        edition: 'beta',
+      })
+      render(<AboutPage />, { wrapper })
+      expect(
+        await screen.findByText('Beta · Version 0.9.0-beta.1'),
+      ).toBeVisible()
+      expect(screen.getByText(/Cloud arrives after the beta/)).toBeVisible()
+    } finally {
+      Object.assign(globalThis, { __BETA__: false })
+    }
   })
 })

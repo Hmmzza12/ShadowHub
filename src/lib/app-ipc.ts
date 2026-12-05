@@ -6,6 +6,8 @@ export interface AppAbout {
   /** A portable.txt next to the program keeps the data beside it. */
   portable: boolean
   dataFolder: string
+  /** "beta" for the friends' build (no Cloud), otherwise "standard". */
+  edition: string
 }
 
 export const appIpc = {

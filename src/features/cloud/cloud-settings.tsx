@@ -658,12 +658,15 @@ export function CloudSettings() {
       )}
       <Feedback actions={actions} />
 
-      <TestService
-        account={account ?? null}
-        connected={connected}
-        busy={busy}
-        send={actions.send}
-      />
+      {/* A development and test-build tool: builds meant for people leave it out (owner, 2026-12-05). */}
+      {__TEST_SERVICE__ ? (
+        <TestService
+          account={account ?? null}
+          connected={connected}
+          busy={busy}
+          send={actions.send}
+        />
+      ) : null}
     </>
   )
 }

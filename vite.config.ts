@@ -11,6 +11,12 @@ export default defineConfig(({ mode }) => ({
     __DESIGN_PREVIEW__: JSON.stringify(
       mode === 'development' || process.env.VITE_DESIGN_PREVIEW === '1',
     ),
+    // The friends' beta closes the paid Cloud in the page too (src-tauri/src/edition.rs does
+    // it in the binary); the local test service is a development and test-build tool only.
+    __BETA__: JSON.stringify(process.env.VITE_BETA === '1'),
+    __TEST_SERVICE__: JSON.stringify(
+      mode === 'development' || process.env.VITE_TEST_SERVICE === '1',
+    ),
   },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   clearScreen: false,

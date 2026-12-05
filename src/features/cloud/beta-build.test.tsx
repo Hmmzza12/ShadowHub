@@ -1,0 +1,150 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '@/app/app'
+import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { authIpc } from '@/lib/auth-ipc'
+import { billingIpc } from '@/lib/billing-ipc'
+import { cloudIpc } from '@/lib/cloud-ipc'
+import { diagnosticIpc, sourceIpc, steamSettingsIpc } from '@/lib/ipc'
+import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
+
+function configure() {
+  vi.spyOn(appearanceIpc, 'state').mockResolvedValue(fallbackAppearance)
+  vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+  vi.spyOn(sourceIpc, 'descriptors').mockResolvedValue([])
+  vi.spyOn(sourceIpc, 'statuses').mockResolvedValue([])
+  vi.spyOn(steamSettingsIpc, 'status').mockResolvedValue({
+    state: 'unconfigured',
+    steamId: null,
+    message: null,
+  })
+  vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
+    entries: [],
+    nextCursor: null,
+    malformedEntriesSkipped: 0,
+  })
+  vi.spyOn(authIpc, 'state').mockResolvedValue({
+    status: 'signed_out',
+    error: null,
+    email: null,
+    methods: [],
+    factors: [],
+    recovery: false,
+  })
+  return {
+    plans: vi.spyOn(billingIpc, 'plans'),
+    status: vi.spyOn(billingIpc, 'status'),
+    action: vi.spyOn(billingIpc, 'action'),
+    view: vi.spyOn(cloudIpc, 'view'),
+  }
+}
+
+afterEach(() => {
+  Object.assign(globalThis, { __BETA__: false, __TEST_SERVICE__: true })
+  vi.restoreAllMocks()
+})
+
+describe('the friends’ beta has no Cloud', () => {
+  beforeEach(() => Object.assign(globalThis, { __BETA__: true }))
+
+  it.each([
+    ['cloud', 'Cloud & devices'],
+    ['plans', 'Plans & billing'],
+    ['account', 'Account & security'],
+  ])(
+    '%s says Cloud arrives after the beta and calls nothing',
+    async (page, label) => {
+      const spies = configure()
+      render(
+        <App
+          history={createMemoryHistory({
+            initialEntries: [`/settings?page=${page}`],
+          })}
+        />,
+      )
+      await screen.findByRole('heading', { level: 1, name: label })
+      const notice = await screen.findByRole('heading', {
+        level: 2,
+        name: 'Cloud arrives after the beta',
+      })
+      expect(notice).toBeVisible()
+      expect(screen.getByText(/stays free/)).toBeVisible()
+      // Nothing sign-in, plan or payment shaped is on the page.
+      const main = screen.getByRole('main')
+      expect(
+        within(main).queryByRole('button', { name: /sign in/i }),
+      ).toBeNull()
+      expect(
+        within(main).queryByText(/Cloud Plus|per month|TEST PAYMENTS/),
+      ).toBeNull()
+      expect(spies.plans).not.toHaveBeenCalled()
+      expect(spies.status).not.toHaveBeenCalled()
+      expect(spies.action).not.toHaveBeenCalled()
+    },
+  )
+
+  it('says BETA beside the brand in the title bar', async () => {
+    configure()
+    render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=about'],
+        })}
+      />,
+    )
+    expect(await screen.findByText('BETA')).toBeVisible()
+  })
+})
+
+describe('the local test service is a development and test-build tool', () => {
+  it('is shown when the build has it and left out when it does not', async () => {
+    const open = async () => {
+      configure()
+      vi.spyOn(cloudIpc, 'view').mockResolvedValue({
+        account: null,
+        bindings: [],
+        localHeads: {},
+        busy: false,
+        productionReady: false,
+      } as never)
+      render(
+        <App
+          history={createMemoryHistory({
+            initialEntries: ['/settings?page=cloud'],
+          })}
+        />,
+      )
+      await screen.findByRole('heading', { level: 1, name: 'Cloud & devices' })
+    }
+    Object.assign(globalThis, { __TEST_SERVICE__: true })
+    await open()
+    expect(
+      await screen.findByText('Connect to local test service'),
+    ).toBeVisible()
+    fireEvent.click(screen.getByText('Connect to local test service'))
+  })
+
+  it('leaves it out of builds meant for people', async () => {
+    Object.assign(globalThis, { __TEST_SERVICE__: false })
+    configure()
+    vi.spyOn(cloudIpc, 'view').mockResolvedValue({
+      account: null,
+      bindings: [],
+      localHeads: {},
+      busy: false,
+      productionReady: false,
+    } as never)
+    render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=cloud'],
+        })}
+      />,
+    )
+    await screen.findByRole('heading', { level: 1, name: 'Cloud & devices' })
+    expect(await screen.findByText('Cloud is off on this PC')).toBeVisible()
+    expect(screen.queryByText('Connect to local test service')).toBeNull()
+    expect(screen.queryByText(/local test connection/)).toBeNull()
+  })
+})

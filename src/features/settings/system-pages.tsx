@@ -90,8 +90,12 @@ export function AboutPage() {
   return (
     <SettingsSection title="SHADOW HUB">
       <SettingRow
-        title={`Version ${about.data?.version ?? '…'}`}
-        description="Every local feature is free. Cloud is optional."
+        title={`${__BETA__ ? 'Beta · ' : ''}Version ${about.data?.version ?? '…'}`}
+        description={
+          __BETA__
+            ? 'A test build for friends. Every local feature is on; Cloud arrives after the beta.'
+            : 'Every local feature is free. Cloud is optional.'
+        }
       />
       <SettingRow
         title="Welcome"

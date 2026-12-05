@@ -54,6 +54,7 @@ export function TitleBar() {
     >
       <div className="sh-titlebar__brand">
         <BrandMark />
+        {__BETA__ ? <span className="sh-titlebar__beta">BETA</span> : null}
       </div>
       <div>
         {running ? (

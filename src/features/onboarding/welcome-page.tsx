@@ -210,9 +210,11 @@ function Welcome({
       >
         Get started
       </Button>
-      <button type="button" className="sh-set-link" onClick={onSignIn}>
-        I have an account · Sign in
-      </button>
+      {__BETA__ ? null : (
+        <button type="button" className="sh-set-link" onClick={onSignIn}>
+          I have an account · Sign in
+        </button>
+      )}
     </section>
   )
 }
@@ -642,15 +644,18 @@ function Ready({
       >
         Open my library
       </Button>
-      <div className="sh-wel__cloud">
-        <span className="sh-wel__cloud-t">Play on more than one PC?</span>
-        <span className="sh-wel__cloud-d">
-          Cloud keeps your saves and settings on every PC, encrypted. Optional.
-        </span>
-        <button type="button" className="sh-set-link" onClick={onCloud}>
-          Learn about Cloud
-        </button>
-      </div>
+      {__BETA__ ? null : (
+        <div className="sh-wel__cloud">
+          <span className="sh-wel__cloud-t">Play on more than one PC?</span>
+          <span className="sh-wel__cloud-d">
+            Cloud keeps your saves and settings on every PC, encrypted.
+            Optional.
+          </span>
+          <button type="button" className="sh-set-link" onClick={onCloud}>
+            Learn about Cloud
+          </button>
+        </div>
+      )}
     </section>
   )
 }

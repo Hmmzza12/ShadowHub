@@ -14,7 +14,11 @@ HTMLDialogElement.prototype.close = function () {
 }
 
 // Build-time flag from vite.config.ts; tests run like a release build (no design preview).
-Object.assign(globalThis, { __DESIGN_PREVIEW__: false })
+Object.assign(globalThis, {
+  __DESIGN_PREVIEW__: false,
+  __BETA__: false,
+  __TEST_SERVICE__: true,
+})
 
 // Long screen tests (TV collections, saves) can take over a second to settle when the whole
 // suite runs in parallel; give findBy / waitFor 3 s instead of 1 s.

@@ -674,6 +674,8 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
         </h2>
         {plus ? (
           <RestorePoints gameId={gameId} />
+        ) : __BETA__ ? (
+          <p className="sh-set-note">Cloud arrives after the beta.</p>
         ) : (
           <div className="sh-plus">
             <span className="sh-plus__ic" aria-hidden="true">

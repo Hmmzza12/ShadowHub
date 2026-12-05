@@ -161,7 +161,9 @@ export function RestoreWholePc() {
       'Cloud · newest saves',
       paid
         ? 'Every game’s newest Cloud save, from any of your PCs.'
-        : 'Needs Cloud: the newest save of every game, from any of your PCs.',
+        : __BETA__
+          ? 'Cloud arrives after the beta.'
+          : 'Needs Cloud: the newest save of every game, from any of your PCs.',
       paid,
     ],
     [
@@ -169,7 +171,9 @@ export function RestoreWholePc() {
       'Cloud · as of a date…',
       plus
         ? 'Your Cloud history, including versions from your other PCs.'
-        : 'Needs Cloud Plus: your Cloud history and your other PCs’ versions.',
+        : __BETA__
+          ? 'Cloud arrives after the beta.'
+          : 'Needs Cloud Plus: your Cloud history and your other PCs’ versions.',
       plus,
     ],
   ]

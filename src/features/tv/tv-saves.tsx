@@ -251,8 +251,9 @@ export function TvSaves() {
           ) : null}
           {freeNote ? (
             <p className="tv-saves__note">
-              Backed up on this PC. Cloud keeps your saves on every PC you play
-              on. Plans are on the desktop, in Plans &amp; billing.
+              {__BETA__
+                ? 'Backed up on this PC. Cloud arrives after the beta.'
+                : 'Backed up on this PC. Cloud keeps your saves on every PC you play on. Plans are on the desktop, in Plans & billing.'}
             </p>
           ) : null}
           <div className="tv-collections__actions">

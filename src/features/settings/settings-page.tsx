@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
@@ -165,7 +166,12 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     group: 'YOUR DATA',
     lead: 'Your saves and settings on every PC you play on, encrypted before they leave this one.',
     keywords: ['cloud', 'sync', 'devices', 'recovery key', 'encryption'],
-    render: () => <CloudSettings />,
+    render: () =>
+      __BETA__ ? (
+        <CloudAfterBeta what="Cloud will keep your saves and settings on every PC you play on, encrypted before they leave this one." />
+      ) : (
+        <CloudSettings />
+      ),
   },
   {
     id: 'plans',
@@ -180,7 +186,12 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'invoice',
       'paddle',
     ],
-    render: () => <CloudBilling />,
+    render: () =>
+      __BETA__ ? (
+        <CloudAfterBeta what="Plans and billing open with Cloud. The beta has no plans and takes no payment." />
+      ) : (
+        <CloudBilling />
+      ),
   },
   {
     id: 'account',
@@ -196,7 +207,12 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'security',
       'delete account',
     ],
-    render: () => <AccountPage />,
+    render: () =>
+      __BETA__ ? (
+        <CloudAfterBeta what="Accounts are for Cloud, so there is nothing to sign in to yet." />
+      ) : (
+        <AccountPage />
+      ),
   },
   {
     id: 'privacy',

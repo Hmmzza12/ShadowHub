@@ -86,6 +86,22 @@ describe('the welcome (Batch G)', () => {
     ).toBeVisible()
   })
 
+  it('has no sign-in in the friends’ beta (no Cloud yet)', async () => {
+    Object.assign(globalThis, { __BETA__: true })
+    try {
+      configure('pending')
+      renderAt('/library')
+      expect(
+        await screen.findByRole('heading', { name: 'Welcome to SHADOW HUB' }),
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('button', { name: 'I have an account · Sign in' }),
+      ).toBeNull()
+    } finally {
+      Object.assign(globalThis, { __BETA__: false })
+    }
+  })
+
   it('ticks the stores found on this PC and says why others are not (G2)', async () => {
     configure()
     renderAt('/welcome?step=find')
