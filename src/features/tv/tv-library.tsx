@@ -4,7 +4,10 @@ import { useNavigate } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { PadKey } from '@/components/controller/pad-key'
 import { storeLabel } from '@/components/library/game-text'
-import { useIsAurora } from '@/features/appearance/appearance-context'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
 import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -21,7 +24,7 @@ import {
   useTvSettings,
 } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
-import { TvCover, TvLandscape } from './tv-tiles'
+import { TvCover, TvLandscape, TvListRow } from './tv-tiles'
 import './tv.css'
 
 const FILTERS = [
@@ -81,6 +84,7 @@ function useGames(filter: Filter) {
 export function TvLibrary() {
   const { libraryStyle } = useTvSettings()
   const aurora = useIsAurora()
+  const studio = useIsStudio()
   const counts = useLibraryCounts()
   const c = counts.data
   const count = (filter: Filter) =>
@@ -100,7 +104,7 @@ export function TvLibrary() {
       <LandscapeRows count={count} />
     )
   ) : (
-    <PortraitGrid count={count} />
+    <PortraitGrid count={count} list={studio} />
   )
 }
 
@@ -112,14 +116,19 @@ function useOpen() {
 
 /** AU4 card rows: (1280 - 2 x 56 - 3 x 22) / 4 wide at 16:9, plus the 22 px gap. */
 const ORBIT_ROW = 177
+/** STV2: a Studio list row, 48 px and a 4 px gap. */
+const LIST_ROW = 52
 
 function PortraitGrid({
   count,
   orbit = false,
+  list = false,
 }: {
   count: (filter: Filter) => number | undefined
   /** D45 AU4: landscape cards four a row under the focused game's art. */
   orbit?: boolean
+  /** D56 STV2: Studio's one-game-a-line rows instead of the cover grid. */
+  list?: boolean
 }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [focused, setFocused] = useState<LibraryItem | null>(null)
@@ -136,13 +145,13 @@ function PortraitGrid({
   const total = games.data?.pages[0]?.total ?? 0
   const open = useOpen()
   const scroller = useRef<HTMLDivElement>(null)
-  const columns = orbit ? 4 : 6
+  const columns = list ? 1 : orbit ? 4 : 6
   const rows = Math.ceil(total / columns)
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: rows,
     getScrollElement: () => scroller.current,
-    estimateSize: () => (orbit ? ORBIT_ROW : 300),
+    estimateSize: () => (list ? LIST_ROW : orbit ? ORBIT_ROW : 300),
     overscan: 2,
     initialRect: { width: 1168, height: 520 },
     // The scroller has a fixed size on the 1280 × 720 canvas; fall back to it before layout.
@@ -238,7 +247,9 @@ function PortraitGrid({
       className={
         orbit
           ? 'tv-screen tv-library tv-library--orbit'
-          : 'tv-screen tv-library tv-library--portrait'
+          : list
+            ? 'tv-screen tv-library tv-library--list'
+            : 'tv-screen tv-library tv-library--portrait'
       }
       aria-label="Library"
     >
@@ -283,6 +294,14 @@ function PortraitGrid({
                         overlay
                         first={row.index === 0 && index === 0}
                         onFocusGame={setFocused}
+                        onOpen={() => open(game)}
+                      />
+                    ) : list ? (
+                      <TvListRow
+                        key={game.id}
+                        game={game}
+                        rank={row.index + 1}
+                        first={row.index === 0}
                         onOpen={() => open(game)}
                       />
                     ) : (

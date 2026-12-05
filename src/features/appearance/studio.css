@@ -159,3 +159,44 @@
   color: var(--sh-foreground);
   text-align: right;
 }
+
+/* Saves & backups (ST6): the summary as one strip of mono figures, the games as a plain table. */
+:root[data-theme='studio'] .sh-sum {
+  gap: 0;
+  padding: 16px 20px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+:root[data-theme='studio'] .sh-sum__card {
+  padding: 0 24px 0 0;
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme='studio'] .sh-sum__v {
+  font-family: var(--sh-font-numbers);
+  font-weight: 400;
+}
+:root[data-theme='studio'] .sh-set-grp[role='table'] {
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme='studio'] .sh-glist {
+  min-height: 64px;
+  border-top: none;
+  border-bottom: 1px solid var(--sh-line);
+}
+:root[data-theme='studio'] .sh-glist--head {
+  min-height: 0;
+  border-bottom: none;
+}
+:root[data-theme='studio'] .sh-glist__art {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+}
+:root[data-theme='studio'] .sh-glist__name {
+  font-weight: 400;
+}
+:root[data-theme='studio'] .sh-glist__muted {
+  font-family: var(--sh-font-numbers);
+}

@@ -1,4 +1,5 @@
 import { ArtFallback } from '@/components/library/game-art'
+import { formatPlaytime } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
@@ -54,6 +55,53 @@ export function TvCover({
           </span>
         </span>
       ) : null}
+    </button>
+  )
+}
+
+/**
+ * Studio's Library row (STV2): rank, small cover, title, store and time played, one game a line.
+ * Same focus, data and open action as a cover tile.
+ */
+export function TvListRow({
+  game,
+  rank,
+  onOpen,
+  first = false,
+}: {
+  game: LibraryItem
+  rank: number
+  onOpen: () => void
+  first?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      className="tv-list-row"
+      data-game-id={game.id}
+      data-focus-default={first || undefined}
+      aria-label={game.title}
+      onFocus={() => tvFocus.set(game)}
+      onClick={onOpen}
+    >
+      <span className="tv-list-row__rank" aria-hidden="true">
+        {String(rank).padStart(2, '0')}
+      </span>
+      <span className="tv-list-row__art">
+        <CachedArtwork
+          id={game.coverId}
+          alt=""
+          className="tv-cover__image"
+          fallback={<ArtFallback title={game.title} />}
+        />
+      </span>
+      <span className="tv-list-row__title">{game.title}</span>
+      <span className="tv-list-row__store">
+        {game.sources[0]?.sourceLabel ?? ''}
+      </span>
+      <span className="tv-list-row__time">
+        {game.playedMs ? formatPlaytime(game.playedMs) : '–'}
+      </span>
     </button>
   )
 }

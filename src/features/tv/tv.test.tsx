@@ -281,6 +281,21 @@ describe('TV Library', () => {
     )
   })
 
+  it('lists the library one game a line on Studio (STV2): rank, store and time, same open action', async () => {
+    configure({ theme: 'studio', total: 5 })
+    open('/tv/library')
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-list-row').length).toBe(5),
+    )
+    const rows = document.querySelectorAll<HTMLElement>('.tv-list-row')
+    expect(rows[0]!.querySelector('.tv-list-row__rank')).toHaveTextContent('01')
+    expect(rows[1]!.querySelector('.tv-list-row__rank')).toHaveTextContent('02')
+    expect(rows[0]!.querySelector('.tv-list-row__title')).toHaveTextContent(
+      'A Game 0',
+    )
+    expect(document.querySelector('.tv-cover')).toBeNull()
+  })
+
   it('shows the AU4 grid on Aurora: focused art on top, four cards a row, title on the art', async () => {
     configure({ theme: 'aurora', total: 40 })
     open('/tv/library')
