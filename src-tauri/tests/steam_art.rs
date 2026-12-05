@@ -234,3 +234,28 @@ async fn games_on_screen_go_first_and_progress_counts_then_resets() {
     assert_eq!(f.service.run_once(true).await.unwrap(), 0);
     assert!(f.service.progress().paused);
 }
+
+#[test]
+fn finds_art_in_the_newest_hashed_cache_layout() {
+    use shadow_hub_lib::application::steam_art::local_candidates;
+    let temporary = TempDir::new().unwrap();
+    let steam = temporary.path();
+    let hash = "064f792bf6582163f276aa5a648107830f858d5e";
+    let other = "6fa28738ef8cde05390d3f0a9b942185b5763cbd";
+    let folder = steam.join("appcache").join("librarycache").join("2651280");
+    write(&folder.join(hash).join("library_hero.jpg"), b"hero");
+    write(&folder.join(other).join("library_600x900.jpg"), b"cover");
+    write(
+        &folder.join("5e5e").join("library_600x900.jpg"),
+        b"not a hash folder",
+    );
+    let cover = local_candidates(steam, "2651280", "cover");
+    assert!(cover.contains(&folder.join(other).join("library_600x900.jpg")));
+    assert!(!cover
+        .iter()
+        .any(|path| path.to_string_lossy().contains("5e5e")));
+    let hero = local_candidates(steam, "2651280", "hero");
+    assert!(hero.contains(&folder.join(hash).join("library_hero.jpg")));
+    // The flat layouts still come first.
+    assert_eq!(cover[0], folder.join("library_600x900_2x.jpg"));
+}

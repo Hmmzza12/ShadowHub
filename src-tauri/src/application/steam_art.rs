@@ -89,6 +89,21 @@ pub fn local_candidates(steam_root: &Path, app_id: &str, kind: &str) -> Vec<Path
         "icon" => vec![cache.join(format!("{app_id}_icon.jpg"))],
         _ => Vec::new(),
     };
+    // Newest Steam keeps each asset in its own 40-character-hash folder inside the app's folder
+    // (`librarycache/<app>/<hash>/library_600x900.jpg`): look one level down for the same names.
+    if kind != "icon" {
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|path| path.file_name().and_then(|n| n.to_str()))
+            .filter(|name| !name.starts_with(&format!("{app_id}_")))
+            .map(str::to_owned)
+            .collect();
+        files.extend(
+            hashed_folders(&folder)
+                .into_iter()
+                .flat_map(|sub| names.iter().map(|name| sub.join(name)).collect::<Vec<_>>()),
+        );
+    }
     // Newer Steam keeps the icon in the app's folder under its 40-character hash.
     if kind == "icon" {
         if let Ok(entries) = std::fs::read_dir(&folder) {
@@ -107,6 +122,27 @@ pub fn local_candidates(steam_root: &Path, app_id: &str, kind: &str) -> Vec<Path
         }
     }
     files
+}
+
+/// The 40-character-hash folders inside one app's cache folder, in a stable order.
+fn hashed_folders(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_dir()
+                && !reparse(path)
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.len() == 40 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+        .collect();
+    folders.sort();
+    folders
 }
 
 fn read_local(path: &Path) -> Option<Vec<u8>> {
