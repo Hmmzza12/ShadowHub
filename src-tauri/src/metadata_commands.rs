@@ -139,6 +139,29 @@ pub async fn choose_artwork(
 ) -> Result<(), String> {
     metadata.select_artwork(&id).await
 }
+/// Uses an image file the person picked (`pick_cover_image` checked it) for a cover, background,
+/// logo or icon. The file is checked again here.
+#[tauri::command]
+pub async fn set_artwork_from_file(
+    game_id: String,
+    kind: String,
+    path: String,
+    editor: State<'_, crate::application::media_editor::MediaEditor>,
+) -> Result<(), String> {
+    editor
+        .set_from_file(&game_id, &kind, std::path::Path::new(&path))
+        .await
+}
+/// "Back to automatic": drops the person's images of one kind and uses what a store or launcher
+/// supplied (or the generated tile).
+#[tauri::command]
+pub async fn reset_artwork(
+    game_id: String,
+    kind: String,
+    editor: State<'_, crate::application::media_editor::MediaEditor>,
+) -> Result<crate::application::media_editor::Restored, String> {
+    editor.reset(&game_id, &kind).await
+}
 #[tauri::command]
 pub async fn artwork_bytes(
     id: String,

@@ -243,6 +243,21 @@ pub fn run() -> Result<(), StartupError> {
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
+    let media_editor =
+        application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
+    // Art for Epic and GOG games from what each launcher itself keeps (D55): paused while a game runs.
+    let launcher_art = application::launcher_art::LauncherArtService::new(
+        database.pool().clone(),
+        cache.clone(),
+        Arc::new(application::launcher_art::native_epic_catalog),
+        Arc::new(application::launcher_art::native_gog_webcache),
+        true,
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
+    tauri::async_runtime::spawn(launcher_art.run(
+        launches.clone(),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ));
     let metadata =
         tauri::async_runtime::block_on(application::metadata_service::MetadataService::new(
             persistence::metadata::MetadataStore(database.pool().clone()),
@@ -447,6 +462,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(saves)
         .manage(cloud)
         .manage(steam_art)
+        .manage(media_editor)
         .manage(manual_games)
         .invoke_handler(tauri::generate_handler![
             cloud_commands::auth_state,
@@ -566,6 +582,8 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::metadata_refresh_status,
             metadata_commands::cancel_metadata_refresh,
             metadata_commands::choose_artwork,
+            metadata_commands::set_artwork_from_file,
+            metadata_commands::reset_artwork,
             metadata_commands::artwork_bytes,
             metadata_commands::artwork_preview,
             metadata_commands::metadata_settings_status,

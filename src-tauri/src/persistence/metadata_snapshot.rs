@@ -229,7 +229,7 @@ impl MetadataSnapshot {
             {
                 return Err("artwork record");
             }
-            validate_artwork_url(&r.source_url)?;
+            validate_artwork_source(&r.source_url)?;
             if r.relative_path
                 .as_deref()
                 .is_some_and(|s| !valid_image_path(s))
@@ -485,6 +485,37 @@ pub fn valid_image_path(path: &str) -> bool {
     })
 }
 
+/// A stored art record's source: an allowed https address, or a marker for art that came from a
+/// file on this PC (`local://file/<id>` for the person's own image, `local://gog/<product>/<kind>`
+/// for an image GOG Galaxy had cached). Markers are never fetched; they only name where it came from.
+pub fn validate_artwork_source(raw: &str) -> Result<(), &'static str> {
+    let Some(rest) = raw.strip_prefix("local://") else {
+        return validate_artwork_url(raw);
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let word = |s: &str, max: usize| {
+        !s.is_empty()
+            && s.len() <= max
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    };
+    let ok = match parts.as_slice() {
+        ["file", id] => word(id, 64),
+        ["gog", product, kind] => {
+            !product.is_empty()
+                && product.len() <= 20
+                && product.bytes().all(|b| b.is_ascii_digit())
+                && matches!(*kind, "cover" | "hero" | "logo" | "icon")
+        }
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err("artwork source marker")
+    }
+}
+
 pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
     let url = reqwest::Url::parse(raw).map_err(|_| "artwork URL")?;
     if raw.len() > 4096
@@ -498,6 +529,7 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
             url.host_str(),
             Some(
                 "images.igdb.com"
+                    | "cdn1.epicgames.com"
                     | "cdn2.steamgriddb.com"
                     | "cdn.steamgriddb.com"
                     | "cdn.akamai.steamstatic.com"
