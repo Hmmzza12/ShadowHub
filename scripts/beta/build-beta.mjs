@@ -1,0 +1,68 @@
+// Builds SHADOW HUB 0.9 Beta: the page with VITE_BETA=1, the program with `--features beta`, one
+// per-user NSIS installer (unsigned), a scan of the result, and the installer plus its SHA-256 in
+// the folder given with --out. Never run the two halves apart: a half-applied beta would show
+// Cloud in the page or open it in the program.
+// node scripts/beta/build-beta.mjs --out <folder>
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, resolve } from 'node:path'
+import { scanBeta } from './scan-beta.mjs'
+
+const outIndex = process.argv.indexOf('--out')
+if (outIndex < 0 || !process.argv[outIndex + 1]) {
+  console.error('usage: node scripts/beta/build-beta.mjs --out <folder>')
+  process.exit(2)
+}
+const out = resolve(process.argv[outIndex + 1])
+const root = resolve(import.meta.dirname, '..', '..')
+const env = { ...process.env, VITE_BETA: '1' }
+delete env.VITE_TEST_SERVICE
+delete env.VITE_DESIGN_PREVIEW
+
+const build = spawnSync(
+  'npm',
+  ['run', 'tauri', '--', 'build', '--features', 'beta', '--bundles', 'nsis'],
+  {
+    cwd: root,
+    env,
+    stdio: 'inherit',
+    shell: true,
+  },
+)
+if (build.status !== 0) process.exit(build.status ?? 1)
+
+const scan = scanBeta({
+  pageFolder: join(root, 'dist'),
+  exePath: join(root, 'src-tauri', 'target', 'release', 'shadow-hub.exe'),
+})
+console.log('scan:', JSON.stringify(scan))
+if (Object.keys(scan.page).length) {
+  console.error(
+    'The page of this beta still carries Cloud or test-service words.',
+  )
+  process.exit(1)
+}
+
+const folder = join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
+const installer = readdirSync(folder).find((name) =>
+  name.endsWith('-setup.exe'),
+)
+if (!installer) {
+  console.error('No installer was made in', folder)
+  process.exit(1)
+}
+mkdirSync(out, { recursive: true })
+copyFileSync(join(folder, installer), join(out, installer))
+const hash = createHash('sha256')
+  .update(readFileSync(join(folder, installer)))
+  .digest('hex')
+  .toUpperCase()
+writeFileSync(join(out, `${installer}.sha256.txt`), `${hash}  ${installer}\r\n`)
+console.log(`${installer}\nSHA-256 ${hash}`)

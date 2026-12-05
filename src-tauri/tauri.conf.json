@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SHADOW HUB",
-  "version": "0.1.0",
+  "version": "0.9.0-beta.1",
   "identifier": "app.shadowhub.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -18,7 +18,10 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "SHADOW HUB",
+    "shortDescription": "SHADOW HUB 0.9 Beta",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -26,6 +29,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "windows": { "webviewInstallMode": { "type": "skip" } }
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": ["English"]
+      }
+    }
   }
 }

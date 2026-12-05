@@ -21,13 +21,24 @@ fn shell_defers_window_creation_until_after_storage_initialization() {
 }
 
 #[test]
-fn shell_uses_installed_webview_without_bundling_or_installing_it() {
+fn the_beta_installer_is_a_per_user_nsis_that_fetches_webview2_only_when_missing() {
     let config = config();
-    assert_eq!(config["bundle"]["active"], false);
+    assert_eq!(config["bundle"]["active"], true);
+    assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
+    assert_eq!(
+        config["bundle"]["windows"]["nsis"]["installMode"],
+        "currentUser"
+    );
+    // WebView2 is not bundled (it is large); the small bootstrapper runs only when it is missing.
     assert_eq!(
         config["bundle"]["windows"]["webviewInstallMode"]["type"],
-        "skip"
+        "downloadBootstrapper"
     );
+    // The install folder and data paths follow these two: they stay the same across versions so a
+    // newer beta installs over an older one.
+    assert_eq!(config["productName"], "SHADOW HUB");
+    assert_eq!(config["identifier"], "app.shadowhub.desktop");
+    assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
