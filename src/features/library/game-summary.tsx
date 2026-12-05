@@ -1,3 +1,4 @@
+import { HeroFallback } from '@/components/library/game-art'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
@@ -56,10 +57,10 @@ export function GameSummary({ game }: { game: LibraryItem }) {
             id={art}
             alt=""
             className="sh-hero__image"
-            fallback={<span className="sh-hero__plain" />}
+            fallback={<HeroFallback title={game.title} />}
           />
         ) : (
-          <span className="sh-hero__plain" />
+          <HeroFallback title={game.title} />
         )}
       </div>
       <div className="sh-summary__body">

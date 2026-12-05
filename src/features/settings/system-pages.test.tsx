@@ -66,7 +66,7 @@ describe('System & updates and About (W-E4)', () => {
       vi.spyOn(appIpc, 'about').mockResolvedValue({
         version: '0.9.0-beta.1',
         portable: false,
-        dataFolder: 'C:\Data',
+        dataFolder: 'C:\\Data',
         edition: 'beta',
       })
       render(<AboutPage />, { wrapper })

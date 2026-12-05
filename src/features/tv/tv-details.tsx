@@ -1,3 +1,4 @@
+import { HeroFallback } from '@/components/library/game-art'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -132,7 +133,9 @@ export function TvDetails() {
       <div className="tv-backdrop" aria-hidden="true">
         {hero ? (
           <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
-        ) : null}
+        ) : (
+          <HeroFallback title={item.title} />
+        )}
       </div>
       {aurora &&
       tab === 'overview' &&

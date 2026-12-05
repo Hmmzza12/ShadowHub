@@ -107,6 +107,12 @@ export const metadataIpc = {
   progress: () => invoke<RefreshProgress>('metadata_refresh_status'),
   cancel: () => invoke<void>('cancel_metadata_refresh'),
   selectArtwork: (id: string) => invoke<void>('choose_artwork', { id }),
+  /** Your own image file for one kind (the media editor); checked again in the program. */
+  setArtworkFromFile: (gameId: string, kind: string, path: string) =>
+    invoke<void>('set_artwork_from_file', { gameId, kind, path }),
+  /** Back to automatic: a store's or launcher's image, or the generated tile. */
+  resetArtwork: (gameId: string, kind: string) =>
+    invoke<'supplied' | 'generated'>('reset_artwork', { gameId, kind }),
   /** Steam art being fetched now: games done of games missing art. */
   artProgress: () =>
     invoke<{ done: number; total: number; paused: boolean }>(

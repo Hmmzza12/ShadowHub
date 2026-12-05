@@ -244,6 +244,30 @@
   text-align: center;
   color: var(--sh-text-2);
 }
+.sh-hero-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 0 24px 12px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sh-accent) 24%, var(--sh-raise)) 0%,
+    var(--sh-raise) 75%
+  );
+}
+.sh-hero-fallback b {
+  max-width: 100%;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--sh-foreground) 14%, transparent);
+  font-size: clamp(40px, 7vw, 120px);
+  font-weight: var(--sh-weight-strong);
+  line-height: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .sh-art__badge {
   position: absolute;
   top: 8px;

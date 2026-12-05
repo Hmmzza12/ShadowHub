@@ -15,6 +15,19 @@ export function ArtFallback({ title }: { title: string }) {
 }
 
 /**
+ * No background art: a tinted panel with the game's name set large and faint, so a hero is never
+ * an empty box (D55: a generated tile is the last fallback for cover, background and logo; the
+ * logo's fallback is the title text beside it).
+ */
+export function HeroFallback({ title }: { title: string }) {
+  return (
+    <span className="sh-hero-fallback" aria-hidden="true">
+      <b>{title}</b>
+    </span>
+  )
+}
+
+/**
  * 2:3 cover art. Greyed art (not installed, other PC) greys only the picture; badges and progress
  * keep full contrast.
  */

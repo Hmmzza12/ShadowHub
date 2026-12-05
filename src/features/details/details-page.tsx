@@ -1,3 +1,4 @@
+import { HeroFallback } from '@/components/library/game-art'
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -190,10 +191,10 @@ function Hero({
             id={art}
             alt=""
             className="sh-hero__image"
-            fallback={<span className="sh-hero__plain" />}
+            fallback={<HeroFallback title={game.title} />}
           />
         ) : (
-          <span className="sh-hero__plain" />
+          <HeroFallback title={game.title} />
         )}
       </div>
       <button type="button" className="sh-hero__back" onClick={onBack}>

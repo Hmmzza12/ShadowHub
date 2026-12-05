@@ -8,6 +8,7 @@ import { isInstalled, unlinked } from '@/components/library/game-text'
 import { banners } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
 import { GameAssociations } from '@/features/library/game-associations'
+import { MediaEditor } from '@/features/library/media-editor'
 import { librarySelection } from '@/features/library/selection'
 import { useCollections } from '@/features/shell/shell-data'
 import {
@@ -268,6 +269,7 @@ export function MoreMenu({
     void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
   }
   const [properties, setProperties] = useState(false)
+  const [artwork, setArtwork] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const installed = isInstalled(game)
   const uninstall = useQuery({
@@ -306,7 +308,7 @@ export function MoreMenu({
             <MenuItem
               onSelect={() => {
                 close()
-                setProperties(true)
+                setArtwork(true)
               }}
             >
               Artwork…
@@ -543,6 +545,13 @@ export function MoreMenu({
               </Button>
             </>
           }
+        />
+      ) : null}
+      {artwork ? (
+        <MediaEditor
+          gameId={game.id}
+          title={game.title}
+          onClose={() => setArtwork(false)}
         />
       ) : null}
       {properties ? (
