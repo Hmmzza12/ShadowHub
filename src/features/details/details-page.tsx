@@ -27,6 +27,7 @@ import {
 import { PlayAction } from './play-action'
 import { InstalledChip, SessionsChart, SpecStrip } from './details-spec'
 import { GameRings } from './progress-rings'
+import { ringsToShow } from './progress-rings-data'
 import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import './details.css'
@@ -345,6 +346,8 @@ function OverviewRings({
   facts: GameFacts
 }) {
   const achievements = useAchievements(game.id)
+  // Fewer than two rings with data: no card; the play time is in the meta line above.
+  if (ringsToShow(game, facts, achievements.data).length === 0) return null
   return (
     <section className="sh-orbit-card" aria-label="Progress rings">
       <GameRings game={game} facts={facts} achievements={achievements.data} />

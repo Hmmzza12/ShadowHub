@@ -942,6 +942,24 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     expect(screen.queryByLabelText('Key numbers')).toBeNull()
   })
 
+  it('leaves the Overview rings card out when only play time is known', async () => {
+    configure({
+      item: game({
+        playedMs: 11 * 3_600_000,
+        achievementTotal: 0,
+        achievementUnlocked: 0,
+      }),
+      fields: {},
+      achievements: achievements({ providers: [], total: 0, unlocked: 0 }),
+    })
+    aurora()
+    await renderDetails()
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByRole('group', { name: 'Progress' })).toBeNull()
+    expect(screen.queryByLabelText('Progress rings')).toBeNull()
+    expect(screen.getAllByText(/11 h played/).length).toBeGreaterThan(0)
+  })
+
   it('shows the Achievements tab as a big ring with counted pill filters and two columns', async () => {
     configure({
       achievements: achievements({

@@ -173,6 +173,7 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
                     : `${formatPercent(data.completionPercent)} unlocked`,
                 note: data.providerName ?? '',
                 tone: 'accent',
+                known: true,
               }}
             />
             <div

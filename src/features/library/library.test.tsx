@@ -918,6 +918,27 @@ describe('Aurora soft orbit (D45 AU1)', () => {
     expect(within(pane).getByText('LAST PLAYED')).toBeTruthy()
   })
 
+  it('hides the peek card rings below two rings of data and keeps the play time as a line', async () => {
+    const onlyPlayed = game('g-1', 'Ashen Gate', {
+      lastPlayedAt: Date.now() - 9 * 24 * 3_600_000,
+      playedMs: 11 * 3_600_000,
+    })
+    configure({
+      appearance: aurora,
+      page: () => ({ items: [onlyPlayed], total: 1 }),
+    })
+    await renderLibrary()
+    fireEvent.click(
+      await within(
+        screen.getByRole('region', { name: 'Game library' }),
+      ).findByRole('article', { name: /Ashen Gate/ }),
+    )
+    const pane = await screen.findByRole('complementary', { name: 'Details' })
+    const line = (await within(pane).findByText('PLAY TIME')).parentElement!
+    expect(within(line).getByText('11 h')).toBeTruthy()
+    expect(within(pane).queryByRole('group', { name: 'Progress' })).toBeNull()
+  })
+
   it('keeps covers and no banner in Obsidian', async () => {
     configure({ page: () => ({ items: [played], total: 1 }) })
     await renderLibrary()

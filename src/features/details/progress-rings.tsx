@@ -1,7 +1,7 @@
 import type { LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import type { GameFacts } from './details-data'
-import { gameRings, type RingKey, type RingSpec } from './progress-rings-data'
+import { ringsToShow, type RingKey, type RingSpec } from './progress-rings-data'
 import './progress-rings.css'
 
 const RADIUS = 42
@@ -63,9 +63,8 @@ export function GameRings({
   size?: 'sm' | 'md' | 'lg'
   className?: string
 }) {
-  const rings = gameRings(game, facts, achievements).filter(
-    (ring) => !only || only.includes(ring.key),
-  )
+  const rings = ringsToShow(game, facts, achievements, only)
+  if (rings.length === 0) return null
   return (
     <div
       className={cn('sh-rings', className)}

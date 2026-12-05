@@ -11,6 +11,7 @@ import { InformationCard, SavesCard } from '@/features/details/details-cards'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
 import { GameRings } from '@/features/details/progress-rings'
+import { ringsToShow } from '@/features/details/progress-rings-data'
 import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
@@ -88,6 +89,16 @@ export function GameSummary({ game }: { game: LibraryItem }) {
               only={['achievements', 'played']}
               size="sm"
             />
+            {ringsToShow(game, facts, undefined, ['achievements', 'played'])
+              .length === 0 ? (
+              // Fewer than two rings with data: the play time moves into a plain line.
+              <div className="sh-orbit-fact">
+                <span className="sh-section-label">PLAY TIME</span>
+                <b>
+                  {game.playedMs ? formatPlaytime(game.playedMs) : 'Not yet'}
+                </b>
+              </div>
+            ) : null}
             <div className="sh-orbit-fact">
               <span className="sh-section-label">LAST PLAYED</span>
               <b>{game.lastPlayedAt ? ago(game.lastPlayedAt) : 'Never'}</b>

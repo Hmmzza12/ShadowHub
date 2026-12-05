@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gameRings } from './progress-rings-data'
+import { gameRings, ringsToShow } from './progress-rings-data'
 
 const HOUR = 3_600_000
 const igdb = { completion: { mainMinutes: 30 * 60, source: 'IGDB' } }
@@ -39,5 +39,43 @@ describe('gameRings (D45)', () => {
       ['played', '—', 'Not played yet'],
     ])
     expect(gameRings({ playedMs: 2 * HOUR }, null)[0]!.note).toBe('On this PC')
+  })
+})
+
+describe('ringsToShow (owner, 2026-12-05)', () => {
+  it('hides the card when fewer than two rings are drawn from data', () => {
+    expect(ringsToShow({}, null)).toEqual([])
+    // Play time alone: it stays in the meta line instead.
+    expect(ringsToShow({ playedMs: 11 * HOUR }, null)).toEqual([])
+    // An unplayed game with achievements is still one ring of data.
+    expect(
+      ringsToShow({ achievementTotal: 10, achievementUnlocked: 0 }, null),
+    ).toEqual([])
+  })
+
+  it('shows the card once two rings have data, with the empty played ring kept', () => {
+    const played = ringsToShow(
+      { playedMs: 2 * HOUR, achievementTotal: 10, achievementUnlocked: 3 },
+      null,
+    )
+    expect(played.map((ring) => ring.key)).toEqual(['achievements', 'played'])
+    const unplayed = ringsToShow(
+      { achievementTotal: 10, achievementUnlocked: 0 },
+      igdb,
+    )
+    expect(unplayed.map((ring) => ring.key)).toEqual([
+      'achievements',
+      'played',
+      'beat',
+    ])
+  })
+
+  it('counts only the asked-for rings (the peek card shows two)', () => {
+    expect(
+      ringsToShow({ playedMs: 2 * HOUR }, igdb, undefined, [
+        'achievements',
+        'played',
+      ]),
+    ).toEqual([])
   })
 })

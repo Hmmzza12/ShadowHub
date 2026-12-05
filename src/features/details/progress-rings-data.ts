@@ -13,6 +13,8 @@ export interface RingSpec {
   label: string
   note: string
   tone: RingTone
+  /** True when the ring is drawn from data we have, not from its empty state. */
+  known: boolean
 }
 
 /**
@@ -41,6 +43,7 @@ export function gameRings(
       label: 'Achievements',
       note: total ? `${unlocked} of ${total}` : 'None yet',
       tone: 'accent',
+      known: total > 0,
     },
     {
       key: 'played',
@@ -55,6 +58,7 @@ export function gameRings(
             ? 'Beyond the story'
             : `of ~${formatPlaytime(main)}`,
       tone: 'saves',
+      known: played > 0,
     },
     {
       key: 'beat',
@@ -63,6 +67,7 @@ export function gameRings(
       label: 'Time to beat',
       note: main ? facts!.completion!.source : 'Not known yet',
       tone: 'warning',
+      known: main > 0,
     },
   ]
   return rings.filter(
@@ -70,4 +75,20 @@ export function gameRings(
       (ring.key !== 'achievements' || total > 0) &&
       (ring.key !== 'beat' || main > 0),
   )
+}
+
+/**
+ * The rings a card shows, or none: with fewer than two rings drawn from data the card is hidden
+ * (owner, 2026-12-05) and the play time stays in the page's meta line.
+ */
+export function ringsToShow(
+  game: Parameters<typeof gameRings>[0],
+  facts: Parameters<typeof gameRings>[1],
+  achievements?: Parameters<typeof gameRings>[2],
+  only?: RingKey[],
+): RingSpec[] {
+  const rings = gameRings(game, facts, achievements).filter(
+    (ring) => !only || only.includes(ring.key),
+  )
+  return rings.filter((ring) => ring.known).length >= 2 ? rings : []
 }
