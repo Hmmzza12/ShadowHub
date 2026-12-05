@@ -29,6 +29,14 @@ fn the_beta_installer_is_a_per_user_nsis_that_fetches_webview2_only_when_missing
         config["bundle"]["windows"]["nsis"]["installMode"],
         "currentUser"
     );
+    // Uninstalling leaves no registry key behind (the library folder stays on purpose).
+    assert_eq!(
+        config["bundle"]["windows"]["nsis"]["installerHooks"],
+        "installer-hooks.nsh"
+    );
+    let hooks = include_str!("../installer-hooks.nsh");
+    assert!(hooks.contains("NSIS_HOOK_POSTUNINSTALL"));
+    assert!(hooks.contains(r#"DeleteRegKey HKCU "Software\SHADOW HUB""#));
     // WebView2 is not bundled (it is large); the small bootstrapper runs only when it is missing.
     assert_eq!(
         config["bundle"]["windows"]["webviewInstallMode"]["type"],
