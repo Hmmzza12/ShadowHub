@@ -20,6 +20,8 @@ export interface UiPreferences {
   soundEnabled: boolean
   soundVolume: number
   soundWhere: SoundWhere
+  /** D53: the full sidebar stays open over the content; off, the slim rail is shown. */
+  sidebarPinned: boolean
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -33,6 +35,7 @@ export const defaultUiPreferences: UiPreferences = {
   soundEnabled: true,
   soundVolume: 60,
   soundWhere: 'tv',
+  sidebarPinned: false,
 }
 
 export const uiIpc = {

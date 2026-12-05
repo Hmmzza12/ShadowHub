@@ -22,6 +22,7 @@ import {
   type LaunchStatus,
 } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { ProfileCard } from './profile-card'
 
@@ -345,7 +346,8 @@ describe('profile card', () => {
   it('says "Local only" with "Sign in" when signed out', async () => {
     configure()
     await renderApp()
-    const card = await screen.findByTitle('This PC · Local only')
+    // The rail and the (closed) full sidebar both carry the card; the rail is the first.
+    const card = (await screen.findAllByTitle('This PC · Local only'))[0]!
     expect(within(card).getByRole('link', { name: 'Sign in' })).toHaveAttribute(
       'href',
       '/settings?page=account',
@@ -572,5 +574,129 @@ describe('premium sidebar (OB1, D51)', () => {
     expect(
       within(sidebar()).getByRole('link', { name: 'Wishlist' }),
     ).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('the slim rail and the full sidebar over the content (D53)', () => {
+  const flyoutName = 'Library, expanded'
+  const open = (pinned = false) => {
+    configure()
+    const saved: unknown[] = []
+    vi.spyOn(uiIpc, 'get').mockResolvedValue({
+      ...defaultUiPreferences,
+      sidebarPinned: pinned,
+    })
+    vi.spyOn(uiIpc, 'save').mockImplementation(async (preferences) => {
+      saved.push(preferences)
+      return preferences
+    })
+    return saved
+  }
+
+  it('shows the rail by default; the full sidebar is out of reach until it is opened', async () => {
+    open()
+    await renderApp()
+    expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Show the full sidebar' })
+    expect(toggle).toHaveAttribute('aria-controls', 'sh-flyout')
+    // Icons carry their names and counts for tooltips and screen readers.
+    expect(
+      await within(sidebar()).findByRole('link', { name: 'All games, 1,248' }),
+    ).toHaveAttribute('title', 'All games')
+  })
+
+  it('opens on click, keeps the keyboard inside, and Esc closes it and returns to the button', async () => {
+    open()
+    await renderApp()
+    const toggle = screen.getByRole('button', { name: 'Show the full sidebar' })
+    fireEvent.click(toggle)
+    const full = await screen.findByRole('navigation', { name: flyoutName })
+    expect(
+      within(full).getByRole('link', { name: 'All games, 1,248' }),
+    ).toBeVisible()
+    // Only one of the two lists is exposed at a time.
+    expect(screen.queryByRole('navigation', { name: 'Library' })).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull(),
+    )
+    expect(screen.getByRole('navigation', { name: 'Library' })).toBeVisible()
+    await waitFor(() => expect(toggle).toHaveFocus())
+  })
+
+  it('opens after the mouse rests on the rail for 150 ms, and closes when it leaves', async () => {
+    open()
+    const { container } = await renderApp()
+    const host = container.querySelector('.sh-rail-host')!
+    fireEvent.mouseEnter(host)
+    expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull()
+    expect(
+      await screen.findByRole('navigation', { name: flyoutName }),
+    ).toBeVisible()
+    fireEvent.mouseLeave(host)
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull(),
+    )
+    // A pass over the rail shorter than 150 ms opens nothing.
+    fireEvent.mouseEnter(host)
+    fireEvent.mouseLeave(host)
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull()
+  })
+
+  it('toggles with Ctrl B and closes after a link is followed', async () => {
+    open()
+    await renderApp()
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    const full = await screen.findByRole('navigation', { name: flyoutName })
+    fireEvent.click(within(full).getByRole('link', { name: 'Favorites, 29' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull(),
+    )
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    expect(
+      await screen.findByRole('navigation', { name: flyoutName }),
+    ).toBeVisible()
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: flyoutName })).toBeNull(),
+    )
+  })
+
+  it('stays open when pinned, remembers the pin, and Ctrl B lets it go', async () => {
+    const saved = open(true)
+    render(
+      <App history={createMemoryHistory({ initialEntries: ['/library'] })} />,
+    )
+    const full = await screen.findByRole('navigation', { name: flyoutName })
+    const pin = within(full).getByRole('button', { name: /Pinned/ })
+    expect(pin).toHaveAttribute('aria-pressed', 'true')
+    // Esc and following a link leave a pinned sidebar open.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(
+      await within(full).findByRole('link', { name: 'Favorites, 29' }),
+    )
+    expect(screen.getByRole('navigation', { name: flyoutName })).toBeVisible()
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
+    await waitFor(() =>
+      expect(saved).toContainEqual(
+        expect.objectContaining({ sidebarPinned: false }),
+      ),
+    )
+  })
+
+  it('pins the sidebar open from the button', async () => {
+    const saved = open()
+    await renderApp()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show the full sidebar' }),
+    )
+    const full = await screen.findByRole('navigation', { name: flyoutName })
+    fireEvent.click(within(full).getByRole('button', { name: 'Pin' }))
+    await waitFor(() =>
+      expect(saved).toContainEqual(
+        expect.objectContaining({ sidebarPinned: true }),
+      ),
+    )
   })
 })

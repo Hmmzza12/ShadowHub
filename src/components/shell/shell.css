@@ -15,7 +15,7 @@
 .sh-shell__body {
   position: relative;
   display: grid;
-  grid-template-columns: var(--sh-sidebar-width) minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   min-height: 0;
 }
 .sh-shell__main {
@@ -576,7 +576,7 @@
 /* 1000–1279: the detail pane becomes a drawer over the content. */
 @media (max-width: 1279px) {
   .sh-shell__body {
-    grid-template-columns: var(--sh-sidebar-width) minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
   }
   .sh-pane {
     position: fixed;
@@ -589,48 +589,147 @@
   }
 }
 
-/* < 1000: the sidebar becomes a 64 px rail; names stay as accessible labels and tooltips. */
-@media (max-width: 999px) {
-  .sh-shell__body {
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-  .sh-sidebar__scroll {
-    padding: 14px 8px;
-    align-items: center;
-  }
-  .sh-section__head,
-  .sh-nav-item__label,
-  .sh-nav-item__count,
-  .sh-nav-item--more,
-  .sh-profile__text,
-  .sh-profile__action,
-  .sh-new-collection,
-  .sh-more {
-    display: none;
-  }
-  .sh-section + .sh-section {
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--sh-line);
-  }
-  .sh-nav-item {
-    justify-content: center;
-    width: 44px;
-    height: 40px;
-    padding: 0;
-  }
-  .sh-nav-item__icon {
-    display: inline-grid;
-    place-items: center;
-    font-size: var(--sh-size-small);
-    font-weight: 700;
-  }
-  .sh-profile {
-    justify-content: center;
-    margin: 8px;
-    padding: 8px;
-    background: transparent;
-  }
+/* D53: the rail is the sidebar at every width. Names stay as accessible labels and tooltips; the
+   count becomes a small badge on the icon. The full sidebar slides over the content. */
+.sh-rail-host {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  width: 64px;
+  min-height: 0;
+}
+.sh-rail-host > .sh-sidebar {
+  flex: 1;
+  min-width: 0;
+}
+.sh-flyout {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  width: var(--sh-sidebar-width);
+  transform: translateX(-100%);
+  visibility: hidden;
+  box-shadow: var(--sh-shadow-overlay);
+}
+.sh-flyout[data-shown='true'] {
+  visibility: visible;
+}
+.sh-flyout > .sh-sidebar {
+  flex: 1;
+  min-width: 0;
+}
+.sh-sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 0 16px;
+}
+.sh-sidebar__title {
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sh-text-3);
+}
+.sh-pin,
+.sh-rail__toggle {
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: transparent;
+  color: var(--sh-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.sh-pin {
+  padding: 3px 10px;
+  font-size: var(--sh-size-small);
+  box-shadow: inset 0 0 0 1px var(--sh-line-2);
+}
+.sh-pin[aria-pressed='true'] {
+  color: var(--sh-foreground);
+  background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
+}
+.sh-rail__toggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  margin: 12px auto 0;
+  font-size: 18px;
+}
+.sh-pin:hover,
+.sh-rail__toggle:hover {
+  color: var(--sh-foreground);
+  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
+}
+.sh-pin:focus-visible,
+.sh-rail__toggle:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-accent);
+}
+.sh-sidebar[data-mode='rail'] .sh-sidebar__scroll {
+  padding: 8px;
+  align-items: center;
+}
+.sh-sidebar[data-mode='rail'] .sh-section__head,
+.sh-sidebar[data-mode='rail'] .sh-nav-item__label,
+.sh-sidebar[data-mode='rail'] .sh-nav-item--more,
+.sh-sidebar[data-mode='rail'] .sh-profile__text,
+.sh-sidebar[data-mode='rail'] .sh-profile__action,
+.sh-sidebar[data-mode='rail'] .sh-new-collection,
+.sh-sidebar[data-mode='rail'] .sh-more,
+.sh-sidebar[data-mode='rail'] .sh-meter,
+.sh-sidebar[data-mode='rail'] .sh-continue,
+.sh-sidebar[data-mode='rail'] .sh-nav-item--error .sh-nav-item__count {
+  display: none;
+}
+.sh-sidebar[data-mode='rail'] .sh-section + .sh-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-item {
+  justify-content: center;
+  width: 44px;
+  height: 40px;
+  padding: 0;
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-item[aria-current='page']::before {
+  left: -8px;
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-item__icon {
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--sh-size-small);
+  font-weight: 700;
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-item__count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: block;
+  min-width: 14px;
+  max-width: 30px;
+  overflow: hidden;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--sh-raise);
+  box-shadow: 0 0 0 1px var(--sh-line);
+  color: var(--sh-text-2);
+  font-size: 9.5px;
+  line-height: 14px;
+  text-align: center;
+}
+.sh-sidebar[data-mode='rail'] .sh-profile {
+  justify-content: center;
+  margin: 8px;
+  padding: 8px;
+  background: transparent;
 }
 
 /* "Hidden games" sits at the bottom of the list, only while any games are hidden. */

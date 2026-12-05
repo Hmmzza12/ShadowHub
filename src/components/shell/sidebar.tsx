@@ -1,4 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
@@ -17,6 +23,8 @@ import {
   type UserCollection,
 } from '@/lib/collections-ipc'
 import { PlayAction } from '@/features/details/play-action'
+import { animateTo, motionAllowed } from '@/features/motion/motion'
+import { useUiPreferences } from '@/features/settings/ui-preferences'
 import { libraryIpc } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
@@ -167,7 +175,7 @@ function SavesMeter() {
   const safe = [...games.values()].filter(Boolean).length
   const waiting = total - safe
   return (
-    <div className="sh-meter">
+    <div className="sh-meter" data-saves-pulse>
       <div className="sh-meter__t">
         <span>Saves protected</span>
         <b>
@@ -256,7 +264,22 @@ function Overflowing<T>({
   )
 }
 
-export function Sidebar() {
+function SidebarPanel({
+  mode,
+  hidden = false,
+  pinned = false,
+  onPin,
+  onOpen,
+  toggleRef,
+}: {
+  mode: 'rail' | 'full'
+  /** The rail is covered (and hidden from assistive technology) while the full sidebar is open. */
+  hidden?: boolean
+  pinned?: boolean
+  onPin?: () => void
+  onOpen?: () => void
+  toggleRef?: RefObject<HTMLButtonElement | null>
+}) {
   const counts = useLibraryCounts()
   const collections = useCollections()
   const failing = useFailingSources()
@@ -269,7 +292,43 @@ export function Sidebar() {
   )
 
   return (
-    <nav className="sh-sidebar" aria-label="Library">
+    <nav
+      className="sh-sidebar"
+      data-mode={mode}
+      aria-label={mode === 'rail' ? 'Library' : 'Library, expanded'}
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
+    >
+      {mode === 'rail' ? (
+        <button
+          ref={toggleRef}
+          type="button"
+          className="sh-rail__toggle"
+          aria-label="Show the full sidebar"
+          aria-controls="sh-flyout"
+          title="Show the full sidebar (Ctrl B)"
+          onClick={onOpen}
+        >
+          <span aria-hidden="true">≡</span>
+        </button>
+      ) : (
+        <div className="sh-sidebar__top">
+          <span className="sh-sidebar__title">Browse</span>
+          <button
+            type="button"
+            className="sh-pin"
+            aria-pressed={pinned}
+            title={
+              pinned
+                ? 'Let the sidebar close again'
+                : 'Keep the sidebar open (Ctrl B closes it)'
+            }
+            onClick={onPin}
+          >
+            {pinned ? 'Pinned' : 'Pin'}
+          </button>
+        </div>
+      )}
       <div className="sh-sidebar__scroll">
         <ContinueCard />
         <Section title="Library">
@@ -410,6 +469,159 @@ export function Sidebar() {
         <EditCollection collection={editing} onDone={() => setEditing(null)} />
       ) : null}
     </nav>
+  )
+}
+
+type Reveal = 'closed' | 'hover' | 'sticky'
+
+/**
+ * D53: the sidebar is a slim 64 px icon rail (icons, count badges, tooltips). Hovering it for
+ * 150 ms, clicking the ≡ button or pressing Ctrl B slides the full sidebar OVER the content, so
+ * nothing moves. It closes when the mouse leaves (hover), on Esc, on a click or focus outside, or
+ * after a link is followed; a pin keeps it open (remembered on this PC). Anime.js moves it
+ * (220 ms out, labels fading in 20 ms apart) and the motion guard makes it instant when motion is
+ * off. Both the rail and the full sidebar are the same list; only one is exposed at a time.
+ */
+export function Sidebar() {
+  const ui = useUiPreferences()
+  const pinned = ui.preferences.sidebarPinned
+  const [reveal, setReveal] = useState<Reveal>('closed')
+  const open = pinned || reveal !== 'closed'
+  const host = useRef<HTMLDivElement>(null)
+  const flyout = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const timer = useRef<number | null>(null)
+  const openNow = useRef(open)
+  useEffect(() => {
+    openNow.current = open
+  }, [open])
+
+  const closeAll = (restoreFocus = false) => {
+    setReveal('closed')
+    if (restoreFocus) requestAnimationFrame(() => toggle.current?.focus())
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'b'
+      ) {
+        event.preventDefault()
+        if (openNow.current) {
+          if (pinned) ui.update({ sidebarPinned: false })
+          setReveal('closed')
+        } else setReveal('sticky')
+      } else if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        openNow.current &&
+        !pinned
+      ) {
+        setReveal('closed')
+        // The rail is back in reach once this update has been drawn.
+        requestAnimationFrame(() => toggle.current?.focus())
+      }
+    }
+    const onPointer = (event: PointerEvent) => {
+      if (host.current && !host.current.contains(event.target as Node))
+        setReveal((now) => (now === 'sticky' ? 'closed' : now))
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer)
+    }
+  }, [pinned, ui])
+
+  useEffect(() => {
+    const el = flyout.current
+    if (!el) return
+    if (open) {
+      el.dataset.shown = 'true'
+      void animateTo(el, { translateX: 0 }, { duration: 220, ease: 'out(3)' })
+      if (motionAllowed()) {
+        const labels = [
+          ...el.querySelectorAll<HTMLElement>(
+            '.sh-section__head, .sh-nav-item__label, .sh-nav-item__count',
+          ),
+        ].slice(0, 60)
+        labels.forEach((label, index) => {
+          label.style.opacity = '0'
+          void animateTo(
+            label,
+            { opacity: 1 },
+            { duration: 160, delay: 40 + Math.min(index, 12) * 20 },
+          )
+        })
+      }
+    } else {
+      void animateTo(el, { translateX: '-100%' }, { duration: 180 }).then(
+        () => {
+          if (!openNow.current) delete el.dataset.shown
+        },
+      )
+    }
+  }, [open])
+
+  return (
+    <div
+      ref={host}
+      className="sh-rail-host"
+      onMouseEnter={() => {
+        if (open || timer.current !== null) return
+        timer.current = window.setTimeout(() => {
+          timer.current = null
+          setReveal((now) => (now === 'closed' ? 'hover' : now))
+        }, 150)
+      }}
+      onMouseLeave={() => {
+        if (timer.current !== null) window.clearTimeout(timer.current)
+        timer.current = null
+        setReveal((now) => (now === 'hover' ? 'closed' : now))
+      }}
+      onBlur={(event) => {
+        if (
+          reveal === 'sticky' &&
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          closeAll()
+      }}
+    >
+      <SidebarPanel
+        mode="rail"
+        hidden={open}
+        toggleRef={toggle}
+        onOpen={() => {
+          setReveal('sticky')
+          requestAnimationFrame(() =>
+            flyout.current
+              ?.querySelector<HTMLElement>('a, button:not([disabled])')
+              ?.focus(),
+          )
+        }}
+      />
+      <div
+        ref={flyout}
+        id="sh-flyout"
+        className="sh-flyout"
+        data-open={open}
+        inert={!open}
+        aria-hidden={!open}
+        onClick={(event) => {
+          if (!pinned && (event.target as HTMLElement).closest('a')) closeAll()
+        }}
+      >
+        <SidebarPanel
+          mode="full"
+          pinned={pinned}
+          onPin={() => ui.update({ sidebarPinned: !pinned })}
+        />
+      </div>
+    </div>
   )
 }
 
