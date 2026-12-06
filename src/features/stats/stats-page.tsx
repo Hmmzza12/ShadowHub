@@ -11,6 +11,15 @@ import {
 import { bucketLabel, biggest, useStats, versus } from './stats-data'
 import './stats.css'
 
+/** A year always shows twelve months, so a quiet month is a short bar, not a missing one. */
+function filled(view: StatsView) {
+  if (view.period !== 'year') return view.buckets
+  return Array.from({ length: 12 }, (_, index) => ({
+    key: index + 1,
+    ms: view.buckets.find((bucket) => bucket.key === index + 1)?.ms ?? 0,
+  }))
+}
+
 const STORE_SHADES = [
   'var(--sh-saves)',
   'var(--sh-accent)',
@@ -190,7 +199,7 @@ export function StatsPage() {
                 {biggest(view) ? ` · ${biggest(view)}` : ''}
               </h2>
               <div className="sh-statp__chart" role="list" aria-label="Hours">
-                {view.buckets.map((bucket) => (
+                {filled(view).map((bucket) => (
                   <div
                     key={bucket.key}
                     className="sh-statp__bar"

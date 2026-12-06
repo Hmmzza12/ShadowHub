@@ -100,7 +100,20 @@ describe('Stats (C2)', () => {
       within(chart)
         .getAllByRole('listitem')
         .map((bar) => bar.getAttribute('aria-label')),
-    ).toEqual(['J: 20 h', 'S: 70 h', 'D: 40 h'])
+    ).toEqual([
+      'J: 20 h',
+      'F: 0 min',
+      'M: 0 min',
+      'A: 0 min',
+      'M: 0 min',
+      'J: 0 min',
+      'J: 0 min',
+      'A: 0 min',
+      'S: 70 h',
+      'O: 0 min',
+      'N: 0 min',
+      'D: 40 h',
+    ])
     expect(screen.getByText(/September was your biggest/)).toBeVisible()
     const top = screen.getByRole('region', { name: 'Most played' })
     expect(within(top).getByText('86 h')).toBeVisible()
