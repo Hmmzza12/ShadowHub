@@ -21,9 +21,9 @@ function StoreBar({ stores, total }: { stores: StatsStore[]; total: number }) {
   if (!stores.length || total <= 0) return null
   const share = (store: StatsStore) => (store.ms / total) * 100
   return (
-    <div className="sh-stats__stores">
-      <h3 className="sh-stats__label">By store</h3>
-      <div className="sh-stats__storebar" role="img" aria-label="Play by store">
+    <div className="sh-statp__stores">
+      <h3 className="sh-statp__label">By store</h3>
+      <div className="sh-statp__storebar" role="img" aria-label="Play by store">
         {stores.map((store, index) => (
           <i
             key={store.storeId}
@@ -34,7 +34,7 @@ function StoreBar({ stores, total }: { stores: StatsStore[]; total: number }) {
           />
         ))}
       </div>
-      <ul className="sh-stats__legend">
+      <ul className="sh-statp__legend">
         {stores.map((store, index) => (
           <li key={store.storeId}>
             <i
@@ -70,11 +70,11 @@ export function StatsPage() {
   const compare = view ? versus(view) : null
   const empty = view && view.playedMs <= 0
   return (
-    <section className="sh-stats" aria-labelledby="stats-title">
-      <header className="sh-stats__head">
+    <section className="sh-stats-page" aria-labelledby="stats-title">
+      <header className="sh-statp__head">
         <h1 id="stats-title">Stats</h1>
         <p>Playtime counted by SHADOW HUB on this PC.</p>
-        <div className="sh-stats__tabs" role="group" aria-label="Period">
+        <div className="sh-statp__tabs" role="group" aria-label="Period">
           <button
             type="button"
             aria-pressed={period === 'month'}
@@ -99,7 +99,7 @@ export function StatsPage() {
             All time
           </button>
           {period === 'year' && years.length > 1 ? (
-            <label className="sh-stats__yearpick">
+            <label className="sh-statp__yearpick">
               <span className="sr-only">Year</span>
               <select
                 value={view?.year}
@@ -130,12 +130,12 @@ export function StatsPage() {
         </div>
       ) : null}
       {stats.isPending ? (
-        <p className="sh-stats__empty" role="status" aria-busy="true">
+        <p className="sh-statp__empty" role="status" aria-busy="true">
           Adding up your play…
         </p>
       ) : null}
       {empty ? (
-        <p className="sh-stats__empty">
+        <p className="sh-statp__empty">
           No play recorded{' '}
           {label === 'all time'
             ? 'yet'
@@ -148,26 +148,26 @@ export function StatsPage() {
 
       {view && !empty ? (
         <>
-          <div className="sh-stats__cards" role="group" aria-label="Totals">
-            <div className="sh-stats__card">
-              <span className="sh-stats__label">
+          <div className="sh-statp__cards" role="group" aria-label="Totals">
+            <div className="sh-statp__card">
+              <span className="sh-statp__label">
                 Played {label === 'all time' ? 'in all' : label}
               </span>
               <strong>{hoursText(view.playedMs)}</strong>
               <span>{compare ?? 'Recorded sessions only'}</span>
             </div>
-            <div className="sh-stats__card">
-              <span className="sh-stats__label">Games played</span>
+            <div className="sh-statp__card">
+              <span className="sh-statp__label">Games played</span>
               <strong>{view.gamesPlayed}</strong>
               <span>{view.firstTime} for the first time</span>
             </div>
-            <div className="sh-stats__card">
-              <span className="sh-stats__label">Completed</span>
+            <div className="sh-statp__card">
+              <span className="sh-statp__label">Completed</span>
               <strong>{view.completed}</strong>
               <span>Status set to Completed</span>
             </div>
-            <div className="sh-stats__card">
-              <span className="sh-stats__label">Longest session</span>
+            <div className="sh-statp__card">
+              <span className="sh-statp__label">Longest session</span>
               <strong>
                 {view.longest ? durationText(view.longest.ms) : '–'}
               </strong>
@@ -179,9 +179,9 @@ export function StatsPage() {
             </div>
           </div>
 
-          <div className="sh-stats__panels">
-            <section className="sh-stats__panel" aria-label="Hours">
-              <h2 className="sh-stats__panel-title">
+          <div className="sh-statp__panels">
+            <section className="sh-statp__panel" aria-label="Hours">
+              <h2 className="sh-statp__panel-title">
                 {period === 'all'
                   ? 'Hours per year'
                   : period === 'month'
@@ -189,11 +189,11 @@ export function StatsPage() {
                     : 'Hours per month'}
                 {biggest(view) ? ` · ${biggest(view)}` : ''}
               </h2>
-              <div className="sh-stats__chart" role="list" aria-label="Hours">
+              <div className="sh-statp__chart" role="list" aria-label="Hours">
                 {view.buckets.map((bucket) => (
                   <div
                     key={bucket.key}
-                    className="sh-stats__bar"
+                    className="sh-statp__bar"
                     role="listitem"
                     aria-label={`${bucketLabel(view, bucket.key)}: ${hoursText(bucket.ms)}`}
                   >
@@ -210,28 +210,28 @@ export function StatsPage() {
                 ))}
               </div>
             </section>
-            <section className="sh-stats__panel" aria-label="Most played">
-              <h2 className="sh-stats__panel-title">Most played</h2>
-              <ol className="sh-stats__top">
+            <section className="sh-statp__panel" aria-label="Most played">
+              <h2 className="sh-statp__panel-title">Most played</h2>
+              <ol className="sh-statp__top">
                 {view.mostPlayed.map((game) => (
                   <li key={game.gameId}>
-                    <span className="sh-stats__cover" aria-hidden="true">
+                    <span className="sh-statp__cover" aria-hidden="true">
                       {game.coverId ? (
                         <CachedArtwork
                           id={game.coverId}
                           alt=""
-                          className="sh-stats__cover-image"
+                          className="sh-statp__cover-image"
                           fallback={null}
                         />
                       ) : null}
                     </span>
-                    <span className="sh-stats__title">{game.title}</span>
-                    <span className="sh-stats__meter" aria-hidden="true">
+                    <span className="sh-statp__title">{game.title}</span>
+                    <span className="sh-statp__meter" aria-hidden="true">
                       <i
                         style={{ width: `${top ? (game.ms / top) * 100 : 0}%` }}
                       />
                     </span>
-                    <span className="sh-stats__hours">
+                    <span className="sh-statp__hours">
                       {hoursText(game.ms)}
                     </span>
                   </li>
@@ -242,8 +242,8 @@ export function StatsPage() {
           </div>
 
           {view.period === 'year' ? (
-            <div className="sh-stats__year">
-              <span className="sh-stats__year-text">
+            <div className="sh-statp__year">
+              <span className="sh-statp__year-text">
                 <b>Your {view.year} in games is ready</b>
                 <span>A short recap you can keep or share as an image.</span>
               </span>

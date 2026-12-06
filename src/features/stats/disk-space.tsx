@@ -166,7 +166,7 @@ export function DiskSpace() {
           )}
           {view.games.length ? (
             <>
-              <h3 className="sh-stats__label">Biggest games</h3>
+              <h3 className="sh-statp__label">Biggest games</h3>
               <ul className="sh-disk__list" aria-label="Biggest games">
                 {games.map((game) => (
                   <Row key={game.gameId} game={game} now={now} />

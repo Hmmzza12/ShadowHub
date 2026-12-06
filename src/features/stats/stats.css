@@ -1,32 +1,32 @@
 /* DISCOVER › Stats (C2), Year in review (C3) and Settings › Disk space (C5). One layout; the three
    themes differ through their tokens (Studio: light headings, mono figures). */
-.sh-stats,
+.sh-stats-page,
 .sh-yir {
   display: grid;
   align-content: start;
   gap: 20px;
   padding: 28px 32px 40px;
 }
-.sh-stats__head {
+.sh-statp__head {
   display: grid;
   gap: 8px;
 }
-.sh-stats__head h1,
+.sh-statp__head h1,
 .sh-yir__side h1 {
   margin: 0;
   font-size: var(--sh-size-title, 28px);
   font-weight: var(--sh-weight-heading, 600);
 }
-.sh-stats__head p {
+.sh-statp__head p {
   margin: 0;
   color: var(--sh-text-2);
 }
-.sh-stats__tabs {
+.sh-statp__tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.sh-stats__tabs button {
+.sh-statp__tabs button {
   min-height: 36px;
   padding: 0 16px;
   border: 1px solid var(--sh-line-2, var(--sh-border));
@@ -35,18 +35,18 @@
   color: var(--sh-text-2);
   font: inherit;
 }
-.sh-stats__tabs button[aria-pressed='true'] {
+.sh-statp__tabs button[aria-pressed='true'] {
   background: var(--sh-foreground);
   border-color: var(--sh-foreground);
   color: var(--sh-background);
   font-weight: var(--sh-weight-strong, 600);
 }
-.sh-stats__tabs button:focus-visible,
-.sh-stats__stagebtn:focus-visible {
+.sh-statp__tabs button:focus-visible,
+.sh-statp__stagebtn:focus-visible {
   outline: 2px solid var(--sh-ring);
   outline-offset: 2px;
 }
-.sh-stats__yearpick select {
+.sh-statp__yearpick select {
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--sh-line-2, var(--sh-border));
@@ -54,11 +54,11 @@
   background: var(--sh-raise);
   color: var(--sh-foreground);
 }
-.sh-stats__empty {
+.sh-statp__empty {
   margin: 0;
   color: var(--sh-text-2);
 }
-.sh-stats__label {
+.sh-statp__label {
   margin: 0;
   color: var(--sh-text-3);
   font-size: var(--sh-size-label);
@@ -66,33 +66,33 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-.sh-stats__cards {
+.sh-statp__cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
 }
-.sh-stats__card {
+.sh-statp__card {
   display: grid;
   gap: 4px;
   padding: 14px 18px;
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
-.sh-stats__card strong {
+.sh-statp__card strong {
   font-size: 30px;
   font-weight: var(--sh-weight-strong, 600);
   font-variant-numeric: tabular-nums;
 }
-.sh-stats__card span:last-child {
+.sh-statp__card span:last-child {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
-.sh-stats__panels {
+.sh-statp__panels {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 12px;
 }
-.sh-stats__panel {
+.sh-statp__panel {
   display: grid;
   align-content: start;
   gap: 14px;
@@ -100,18 +100,18 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
-.sh-stats__panel-title {
+.sh-statp__panel-title {
   margin: 0;
   font-size: var(--sh-size-body);
   font-weight: var(--sh-weight-strong, 600);
 }
-.sh-stats__chart {
+.sh-statp__chart {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   height: 200px;
 }
-.sh-stats__bar {
+.sh-statp__bar {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -121,33 +121,33 @@
   height: 100%;
   min-width: 0;
 }
-.sh-stats__bar i {
+.sh-statp__bar i {
   display: block;
   width: 100%;
   border-radius: 4px 4px 0 0;
   background: var(--sh-text-3);
 }
-.sh-stats__bar i[data-peak] {
+.sh-statp__bar i[data-peak] {
   background: var(--sh-accent);
 }
-.sh-stats__bar span {
+.sh-statp__bar span {
   color: var(--sh-text-3);
   font-size: var(--sh-size-label);
 }
-.sh-stats__top {
+.sh-statp__top {
   display: grid;
   gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.sh-stats__top li {
+.sh-statp__top li {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.4fr) 56px;
   align-items: center;
   gap: 12px;
 }
-.sh-stats__cover,
+.sh-statp__cover,
 .sh-disk__cover {
   display: block;
   width: 36px;
@@ -156,50 +156,50 @@
   border-radius: 6px;
   background: var(--sh-raise-2, var(--sh-line));
 }
-.sh-stats__cover-image,
+.sh-statp__cover-image,
 .sh-disk__cover-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.sh-stats__title {
+.sh-statp__title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sh-stats__meter {
+.sh-statp__meter {
   display: block;
   height: 6px;
   overflow: hidden;
   border-radius: 3px;
   background: var(--sh-line-2, var(--sh-line));
 }
-.sh-stats__meter i {
+.sh-statp__meter i {
   display: block;
   height: 100%;
   background: var(--sh-accent);
 }
-.sh-stats__hours {
+.sh-statp__hours {
   color: var(--sh-text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.sh-stats__stores {
+.sh-statp__stores {
   display: grid;
   gap: 8px;
 }
-.sh-stats__storebar {
+.sh-statp__storebar {
   display: flex;
   height: 8px;
   overflow: hidden;
   border-radius: 4px;
   background: var(--sh-line-2, var(--sh-line));
 }
-.sh-stats__storebar i {
+.sh-statp__storebar i {
   display: block;
   height: 100%;
 }
-.sh-stats__legend {
+.sh-statp__legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
@@ -209,14 +209,14 @@
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
-.sh-stats__legend i {
+.sh-statp__legend i {
   display: inline-block;
   width: 9px;
   height: 9px;
   margin-right: 6px;
   border-radius: 2px;
 }
-.sh-stats__year {
+.sh-statp__year {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -226,11 +226,11 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
-.sh-stats__year-text {
+.sh-statp__year-text {
   display: grid;
   gap: 2px;
 }
-.sh-stats__year-text span {
+.sh-statp__year-text span {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
@@ -457,13 +457,13 @@
 }
 
 /* Studio: light titles and mono figures */
-:root[data-theme='studio'] .sh-stats__head h1,
+:root[data-theme='studio'] .sh-statp__head h1,
 :root[data-theme='studio'] .sh-yir__side h1,
 :root[data-theme='studio'] .sh-yir__title {
   font-family: var(--sh-font-display);
 }
-:root[data-theme='studio'] .sh-stats__card strong,
-:root[data-theme='studio'] .sh-stats__hours,
+:root[data-theme='studio'] .sh-statp__card strong,
+:root[data-theme='studio'] .sh-statp__hours,
 :root[data-theme='studio'] .sh-disk__size,
 :root[data-theme='studio'] .sh-disk__drivehead span,
 :root[data-theme='studio'] .sh-yir__big {
@@ -472,7 +472,7 @@
 }
 
 @media (max-width: 900px) {
-  .sh-stats__panels,
+  .sh-statp__panels,
   .sh-yir {
     grid-template-columns: minmax(0, 1fr);
   }

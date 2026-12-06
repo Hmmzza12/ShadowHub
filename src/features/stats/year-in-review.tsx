@@ -105,7 +105,7 @@ export function YearInReview() {
         ) : null}
         {stats.isPending ? <p role="status">Making your year…</p> : null}
         {empty ? (
-          <p className="sh-stats__empty">
+          <p className="sh-statp__empty">
             No play recorded this year yet. Play a game and come back.
           </p>
         ) : null}
