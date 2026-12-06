@@ -1607,26 +1607,10 @@
 :root[data-theme='aurora'] .tv-kb__field {
   border-radius: var(--sh-radius-pill);
 }
-/* The field sits at the top, the key card at the bottom, results between them. */
+/* Aurora's search: the pill keys in a soft card on the left, the results beside it, so the results
+   are always whole and never under the keys (the card used to sit under them). */
 .tv-search--card .tv-search__keyboard {
-  top: 112px;
-  bottom: 84px;
-  left: 50%;
-  width: 720px;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.tv-search--card .tv-kb {
-  height: 100%;
-  justify-content: space-between;
-}
-.tv-search--card .tv-kb__field,
-.tv-search--card .tv-kb__keys {
-  pointer-events: auto;
-}
-.tv-search--card .tv-kb__field {
-  width: 640px;
-  margin: 0 auto;
+  width: 540px;
 }
 .tv-search--card .tv-kb__keys {
   align-items: center;
@@ -1645,23 +1629,7 @@
   align-self: stretch;
 }
 .tv-search--card .tv-search__results {
-  top: 184px;
-  bottom: 330px;
-  left: var(--sh-tv-gutter);
-  text-align: center;
-}
-.tv-search--card .tv-search__summary {
-  margin-bottom: 6px;
-}
-.tv-search--card .tv-search__results .tv-menu-group__label {
-  display: none;
-}
-.tv-search--card .tv-search__games {
-  display: flex;
-  justify-content: center;
-}
-.tv-search--card .tv-search__game {
-  width: 92px;
+  left: 640px;
 }
 /* Aurora collections (D4): heading, a carousel of fanned cover stacks, the open one as chips */
 .tv-collections__title {
