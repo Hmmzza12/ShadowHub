@@ -843,12 +843,6 @@ figcaption {
 .achievement-panel button[aria-pressed='true'] {
   background: var(--color-muted);
 }
-.achievement-panel button:focus-visible,
-.achievement-panel select:focus-visible,
-.achievement-panel input:focus-visible {
-  outline: 2px solid var(--sh-ring);
-  outline-offset: 2px;
-}
 .achievement-status,
 .achievement-meta,
 .provider-status-list {

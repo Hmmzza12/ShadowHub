@@ -45,10 +45,6 @@
   color: var(--sh-foreground);
   font: inherit;
 }
-.sh-store__search input:focus-visible {
-  outline: 2px solid var(--sh-ring);
-  outline-offset: 2px;
-}
 .sh-store__credit,
 .sh-store__count {
   margin: 0 0 0 auto;
@@ -94,13 +90,6 @@
   border-color: var(--sh-foreground);
   color: var(--sh-background);
   font-weight: var(--sh-weight-strong, 600);
-}
-.sh-store__filters button:focus-visible,
-.sh-store-card__open:focus-visible,
-.sh-store-heart-btn:focus-visible,
-.sh-wl-link:focus-visible {
-  outline: 2px solid var(--sh-ring);
-  outline-offset: 2px;
 }
 .sh-store__section {
   margin: 4px 0 0;

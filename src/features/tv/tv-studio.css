@@ -11,9 +11,19 @@
   font-weight: 400;
 }
 :root[data-theme='studio'] .tv-tab[aria-current='page'] {
+  position: relative;
   background: transparent;
-  box-shadow: inset 0 -2px 0 var(--sh-accent);
   font-weight: 400;
+}
+/* The active tab's underline is its own line, so the focus ring can still be drawn around it. */
+:root[data-theme='studio'] .tv-tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: 4px;
+  bottom: 0;
+  left: 4px;
+  height: 2px;
+  background: var(--sh-accent);
 }
 
 /* Titles are light; counts, times and ranks are monospaced. */
@@ -35,7 +45,8 @@
 /* STV1: the list is big and light; the focused row is outlined in blue. */
 :root[data-theme='studio'] .tv-inspector__row {
   border-radius: var(--sh-radius-card);
-  border: 1.5px solid transparent;
+  /* Equal padding all round; the one blue ring is the shared focus ring, never a border. */
+  padding: 12px;
 }
 :root[data-theme='studio'] .tv-inspector__title {
   font-family: var(--sh-font-display);
@@ -44,7 +55,6 @@
 }
 :root[data-theme='studio'] .tv-inspector__row[aria-current='true'] {
   background: var(--sh-raise);
-  border-color: var(--sh-accent);
 }
 :root[data-theme='studio'] .tv-inspector__art {
   border-radius: var(--sh-radius-card);
@@ -64,7 +74,7 @@
   width: 100%;
   height: 48px;
   padding: 0 16px;
-  border: 1.5px solid transparent;
+  border: none;
   border-radius: var(--sh-radius-card);
   background: none;
   color: var(--sh-foreground);
@@ -104,8 +114,6 @@
   color: var(--sh-text-2);
 }
 .tv-list-row:focus-visible,
-.tv-list-row[data-focused='true'] {
-  border-color: var(--sh-accent);
+.tv-list-row:focus {
   background: var(--sh-raise);
-  outline: none;
 }

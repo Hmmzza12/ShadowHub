@@ -24,9 +24,7 @@
   text-align: left;
   cursor: pointer;
 }
-.sh-player__game:focus-visible {
-  outline: 2px solid var(--sh-ring);
-  outline-offset: 3px;
+.sh-player__game {
   border-radius: var(--sh-radius-chip);
 }
 .sh-player__art {

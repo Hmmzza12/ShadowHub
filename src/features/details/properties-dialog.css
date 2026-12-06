@@ -36,11 +36,6 @@
   color: var(--sh-foreground);
   font: inherit;
 }
-.sh-props__input:focus-visible,
-.sh-props__field select:focus-visible {
-  outline: 2px solid var(--sh-ring);
-  outline-offset: 2px;
-}
 .sh-props__path {
   flex: 1 1 260px;
   min-width: 0;
