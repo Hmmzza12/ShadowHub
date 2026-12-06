@@ -54,7 +54,13 @@ fn steam_picture(url: &str) -> Option<String> {
                     | "shared.cloudflare.steamstatic.com"
             )
         ))
-    .then(|| url.to_owned())
+    .then(|| {
+        // The cache-busting query is dropped: the page asks for the plain picture.
+        let mut plain = parsed.clone();
+        plain.set_query(None);
+        plain.set_fragment(None);
+        plain.to_string()
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

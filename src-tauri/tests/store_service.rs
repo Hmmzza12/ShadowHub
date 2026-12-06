@@ -157,6 +157,12 @@ fn featured_parses_games_with_prices_and_skips_bundles_and_repeats() {
         .as_deref()
         .unwrap()
         .contains("steamstatic.com"));
+    assert_eq!(
+        items[1].header.as_deref(),
+        Some(
+            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/abc/header.jpg"
+        )
+    );
     assert_eq!(items[2].header, None);
     assert!(parse_featured(&value, "missing").is_empty());
     assert!(
