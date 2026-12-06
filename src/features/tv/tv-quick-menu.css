@@ -260,9 +260,15 @@
   padding: 14px 28px 18px;
   border-top: 1px solid var(--sh-line);
 }
-.tv-quick__footer .tv-hints {
+.tv-quick__footer .tv-hints,
+:root[data-theme='aurora'] .tv-quick__footer .tv-hints {
   position: static;
-  gap: 14px;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
 }
 .tv-quick__power {
   display: inline-flex;
@@ -292,7 +298,10 @@
   top: 16px;
   right: 16px;
   bottom: 16px;
+  left: auto;
   width: 440px;
+  max-height: none;
+  padding: 0;
   border: 1px solid var(--sh-line-2);
   border-radius: var(--sh-radius-dialog);
   transform: none;

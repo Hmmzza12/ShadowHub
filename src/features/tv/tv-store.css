@@ -151,6 +151,10 @@
   z-index: 2;
   background: var(--sh-background);
 }
+/* The lists stay mounted but out of sight and out of reach while the search is open. */
+.tv-store--searching > :not(.tv-store-search, .tv-hints) {
+  visibility: hidden;
+}
 .tv-store-search__grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

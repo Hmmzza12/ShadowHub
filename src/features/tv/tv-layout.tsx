@@ -1,7 +1,7 @@
 import './tv-studio.css'
 import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
   Outlet,
@@ -78,6 +78,11 @@ export function TvLayout() {
   useEffect(() => {
     configureRumble({ enabled: settings.rumble && !running, padIndex: active })
   }, [active, running, settings.rumble])
+  // The quick menu acts on the game the TV focus is on. Each screen sets it again as its games take
+  // focus, so after a move to another screen none is meant until one does (Settings has none).
+  useLayoutEffect(() => {
+    tvFocus.set(null)
+  }, [path])
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
   const hold = useRef<{ timer: number; frame: number } | null>(null)
   const lastFocus = useRef<HTMLElement | null>(null)

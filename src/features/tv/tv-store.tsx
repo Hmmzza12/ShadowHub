@@ -158,7 +158,14 @@ export function TvStore() {
     },
   })
   return (
-    <section className="tv-screen tv-store" aria-label="Store">
+    <section
+      className={
+        searching
+          ? 'tv-screen tv-store tv-store--searching'
+          : 'tv-screen tv-store'
+      }
+      aria-label="Store"
+    >
       {searching ? (
         <TvStoreSearch
           term={term}
