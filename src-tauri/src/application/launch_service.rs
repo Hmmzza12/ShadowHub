@@ -452,28 +452,16 @@ impl LaunchService {
         playtime_rank(&self.pool, game).await
     }
 
-    /// Opens the game's installed folder in File Explorer. Only a verified installed directory
-    /// that is not a link or junction is opened.
+    /// The game's own folder, when it has one that can be shown.
+    pub async fn folder(&self, game: &str) -> Option<PathBuf> {
+        install_folder(&self.pool, game).await.ok()
+    }
+
+    /// Opens the game's own folder in File Explorer (see `install_folder`). A folder that is gone,
+    /// relative, or behind a link or junction is not opened; the error says so.
     pub async fn open_install_folder(&self, game: &str) -> Result<(), String> {
-        let paths: Vec<String> = sqlx::query_scalar(
-            "SELECT i.install_path FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id \
-             WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL \
-             ORDER BY i.location_key LIMIT 16",
-        )
-        .bind(game)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| "Could not read the install folder.")?;
-        let folder = paths
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|path| path.is_absolute() && path.is_dir() && !path.ancestors().any(reparse))
-            .ok_or("The install folder was not found. Refresh the store, then try again.")?;
-        std::process::Command::new("explorer.exe")
-            .arg(&folder)
-            .spawn()
-            .map(|_| ())
-            .map_err(|_| "File Explorer could not be opened.".into())
+        let folder = install_folder(&self.pool, game).await?;
+        crate::infrastructure::explorer::open_folder(&folder)
     }
 
     pub async fn statuses(&self) -> Vec<LaunchStatus> {
@@ -696,6 +684,62 @@ pub struct InstallSize {
 /// At most this many files and folders are visited when a store does not report a size; past
 /// it the size is unknown rather than guessed.
 const SIZE_WALK_LIMIT: usize = 200_000;
+
+/// The folder a game lives in, for "Open folder": a store game's install folder (Steam's comes from
+/// its app manifest, Epic, GOG, EA, Ubisoft and Battle.net from their own install location), a
+/// game added by hand's program folder, an emulated game's ROM folder. Only an existing absolute
+/// folder written the Windows way and not reached through a link or junction is returned.
+pub async fn install_folder(pool: &SqlitePool, game: &str) -> Result<PathBuf, String> {
+    let read = |_| "Could not read the game's folder.".to_owned();
+    let mut candidates: Vec<PathBuf> = sqlx::query_scalar::<_, String>(
+        "SELECT i.install_path FROM installations i JOIN game_sources gs ON gs.id=i.game_source_id \
+         WHERE gs.game_id=? AND i.state='installed' AND i.install_path IS NOT NULL \
+         ORDER BY i.location_key LIMIT 16",
+    )
+    .bind(game)
+    .fetch_all(pool)
+    .await
+    .map_err(read)?
+    .into_iter()
+    .map(PathBuf::from)
+    .collect();
+    // Added by you: the program's folder.
+    let programs: Vec<String> = sqlx::query_scalar(
+        "SELECT gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+         WHERE gs.game_id=? AND si.source_type_id='manual' ORDER BY gs.id LIMIT 16",
+    )
+    .bind(game)
+    .fetch_all(pool)
+    .await
+    .map_err(read)?;
+    candidates.extend(
+        programs
+            .iter()
+            .filter_map(|program| Path::new(program).parent().map(Path::to_path_buf)),
+    );
+    // Emulated: the folder the ROM is in.
+    let roms: Vec<(String, String)> = sqlx::query_as(
+        "SELECT rs.directory_path, f.relative_path FROM game_sources gs \
+         JOIN source_instances si ON si.id=gs.source_instance_id \
+         JOIN rom_files f ON f.rom_group_id=gs.external_id AND f.available=1 \
+         JOIN rom_sources rs ON rs.id=f.rom_source_id \
+         WHERE gs.game_id=? AND si.source_type_id='emulation' ORDER BY f.disc_number, f.relative_path LIMIT 16",
+    )
+    .bind(game)
+    .fetch_all(pool)
+    .await
+    .map_err(read)?;
+    candidates.extend(roms.iter().filter_map(|(directory, relative)| {
+        Path::new(directory)
+            .join(relative.replace('/', "\\"))
+            .parent()
+            .map(Path::to_path_buf)
+    }));
+    candidates
+        .iter()
+        .find_map(|path| crate::infrastructure::explorer::showable_folder(path))
+        .ok_or_else(|| "The game's folder was not found.".to_owned())
+}
 
 /// The total size of the files under `folder`, never following links or junctions. None when
 /// the folder is too large to walk or cannot be read.

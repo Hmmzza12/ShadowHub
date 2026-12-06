@@ -31,10 +31,7 @@ pub fn save_folder(roots: &[Root]) -> Option<PathBuf> {
 pub async fn save_open_folder(engine: State<'_, SaveEngine>, profile_id: String) -> Result<()> {
     let roots = engine.store.roots(&profile_id).await?;
     let folder = save_folder(&roots).ok_or("save_folder_missing")?;
-    std::process::Command::new("explorer.exe")
-        .arg(&folder)
-        .spawn()
-        .map(|_| ())
+    crate::infrastructure::explorer::open_folder(&folder)
         .map_err(|_| "save_folder_open_failed".into())
 }
 #[tauri::command]

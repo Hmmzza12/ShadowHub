@@ -2,6 +2,7 @@ pub mod artwork;
 pub mod billing_browser;
 pub mod credentials;
 pub mod diagnostics;
+pub mod explorer;
 pub mod external_lookup;
 pub mod launch;
 pub mod recovery;

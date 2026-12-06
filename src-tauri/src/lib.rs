@@ -607,6 +607,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::store_handoff_choices,
             commands::store_handoff,
             commands::open_install_folder,
+            commands::game_folder,
             commands::game_extras,
             commands::open_steam_news,
             commands::store_browse,

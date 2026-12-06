@@ -48,6 +48,17 @@ pub async fn store_handoff(
         .ok_or("That store action is not available.")?;
     launches.handoff(&game_id, &association_id, action).await
 }
+/// The game's own folder as it would be opened (Properties shows it), or nothing when there is none.
+#[tauri::command]
+pub async fn game_folder(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<Option<String>, String> {
+    Ok(launches
+        .folder(&game_id)
+        .await
+        .map(|folder| folder.to_string_lossy().into_owned()))
+}
 #[tauri::command]
 pub async fn open_install_folder(
     game_id: String,
@@ -596,11 +607,7 @@ pub fn open_logs_folder(reader: State<'_, DiagnosticsLogReader>) -> Result<(), S
             "The logs folder is not there yet. It appears once something is logged.".into(),
         );
     }
-    std::process::Command::new("explorer.exe")
-        .arg(folder)
-        .spawn()
-        .map(|_| ())
-        .map_err(|_| "File Explorer could not be opened.".into())
+    crate::infrastructure::explorer::open_folder(folder)
 }
 
 #[tauri::command]
