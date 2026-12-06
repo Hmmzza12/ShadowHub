@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { openGame } from './tv-open'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -169,7 +170,9 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
                 tvFocus.set(item)
                 setFocusedId(item.id)
               }}
-              onClick={() => open(item)}
+              onClick={(event) =>
+                openGame(event.currentTarget, item.id, () => open(item))
+              }
             >
               <span className="tv-inspector__title">{item.title}</span>
               <span className="tv-inspector__meta">

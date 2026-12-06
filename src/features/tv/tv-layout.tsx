@@ -29,6 +29,7 @@ import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
+import { closeGame, openLocked } from './tv-open'
 import { PowerMenu, QuickMenu } from './tv-menus'
 import { configureRumble, pulse } from './rumble'
 import './tv.css'
@@ -175,6 +176,8 @@ export function TvLayout() {
     const act = (pressed: Action) => {
       const scope = focusScope()
       if (!scope) return
+      // D57: while a game opens, nothing is pressed: Play is always one more deliberate press.
+      if (openLocked()) return
       // "Open details first" off: on a game, A plays and X opens its details.
       const onGame =
         scope.tagName !== 'DIALOG' &&
@@ -209,8 +212,19 @@ export function TvLayout() {
         }
         if (send('tv-back', null)) return
         if (path.startsWith('/tv/game/') || path === '/tv/search') {
-          if (router.history.length > 1) router.history.back()
-          else void navigate({ to: '/tv' })
+          const goBack = () => {
+            if (router.history.length > 1) router.history.back()
+            else void navigate({ to: '/tv' })
+          }
+          // D57: B plays the opening back into the card; without a motion it just goes back.
+          if (
+            !path.startsWith('/tv/game/') ||
+            !closeGame(
+              document.querySelector<HTMLElement>('.tv-details'),
+              goBack,
+            )
+          )
+            goBack()
         } else if (path !== '/tv' && path !== '/tv/') {
           void navigate({ to: '/tv' })
         }

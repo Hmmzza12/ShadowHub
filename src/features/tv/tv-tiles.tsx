@@ -4,6 +4,7 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import { tvFocus } from './tv-focus'
+import { openGame } from './tv-open'
 import { playedFor, useArt } from './tv-data'
 import './tv.css'
 
@@ -34,7 +35,7 @@ export function TvCover({
         tvFocus.set(game)
         onFocusGame?.(game)
       }}
-      onClick={onOpen}
+      onClick={(event) => openGame(event.currentTarget, game.id, onOpen)}
     >
       <span className="tv-cover__art">
         <CachedArtwork
@@ -88,7 +89,7 @@ export function TvListRow({
       data-focus-default={first || undefined}
       aria-label={game.title}
       onFocus={() => tvFocus.set(game)}
-      onClick={onOpen}
+      onClick={(event) => openGame(event.currentTarget, game.id, onOpen)}
     >
       <span className="tv-list-row__rank" aria-hidden="true">
         {String(rank).padStart(2, '0')}
@@ -162,7 +163,7 @@ export function TvLandscape({
         tvFocus.set(game)
         onFocusGame?.(game)
       }}
-      onClick={onOpen}
+      onClick={(event) => openGame(event.currentTarget, game.id, onOpen)}
     >
       <span className="tv-landscape__art">
         {hero ? (

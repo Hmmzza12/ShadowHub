@@ -1,6 +1,7 @@
 import { Icon } from '@/components/icons'
+import { useOpenArrival } from './tv-open'
 import { HeroFallback } from '@/components/library/game-art'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -54,6 +55,9 @@ export function TvDetails() {
   const hero = useArt(gameId, 'hero')
   const logo = useArt(gameId, 'logo')
   const queryClient = useQueryClient()
+  const page = useRef<HTMLElement>(null)
+  // D57: the second half of "open a game" (the first half runs on the card that was pressed).
+  useOpenArrival(gameId, page, !!game.data)
   const favorite =
     metadata.data?.collection?.favorite ?? game.data?.favorite ?? false
   const toggleFavorite = useMutation({
@@ -123,6 +127,7 @@ export function TvDetails() {
     .map((part) => part.toUpperCase())
   return (
     <section
+      ref={page}
       className={
         aurora
           ? 'tv-screen tv-details tv-details--orbit'
