@@ -37,6 +37,24 @@ pub struct FeedItem {
     pub title: String,
     pub price: Option<StorePrice>,
     pub coming_soon: bool,
+    /// Steam's own header picture when the list gives one (newer games keep it in a hashed folder).
+    pub header: Option<String>,
+}
+
+/// Only Steam's picture hosts are kept; the app asks for these through its own image gate.
+fn steam_picture(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    (parsed.scheme() == "https"
+        && parsed.port().is_none()
+        && matches!(
+            parsed.host_str(),
+            Some(
+                "cdn.akamai.steamstatic.com"
+                    | "shared.akamai.steamstatic.com"
+                    | "shared.cloudflare.steamstatic.com"
+            )
+        ))
+    .then(|| url.to_owned())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -200,6 +218,10 @@ pub fn parse_featured(value: &serde_json::Value, key: &str) -> Vec<FeedItem> {
                 title,
                 price,
                 coming_soon: key == "coming_soon",
+                header: item
+                    .get("header_image")
+                    .and_then(|h| h.as_str())
+                    .and_then(steam_picture),
             })
         })
         .take(MAX_ITEMS)
@@ -243,6 +265,10 @@ pub fn parse_search(value: &serde_json::Value) -> Vec<FeedItem> {
                 title,
                 price,
                 coming_soon: false,
+                header: item
+                    .get("tiny_image")
+                    .and_then(|h| h.as_str())
+                    .and_then(steam_picture),
             })
         })
         .take(MAX_ITEMS)
@@ -419,7 +445,10 @@ impl StoreService {
                 library_game_id: library.get(&item.external_id).cloned(),
                 wishlist_id: wishlist.get(&item.external_id).cloned(),
                 cover_url: format!("{ART}/{}/library_600x900.jpg", item.external_id),
-                header_url: format!("{ART}/{}/header.jpg", item.external_id),
+                header_url: item
+                    .header
+                    .clone()
+                    .unwrap_or_else(|| format!("{ART}/{}/header.jpg", item.external_id)),
                 hero_url: format!("{ART}/{}/library_hero.jpg", item.external_id),
                 external_id: item.external_id,
                 title: item.title,

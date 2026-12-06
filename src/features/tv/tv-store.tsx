@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArtFallback } from '@/components/library/game-art'
 import { useIsAurora } from '@/features/appearance/appearance-context'
-import { CachedArtwork } from '@/features/library/cached-artwork'
 import {
   STORE_LISTS,
   useStoreList,
   useWishlist,
   useWishlistActions,
 } from '@/features/store/store-data'
-import { Price, StoreStatus } from '@/features/store/store-page'
+import { Price, StoreArt, StoreStatus } from '@/features/store/store-page'
 import {
   formatPrice,
   formatWas,
@@ -158,11 +156,12 @@ function StoreTile({
         className="tv-store-tile__art"
         data-landscape={landscape || undefined}
       >
-        <CachedArtwork
-          preview={landscape ? item.headerUrl : item.coverUrl}
-          alt=""
+        <StoreArt
+          cover={item.coverUrl}
+          header={item.headerUrl}
+          landscape={landscape}
+          title={item.title}
           className="tv-cover__image"
-          fallback={<ArtFallback title={item.title} />}
         />
         {item.wishlistId ? (
           <span className="tv-store-tile__heart" aria-label="On your wishlist">

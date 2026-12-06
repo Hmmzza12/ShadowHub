@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ArtFallback } from '@/components/library/game-art'
 import { Button } from '@/components/feedback/button'
 import {
   useIsAurora,
   useIsStudio,
 } from '@/features/appearance/appearance-context'
-import { CachedArtwork } from '@/features/library/cached-artwork'
+import { StoreArt } from './store-page'
 import {
   formatPrice,
   formatWas,
@@ -80,20 +79,16 @@ function Row({
   landscape: boolean
   onRemove: () => void
 }) {
-  const art = landscape ? entry.headerUrl : entry.coverUrl
   return (
     <li className="sh-wl-row" aria-label={entry.title}>
       <span className="sh-wl-row__art" aria-hidden="true">
-        {art ? (
-          <CachedArtwork
-            preview={art}
-            alt=""
-            className="sh-wl-row__image"
-            fallback={<ArtFallback title={entry.title} />}
-          />
-        ) : (
-          <ArtFallback title={entry.title} />
-        )}
+        <StoreArt
+          cover={entry.coverUrl}
+          header={entry.headerUrl}
+          landscape={landscape}
+          title={entry.title}
+          className="sh-wl-row__image"
+        />
       </span>
       <span className="sh-wl-row__text">
         <span className="sh-wl-row__title">{entry.title}</span>

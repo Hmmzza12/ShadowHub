@@ -45,12 +45,14 @@ impl StoreFeed for FakeFeed {
                 title: "Team Game".into(),
                 price: Some(price(1499, 1999, 25)),
                 coming_soon: false,
+                header: None,
             },
             FeedItem {
                 external_id: "570".into(),
                 title: "Other Game".into(),
                 price: None,
                 coming_soon: true,
+                header: None,
             },
         ])
     }
@@ -63,6 +65,7 @@ impl StoreFeed for FakeFeed {
             title: "Other Game".into(),
             price: Some(price(999, 999, 0)),
             coming_soon: false,
+            header: None,
         }])
     }
     async fn prices(&self, ids: &[String]) -> Result<HashMap<String, StorePrice>, String> {
@@ -140,13 +143,21 @@ fn featured_parses_games_with_prices_and_skips_bundles_and_repeats() {
         {"id": 440, "type": 0, "name": "Team Game again", "final_price": 1},
         {"id": 7, "type": 4, "name": "A bundle", "final_price": 5},
         {"id": "abc", "type": 0, "name": "Bad id"},
-        {"id": 570, "name": "  No price yet  "}
+        {"id": 570, "name": "  No price yet  ", "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/abc/header.jpg?t=1"},
+        {"id": 571, "name": "Elsewhere", "header_image": "https://evil.example/header.jpg"}
     ]}});
     let items = parse_featured(&value, "specials");
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     assert_eq!(items[0].price, Some(price(1499, 1999, 25)));
     assert_eq!(items[1].title, "No price yet");
     assert_eq!(items[1].price, None);
+    // Steam's own picture host is kept; anything else is dropped.
+    assert!(items[1]
+        .header
+        .as_deref()
+        .unwrap()
+        .contains("steamstatic.com"));
+    assert_eq!(items[2].header, None);
     assert!(parse_featured(&value, "missing").is_empty());
     assert!(
         parse_featured(

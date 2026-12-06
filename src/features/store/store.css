@@ -168,6 +168,10 @@
   font-size: 34px;
   font-weight: var(--sh-weight-heading, 650);
 }
+.sh-store-featured .sh-store-price__where,
+.sh-store-featured .sh-store-status {
+  color: var(--sh-text-2);
+}
 .sh-store-featured__actions {
   display: flex;
   flex-wrap: wrap;

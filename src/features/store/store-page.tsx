@@ -77,6 +77,47 @@ export function Price({
   )
 }
 
+/**
+ * A game's picture: its portrait cover when Steam has one (the other themes), otherwise its header
+ * picture, otherwise the generated tile with its name. Remote pictures reach the page through the
+ * app's own checked image fetch.
+ */
+export function StoreArt({
+  cover,
+  header,
+  landscape,
+  title,
+  className,
+}: {
+  cover: string | null
+  header: string | null
+  landscape: boolean
+  title: string
+  className: string
+}) {
+  const tile = <ArtFallback title={title} />
+  const fromHeader = header ? (
+    <CachedArtwork
+      preview={header}
+      alt=""
+      className={className}
+      fallback={tile}
+    />
+  ) : (
+    tile
+  )
+  return landscape || !cover ? (
+    fromHeader
+  ) : (
+    <CachedArtwork
+      preview={cover}
+      alt=""
+      className={className}
+      fallback={fromHeader}
+    />
+  )
+}
+
 function openStore(item: Pick<StoreItem, 'externalId' | 'title'>) {
   void storeIpc.open('steam', item.externalId, item.title)
 }
@@ -129,11 +170,12 @@ function Card({
           aria-label={`View ${item.title} in store`}
           onClick={() => openStore(item)}
         >
-          <CachedArtwork
-            preview={landscape ? item.headerUrl : item.coverUrl}
-            alt=""
+          <StoreArt
+            cover={item.coverUrl}
+            header={item.headerUrl}
+            landscape={landscape}
+            title={item.title}
             className="sh-store-card__image"
-            fallback={<ArtFallback title={item.title} />}
           />
         </button>
         <Heart item={item} onAdd={onAdd} onRemove={onRemove} />
