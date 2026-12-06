@@ -97,6 +97,11 @@ pub fn run() -> Result<(), StartupError> {
         Arc::new(application::store_service::HttpStoreFeed::new().map_err(StartupError::Metadata)?),
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
     );
+    let stats_service = application::stats_service::StatsService::new(
+        database.pool().clone(),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+        storage.paths().root.clone(),
+    );
     let snapshots = application::LibrarySnapshotService::new(&database);
     let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
@@ -446,6 +451,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(collections)
         .manage(steam_store)
         .manage(store_service)
+        .manage(stats_service)
         .manage(snapshots)
         .manage(identities)
         .manage(restore)
@@ -604,6 +610,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::game_extras,
             commands::open_steam_news,
             commands::store_browse,
+            commands::stats_view,
+            commands::disk_usage,
             commands::store_search,
             commands::store_open,
             commands::wishlist_page,

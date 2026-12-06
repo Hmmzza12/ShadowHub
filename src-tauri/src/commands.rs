@@ -107,6 +107,22 @@ async fn store_network(launches: &crate::application::launch_service::LaunchServ
         .any(|status| status.state == "running")
 }
 #[tauri::command]
+pub async fn stats_view(
+    period: String,
+    year: Option<i32>,
+    stats: State<'_, crate::application::stats_service::StatsService>,
+) -> Result<crate::application::stats_service::StatsView, String> {
+    stats.stats(&period, year).await
+}
+#[tauri::command]
+pub async fn disk_usage(
+    fresh: bool,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    stats: State<'_, crate::application::stats_service::StatsService>,
+) -> Result<crate::application::stats_service::DiskView, String> {
+    stats.disk(&launches, fresh).await
+}
+#[tauri::command]
 pub async fn store_browse(
     list: String,
     launches: State<'_, crate::application::launch_service::LaunchService>,
