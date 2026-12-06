@@ -37,6 +37,8 @@ import './tv-orbit.css'
 const TABS = [
   ['/tv', 'Home'],
   ['/tv/library', 'Library'],
+  ['/tv/store', 'Store'],
+  ['/tv/wishlist', 'Wishlist'],
   ['/tv/collections', 'Collections'],
   ['/tv/saves', 'Saves'],
 ] as const

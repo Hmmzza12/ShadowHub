@@ -1,0 +1,364 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { App } from '@/app/app'
+import { toasts } from '@/features/feedback/toast-queue'
+import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { libraryIpc, playIpc } from '@/lib/ipc'
+import { metadataIpc } from '@/lib/metadata-ipc'
+import {
+  storeIpc,
+  type StoreItem,
+  type StorePage,
+  type WishlistEntry,
+  type WishlistPage,
+} from '@/lib/store-ipc'
+import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
+
+const price = (current: number, initial = current, discountPercent = 0) => ({
+  currency: 'EUR',
+  initial,
+  current,
+  discountPercent,
+})
+
+function item(
+  id: string,
+  title: string,
+  extra: Partial<StoreItem> = {},
+): StoreItem {
+  return {
+    storeId: 'steam',
+    externalId: id,
+    title,
+    price: null,
+    comingSoon: false,
+    libraryGameId: null,
+    wishlistId: null,
+    coverUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_600x900.jpg`,
+    headerUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`,
+    heroUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_hero.jpg`,
+    ...extra,
+  }
+}
+
+function entry(
+  id: string,
+  title: string,
+  extra: Partial<WishlistEntry> = {},
+): WishlistEntry {
+  return {
+    kind: 'store',
+    id,
+    storeId: 'steam',
+    externalId: id.replace('wl-', ''),
+    gameId: null,
+    title,
+    addedAt: 1,
+    price: null,
+    coverUrl: null,
+    headerUrl: null,
+    ...extra,
+  }
+}
+
+function configure(theme: 'obsidian' | 'aurora' | 'studio' = 'obsidian') {
+  vi.spyOn(appearanceIpc, 'state').mockResolvedValue({
+    ...fallbackAppearance,
+    activeThemeId: theme,
+    resolvedThemeId: theme,
+  })
+  vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+  vi.spyOn(libraryIpc, 'page').mockResolvedValue({
+    revision: 1,
+    total: 0,
+    items: [],
+  })
+  vi.spyOn(libraryIpc, 'revision').mockResolvedValue(1)
+  vi.spyOn(libraryIpc, 'sourceStatuses').mockResolvedValue([])
+  vi.spyOn(libraryIpc, 'counts').mockResolvedValue({
+    all: 0,
+    recent: 0,
+    favorites: 0,
+    installed: 0,
+    wanted: 0,
+    backlog: 0,
+    playing: 0,
+    completed: 0,
+    sources: [],
+  })
+  vi.spyOn(playIpc, 'statuses').mockResolvedValue([])
+  vi.spyOn(metadataIpc, 'preview').mockRejectedValue('no network in tests')
+  vi.spyOn(storeIpc, 'count').mockResolvedValue(0)
+  return { open: vi.spyOn(storeIpc, 'open').mockResolvedValue() }
+}
+
+const show = (path: string) =>
+  render(<App history={createMemoryHistory({ initialEntries: [path] })} />)
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('Store (OB4)', () => {
+  const page: StorePage = {
+    offline: false,
+    items: [
+      item('1', 'Featured Game', { price: price(2999) }),
+      item('2', 'Owned Game', { libraryGameId: 'g' }),
+      item('3', 'Liked Game', { wishlistId: 'wl-3' }),
+      item('4', 'Sale Game', { price: price(1499, 1999, 25) }),
+      item('5', 'Soon Game', { comingSoon: true }),
+      item('6', 'Mystery Game'),
+    ],
+  }
+
+  it('features the first popular game and says whether each card is yours, wanted or what it costs', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue(page)
+    show('/discover/store')
+    const featured = await screen.findByRole('region', {
+      name: 'Featured game',
+    })
+    expect(
+      within(featured).getByRole('heading', { name: 'Featured Game' }),
+    ).toBeVisible()
+    expect(within(featured).getByText(/29[.,]99/)).toBeVisible()
+    const grid = screen.getByRole('list', { name: 'Popular now' })
+    expect(
+      within(grid)
+        .getAllByRole('heading')
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Owned Game',
+      'Liked Game',
+      'Sale Game',
+      'Soon Game',
+      'Mystery Game',
+    ])
+    expect(within(grid).getByText('In your library')).toBeVisible()
+    expect(within(grid).getByText('On your wishlist')).toBeVisible()
+    expect(within(grid).getByText('−25%')).toBeVisible()
+    expect(within(grid).getByText('Not for sale yet')).toBeVisible()
+    expect(within(grid).getByText('See price in store')).toBeVisible()
+    // An owned game has no heart.
+    expect(
+      within(grid).queryByRole('button', { name: /Owned Game to wishlist/ }),
+    ).toBeNull()
+    expect(storeIpc.browse).toHaveBeenCalledWith('popular')
+  })
+
+  it('♡ adds a game to the wishlist, ♥ takes it off, and a card opens the official page', async () => {
+    const { open } = configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue(page)
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-4')
+    const remove = vi.spyOn(storeIpc, 'remove').mockResolvedValue()
+    show('/discover/store')
+    const grid = await screen.findByRole('list', { name: 'Popular now' })
+    fireEvent.click(
+      within(grid).getByRole('button', { name: 'Add Sale Game to wishlist' }),
+    )
+    await waitFor(() => expect(add).toHaveBeenCalledWith('4', 'Sale Game'))
+    fireEvent.click(
+      within(grid).getByRole('button', {
+        name: 'Remove Liked Game from wishlist',
+      }),
+    )
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('wl-3'))
+    fireEvent.click(
+      within(grid).getByRole('button', { name: 'View Soon Game in store' }),
+    )
+    expect(open).toHaveBeenCalledWith('steam', '5', 'Soon Game')
+  })
+
+  it('switches lists, searches after a pause, and says so when nothing matches', async () => {
+    configure()
+    const browse = vi
+      .spyOn(storeIpc, 'browse')
+      .mockResolvedValue({ offline: false, items: [item('9', 'Cheap')] })
+    const search = vi
+      .spyOn(storeIpc, 'search')
+      .mockResolvedValue({ offline: false, items: [] })
+    show('/discover/store')
+    await screen.findByRole('heading', { name: 'Cheap' })
+    fireEvent.click(screen.getByRole('button', { name: 'On sale' }))
+    await waitFor(() => expect(browse).toHaveBeenCalledWith('sale'))
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'zelda' },
+    })
+    await waitFor(() => expect(search).toHaveBeenCalledWith('zelda'))
+    expect(await screen.findByText(/No games match “zelda”/)).toBeVisible()
+  })
+
+  it('says Steam can’t be reached and keeps the last list when offline', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: true,
+      items: [item('9', 'Cached game')],
+    })
+    show('/discover/store')
+    expect(
+      await screen.findByText('Steam can’t be reached right now.'),
+    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Cached game' })).toBeVisible()
+    expect(screen.getByText(/never sells or downloads/)).toBeVisible()
+  })
+
+  it('shows landscape cards on Aurora', async () => {
+    configure('aurora')
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [item('1', 'A'), item('2', 'B')],
+    })
+    show('/discover/store')
+    await screen.findByRole('heading', { name: 'B' })
+    expect(document.querySelector('[data-variant="aurora"]')).not.toBeNull()
+    expect(
+      document.querySelector('.sh-store-card[data-landscape]'),
+    ).not.toBeNull()
+  })
+})
+
+describe('Wishlist (OB3)', () => {
+  const wishlist = (extra: Partial<WishlistPage> = {}): WishlistPage => ({
+    offline: false,
+    notice: null,
+    entries: [
+      entry('wl-1', 'Zebra Game', { addedAt: 1, price: price(999, 1999, 50) }),
+      entry('wl-2', 'Alpha Game', { addedAt: 3, price: price(2999) }),
+      entry('wl-3', 'Wanted Game', {
+        kind: 'wanted',
+        id: 'game-g3',
+        externalId: null,
+        storeId: null,
+        gameId: 'g3',
+        addedAt: 2,
+      }),
+    ],
+    ...extra,
+  })
+  const names = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole('listitem')
+      .map((r) => r.getAttribute('aria-label'))
+
+  it('lists each game with its price and sale where Steam shares them, and the others plainly', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(wishlist())
+    show('/discover/wishlist')
+    const list = await screen.findByRole('list', { name: 'Wishlist' })
+    // Recently added first.
+    expect(names(list)).toEqual(['Alpha Game', 'Wanted Game', 'Zebra Game'])
+    const rows = within(list).getAllByRole('listitem')
+    expect(within(rows[2]!).getByText('−50%')).toBeVisible()
+    expect(within(rows[2]!).getByText('On sale on Steam')).toBeVisible()
+    expect(within(rows[0]!).getByText('On Steam')).toBeVisible()
+    expect(within(rows[1]!).getByText('See price in store')).toBeVisible()
+    expect(
+      within(rows[1]!).getByText('Marked Wanted in your library'),
+    ).toBeVisible()
+    expect(screen.getByText('3 games')).toBeVisible()
+  })
+
+  it('sorts by lowest price with unknown prices last, and by name', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(wishlist())
+    show('/discover/wishlist')
+    const list = await screen.findByRole('list', { name: 'Wishlist' })
+    fireEvent.change(screen.getByLabelText('Sort'), {
+      target: { value: 'price' },
+    })
+    expect(names(list)).toEqual(['Zebra Game', 'Alpha Game', 'Wanted Game'])
+    fireEvent.change(screen.getByLabelText('Sort'), {
+      target: { value: 'name' },
+    })
+    expect(names(list)[0]).toBe('Alpha Game')
+  })
+
+  it('View in store opens Steam, and Epic and GOG open their own search; none of it buys', async () => {
+    const { open } = configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(wishlist())
+    show('/discover/wishlist')
+    const list = await screen.findByRole('list', { name: 'Wishlist' })
+    const row = within(list)
+      .getAllByRole('listitem')
+      .find((r) => r.getAttribute('aria-label') === 'Zebra Game')!
+    fireEvent.click(
+      within(row).getByRole('button', { name: 'View in store ↗' }),
+    )
+    expect(open).toHaveBeenLastCalledWith('steam', '1', 'Zebra Game')
+    fireEvent.click(
+      within(row).getByRole('button', {
+        name: 'Search Epic Games Store for Zebra Game',
+      }),
+    )
+    expect(open).toHaveBeenLastCalledWith('epic', null, 'Zebra Game')
+    fireEvent.click(
+      within(row).getByRole('button', { name: 'Search GOG for Zebra Game' }),
+    )
+    expect(open).toHaveBeenLastCalledWith('gog', null, 'Zebra Game')
+  })
+
+  it('removes a game with Undo, which adds it back', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(wishlist())
+    const remove = vi.spyOn(storeIpc, 'remove').mockResolvedValue()
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-1')
+    const done = vi.spyOn(toasts, 'done')
+    show('/discover/wishlist')
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Remove Zebra Game from wishlist',
+      }),
+    )
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('wl-1'))
+    await waitFor(() => expect(done).toHaveBeenCalled())
+    const toast = done.mock.calls.at(-1)![0]
+    expect(toast.title).toBe('Removed from wishlist')
+    toast.action!.run()
+    await waitFor(() => expect(add).toHaveBeenCalledWith('1', 'Zebra Game'))
+  })
+
+  it('explains once that Wanted is now part of the Wishlist (ST5)', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(
+      wishlist({ notice: { movedToBacklog: 2, keptOnWishlist: 1 } }),
+    )
+    const seen = vi.spyOn(storeIpc, 'noticeSeen').mockResolvedValue()
+    show('/discover/wishlist')
+    expect(
+      await screen.findByText('Wanted is now part of your Wishlist.'),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/2 games you already own moved to Backlog/),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
+    await waitFor(() => expect(seen).toHaveBeenCalled())
+  })
+
+  it('says it is empty and offers the Store; says when prices are old', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      entries: [],
+      offline: false,
+      notice: null,
+    })
+    const { unmount } = show('/discover/wishlist')
+    expect(await screen.findByText('Your wishlist is empty.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Open the Store' })).toBeVisible()
+    unmount()
+    vi.restoreAllMocks()
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(
+      wishlist({ offline: true }),
+    )
+    show('/discover/wishlist')
+    expect(
+      await screen.findByText('Prices can’t be updated right now.'),
+    ).toBeVisible()
+  })
+})

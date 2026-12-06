@@ -1,0 +1,334 @@
+import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { ArtFallback, HeroFallback } from '@/components/library/game-art'
+import { Button } from '@/components/feedback/button'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import {
+  formatPrice,
+  formatWas,
+  storeIpc,
+  type StoreItem,
+} from '@/lib/store-ipc'
+import {
+  STORE_LISTS,
+  useStoreList,
+  useStoreSearch,
+  useWishlistActions,
+} from './store-data'
+import './store.css'
+
+/** What a Store game's card says: whether it is yours, wanted, or what it costs. */
+export function StoreStatus({ item }: { item: StoreItem }) {
+  if (item.libraryGameId)
+    return (
+      <span className="sh-store-status">
+        <i className="sh-dot sh-dot--saves" aria-hidden="true" />
+        In your library
+      </span>
+    )
+  if (item.wishlistId)
+    return (
+      <span className="sh-store-status">
+        <i className="sh-store-heart" aria-hidden="true">
+          ♥
+        </i>
+        On your wishlist
+      </span>
+    )
+  return <Price item={item} />
+}
+
+export function Price({
+  item,
+}: {
+  item: Pick<StoreItem, 'price' | 'comingSoon'>
+}) {
+  if (item.comingSoon && !item.price)
+    return (
+      <span className="sh-store-price sh-store-price--none">
+        Not for sale yet
+      </span>
+    )
+  const price = item.price
+  if (!price)
+    return (
+      <span className="sh-store-price sh-store-price--none">
+        See price in store
+      </span>
+    )
+  if (price.discountPercent > 0)
+    return (
+      <span className="sh-store-price">
+        <b className="sh-store-sale">−{price.discountPercent}%</b>
+        <s>{formatWas(price)}</s>
+        <strong>{formatPrice(price)}</strong>
+        <span className="sh-store-price__where"> on Steam</span>
+      </span>
+    )
+  return (
+    <span className="sh-store-price">
+      <strong>{formatPrice(price)}</strong>
+      <span className="sh-store-price__where"> on Steam</span>
+    </span>
+  )
+}
+
+function openStore(item: Pick<StoreItem, 'externalId' | 'title'>) {
+  void storeIpc.open('steam', item.externalId, item.title)
+}
+
+function Heart({
+  item,
+  onAdd,
+  onRemove,
+}: {
+  item: StoreItem
+  onAdd: () => void
+  onRemove: () => void
+}) {
+  if (item.libraryGameId) return null
+  const on = !!item.wishlistId
+  return (
+    <button
+      type="button"
+      className="sh-store-heart-btn"
+      aria-pressed={on}
+      aria-label={
+        on
+          ? `Remove ${item.title} from wishlist`
+          : `Add ${item.title} to wishlist`
+      }
+      onClick={on ? onRemove : onAdd}
+    >
+      <span aria-hidden="true">{on ? '♥' : '♡'}</span>
+    </button>
+  )
+}
+
+function Card({
+  item,
+  landscape,
+  onAdd,
+  onRemove,
+}: {
+  item: StoreItem
+  landscape: boolean
+  onAdd: () => void
+  onRemove: () => void
+}) {
+  return (
+    <li className="sh-store-card" data-landscape={landscape || undefined}>
+      <div className="sh-store-card__art">
+        <button
+          type="button"
+          className="sh-store-card__open"
+          aria-label={`View ${item.title} in store`}
+          onClick={() => openStore(item)}
+        >
+          <CachedArtwork
+            preview={landscape ? item.headerUrl : item.coverUrl}
+            alt=""
+            className="sh-store-card__image"
+            fallback={<ArtFallback title={item.title} />}
+          />
+        </button>
+        <Heart item={item} onAdd={onAdd} onRemove={onRemove} />
+      </div>
+      <h3 className="sh-store-card__title">{item.title}</h3>
+      <p className="sh-store-card__meta">
+        <StoreStatus item={item} />
+      </p>
+    </li>
+  )
+}
+
+const EYEBROW: Record<string, string> = {
+  popular: 'Popular right now',
+  new: 'New release',
+  soon: 'Coming soon',
+  sale: 'On sale',
+}
+const HEADING: Record<string, string> = {
+  popular: 'Popular now',
+  new: 'New releases',
+  soon: 'Coming soon',
+  sale: 'On sale now',
+}
+
+function Featured({
+  item,
+  list,
+  onAdd,
+  onRemove,
+}: {
+  item: StoreItem
+  list: string
+  onAdd: () => void
+  onRemove: () => void
+}) {
+  return (
+    <section className="sh-store-featured" aria-label="Featured game">
+      <CachedArtwork
+        preview={item.heroUrl}
+        alt=""
+        className="sh-store-featured__image"
+        fallback={<HeroFallback title={item.title} />}
+        fade
+      />
+      <div className="sh-store-featured__text">
+        <p className="sh-store-featured__eyebrow">{EYEBROW[list]}</p>
+        <h2>{item.title}</h2>
+        <div className="sh-store-featured__actions">
+          {item.libraryGameId ? null : item.wishlistId ? (
+            <Button variant="secondary" onClick={onRemove}>
+              ♥ On your wishlist
+            </Button>
+          ) : (
+            <Button onClick={onAdd}>♡ Add to wishlist</Button>
+          )}
+          <Button variant="secondary" onClick={() => openStore(item)}>
+            View in store ↗
+          </Button>
+          <StoreStatus item={item} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** DISCOVER › Store (OB4, AU8, ST10, STV): Steam's public lists and search; nothing is bought here. */
+export function StorePage() {
+  const navigate = useNavigate()
+  const aurora = useIsAurora()
+  const studio = useIsStudio()
+  const [list, setList] = useState<(typeof STORE_LISTS)[number][0]>('popular')
+  const [term, setTerm] = useState('')
+  const search = useStoreSearch(term)
+  const browse = useStoreList(list)
+  const { add, removeItem } = useWishlistActions()
+  const searching = term.trim().length > 0
+  const page = searching ? search.query.data : browse.data
+  const pending =
+    (searching ? search.active && search.query.isPending : browse.isPending) ||
+    (searching && !search.active)
+  const failed = searching ? search.query.isError : browse.isError
+  const items = page?.items ?? []
+  const featured = !searching && list === 'popular' ? items[0] : undefined
+  const rest = featured ? items.slice(1) : items
+  const act = (item: StoreItem) => ({
+    onAdd: () => add.mutate(item),
+    onRemove: () => removeItem.mutate(item),
+  })
+  return (
+    <section
+      className="sh-store"
+      data-variant={aurora ? 'aurora' : studio ? 'studio' : 'obsidian'}
+      aria-labelledby="store-title"
+    >
+      <header className="sh-store__head">
+        <h1 id="store-title">Store</h1>
+        <label className="sh-store__search">
+          <span className="sr-only">Search any game</span>
+          <input
+            type="search"
+            value={term}
+            placeholder="Search any game on Steam"
+            maxLength={80}
+            onChange={(event) => setTerm(event.target.value)}
+          />
+        </label>
+        <p className="sh-store__credit">Game info and prices from Steam</p>
+      </header>
+
+      <div className="sh-store__filters" role="group" aria-label="Lists">
+        {STORE_LISTS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={!searching && list === id}
+            onClick={() => {
+              setTerm('')
+              setList(id)
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() =>
+            void navigate({
+              to: '/discover/$page',
+              params: { page: 'wishlist' },
+            })
+          }
+        >
+          Wishlist →
+        </button>
+      </div>
+
+      {page?.offline ? (
+        <div className="sh-alert sh-alert--warning" role="status">
+          <span>
+            <b>Steam can’t be reached right now.</b>{' '}
+            {items.length
+              ? 'Showing the last list SHADOW HUB saw.'
+              : 'Check your connection and try again.'}
+          </span>
+        </div>
+      ) : null}
+      {failed ? (
+        <div className="sh-alert sh-alert--problem" role="alert">
+          <span>
+            <b>The store couldn’t be read.</b> Your library is not affected.
+          </span>
+        </div>
+      ) : null}
+
+      {pending ? (
+        <div className="sh-store__loading" role="status" aria-busy="true">
+          Loading the store…
+        </div>
+      ) : null}
+
+      {featured ? (
+        <Featured item={featured} list={list} {...act(featured)} />
+      ) : null}
+
+      {!pending && !failed && items.length === 0 && !page?.offline ? (
+        <p className="sh-store__empty">
+          {searching
+            ? `No games match “${term.trim()}”. Try another name.`
+            : 'Nothing to show in this list right now.'}
+        </p>
+      ) : null}
+
+      {rest.length ? (
+        <>
+          <h2 className="sh-store__section">
+            {searching ? `Results for “${term.trim()}”` : HEADING[list]}
+          </h2>
+          <ul className="sh-store__grid" aria-label={HEADING[list]}>
+            {rest.map((item) => (
+              <Card
+                key={item.externalId}
+                item={item}
+                landscape={aurora}
+                {...act(item)}
+              />
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className="sh-store__note">
+        Buying always happens in the store. “View in store” opens the game’s
+        official page in your browser; SHADOW HUB never sells or downloads
+        games. Prices come from Steam when it shares them.
+      </p>
+    </section>
+  )
+}

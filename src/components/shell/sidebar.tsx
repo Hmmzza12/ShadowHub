@@ -29,6 +29,7 @@ import { libraryIpc } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
 import './shell.css'
+import { useWishlistCount } from '@/features/store/store-data'
 
 /** A group shows this many items before "Show all"; one extra item is simply shown. */
 const VISIBLE_ITEMS = 5
@@ -96,10 +97,12 @@ function PageItem({
   page,
   label,
   icon,
+  value,
 }: {
   page: string
   label: string
   icon: string
+  value?: string
 }) {
   const path = useRouterState({ select: (state) => state.location.pathname })
   const active = path === `/discover/${page}`
@@ -109,12 +112,18 @@ function PageItem({
       params={{ page }}
       className="sh-nav-item"
       aria-current={active ? 'page' : undefined}
+      aria-label={value === undefined ? undefined : `${label}, ${value}`}
       title={label}
     >
       <span className="sh-nav-item__icon" aria-hidden="true">
         {icon}
       </span>
       <span className="sh-nav-item__label">{label}</span>
+      {value === undefined ? null : (
+        <span className="sh-nav-item__count" aria-hidden="true">
+          {value}
+        </span>
+      )}
     </Link>
   )
 }
@@ -281,6 +290,7 @@ function SidebarPanel({
   toggleRef?: RefObject<HTMLButtonElement | null>
 }) {
   const counts = useLibraryCounts()
+  const wishlist = useWishlistCount()
   const collections = useCollections()
   const failing = useFailingSources()
   const [creating, setCreating] = useState(false)
@@ -360,19 +370,18 @@ function SidebarPanel({
 
         <Section title="Discover">
           <PageItem page="store" label="Store" icon="▣" />
-          <PageItem page="wishlist" label="Wishlist" icon="♡" />
+          <PageItem
+            page="wishlist"
+            label="Wishlist"
+            icon="♡"
+            value={
+              wishlist.data === undefined ? undefined : String(wishlist.data)
+            }
+          />
         </Section>
 
         <Section title="Status">
-          {/* Wanted moves into the Wishlist with the Store (D52, 5C E); listed while used. */}
-          {(c?.wanted ?? 0) > 0 ? (
-            <NavItem
-              filter="wanted"
-              label="Wanted"
-              icon="W"
-              value={count(c?.wanted)}
-            />
-          ) : null}
+          {/* Wanted is part of the Wishlist now (D52). */}
           <NavItem
             filter="backlog"
             label="Backlog"

@@ -31,6 +31,7 @@ import { collectionsIpc } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { saveIpc, type SaveSnapshot, type SaveView } from '@/lib/save-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { storeIpc } from '@/lib/store-ipc'
 import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { configureRumble, pulse } from './rumble'
@@ -145,7 +146,7 @@ describe('TV shell', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Library', 'Collections', 'Saves'])
+    ).toEqual(['Home', 'Library', 'Store', 'Wishlist', 'Collections', 'Saves'])
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -1344,5 +1345,77 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
     )
     expect(document.querySelector('.tv-details--orbit')).toBeNull()
     expect(document.querySelector('.tv-orbit__rings')).toBeNull()
+  })
+})
+
+describe('TV Store and Wishlist (ST1, ST2)', () => {
+  const steamItem = (id: string, title: string, extra = {}) => ({
+    storeId: 'steam',
+    externalId: id,
+    title,
+    price: null,
+    comingSoon: false,
+    libraryGameId: null,
+    wishlistId: null,
+    coverUrl: 'https://cdn.akamai.steamstatic.com/x.jpg',
+    headerUrl: 'https://cdn.akamai.steamstatic.com/y.jpg',
+    heroUrl: 'https://cdn.akamai.steamstatic.com/z.jpg',
+    ...extra,
+  })
+
+  it('shows the Store as a grid: A opens the store page, Y adds to the wishlist, LB and RB change the list', async () => {
+    configure()
+    vi.spyOn(metadataIpc, 'preview').mockRejectedValue('no network in tests')
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [steamItem('1', 'Big Game'), steamItem('2', 'Small Game')],
+    })
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-1')
+    const opened = vi.spyOn(storeIpc, 'open').mockResolvedValue()
+    open('/tv/store')
+    const first = await screen.findByRole('button', {
+      name: 'Big Game. View in store',
+    })
+    act(() => first.focus())
+    act(() => emitAction('favorite'))
+    await waitFor(() => expect(add).toHaveBeenCalledWith('1', 'Big Game'))
+    fireEvent.click(first)
+    expect(opened).toHaveBeenCalledWith('steam', '1', 'Big Game')
+    act(() => emitAction('next'))
+    await waitFor(() => expect(storeIpc.browse).toHaveBeenCalledWith('new'))
+  })
+
+  it('lists the Wishlist as big rows: Y removes, X changes the sort', async () => {
+    configure()
+    const entry = (id: string, title: string, current: number | null) => ({
+      kind: 'store' as const,
+      id,
+      storeId: 'steam',
+      externalId: id.replace('wl-', ''),
+      gameId: null,
+      title,
+      addedAt: Number(id.replace('wl-', '')),
+      price: current
+        ? { currency: 'EUR', initial: current, current, discountPercent: 0 }
+        : null,
+      coverUrl: null,
+      headerUrl: null,
+    })
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      offline: false,
+      notice: null,
+      entries: [entry('wl-1', 'Old One', 500), entry('wl-2', 'New One', null)],
+    })
+    const remove = vi.spyOn(storeIpc, 'remove').mockResolvedValue()
+    open('/tv/wishlist')
+    const rows = await screen.findAllByRole('button', {
+      name: /View in store$/,
+    })
+    expect(rows[0]).toHaveAccessibleName('New One. View in store')
+    act(() => rows[1]!.focus())
+    act(() => emitAction('options'))
+    await waitFor(() => expect(screen.getByText('Sort · A to Z')).toBeVisible())
+    act(() => emitAction('favorite'))
+    await waitFor(() => expect(remove).toHaveBeenCalled())
   })
 })

@@ -22,6 +22,7 @@ import {
   type LaunchStatus,
 } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { storeIpc } from '@/lib/store-ipc'
 import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { ProfileCard } from './profile-card'
@@ -556,7 +557,7 @@ describe('Ctrl K', () => {
 describe('premium sidebar (OB1, D51)', () => {
   beforeEach(() => configure())
 
-  it('uses the final group titles, and DISCOVER opens later-update pages with the sidebar kept', async () => {
+  it('uses the final group titles, and DISCOVER opens the Store and Wishlist pages with the sidebar kept', async () => {
     await renderApp()
     const nav = sidebar()
     await within(nav).findByRole('link', { name: 'Epic Games, 412' })
@@ -566,13 +567,18 @@ describe('premium sidebar (OB1, D51)', () => {
         .map((region) => region.getAttribute('aria-label')),
     ).toEqual(['Library', 'Discover', 'Status', 'Stores', 'Collections'])
     const discover = within(nav).getByRole('region', { name: 'Discover' })
-    fireEvent.click(within(discover).getByRole('link', { name: 'Wishlist' }))
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      entries: [],
+      offline: false,
+      notice: null,
+    })
+    fireEvent.click(within(discover).getByRole('link', { name: /^Wishlist/ }))
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Wishlist' }),
     ).toBeVisible()
-    expect(screen.getByText('Later update')).toBeInTheDocument()
+    expect(await screen.findByText('Your wishlist is empty.')).toBeVisible()
     expect(
-      within(sidebar()).getByRole('link', { name: 'Wishlist' }),
+      within(sidebar()).getByRole('link', { name: /^Wishlist/ }),
     ).toHaveAttribute('aria-current', 'page')
   })
 })

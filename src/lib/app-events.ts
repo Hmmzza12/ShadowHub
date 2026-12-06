@@ -10,6 +10,7 @@ const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
   metadata: [['metadata'], ['library']],
   artwork: [['artwork'], ['library']],
   cloud: [['cloud'], ['library'], ['saves']],
+  wishlist: [['store'], ['library']],
 }
 
 let live = false
