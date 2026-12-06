@@ -206,6 +206,22 @@ describe('Store (OB4)', () => {
     ).toBeNull()
   })
 
+  it('the Search button goes to the Store’s own search field and never opens a game’s details', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue(page)
+    show('/discover/store')
+    const field = await screen.findByRole('searchbox')
+    expect(document.activeElement).not.toBe(field)
+    fireEvent.click(screen.getByRole('button', { name: 'Search the Store' }))
+    expect(field).toHaveFocus()
+    expect(
+      screen.queryByRole('dialog', { name: 'Search everything' }),
+    ).toBeNull()
+    // Still on the Store: no game page opened.
+    expect(screen.getByRole('heading', { name: 'Store' })).toBeVisible()
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull()
+  })
+
   it('says Steam can’t be reached and keeps the last list when offline', async () => {
     configure()
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({

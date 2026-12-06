@@ -22,6 +22,26 @@
   flex: 1 1 280px;
   max-width: 560px;
 }
+.sh-store__search-button {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--sh-text-2);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.sh-store__search-button:hover {
+  color: var(--sh-foreground);
+}
 .sh-store__kbd {
   position: absolute;
   top: 50%;
@@ -38,7 +58,7 @@
 .sh-store__search input {
   width: 100%;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 70px 0 44px;
   border: 1px solid var(--sh-line-2, var(--sh-border));
   border-radius: var(--sh-radius-pill);
   background: var(--sh-raise);

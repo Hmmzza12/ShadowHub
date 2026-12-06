@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { Button } from '@/components/feedback/button'
+import { Icon } from '@/components/icons'
 import {
   useIsAurora,
   useIsStudio,
@@ -257,6 +258,10 @@ export function StorePage() {
   const browse = useStoreList(list)
   const { add, removeItem } = useWishlistActions()
   const field = useRef<HTMLInputElement>(null)
+  const goToField = () => {
+    field.current?.focus()
+    field.current?.select()
+  }
   // Ctrl K on this page searches the Store, not the library: it goes to this field.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -291,20 +296,30 @@ export function StorePage() {
     >
       <header className="sh-store__head">
         <h1 id="store-title">Store</h1>
-        <label className="sh-store__search">
-          <span className="sr-only">Search any game</span>
+        <div className="sh-store__search" role="search">
           <input
             ref={field}
             type="search"
+            aria-label="Search any game"
             value={term}
             placeholder="Search any game on Steam"
             maxLength={80}
             onChange={(event) => setTerm(event.target.value)}
           />
+          {/* The Search button goes to this field (never to a game's page), like Ctrl K. */}
+          <button
+            type="button"
+            className="sh-store__search-button"
+            aria-label="Search the Store"
+            title="Search the Store (Ctrl K)"
+            onClick={goToField}
+          >
+            <Icon name="search" size={18} />
+          </button>
           <kbd className="sh-store__kbd" aria-hidden="true">
             Ctrl K
           </kbd>
-        </label>
+        </div>
         <p className="sh-store__credit">Game info and prices from Steam</p>
       </header>
 
