@@ -5,8 +5,13 @@
 //! never taken from the page. The Wishlist is local: Store games the person added, plus library
 //! games still marked Wanted. A game that arrives in the library leaves the list by itself.
 //! Steam is asked only when a screen opens, at most every 20 minutes per list, paced by the shared
-//! provider gate, and never while a game runs.
+//! provider gate, and never while a game runs. The three added lists (Free right now, Co-op, RPG,
+//! D64) live in `store_lists`; they go through the same cache, gate and offline rules.
 
+use super::store_lists::{
+    current_free, epic_free_url, giveaway_items, giveaway_url, order_free, page_slug,
+    parse_epic_free, parse_search_rows, tag_items, tag_url, SearchRow, TAG_COOP, TAG_RPG,
+};
 use crate::providers::http::ProviderHttp;
 use async_trait::async_trait;
 use serde::Serialize;
@@ -18,8 +23,9 @@ use tokio::sync::Mutex;
 pub const FEED_TTL_MS: i64 = 20 * 60_000;
 pub const PRICE_TTL_MS: i64 = 60 * 60_000;
 pub const ASSET_TTL_MS: i64 = 6 * 60 * 60_000;
-const MAX_ITEMS: usize = 40;
+pub(crate) const MAX_ITEMS: usize = 40;
 const ART: &str = "https://cdn.akamai.steamstatic.com/steam/apps";
+const UNREACHABLE: &str = "The store could not be reached.";
 
 /// A price as the store shares it: whole minor units (cents) and Steam's own currency code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -31,15 +37,34 @@ pub struct StorePrice {
     pub discount_percent: u8,
 }
 
+/// A free-to-keep promotion (D64): a real 100% one, never "free to play". Epic gives the start and
+/// the end; Steam's search page gives neither, so nothing is made up for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeOffer {
+    /// Not started yet: shown dimmed with "From <date>".
+    pub upcoming: bool,
+    /// When it starts and ends, in milliseconds since 1970.
+    pub starts_at: Option<i64>,
+    pub ends_at: Option<i64>,
+}
+
 /// One game as a store list returns it, before it is matched with the library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedItem {
+    /// The store whose own page the game opens: "steam" or "epic".
+    pub store: &'static str,
+    /// A Steam app id, or (Epic) the slug of the game's page on its store.
     pub external_id: String,
     pub title: String,
     pub price: Option<StorePrice>,
     pub coming_soon: bool,
-    /// Steam's own header picture when the list gives one (newer games keep it in a hashed folder).
+    /// Steam's own header picture when the list gives one (newer games keep it in a hashed folder);
+    /// for an Epic game, its wide picture on Epic's own picture host.
     pub header: Option<String>,
+    /// The portrait cover when the list itself has one (Epic's). Steam's come from its browse service.
+    pub cover: Option<String>,
+    pub free: Option<FreeOffer>,
 }
 
 /// Only Steam's picture hosts are kept; the app asks for these through its own image gate.
@@ -70,6 +95,12 @@ pub enum Browse {
     New,
     Soon,
     Sale,
+    /// Epic's free games and Steam's giveaways (D64).
+    Free,
+    /// Steam's Co-op tag.
+    Coop,
+    /// Steam's RPG tag.
+    Rpg,
 }
 
 impl Browse {
@@ -79,15 +110,21 @@ impl Browse {
             "new" => Self::New,
             "soon" => Self::Soon,
             "sale" => Self::Sale,
+            "free" => Self::Free,
+            "coop" => Self::Coop,
+            "rpg" => Self::Rpg,
             _ => return None,
         })
     }
-    fn key(self) -> &'static str {
+    /// The part of Steam's "featured categories" page this list is read from; the added lists have
+    /// their own sources.
+    fn key(self) -> Option<&'static str> {
         match self {
-            Self::Popular => "top_sellers",
-            Self::New => "new_releases",
-            Self::Soon => "coming_soon",
-            Self::Sale => "specials",
+            Self::Popular => Some("top_sellers"),
+            Self::New => Some("new_releases"),
+            Self::Soon => Some("coming_soon"),
+            Self::Sale => Some("specials"),
+            Self::Free | Self::Coop | Self::Rpg => None,
         }
     }
 }
@@ -191,6 +228,60 @@ impl HttpStoreFeed {
             country,
         })
     }
+
+    async fn get(&self, url: reqwest::Url) -> Result<serde_json::Value, String> {
+        self.http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| UNREACHABLE.to_owned())
+    }
+
+    /// The prices Steam shares for the rows of a search page that have one (the page itself gives
+    /// no currency or original price). A failed request only means no prices; the rows still list.
+    async fn row_prices(&self, rows: &[SearchRow]) -> HashMap<String, StorePrice> {
+        let ids: Vec<String> = rows
+            .iter()
+            .filter(|row| row.needs_price())
+            .map(|row| row.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return HashMap::new();
+        }
+        self.prices(&ids).await.unwrap_or_default()
+    }
+
+    /// Steam's search page filtered by one tag, best sellers first.
+    async fn tagged(&self, tag: u32) -> Result<Vec<FeedItem>, String> {
+        let url = tag_url(tag, self.country.as_deref()).ok_or(UNREACHABLE)?;
+        let rows = parse_search_rows(&self.get(url).await?).ok_or(UNREACHABLE)?;
+        let prices = self.row_prices(&rows).await;
+        Ok(tag_items(rows, &prices))
+    }
+
+    /// Steam's free-to-keep giveaways: games at 100% off, as its own search page lists them.
+    async fn giveaways(&self) -> Result<Vec<FeedItem>, String> {
+        let url = giveaway_url(self.country.as_deref()).ok_or(UNREACHABLE)?;
+        let rows: Vec<SearchRow> = parse_search_rows(&self.get(url).await?)
+            .ok_or(UNREACHABLE)?
+            .into_iter()
+            .filter(SearchRow::is_giveaway)
+            .collect();
+        let prices = self.row_prices(&rows).await;
+        Ok(giveaway_items(rows, &prices))
+    }
+
+    /// "Free right now": Epic's weekly free games are the list; Steam's giveaways are added to it
+    /// when Steam answers, and their absence never costs the Epic games.
+    async fn free(&self) -> Result<Vec<FeedItem>, String> {
+        let url = epic_free_url(self.country.as_deref()).ok_or(UNREACHABLE)?;
+        let mut items = parse_epic_free(&self.get(url).await?).ok_or(UNREACHABLE)?;
+        if let Ok(mut steam) = self.giveaways().await {
+            items.append(&mut steam);
+        }
+        order_free(&mut items);
+        items.truncate(MAX_ITEMS);
+        Ok(items)
+    }
 }
 
 #[async_trait]
@@ -217,13 +308,20 @@ impl StoreFeed for HttpStoreFeed {
         Ok(parse_assets(&value))
     }
     async fn browse(&self, list: Browse) -> Result<Vec<FeedItem>, String> {
+        let Some(key) = list.key() else {
+            return match list {
+                Browse::Free => self.free().await,
+                Browse::Coop => self.tagged(TAG_COOP).await,
+                _ => self.tagged(TAG_RPG).await,
+            };
+        };
         let url = featured_url(self.country.as_deref());
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
             .await
             .map_err(|_| "The store could not be reached.")?;
-        Ok(parse_featured(&value, list.key()))
+        Ok(parse_featured(&value, key))
     }
     async fn search(&self, term: &str) -> Result<Vec<FeedItem>, String> {
         let url =
@@ -289,11 +387,11 @@ pub fn assets_country(country: Option<&str>) -> &str {
     country.unwrap_or("US")
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn clean_title(raw: &str) -> Option<String> {
+pub(crate) fn clean_title(raw: &str) -> Option<String> {
     let title: String = raw.trim().chars().take(200).collect();
     (!title.is_empty()).then_some(title)
 }
@@ -357,6 +455,7 @@ pub fn parse_featured(value: &serde_json::Value, key: &str) -> Vec<FeedItem> {
                 _ => None,
             };
             Some(FeedItem {
+                store: "steam",
                 external_id,
                 title,
                 price,
@@ -365,6 +464,8 @@ pub fn parse_featured(value: &serde_json::Value, key: &str) -> Vec<FeedItem> {
                     .get("header_image")
                     .and_then(|h| h.as_str())
                     .and_then(steam_picture),
+                cover: None,
+                free: None,
             })
         })
         .take(MAX_ITEMS)
@@ -404,6 +505,7 @@ pub fn parse_search(value: &serde_json::Value) -> Vec<FeedItem> {
                 })
             });
             Some(FeedItem {
+                store: "steam",
                 external_id,
                 title,
                 price,
@@ -412,6 +514,8 @@ pub fn parse_search(value: &serde_json::Value) -> Vec<FeedItem> {
                     .get("tiny_image")
                     .and_then(|h| h.as_str())
                     .and_then(steam_picture),
+                cover: None,
+                free: None,
             })
         })
         .take(MAX_ITEMS)
@@ -474,8 +578,12 @@ pub struct StoreItem {
     /// Allowed image addresses the page asks the backend for (the app never shows a remote image).
     /// The portrait cover Steam has, if it has one.
     pub cover_url: Option<String>,
+    /// Empty when a game has no picture the app may fetch (an Epic game whose pictures are on a
+    /// host outside the allowed ones); the page then shows its own generated tile.
     pub header_url: String,
     pub hero_url: String,
+    /// Set on a free-to-keep game of the "Free right now" list.
+    pub free: Option<FreeOffer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -624,11 +732,32 @@ impl StoreService {
     ) -> Result<Vec<StoreItem>, String> {
         let library = self.library_steam().await?;
         let wishlist = self.wishlist_ids().await?;
-        let ids: Vec<String> = items.iter().map(|item| item.external_id.clone()).collect();
+        // Steam's browse service has the pictures of Steam games; an Epic game's come with its list.
+        let ids: Vec<String> = items
+            .iter()
+            .filter(|item| item.store == "steam")
+            .map(|item| item.external_id.clone())
+            .collect();
         let assets = self.assets_for(&ids, network).await;
         Ok(items
             .into_iter()
             .map(|item| {
+                if item.store != "steam" {
+                    let wide = item.header.unwrap_or_default();
+                    return StoreItem {
+                        store_id: item.store.into(),
+                        external_id: item.external_id,
+                        title: item.title,
+                        price: item.price,
+                        coming_soon: item.coming_soon,
+                        library_game_id: None,
+                        wishlist_id: None,
+                        cover_url: item.cover,
+                        header_url: wide.clone(),
+                        hero_url: wide,
+                        free: item.free,
+                    };
+                }
                 let own = assets.get(&item.external_id).cloned().unwrap_or_default();
                 StoreItem {
                     store_id: "steam".into(),
@@ -646,12 +775,14 @@ impl StoreService {
                     title: item.title,
                     price: item.price,
                     coming_soon: item.coming_soon,
+                    free: item.free,
                 }
             })
             .collect())
     }
 
-    /// One of the four lists. With `network` false (a game is running) only the last answer is used.
+    /// One of the lists. With `network` false (a game is running) only the last answer is used. A
+    /// list that cannot be read keeps the last one and says so (`offline`); it never fails the page.
     pub async fn browse(&self, list: Browse, network: bool) -> Result<StorePage, String> {
         let now = (self.clock)();
         let cached = self.lists.lock().await.get(&list).cloned();
@@ -671,6 +802,12 @@ impl StoreService {
                 }
                 Err(_) => (cached.map(|(_, items)| items).unwrap_or_default(), true),
             }
+        };
+        // A kept list can be older than its promotions: one that ended is gone, one that began is on.
+        let items = if list == Browse::Free {
+            current_free(items, now)
+        } else {
+            items
         };
         Ok(StorePage {
             items: self.annotate(items, network).await?,
@@ -934,15 +1071,23 @@ pub fn store_address(
                 Ok(url)
             }
         },
-        "epic" => {
-            let mut url = reqwest::Url::parse("https://store.epicgames.com/en-US/browse")
-                .map_err(|_| invalid())?;
-            url.query_pairs_mut()
-                .append_pair("q", &title)
-                .append_pair("sortBy", "relevancy")
-                .append_pair("sortDir", "DESC");
-            Ok(url)
-        }
+        // An Epic game of the "Free right now" list carries the slug of its own page; anything else
+        // (a wishlist entry, which is a Steam id) opens Epic's search for the title.
+        "epic" => match external_id.and_then(page_slug) {
+            Some(slug) => {
+                reqwest::Url::parse(&format!("https://store.epicgames.com/en-US/p/{slug}"))
+                    .map_err(|_| invalid())
+            }
+            None => {
+                let mut url = reqwest::Url::parse("https://store.epicgames.com/en-US/browse")
+                    .map_err(|_| invalid())?;
+                url.query_pairs_mut()
+                    .append_pair("q", &title)
+                    .append_pair("sortBy", "relevancy")
+                    .append_pair("sortDir", "DESC");
+                Ok(url)
+            }
+        },
         "gog" => {
             let mut url =
                 reqwest::Url::parse("https://www.gog.com/en/games").map_err(|_| invalid())?;

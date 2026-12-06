@@ -23,5 +23,6 @@ pub mod play_watcher;
 pub mod stats_service;
 pub mod steam_art;
 pub mod steam_store;
+pub mod store_lists;
 pub mod store_service;
 pub mod ui_preferences;
