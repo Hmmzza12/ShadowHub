@@ -142,3 +142,21 @@
 .tv-wishlist .tv-store__note {
   top: 160px;
 }
+
+/* Search over the Store: the keyboard on the left, Store cards on the right (the library's search
+   layout), covering the lists, which are inert meanwhile. */
+.tv-store-search {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--sh-background);
+}
+.tv-store-search__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 12px;
+  padding: 6px;
+}
+.tv-store-search .tv-search__summary {
+  margin-top: 0;
+}

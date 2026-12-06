@@ -15,6 +15,7 @@ import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import {
   ACTION_EVENT,
   buttonActions,
+  emitAction,
   isDirection,
   type Action,
 } from '@/features/controller/input'
@@ -390,6 +391,12 @@ export function TvLayout() {
               className="tv-round tv-top__search"
               aria-label="Search"
               aria-current={path === '/tv/search' ? 'page' : undefined}
+              onClick={(event) => {
+                // On the Store, Search is the Store's own (it asks the screen, which opens it).
+                if (path !== '/tv/store') return
+                event.preventDefault()
+                emitAction('search')
+              }}
             >
               <svg
                 aria-hidden="true"

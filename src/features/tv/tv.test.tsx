@@ -1046,7 +1046,7 @@ describe('TV quick menu (D60)', () => {
     const { menu } = await openOver({
       games: {
         installations: [
-          { gameSourceId: 's-0', locationKey: 'pc', state: 'not_installed' },
+          { gameSourceId: 's-0', locationKey: 'pc', state: 'notInstalled' },
         ],
       },
     })
@@ -1564,6 +1564,130 @@ describe('Studio TV pages (STV3, STV4, STV7)', () => {
     const field = await screen.findByRole('region', { name: 'Search' })
     expect(field).toBeVisible()
     expect(document.querySelector('.tv-kb__field')).not.toBeNull()
+  })
+})
+
+describe('TV Store search (Part 2)', () => {
+  const found = (id: string, title: string, extra = {}) => ({
+    storeId: 'steam',
+    externalId: id,
+    title,
+    price: null,
+    comingSoon: false,
+    libraryGameId: null,
+    wishlistId: null,
+    coverUrl: null,
+    headerUrl: null,
+    heroUrl: null,
+    ...extra,
+  })
+
+  async function openStore() {
+    configure()
+    vi.spyOn(metadataIpc, 'preview').mockRejectedValue('no network in tests')
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [found('1', 'Listed Game')],
+    })
+    const search = vi.spyOn(storeIpc, 'search').mockResolvedValue({
+      offline: false,
+      items: [found('7', 'Starfall'), found('8', 'Star Drift')],
+    })
+    open('/tv/store')
+    await screen.findByRole('button', { name: 'Listed Game. View in store' })
+    return search
+  }
+
+  const type = (text: string) => {
+    const keyboard = document.querySelector<HTMLElement>('.tv-kb')!
+    for (const letter of text)
+      fireEvent.click(
+        within(keyboard).getByRole('button', { name: letter, exact: true }),
+      )
+  }
+
+  it('the top Search button opens the Store keyboard, and two letters search Steam, not the library', async () => {
+    const search = await openStore()
+    const librarySearches = vi.mocked(libraryIpc.page).mock.calls.length
+    fireEvent.click(screen.getByRole('link', { name: 'Search' }))
+    const panel = await screen.findByRole('region', {
+      name: 'Search the Store',
+    })
+    // The keyboard has focus and the lists behind it are out of reach.
+    await waitFor(() =>
+      expect(document.activeElement?.closest('.tv-kb')).not.toBeNull(),
+    )
+    expect(document.querySelector('.tv-store__grid')).toHaveAttribute('inert')
+    type('s')
+    expect(within(panel).getByText(/Type two letters or more/)).toBeVisible()
+    expect(search).not.toHaveBeenCalled()
+    type('t')
+    await waitFor(() => expect(search).toHaveBeenCalledWith('st'))
+    const results = await within(panel).findByRole('list', { name: 'Games' })
+    expect(
+      within(results).getByRole('button', { name: 'Starfall. View in store' }),
+    ).toBeVisible()
+    // The library was not searched.
+    expect(
+      vi
+        .mocked(libraryIpc.page)
+        .mock.calls.slice(librarySearches)
+        .some((call) => call[3] === 'st'),
+    ).toBe(false)
+  })
+
+  it('on a result A opens the store page and Y wishlists it; B closes the search and focus goes back', async () => {
+    const search = await openStore()
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-1')
+    const opened = vi.spyOn(storeIpc, 'open').mockResolvedValue()
+    const tile = screen.getByRole('button', {
+      name: 'Listed Game. View in store',
+    })
+    act(() => tile.focus())
+    act(() => emitAction('search'))
+    await screen.findByRole('region', { name: 'Search the Store' })
+    type('st')
+    await waitFor(() => expect(search).toHaveBeenCalledWith('st'))
+    const first = await screen.findByRole('button', {
+      name: 'Starfall. View in store',
+    })
+    act(() => first.focus())
+    act(() => emitAction('favorite'))
+    await waitFor(() => expect(add).toHaveBeenCalledWith('7', 'Starfall'))
+    fireEvent.click(first)
+    expect(opened).toHaveBeenCalledWith('steam', '7', 'Starfall')
+    act(() => emitAction('back'))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Search the Store' }),
+      ).toBeNull(),
+    )
+    expect(document.activeElement).toBe(tile)
+    expect(screen.getByRole('region', { name: 'Games' })).not.toHaveAttribute(
+      'inert',
+    )
+  })
+
+  it('the quick menu Search on the Store opens the Store search too', async () => {
+    await openStore()
+    tvFocus.set(null)
+    act(() => emitAction('menu'))
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    fireEvent.click(within(menu).getByRole('button', { name: 'Search' }))
+    expect(
+      await screen.findByRole('region', { name: 'Search the Store' }),
+    ).toBeVisible()
+  })
+
+  it('on the other tabs Search is still the library’s', async () => {
+    configure()
+    open('/tv/library')
+    await screen.findByRole('tablist', { name: 'Filters' })
+    act(() => emitAction('search'))
+    expect(await screen.findByRole('region', { name: 'Search' })).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'Search the Store' }),
+    ).toBeNull()
   })
 })
 
