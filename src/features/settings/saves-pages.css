@@ -687,3 +687,38 @@
     display: none;
   }
 }
+
+/* The beta's plan cards (board ST9): display only. The name and its line, the price, then the state. */
+.sh-pc__sub {
+  margin-left: 10px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-body);
+}
+.sh-plans--beta .sh-pc__n {
+  justify-content: flex-start;
+}
+.sh-pc__current,
+.sh-pc__soon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--sh-control-height);
+  border: 1px solid var(--sh-line-2);
+  border-radius: var(--sh-radius-chip);
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+}
+.sh-pc__soon {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--sh-accent) 22%, var(--sh-raise));
+  color: var(--sh-foreground);
+  cursor: default;
+}
+.sh-plans--beta .sh-pc__a {
+  order: 3;
+}

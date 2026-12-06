@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Icon, type IconName } from '@/components/icons'
-import { CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
+import { BetaPlans, CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
@@ -234,7 +234,10 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     ],
     render: () =>
       __BETA__ ? (
-        <CloudAfterBeta what="Plans and billing open with Cloud. The beta has no plans and takes no payment." />
+        <>
+          <CloudAfterBeta what="Plans and billing open with Cloud. The beta takes no payment." />
+          <BetaPlans />
+        </>
       ) : (
         <CloudBilling />
       ),

@@ -27,12 +27,16 @@
 }
 
 /* The wordmark for the page's colour: light letters on a dark page, dark letters on Silver (D61). */
-.sh-brand__word--on-light {
+.sh-brand .sh-brand__word--on-light {
   display: none;
 }
-:root[data-theme='aurora'][data-palette='silver'] .sh-brand__word--on-dark {
+:root[data-theme='aurora'][data-palette='silver']
+  .sh-brand
+  .sh-brand__word--on-dark {
   display: none;
 }
-:root[data-theme='aurora'][data-palette='silver'] .sh-brand__word--on-light {
+:root[data-theme='aurora'][data-palette='silver']
+  .sh-brand
+  .sh-brand__word--on-light {
   display: block;
 }

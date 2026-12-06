@@ -10,12 +10,19 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { requestCouchMode } from '@/features/couch/navigation'
+import { CachedArtwork } from '@/features/library/cached-artwork'
 import { useCollections } from '@/features/shell/shell-data'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import './shell.css'
 
 type Option =
-  | { kind: 'game'; id: string; label: string; meta: string }
+  | {
+      kind: 'game'
+      id: string
+      label: string
+      meta: string
+      coverId?: string | null
+    }
   | { kind: 'collection'; id: string; label: string; meta: string }
   | {
       kind: 'action'
@@ -150,6 +157,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           id: game.id,
           label: game.title,
           meta: gameMeta(game),
+          coverId: game.coverId,
         })
       const matching = (collections.data ?? [])
         .filter((collection) => collection.name.toLowerCase().includes(q))
@@ -306,7 +314,12 @@ function Palette({ onClose }: { onClose: () => void }) {
                 >
                   <span className="sh-palette__icon" aria-hidden="true">
                     {option.kind === 'game' ? (
-                      option.label.slice(0, 1).toUpperCase()
+                      <CachedArtwork
+                        id={option.coverId}
+                        alt=""
+                        className="sh-palette__cover"
+                        fallback={option.label.slice(0, 1).toUpperCase()}
+                      />
                     ) : option.kind === 'collection' ? (
                       <Icon name="stack" size={16} />
                     ) : (
@@ -317,6 +330,11 @@ function Palette({ onClose }: { onClose: () => void }) {
                     {highlight(option.label, term)}
                   </span>
                   <span className="sh-palette__meta">{option.meta}</span>
+                  {option.kind === 'game' && index === current ? (
+                    <span className="sh-palette__hint" aria-hidden="true">
+                      Enter details · Ctrl+Enter play
+                    </span>
+                  ) : null}
                 </li>
               )),
             ]

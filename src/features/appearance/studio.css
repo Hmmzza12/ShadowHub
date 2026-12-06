@@ -247,3 +247,209 @@
 :root[data-theme='studio'] .save-history-row > div:not(.form-actions) {
   grid-column: 1 / -1;
 }
+
+/* Plans & billing (ST9): three flat cards, light names, big monospace prices, the Cloud card ringed
+   in blue; the buttons say "Current plan" and "Coming after the beta". */
+:root[data-theme='studio'] .sh-plans {
+  gap: 16px;
+}
+:root[data-theme='studio'] .sh-pc {
+  gap: 14px;
+  padding: 24px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+:root[data-theme='studio'] .sh-pc--on {
+  border-color: var(--sh-accent);
+  box-shadow: 0 0 0 1px var(--sh-accent);
+}
+:root[data-theme='studio'] .sh-pc__n {
+  display: grid;
+  gap: 2px;
+  font-family: var(--sh-font-display);
+  font-size: 20px;
+  font-weight: var(--sh-weight-heading);
+}
+:root[data-theme='studio'] .sh-pc__sub {
+  margin-left: 0;
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-sans);
+  font-size: 13px;
+}
+:root[data-theme='studio'] .sh-pc__p {
+  font-family: var(--sh-font-numbers);
+  font-size: 34px;
+  font-weight: 400;
+}
+:root[data-theme='studio'] .sh-pc__p small {
+  font-family: var(--sh-font-sans);
+  font-size: 13px;
+}
+:root[data-theme='studio'] .sh-pc__current {
+  background: none;
+  font-weight: 500;
+}
+:root[data-theme='studio'] .sh-pc__soon {
+  background: color-mix(in srgb, var(--sh-accent) 30%, var(--sh-raise));
+  font-weight: 500;
+}
+:root[data-theme='studio'] .sh-pc li {
+  color: var(--sh-text-2);
+  font-size: 14px;
+}
+:root[data-theme='studio'] .sh-pc li b {
+  color: var(--sh-accent-text);
+}
+
+/* Search, Ctrl K (ST12): one flat box for games and actions; a light query, covers, and the
+   keys that act on the row you are on (Enter details, Ctrl+Enter play) written on it. */
+:root[data-theme='studio'] .sh-palette {
+  width: min(640px, calc(100vw - 48px));
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+}
+:root[data-theme='studio'] .sh-palette__input {
+  height: 60px;
+  border-bottom-color: var(--sh-line);
+}
+:root[data-theme='studio'] .sh-palette__input input {
+  font-family: var(--sh-font-display);
+  font-size: 22px;
+  font-weight: var(--sh-weight-heading);
+  caret-color: var(--sh-accent);
+}
+:root[data-theme='studio'] .sh-palette__group {
+  font-family: var(--sh-font-numbers);
+  letter-spacing: 0.2em;
+}
+:root[data-theme='studio'] .sh-palette__option {
+  gap: 14px;
+  padding: 8px 12px;
+  border-radius: var(--sh-radius-chip);
+  font-size: 17px;
+}
+:root[data-theme='studio'] .sh-palette__option[aria-selected='true'] {
+  background: var(--sh-raise-2);
+  box-shadow: none;
+}
+:root[data-theme='studio'] .sh-palette__icon {
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+:root[data-theme='studio'] .sh-palette__meta {
+  font-family: var(--sh-font-numbers);
+  font-size: 12.5px;
+}
+:root[data-theme='studio']
+  .sh-palette__option[aria-selected='true']
+  .sh-palette__meta {
+  display: none;
+}
+:root[data-theme='studio'] .sh-palette__hint {
+  display: inline;
+  margin-left: auto;
+  color: var(--sh-text-2);
+  font-family: var(--sh-font-numbers);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+:root[data-theme='studio'] .sh-palette__footer {
+  display: none;
+}
+
+/* Welcome (ST13): Studio's calm, light type. The step is a quiet monospace line, the title is light
+   and large, the stores are hairline rows with their counts on the right in monospace. */
+:root[data-theme='studio'] .sh-wel__page {
+  max-width: 620px;
+}
+:root[data-theme='studio'] .sh-wel__h,
+:root[data-theme='studio'] .sh-wel__title {
+  font-size: 44px;
+  font-weight: var(--sh-weight-heading);
+  letter-spacing: -0.01em;
+}
+:root[data-theme='studio'] .sh-wel__count {
+  font-family: var(--sh-font-numbers);
+  font-weight: 400;
+  letter-spacing: 0.2em;
+}
+:root[data-theme='studio'] .sh-wel__dots {
+  display: none;
+}
+:root[data-theme='studio'] .sh-wel__lead {
+  font-size: 16px;
+}
+:root[data-theme='studio'] .sh-wel__grp {
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme='studio'] .sh-wel__store {
+  padding: 12px 0;
+}
+:root[data-theme='studio'] .sh-wel__chk {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+:root[data-theme='studio'] .sh-wel__store-text {
+  flex: 1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+:root[data-theme='studio'] .sh-wel__store-t {
+  font-weight: 400;
+}
+:root[data-theme='studio'] .sh-wel__store-d {
+  margin-top: 0;
+  font-family: var(--sh-font-numbers);
+  font-size: 13px;
+  color: var(--sh-text-3);
+  text-align: right;
+}
+
+/* States (ST14): empty, no results, scanning, banners, toasts and the confirm dialog, flat and
+   hairline, with light headings. */
+:root[data-theme='studio'] .sh-empty {
+  align-items: center;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  text-align: center;
+}
+:root[data-theme='studio'] .sh-empty h2 {
+  font-family: var(--sh-font-display);
+  font-size: 28px;
+  font-weight: var(--sh-weight-heading);
+}
+:root[data-theme='studio'] .sh-empty p {
+  text-align: center;
+}
+:root[data-theme='studio'] .sh-scan {
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+}
+:root[data-theme='studio'] .sh-banner {
+  border-radius: var(--sh-radius-card);
+}
+:root[data-theme='studio'] .sh-toast {
+  border-color: var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  box-shadow: none;
+}
+:root[data-theme='studio'] .sh-toast__detail {
+  font-family: var(--sh-font-numbers);
+}
+:root[data-theme='studio'] .sh-dialog {
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
+}
+:root[data-theme='studio'] .sh-dialog h2 {
+  font-family: var(--sh-font-display);
+  font-size: 22px;
+  font-weight: var(--sh-weight-heading);
+}

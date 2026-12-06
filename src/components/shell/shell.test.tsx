@@ -521,6 +521,26 @@ describe('Ctrl K', () => {
     ).toBeNull()
   })
 
+  it('writes what Enter and Ctrl+Enter do on the game row you are on, and only on that row (ST12)', async () => {
+    const { dialog, input } = await openPalette()
+    fireEvent.change(input, { target: { value: 'ash' } })
+    const first = await within(dialog).findByRole('option', {
+      name: /Ashen Gate/,
+    })
+    expect(first.querySelector('.sh-palette__hint')).toHaveTextContent(
+      'Enter details · Ctrl+Enter play',
+    )
+    const second = within(dialog).getByRole('option', { name: /Ash & Ember/ })
+    expect(second.querySelector('.sh-palette__hint')).toBeNull()
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(
+      within(dialog)
+        .getByRole('option', { name: /Ash & Ember/ })
+        .querySelector('.sh-palette__hint'),
+    ).not.toBeNull()
+    expect(first.querySelector('.sh-palette__hint')).toBeNull()
+  })
+
   it('plays with Ctrl+Enter when the game has one way to launch', async () => {
     const { dialog, input } = await openPalette()
     fireEvent.change(input, { target: { value: 'ashen' } })

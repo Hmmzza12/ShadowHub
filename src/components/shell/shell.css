@@ -557,6 +557,17 @@
   font-size: var(--sh-size-meta);
   color: var(--sh-text-3);
 }
+.sh-palette__cover,
+.sh-palette__cover > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.sh-palette__hint {
+  display: none;
+}
 .sh-palette__empty {
   padding: 22px 18px 24px;
 }

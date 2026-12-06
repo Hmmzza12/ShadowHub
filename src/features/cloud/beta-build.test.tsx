@@ -75,14 +75,40 @@ describe('the friends’ beta has no Cloud', () => {
       expect(
         within(main).queryByRole('button', { name: /sign in/i }),
       ).toBeNull()
-      expect(
-        within(main).queryByText(/Cloud Plus|per month|TEST PAYMENTS/),
-      ).toBeNull()
+      expect(within(main).queryByText(/TEST PAYMENTS/)).toBeNull()
+      if (page !== 'plans')
+        expect(within(main).queryByText(/Cloud Plus|per month/)).toBeNull()
       expect(spies.plans).not.toHaveBeenCalled()
       expect(spies.status).not.toHaveBeenCalled()
       expect(spies.action).not.toHaveBeenCalled()
     },
   )
+
+  it('shows the three plans on Plans & billing, Cloud marked after the beta, with nothing to buy', async () => {
+    const spies = configure()
+    render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=plans'],
+        })}
+      />,
+    )
+    const plans = await screen.findByRole('list', { name: 'Plans' })
+    const cards = within(plans).getAllByRole('listitem', { name: '' })
+    expect(cards.length).toBeGreaterThanOrEqual(3)
+    expect(within(plans).getByText('Current plan')).toBeVisible()
+    const soon = within(plans).getAllByRole('button', {
+      name: 'Coming after the beta',
+    })
+    expect(soon).toHaveLength(2)
+    for (const button of soon)
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(plans).queryByRole('button', { name: /subscribe/i }),
+    ).toBeNull()
+    expect(spies.plans).not.toHaveBeenCalled()
+    expect(spies.action).not.toHaveBeenCalled()
+  })
 
   it('says BETA beside the brand in the title bar', async () => {
     configure()

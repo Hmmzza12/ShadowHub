@@ -1,4 +1,5 @@
 import { SettingsSection } from '@/features/settings/settings-controls'
+import { cn } from '@/lib/utils'
 
 /** The friends' beta has no Cloud: sign-up, plans and billing say so, and nothing is called. */
 export function CloudAfterBeta({ what }: { what: string }) {
@@ -9,5 +10,89 @@ export function CloudAfterBeta({ what }: { what: string }) {
         mode, playtime and save backups on this PC.
       </p>
     </SettingsSection>
+  )
+}
+
+/** The plans as they will be, shown in the beta with Cloud marked "after the beta" (board ST9). */
+const BETA_PLANS = [
+  {
+    id: 'free',
+    name: 'Free',
+    line: 'Everything on your PC',
+    price: '€0',
+    per: 'forever',
+    features: [
+      'Every store in one library',
+      'TV mode and all themes',
+      'Local save backups',
+    ],
+  },
+  {
+    id: 'cloud',
+    name: 'Cloud',
+    line: 'or €2.99 monthly',
+    price: '€29.40',
+    per: 'a year',
+    features: [
+      '10 GB encrypted save storage',
+      'Saves synced on every PC',
+      'Restore from the Cloud on any PC',
+    ],
+  },
+  {
+    id: 'plus',
+    name: 'Cloud Plus',
+    line: 'or €4.99 monthly',
+    price: '€47.88',
+    per: 'a year',
+    features: [
+      '25 GB encrypted save storage',
+      'Restore points: any date',
+      'Early access and Plus badge',
+    ],
+  },
+] as const
+
+/** Display only: nothing here signs in, subscribes or reaches a billing service. */
+export function BetaPlans() {
+  return (
+    <ul className="sh-plans sh-plans--beta" aria-label="Plans">
+      {BETA_PLANS.map((plan) => (
+        <li
+          key={plan.id}
+          className={cn('sh-pc', plan.id === 'cloud' && 'sh-pc--on')}
+        >
+          <span className="sh-pc__n">
+            {plan.name}
+            <span className="sh-pc__sub">{plan.line}</span>
+          </span>
+          <span className="sh-pc__p">
+            {plan.price} <small>{plan.per}</small>
+          </span>
+          <span className="sh-pc__a">
+            {plan.id === 'free' ? (
+              <span className="sh-pc__current">Current plan</span>
+            ) : (
+              <button
+                type="button"
+                className="sh-pc__soon"
+                aria-disabled="true"
+                onClick={(event) => event.preventDefault()}
+              >
+                Coming after the beta
+              </button>
+            )}
+          </span>
+          <ul>
+            {plan.features.map((feature) => (
+              <li key={feature}>
+                <b aria-hidden="true">✓</b>
+                {feature}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
   )
 }
