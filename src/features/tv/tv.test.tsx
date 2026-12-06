@@ -619,6 +619,8 @@ describe('rumble', () => {
       ...navigator,
       getGamepads: () => [{ vibrationActuator: { playEffect } }],
     })
+    // The motion conditions are module state another test may have left on; this one is about rumble.
+    setMotionConditions({ gameRunning: false, performanceMode: false })
     configureRumble({ enabled: false, padIndex: 0 })
     expect(pulse('tick')).toBe(false)
     configureRumble({ enabled: true, padIndex: 0 })

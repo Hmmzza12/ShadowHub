@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
+import { toasts } from '@/features/feedback/toast-queue'
 
 // jsdom has no layout/scrolling implementation; native/browser smoke tests cover rendering.
 vi.stubGlobal('scrollTo', vi.fn())
@@ -36,4 +37,14 @@ beforeEach(() => {
   }))
 })
 
-afterEach(cleanup)
+// The toast queue is one object for the whole file. A toast one test raised ("Game added") lives
+// five seconds, so without this it showed up in whichever test ran next and made `findByText`
+// find two. Each test starts with nothing showing and nothing waiting.
+afterEach(() => {
+  cleanup()
+  toasts.resume()
+  for (let shown = toasts.getSnapshot(); shown.length > 0;) {
+    for (const toast of shown) toasts.dismiss(toast.id)
+    shown = toasts.getSnapshot()
+  }
+})
