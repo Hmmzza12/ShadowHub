@@ -700,3 +700,67 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* A cover built from the game's own background (B4): a centred portrait crop, the logo (or the title
+   in the theme's display style) over a dark scrim at the bottom. */
+.sh-art-bgcover {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--sh-raise);
+}
+.sh-art-bgcover__image {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.sh-art-bgcover__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.sh-art-bgcover__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 86%) 0%,
+    rgb(0 0 0 / 58%) 30%,
+    transparent 62%
+  );
+}
+.sh-art-bgcover__title {
+  position: absolute;
+  right: 8%;
+  bottom: 6%;
+  left: 8%;
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+.sh-art-bgcover__title b {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--sh-font-display);
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-heading, 600);
+  line-height: 1.2;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.sh-art-bgcover__logo {
+  display: block;
+  max-width: 100%;
+}
+.sh-art-bgcover__logo img {
+  display: block;
+  max-width: 100%;
+  max-height: 44px;
+  object-fit: contain;
+}

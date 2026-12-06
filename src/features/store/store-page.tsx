@@ -78,43 +78,50 @@ export function Price({
 }
 
 /**
- * A game's picture: its portrait cover when Steam has one (the other themes), otherwise its header
- * picture, otherwise the generated tile with its name. Remote pictures reach the page through the
- * app's own checked image fetch.
+ * A game's picture, always in a portrait frame (B3): Steam's portrait cover when it has one;
+ * otherwise its header picture centred over a blurred copy of itself (never stretched); otherwise
+ * the generated tile with its name. Remote pictures reach the page through the app's own checked
+ * image fetch.
  */
 export function StoreArt({
   cover,
   header,
-  landscape,
   title,
   className,
 }: {
   cover: string | null
   header: string | null
-  landscape: boolean
   title: string
   className: string
 }) {
   const tile = <ArtFallback title={title} />
   const fromHeader = header ? (
-    <CachedArtwork
-      preview={header}
-      alt=""
-      className={className}
-      fallback={tile}
-    />
+    <span className="sh-store-art sh-store-art--header">
+      <CachedArtwork
+        preview={header}
+        alt=""
+        className="sh-store-art__bg"
+        fallback={null}
+      />
+      <CachedArtwork
+        preview={header}
+        alt=""
+        className={`sh-store-art__fit ${className}`}
+        fallback={tile}
+      />
+    </span>
   ) : (
     tile
   )
-  return landscape || !cover ? (
-    fromHeader
-  ) : (
+  return cover ? (
     <CachedArtwork
       preview={cover}
       alt=""
-      className={className}
+      className={`sh-store-art__cover ${className}`}
       fallback={fromHeader}
     />
+  ) : (
+    fromHeader
   )
 }
 
@@ -152,17 +159,15 @@ function Heart({
 
 function Card({
   item,
-  landscape,
   onAdd,
   onRemove,
 }: {
   item: StoreItem
-  landscape: boolean
   onAdd: () => void
   onRemove: () => void
 }) {
   return (
-    <li className="sh-store-card" data-landscape={landscape || undefined}>
+    <li className="sh-store-card">
       <div className="sh-store-card__art">
         <button
           type="button"
@@ -173,7 +178,6 @@ function Card({
           <StoreArt
             cover={item.coverUrl}
             header={item.headerUrl}
-            landscape={landscape}
             title={item.title}
             className="sh-store-card__image"
           />
@@ -374,12 +378,7 @@ export function StorePage() {
           </h2>
           <ul className="sh-store__grid" aria-label={HEADING[list]}>
             {rest.map((item) => (
-              <Card
-                key={item.externalId}
-                item={item}
-                landscape={aurora}
-                {...act(item)}
-              />
+              <Card key={item.externalId} item={item} {...act(item)} />
             ))}
           </ul>
         </>

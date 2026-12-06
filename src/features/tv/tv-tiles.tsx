@@ -41,7 +41,13 @@ export function TvCover({
           id={game.coverId}
           alt=""
           className="tv-cover__image"
-          fallback={<ArtFallback title={game.title} />}
+          fallback={
+            <ArtFallback
+              title={game.title}
+              heroId={game.heroId}
+              logoId={game.logoId}
+            />
+          }
         />
       </span>
       {caption ? (
@@ -92,7 +98,13 @@ export function TvListRow({
           id={game.coverId}
           alt=""
           className="tv-cover__image"
-          fallback={<ArtFallback title={game.title} />}
+          fallback={
+            <ArtFallback
+              title={game.title}
+              heroId={game.heroId}
+              logoId={game.logoId}
+            />
+          }
         />
       </span>
       <span className="tv-list-row__title">{game.title}</span>
@@ -166,7 +178,13 @@ export function TvLandscape({
               id={game.coverId}
               alt=""
               className="tv-landscape__cover"
-              fallback={<ArtFallback title={game.title} />}
+              fallback={
+                <ArtFallback
+                  title={game.title}
+                  heroId={game.heroId}
+                  logoId={game.logoId}
+                />
+              }
             />
           </span>
         )}

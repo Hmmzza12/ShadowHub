@@ -405,6 +405,8 @@ function GameCard({
         <>
           <GameArt
             coverId={item.coverId}
+            heroId={item.heroId}
+            logoId={item.logoId}
             title={item.title}
             greyed={!installed}
             badge={badge}
@@ -422,6 +424,8 @@ function GameCard({
           <GameArt
             className="sh-row__art"
             coverId={item.coverId}
+            heroId={item.heroId}
+            logoId={item.logoId}
             title={item.title}
             greyed={!installed}
             badge={badge}
@@ -449,6 +453,8 @@ function GameCard({
             <GameArt
               className="sh-row__art"
               coverId={item.coverId}
+              heroId={item.heroId}
+              logoId={item.logoId}
               title={item.title}
               greyed={!installed}
               badge={checked ? badge : null}

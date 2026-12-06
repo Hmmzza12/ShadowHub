@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useIsAurora } from '@/features/appearance/appearance-context'
 import {
   STORE_LISTS,
   useStoreList,
@@ -59,7 +58,6 @@ const STORE_HINTS: TvHint[] = [
 
 /** TV Store (ST1/ST3): Steam's lists as a grid; A opens the store's page, Y adds to the wishlist. */
 export function TvStore() {
-  const aurora = useIsAurora()
   const [list, setList] = useState<(typeof STORE_LISTS)[number][0]>('popular')
   const store = useStoreList(list)
   const { add, removeItem } = useWishlistActions()
@@ -82,12 +80,7 @@ export function TvStore() {
     },
   })
   return (
-    <section
-      className={
-        aurora ? 'tv-screen tv-store tv-store--landscape' : 'tv-screen tv-store'
-      }
-      aria-label="Store"
-    >
+    <section className="tv-screen tv-store" aria-label="Store">
       <div className="tv-filters" role="tablist" aria-label="Lists">
         {STORE_LISTS.map(([id, label]) => (
           <button
@@ -121,12 +114,7 @@ export function TvStore() {
       ) : null}
       <div className="tv-store__grid" role="region" aria-label="Games">
         {items.map((item, index) => (
-          <StoreTile
-            key={item.externalId}
-            item={item}
-            landscape={aurora}
-            first={index === 0}
-          />
+          <StoreTile key={item.externalId} item={item} first={index === 0} />
         ))}
       </div>
       <TvHints hints={STORE_HINTS} />
@@ -134,15 +122,7 @@ export function TvStore() {
   )
 }
 
-function StoreTile({
-  item,
-  landscape,
-  first,
-}: {
-  item: StoreItem
-  landscape: boolean
-  first: boolean
-}) {
+function StoreTile({ item, first }: { item: StoreItem; first: boolean }) {
   return (
     <button
       type="button"
@@ -152,14 +132,10 @@ function StoreTile({
       aria-label={`${item.title}. View in store`}
       onClick={() => void storeIpc.open('steam', item.externalId, item.title)}
     >
-      <span
-        className="tv-store-tile__art"
-        data-landscape={landscape || undefined}
-      >
+      <span className="tv-store-tile__art">
         <StoreArt
           cover={item.coverUrl}
           header={item.headerUrl}
-          landscape={landscape}
           title={item.title}
           className="tv-cover__image"
         />

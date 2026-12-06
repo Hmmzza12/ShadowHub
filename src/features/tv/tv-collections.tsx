@@ -448,7 +448,13 @@ function CoverStack({ filter }: { filter: string }) {
                 id={items[index].coverId}
                 alt=""
                 className="tv-stack__image"
-                fallback={<ArtFallback title={items[index].title} />}
+                fallback={
+                  <ArtFallback
+                    title={items[index].title}
+                    heroId={items[index].heroId}
+                    logoId={items[index].logoId}
+                  />
+                }
               />
             </span>
           ) : null,
@@ -475,7 +481,13 @@ function GameChip({ game, onOpen }: { game: LibraryItem; onOpen: () => void }) {
           id={game.coverId}
           alt=""
           className="tv-stack__image"
-          fallback={<ArtFallback title={game.title} />}
+          fallback={
+            <ArtFallback
+              title={game.title}
+              heroId={game.heroId}
+              logoId={game.logoId}
+            />
+          }
         />
       </span>
       {game.title}

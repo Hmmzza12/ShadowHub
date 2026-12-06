@@ -234,7 +234,13 @@ function InspectorPreview({
             id={game.coverId}
             alt=""
             className="tv-inspector__image tv-inspector__image--cover"
-            fallback={<ArtFallback title={game.title} />}
+            fallback={
+              <ArtFallback
+                title={game.title}
+                heroId={game.heroId}
+                logoId={game.logoId}
+              />
+            }
           />
         )}
       </div>

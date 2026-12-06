@@ -4,8 +4,61 @@ import { cn } from '@/lib/utils'
 import { initials } from './game-text'
 import './library.css'
 
-/** No art: the theme's own fallback with initials and the full name, never a broken image. */
-export function ArtFallback({ title }: { title: string }) {
+/**
+ * A game with no cover but with its own background gets a cover built from it (B4, the D28
+ * approach): a centred portrait crop of the background with the logo, or the title in the theme's
+ * display style, over a dark scrim at the bottom. The lettered tile is only for a game with no art
+ * at all.
+ */
+function BackgroundCover({
+  title,
+  heroId,
+  logoId,
+}: {
+  title: string
+  heroId: string
+  logoId?: string | null
+}) {
+  return (
+    <span className="sh-art-bgcover">
+      <CachedArtwork
+        id={heroId}
+        alt=""
+        className="sh-art-bgcover__image"
+        fallback={null}
+      />
+      <span className="sh-art-bgcover__scrim" aria-hidden="true" />
+      <span className="sh-art-bgcover__title">
+        {logoId ? (
+          <CachedArtwork
+            id={logoId}
+            alt={title}
+            className="sh-art-bgcover__logo"
+            fallback={<b>{title}</b>}
+          />
+        ) : (
+          <b>{title}</b>
+        )}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * No cover: one built from the game's background when it has one, else the theme's own fallback
+ * with initials and the full name, never a broken image.
+ */
+export function ArtFallback({
+  title,
+  heroId,
+  logoId,
+}: {
+  title: string
+  heroId?: string | null
+  logoId?: string | null
+}) {
+  if (heroId)
+    return <BackgroundCover title={title} heroId={heroId} logoId={logoId} />
   return (
     <span className="sh-art-fallback">
       <b aria-hidden="true">{initials(title)}</b>
@@ -33,6 +86,8 @@ export function HeroFallback({ title }: { title: string }) {
  */
 export function GameArt({
   coverId,
+  heroId,
+  logoId,
   title,
   greyed = false,
   badge,
@@ -40,6 +95,8 @@ export function GameArt({
   className,
 }: {
   coverId?: string | null
+  heroId?: string | null
+  logoId?: string | null
   title: string
   greyed?: boolean
   badge?: ReactNode
@@ -53,7 +110,7 @@ export function GameArt({
         id={coverId}
         alt=""
         className="sh-art__image"
-        fallback={<ArtFallback title={title} />}
+        fallback={<ArtFallback title={title} heroId={heroId} logoId={logoId} />}
       />
       {badge}
       {progress === undefined ? null : (

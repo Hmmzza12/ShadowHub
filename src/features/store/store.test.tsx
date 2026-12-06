@@ -41,7 +41,7 @@ function item(
     comingSoon: false,
     libraryGameId: null,
     wishlistId: null,
-    coverUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_600x900.jpg`,
+    coverUrl: null,
     headerUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`,
     heroUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_hero.jpg`,
     ...extra,
@@ -220,18 +220,33 @@ describe('Store (OB4)', () => {
     expect(screen.getByText(/never sells or downloads/)).toBeVisible()
   })
 
-  it('shows landscape cards on Aurora', async () => {
+  it('shows portrait pictures on every theme: the cover, else the header over a blurred copy, never the wide picture alone', async () => {
     configure('aurora')
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({
       offline: false,
-      items: [item('1', 'A'), item('2', 'B')],
+      items: [
+        item('1', 'A'),
+        item('2', 'B', {
+          coverUrl:
+            'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2/h/library_capsule_2x.jpg',
+        }),
+        item('3', 'C'),
+      ],
     })
     show('/discover/store')
-    await screen.findByRole('heading', { name: 'B' })
-    expect(document.querySelector('[data-variant="aurora"]')).not.toBeNull()
-    expect(
-      document.querySelector('.sh-store-card[data-landscape]'),
-    ).not.toBeNull()
+    await screen.findByRole('heading', { name: 'C' })
+    expect(document.querySelector('.sh-store-card[data-landscape]')).toBeNull()
+    // A game with a portrait asks for that picture first.
+    await waitFor(() =>
+      expect(metadataIpc.preview).toHaveBeenCalledWith(
+        'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2/h/library_capsule_2x.jpg',
+      ),
+    )
+    // A game without one shows its header twice: blurred behind, whole in front.
+    const cards = document.querySelectorAll('.sh-store-card')
+    expect(cards[1]!.querySelector('.sh-store-art--header')).not.toBeNull()
+    expect(cards[1]!.querySelector('.sh-store-art__bg')).not.toBeNull()
+    expect(cards[1]!.querySelector('.sh-store-art__fit')).not.toBeNull()
   })
 })
 

@@ -13,9 +13,6 @@
   padding: 8px var(--sh-tv-gutter) 0;
   scrollbar-width: none;
 }
-.tv-store--landscape .tv-store__grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .tv-store-tile {
   display: grid;
   gap: 4px;
@@ -36,9 +33,6 @@
   /* The card's corner minus its padding, so the picture sits evenly inside it. */
   border-radius: max(0px, calc(var(--sh-radius-card) - 8px));
   background: var(--sh-raise);
-}
-.tv-store-tile__art[data-landscape] {
-  aspect-ratio: 460 / 215;
 }
 .tv-store-tile__heart {
   position: absolute;

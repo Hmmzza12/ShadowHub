@@ -17,7 +17,8 @@ export interface StoreItem {
   /** The library game when it is already owned here. */
   libraryGameId: string | null
   wishlistId: string | null
-  coverUrl: string
+  /** Steam's portrait cover, when it has one. */
+  coverUrl: string | null
   headerUrl: string
   heroUrl: string
 }

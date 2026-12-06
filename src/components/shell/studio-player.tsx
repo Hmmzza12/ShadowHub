@@ -78,6 +78,8 @@ export function StudioPlayerBar() {
         <GameArt
           className="sh-player__art"
           coverId={game.coverId}
+          heroId={game.heroId}
+          logoId={game.logoId}
           title={game.title}
         />
         <span className="sh-player__text">

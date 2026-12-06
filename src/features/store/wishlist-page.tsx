@@ -72,11 +72,9 @@ function PriceCell({ entry }: { entry: WishlistEntry }) {
 
 function Row({
   entry,
-  landscape,
   onRemove,
 }: {
   entry: WishlistEntry
-  landscape: boolean
   onRemove: () => void
 }) {
   return (
@@ -85,7 +83,6 @@ function Row({
         <StoreArt
           cover={entry.coverUrl}
           header={entry.headerUrl}
-          landscape={landscape}
           title={entry.title}
           className="sh-wl-row__image"
         />
@@ -244,7 +241,6 @@ export function WishlistPage() {
             <Row
               key={entry.id}
               entry={entry}
-              landscape={aurora}
               onRemove={() => remove.mutate(entry)}
             />
           ))}

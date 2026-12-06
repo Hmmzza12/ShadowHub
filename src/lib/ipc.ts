@@ -124,6 +124,9 @@ export interface LibraryItem {
   collectionStatus?: string | null
   hidden?: boolean
   coverId?: string | null
+  /** The background and the logo: a game with no cover gets one built from them (B4). */
+  heroId?: string | null
+  logoId?: string | null
   achievementTotal?: number
   achievementUnlocked?: number
   preferredSourceId?: string | null

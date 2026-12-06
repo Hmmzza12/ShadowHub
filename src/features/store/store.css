@@ -191,9 +191,6 @@
   padding: 0;
   list-style: none;
 }
-.sh-store[data-variant='aurora'] .sh-store__grid {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-}
 .sh-store-card {
   display: grid;
   align-content: start;
@@ -206,9 +203,6 @@
   overflow: hidden;
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
-}
-.sh-store-card[data-landscape] .sh-store-card__art {
-  aspect-ratio: 460 / 215;
 }
 .sh-store-card__open {
   display: block;
@@ -329,14 +323,6 @@
   border-radius: 6px;
   background: var(--sh-raise-2, var(--sh-line));
 }
-.sh-store[data-variant='aurora'] .sh-wl-row {
-  grid-template-columns: 148px minmax(0, 1fr) minmax(0, 220px) auto;
-}
-.sh-store[data-variant='aurora'] .sh-wl-row__art {
-  width: 148px;
-  height: 70px;
-  border-radius: var(--sh-radius-card);
-}
 .sh-wl-row__image {
   width: 100%;
   height: 100%;
@@ -421,12 +407,44 @@
 }
 
 @media (max-width: 900px) {
-  .sh-wl-row,
-  .sh-store[data-variant='aurora'] .sh-wl-row {
+  .sh-wl-row {
     grid-template-columns: 56px minmax(0, 1fr);
   }
   .sh-wl-row__actions {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
+}
+
+/* The picture frame is always a portrait. A game with no portrait gets its header, centred and never
+   stretched, over a blurred copy of itself. */
+.sh-store-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.sh-store-art__bg,
+.sh-store-art__fit {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.sh-store-art__bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(14px) brightness(0.55);
+  transform: scale(1.3);
+}
+.sh-store-art__fit img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.sh-store-art__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
