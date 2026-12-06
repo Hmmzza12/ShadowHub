@@ -19,12 +19,12 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   })
   const appearance = query.data ?? fallbackAppearance
 
-  useLayoutEffect(() => {
-    applyAppearance(appearance)
-  }, [appearance])
-
   // This PC's own preferences (Settings, 5.7): Reduce motion "Off" and performance mode.
   const ui = useUiPreferencesQuery().data
+  const palette = ui?.auroraPalette ?? 'graphite'
+  useLayoutEffect(() => {
+    applyAppearance(appearance, palette)
+  }, [appearance, palette])
   const ignoreSystem = ui?.motionIgnoreSystem ?? false
   const performanceMode = ui?.performanceMode ?? false
   const hintStyle = ui?.hintStyle ?? 'auto'

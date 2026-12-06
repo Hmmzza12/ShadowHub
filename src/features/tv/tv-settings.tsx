@@ -15,7 +15,12 @@ import { useUiPreferences } from '@/features/settings/ui-preferences'
 import { appIpc } from '@/lib/app-ipc'
 import { appearanceIpc } from '@/lib/appearance-ipc'
 import { defaultCouchSettings, type TvLayout } from '@/lib/couch-ipc'
-import type { HintStyle, LaunchWindow, SoundWhere } from '@/lib/ui-ipc'
+import type {
+  AuroraPalette,
+  HintStyle,
+  LaunchWindow,
+  SoundWhere,
+} from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import { TV_LAYOUTS, useTvDefaults, useTvSettings } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
@@ -179,6 +184,25 @@ function useCategories(
         set: (id) => updateAppearance({ themeId: id }),
       },
     },
+    ...(appearance.resolvedThemeId === 'aurora'
+      ? [
+          {
+            id: 'palette',
+            title: 'Aurora palette',
+            description: 'Graphite is dark; Silver is light.',
+            control: {
+              kind: 'choice' as const,
+              values: [
+                ['graphite', 'Graphite'],
+                ['silver', 'Silver'],
+              ] as const,
+              value: ui.preferences.auroraPalette,
+              set: (id: string) =>
+                ui.update({ auroraPalette: id as AuroraPalette }),
+            },
+          },
+        ]
+      : []),
     {
       id: 'layout',
       title: 'Home layout',

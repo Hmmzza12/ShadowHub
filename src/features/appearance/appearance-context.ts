@@ -5,6 +5,7 @@ import {
   type ThemeDefinition,
 } from '@/lib/appearance-ipc'
 import { setMotionConditions } from '@/features/motion/motion'
+import type { AuroraPalette } from '@/lib/ui-ipc'
 
 export const APPEARANCE_QUERY_KEY = ['appearance'] as const
 
@@ -41,7 +42,10 @@ export function useIsStudio() {
   return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'studio'
 }
 
-export function applyAppearance(appearance: AppearanceState) {
+export function applyAppearance(
+  appearance: AppearanceState,
+  palette: AuroraPalette = 'graphite',
+) {
   const root = document.documentElement
   const theme =
     appearance.themes.find(
@@ -53,7 +57,11 @@ export function applyAppearance(appearance: AppearanceState) {
   root.dataset.libraryLayout = appearance.libraryLayout
   root.dataset.reduceMotion = String(appearance.reduceMotion)
   setMotionConditions({ reduceMotion: appearance.reduceMotion })
-  root.style.colorScheme = 'dark'
+  // Aurora has two palettes (D61); Silver is a light one. Other themes are dark.
+  const silver = theme.id === 'aurora' && palette === 'silver'
+  if (theme.id === 'aurora') root.dataset.palette = palette
+  else delete root.dataset.palette
+  root.style.colorScheme = silver ? 'light' : 'dark'
 
   for (const property of Array.from(root.style)) {
     if (property.startsWith('--sh-')) root.style.removeProperty(property)

@@ -89,10 +89,10 @@
   margin-top: 0;
 }
 .tv-quick__saves--saves {
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 .tv-quick__saves--problem {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .tv-quick__saves--off {
   color: var(--sh-text-2);
@@ -114,7 +114,7 @@
   height: 56px;
   border-radius: var(--tvq-radius);
   background: var(--sh-raise);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 
 /* Sections: 20 px under the header, 22 before TV MODE, 16 before JUMP BACK IN. */
@@ -230,7 +230,7 @@
   color: var(--sh-text-2);
 }
 .tv-quick__tile[data-on] svg {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   fill: currentColor;
 }
 
@@ -271,7 +271,7 @@
     0 0 26px color-mix(in srgb, var(--sh-accent) 35%, transparent);
 }
 .tv-quick__row:focus-visible svg {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 .tv-quick__tile:focus-visible,
 .tv-quick__recent-game:focus-visible {

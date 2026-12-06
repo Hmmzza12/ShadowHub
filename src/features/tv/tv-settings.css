@@ -171,7 +171,7 @@
 .tv-set__error {
   margin: 12px 0 0;
   font-size: var(--sh-tv-size-meta);
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 /* The hint bar positions itself (tv.css); here it sits where the board puts it. */
 .tv-set .tv-hints {
@@ -284,7 +284,7 @@
   height: 52px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: 22px;
 }
 .tv-set__card-t {

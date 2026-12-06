@@ -16,7 +16,6 @@ function token(block: string, name: string) {
 }
 const obsidian = css.slice(css.indexOf(':root {'))
 const aurora = css.slice(css.indexOf(":root[data-theme='aurora']"))
-
 function rgb(hex: string) {
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
 }
@@ -52,6 +51,8 @@ const bars = {
     token(aurora, '--sh-background'),
     0.8,
   ),
+  // Aurora Silver (D61) is light: each glyph sits on a small dark chip there (aurora-silver.css).
+  silver: '#1d1d1f',
 }
 
 // One folder per device family; the licence file sits beside them.

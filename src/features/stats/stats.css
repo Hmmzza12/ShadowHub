@@ -263,7 +263,7 @@
 }
 .sh-yir__eyebrow {
   margin: 0;
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: var(--sh-size-label);
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -278,7 +278,7 @@
 }
 .sh-yir__big {
   margin: 6px 0 0;
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: 56px;
   font-weight: 800;
   line-height: 1.05;

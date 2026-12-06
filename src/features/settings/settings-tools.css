@@ -116,7 +116,7 @@
 }
 .ext-state--on {
   border-color: var(--sh-saves);
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 .ext-chips {
   display: flex;
@@ -136,5 +136,5 @@
   text-transform: uppercase;
 }
 .ext-chip--ask {
-  color: var(--sh-warning);
+  color: var(--sh-warning-text);
 }

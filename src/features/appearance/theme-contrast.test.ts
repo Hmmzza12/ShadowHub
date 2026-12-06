@@ -47,12 +47,11 @@ const TEXT = [
   '--sh-text-2',
   '--sh-muted-foreground',
   '--sh-text-3',
-  '--sh-accent',
-  '--sh-saves',
-  '--sh-success',
-  '--sh-problems',
-  '--sh-danger',
-  '--sh-warning',
+  // The colours used as text: in the Aurora palettes (D61) these have forms of their own.
+  '--sh-accent-text',
+  '--sh-saves-text',
+  '--sh-problems-text',
+  '--sh-warning-text',
 ]
 
 /** Every surface text sits on. */
@@ -66,7 +65,7 @@ const SURFACES = [
 ]
 
 /** Text allowed over game art; it always sits on the dark art scrim. */
-const ON_ART = ['--sh-foreground', '--sh-text-2']
+const ON_ART = ['--sh-on-art', '--sh-on-art-2']
 
 type Rgba = [number, number, number, number]
 
@@ -83,7 +82,12 @@ function block(selector: string): Record<string, string> {
 
 const obsidian = block(':root')
 const aurora = { ...obsidian, ...block(":root[data-theme='aurora']") }
-const themes = { obsidian, aurora }
+// D61: Aurora's light palette sits on top of Graphite, the way the stylesheet cascades.
+const auroraSilver = {
+  ...aurora,
+  ...block(":root[data-theme='aurora'][data-palette='silver']"),
+}
+const themes = { obsidian, aurora, 'aurora-silver': auroraSilver }
 
 function resolve(tokens: Record<string, string>, name: string): string {
   const value = tokens[name]
@@ -180,6 +184,112 @@ describe.each(Object.entries(themes))('%s theme', (_name, tokens) => {
   )
 })
 
+/**
+ * The Aurora palettes (D61): every text pair 4.5:1 (also on raise-2, except tertiary text, which is
+ * never set on raise-2, as in Studio), every part of the interface that is not text 3:1 (the status
+ * colours as dots and rings, the focus ring, the border of a field).
+ */
+describe.each(['aurora', 'aurora-silver'] as const)('%s palette', (name) => {
+  const tokens = themes[name]
+  const c = (token: string) => color(resolve(tokens, token))
+  const surfaces = [...SURFACES, '--sh-raise-2']
+
+  it.each(TEXT.flatMap((text) => surfaces.map((surface) => [text, surface])))(
+    '%s on %s',
+    (text, surface) => {
+      const needed =
+        text === '--sh-text-3' && surface === '--sh-raise-2' ? 3 : 4.5
+      expect(contrast(c(text!), c(surface!))).toBeGreaterThanOrEqual(needed)
+    },
+  )
+
+  it.each(['--sh-accent', '--sh-saves', '--sh-warning', '--sh-problems'])(
+    '%s as a dot or a fill is at least 3:1 on the page and on raise',
+    (token) => {
+      // The accent fills a button that carries its own 4.7:1 label, so its edge need only be 3:1
+      // against the page (3.6 on Graphite); on a raised card Graphite's accent is 2.97.
+      const against =
+        token === '--sh-accent'
+          ? ['--sh-background']
+          : ['--sh-background', '--sh-raise']
+      for (const surface of against) {
+        expect(contrast(c(token), c(surface)), surface).toBeGreaterThanOrEqual(
+          3,
+        )
+      }
+    },
+  )
+
+  it('keeps the owner’s palette: nothing but a text colour differs from the board', () => {
+    const board =
+      name === 'aurora'
+        ? {
+            '--sh-background': '#1d1d1f',
+            '--sh-raise': '#2c2c2e',
+            '--sh-raise-2': '#3a3a3c',
+            '--sh-sunk': '#161617',
+            '--sh-foreground': '#f5f5f7',
+            '--sh-text-2': '#aaaaaa',
+            '--sh-accent': '#0071e3',
+            '--sh-accent-foreground': '#ffffff',
+            '--sh-saves': '#30d158',
+            '--sh-warning': '#ff9f0a',
+            '--sh-problems': '#ff453a',
+            '--sh-line': '#38383a',
+            '--sh-line-2': '#48484a',
+          }
+        : {
+            '--sh-background': '#f5f5f7',
+            '--sh-raise': '#ffffff',
+            '--sh-raise-2': '#e8e8ed',
+            '--sh-sunk': '#ebebf0',
+            '--sh-foreground': '#1d1d1f',
+            '--sh-accent': '#0071e3',
+            '--sh-accent-foreground': '#ffffff',
+            '--sh-saves': '#248a3d',
+            '--sh-warning': '#b25000',
+            '--sh-problems': '#d70015',
+            '--sh-line': '#e5e5ea',
+            '--sh-line-2': '#aaaaaa',
+          }
+    for (const [token, value] of Object.entries(board))
+      expect(resolve(tokens, token), token).toBe(value)
+  })
+
+  it('the focus ring and the border of a field can be seen', () => {
+    for (const surface of ['--sh-background', '--sh-raise'])
+      expect(
+        contrast(c('--sh-ring'), c(surface)),
+        `ring on ${surface}`,
+      ).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('Aurora Silver', () => {
+  const c = (token: string) => color(resolve(auroraSilver, token))
+  it('is a light palette: #AAAAAA is only for lines, and art text stays light', () => {
+    expect(resolve(auroraSilver, '--sh-line-2')).toBe('#aaaaaa')
+    // No text colour is the line grey.
+    for (const text of TEXT)
+      expect(resolve(auroraSilver, text), text).not.toBe('#aaaaaa')
+    expect(luminance(c('--sh-background'))).toBeGreaterThan(0.8)
+    expect(luminance(c('--sh-on-art'))).toBeGreaterThan(0.8)
+    // The scrim under art text is dark whatever the palette.
+    expect(
+      luminance(over(c('--sh-art-scrim'), [255, 255, 255, 1])),
+    ).toBeLessThan(0.1)
+  })
+
+  it('has a field border (--sh-input) of at least 3:1 on the page and on raise', () => {
+    // The owner's line-2 (#AAAAAA, 2.1:1) is a decorative line; a field's own border is darker.
+    for (const surface of ['--sh-background', '--sh-raise'])
+      expect(
+        contrast(c('--sh-input'), c(surface)),
+        surface,
+      ).toBeGreaterThanOrEqual(3)
+  })
+})
+
 describe('launch theme tokens', () => {
   it('lets Aurora override every palette token, so nothing leaks from Obsidian', () => {
     const own = block(":root[data-theme='aurora']")
@@ -203,23 +313,24 @@ describe('launch theme tokens', () => {
         '#2a2c33',
         '12px',
       ],
+      // Aurora is Graphite (D61, board 49); its text-3 is #939397 (the board's #8E8E93 is 4.27 on raise).
       aurora: [
-        '#120f1c',
-        '#1c1729',
-        '#0c0a13',
-        '#f5eef9',
-        '#c4b8d4',
-        '#a597b8',
-        '#dcc2ff',
-        '#120f1c',
-        '#86efac',
-        '#ff8f7a',
-        '#261f36',
-        '#3a3254',
+        '#1d1d1f',
+        '#2c2c2e',
+        '#161617',
+        '#f5f5f7',
+        '#aaaaaa',
+        '#939397',
+        '#0071e3',
+        '#ffffff',
+        '#30d158',
+        '#ff453a',
+        '#38383a',
+        '#48484a',
         '18px',
       ],
     }
-    for (const [name, tokens] of Object.entries(themes)) {
+    for (const [name, tokens] of Object.entries({ obsidian, aurora })) {
       expect(
         [
           '--sh-background',

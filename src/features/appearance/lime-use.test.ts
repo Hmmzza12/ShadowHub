@@ -23,7 +23,7 @@ function limeText() {
   for (const file of stylesheets(SRC)) {
     const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (/(^|[;\s])color:\s*var\(--sh-accent\)/.test(match[2]!))
+      if (/(^|[;\s])color:\s*var\(--sh-accent(?:-text)?\)/.test(match[2]!))
         for (const selector of match[1]!.split(','))
           found.push(
             `${relative(SRC, file).replace(/\\/g, '/')}: ${selector.trim()}`,

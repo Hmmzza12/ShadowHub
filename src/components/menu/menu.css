@@ -39,7 +39,7 @@
 }
 .sh-menu__check {
   width: 14px;
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-weight: var(--sh-weight-label);
 }
 .sh-menu__separator {

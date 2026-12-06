@@ -85,7 +85,7 @@
   background: var(--sh-saves);
 }
 .tv-badge--problem {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .tv-badge--problem .tv-badge__dot {
   background: var(--sh-problems);
@@ -210,7 +210,7 @@
   padding: 3px 10px;
   border-radius: var(--sh-radius-chip);
   background: color-mix(in srgb, var(--sh-accent) 14%, transparent);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: var(--sh-size-body);
   font-weight: var(--sh-weight-label);
 }
@@ -254,7 +254,7 @@
   font-weight: var(--sh-weight-label);
 }
 .tv-button[aria-pressed='true'] {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 .tv-link {
   padding: 0;
@@ -964,7 +964,7 @@
   color: var(--sh-foreground);
 }
 .tv-top__search[aria-current='page'] {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 .tv-chips {
   display: flex;
@@ -1167,11 +1167,11 @@
   font-weight: normal;
 }
 .tv-collection__count--problem {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .tv-collection--new {
   margin-top: 8px;
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 
 /* Collections (D4): Obsidian a list, the open one as a grid */

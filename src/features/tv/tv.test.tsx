@@ -1307,6 +1307,45 @@ describe('TV settings (Batch E-TV)', () => {
   })
 })
 
+describe('TV settings: the Aurora palette (D61)', () => {
+  it('Aurora has a Palette option (Graphite or Silver) that ‹ › changes; the other themes do not', async () => {
+    configure({ theme: 'aurora' })
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
+    const view = open('/tv/settings')
+    const cards = await screen.findByRole('region', { name: 'TV settings' })
+    const appearance = within(cards).getByRole('button', {
+      name: /Appearance/,
+    })
+    act(() => appearance.focus())
+    act(() => emitAction('confirm'))
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-tv-setting="palette"]'),
+      ).not.toBeNull(),
+    )
+    const row = document.querySelector<HTMLElement>(
+      '[data-tv-setting="palette"]',
+    )!
+    expect(row).toHaveTextContent('Aurora palette')
+    expect(row).toHaveTextContent('Graphite')
+    act(() => row.focus())
+    act(() => emitAction('right'))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ auroraPalette: 'silver' }),
+        expect.anything(),
+      ),
+    )
+    view.unmount()
+    configure()
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    open('/tv/settings')
+    await screen.findByRole('navigation', { name: 'TV settings categories' })
+    expect(document.querySelector('[data-tv-setting="palette"]')).toBeNull()
+  })
+})
+
 describe('TV collections (D4)', () => {
   // One long test chained a dozen waits through the TV keyboard and timed out under full-suite
   // load; each part now stands alone.

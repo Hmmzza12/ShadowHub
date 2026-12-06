@@ -117,7 +117,7 @@
 }
 :root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__title,
 :root[data-theme='studio'] .sh-row--studio[aria-current='true'] .sh-row__no {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 
 /* Cards, dialogs and pills take the smaller radii from the tokens; rows of settings are hairline lists. */

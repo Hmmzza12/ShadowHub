@@ -10,6 +10,7 @@ import { useIsStudio } from '@/features/appearance/appearance-context'
 import { riseIn } from '@/features/motion/moments'
 import '@/features/appearance/aurora-orbit.css'
 import '@/features/appearance/studio.css'
+import '@/features/appearance/aurora-silver.css'
 
 /**
  * D54: a page that replaces another (Library to Details and back) fades in over 180 ms and rises

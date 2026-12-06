@@ -118,7 +118,7 @@
   padding: 3px 9px;
   border-radius: var(--sh-radius-chip);
   background: color-mix(in srgb, var(--sh-accent) 14%, transparent);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: var(--sh-size-meta);
   font-weight: var(--sh-weight-label);
 }
@@ -181,7 +181,7 @@
   height: 46px;
 }
 .sh-icon-btn[aria-pressed='true'] {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
 }
 .sh-hero-btn:hover,
 .sh-icon-btn:hover {
@@ -672,7 +672,7 @@
   color: var(--sh-text-2);
 }
 .sh-spec__cell:last-child .sh-spec__v {
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 .sh-sessions {
   margin-bottom: 24px;

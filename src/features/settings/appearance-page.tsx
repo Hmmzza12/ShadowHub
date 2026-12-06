@@ -20,6 +20,7 @@ import {
   type ThemeImportFile,
 } from '@/lib/appearance-ipc'
 import type { TvLayout, TvLibraryStyle } from '@/lib/couch-ipc'
+import type { AuroraPalette } from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import {
   Chip,
@@ -37,12 +38,19 @@ const PREVIEW: Record<
   { bg: string; side: string; acc: string; t2: string }
 > = {
   obsidian: { bg: '#07080a', side: '#040405', acc: '#c6ff3d', t2: '#a9a7a2' },
-  aurora: { bg: '#120f1c', side: '#0c0a13', acc: '#dcc2ff', t2: '#c4b8d4' },
+  aurora: { bg: '#1d1d1f', side: '#161617', acc: '#0071e3', t2: '#aaaaaa' },
   studio: { bg: '#171715', side: '#121210', acc: '#5b8cff', t2: '#b8b09f' },
+}
+/** Aurora's light palette (D61): the preview of the Aurora card when Silver is chosen. */
+const SILVER_PREVIEW = {
+  bg: '#f5f5f7',
+  side: '#ebebf0',
+  acc: '#0071e3',
+  t2: '#68686d',
 }
 const BLURB: Record<string, string> = {
   obsidian: 'Near-black, lime and ice · default',
-  aurora: 'Deep violet, lavender and mint',
+  aurora: 'Soft orbit · Graphite (dark) or Silver (light)',
   studio: 'Charcoal, sand and one electric blue',
 }
 
@@ -128,6 +136,7 @@ export function AppearancePage() {
               key={theme.id}
               theme={theme}
               selected={theme.id === appearance.resolvedThemeId}
+              palette={ui.preferences.auroraPalette}
               disabled={save.isPending}
               // D59: the library is the cover grid in every theme; choosing a theme never changes it.
               onSelect={() => update({ themeId: theme.id })}
@@ -153,6 +162,27 @@ export function AppearancePage() {
           </p>
         ) : null}
       </SettingsSection>
+
+      {appearance.resolvedThemeId === 'aurora' ? (
+        <SettingsSection title="Aurora">
+          <SettingRow
+            title="Palette"
+            description="Graphite is dark; Silver is light, with the same soft layout."
+          >
+            <Segmented
+              label="Aurora palette"
+              value={ui.preferences.auroraPalette}
+              options={[
+                ['graphite', 'Graphite'],
+                ['silver', 'Silver'],
+              ]}
+              onChange={(palette) =>
+                ui.update({ auroraPalette: palette as AuroraPalette })
+              }
+            />
+          </SettingRow>
+        </SettingsSection>
+      ) : null}
 
       {appearance.resolvedThemeId === 'studio' ? (
         <SettingsSection title="Studio">
@@ -338,13 +368,18 @@ export function ThemeCard({
   selected,
   disabled,
   onSelect,
+  palette = 'graphite',
 }: {
   theme: ThemeDefinition
   selected: boolean
   disabled: boolean
   onSelect: () => void
+  /** Aurora's palette, for its preview. */
+  palette?: AuroraPalette
 }) {
-  const colors = PREVIEW[theme.id] ?? {
+  const colors = (theme.id === 'aurora' && palette === 'silver'
+    ? SILVER_PREVIEW
+    : PREVIEW[theme.id]) ?? {
     bg: theme.tokens['--sh-background'] ?? PREVIEW.obsidian!.bg,
     side: theme.tokens['--sh-sunk'] ?? PREVIEW.obsidian!.side,
     acc: theme.tokens['--sh-accent'] ?? PREVIEW.obsidian!.acc,

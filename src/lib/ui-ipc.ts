@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 export type HintStyle = 'auto' | 'xbox' | 'playstation' | 'keyboard'
 export type LaunchWindow = 'stay' | 'minimize'
 export type SoundWhere = 'tv' | 'everywhere'
+/** D61: Aurora's two palettes, Graphite (dark) and Silver (light). */
+export type AuroraPalette = 'graphite' | 'silver'
 
 /** This PC's interface preferences (Settings, 5.7). Not synced to Cloud. */
 export interface UiPreferences {
@@ -24,6 +26,8 @@ export interface UiPreferences {
   sidebarPinned: boolean
   /** D56: Studio's player bar (the last game, Play, story progress, saves). */
   playerBar: boolean
+  /** D61: which Aurora palette this PC uses. */
+  auroraPalette: AuroraPalette
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -39,6 +43,7 @@ export const defaultUiPreferences: UiPreferences = {
   soundWhere: 'tv',
   sidebarPinned: false,
   playerBar: true,
+  auroraPalette: 'graphite',
 }
 
 export const uiIpc = {

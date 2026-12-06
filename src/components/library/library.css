@@ -80,7 +80,7 @@
 .sh-pill[aria-pressed='true'] {
   background: color-mix(in srgb, var(--sh-accent) 12%, transparent);
   border-color: color-mix(in srgb, var(--sh-accent) 45%, transparent);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-weight: var(--sh-weight-strong);
 }
 .sh-select-pill {
@@ -389,7 +389,7 @@
   background: var(--sh-text-3);
 }
 .sh-save-status--conflict {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .sh-save-status--conflict .sh-save-status__dot {
   background: var(--sh-problems);
@@ -437,7 +437,7 @@
   font-size: var(--sh-size-label);
 }
 .sh-row__check {
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-weight: var(--sh-weight-label);
   text-align: center;
 }

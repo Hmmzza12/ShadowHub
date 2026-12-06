@@ -53,5 +53,5 @@
 .sh-hidden__error {
   margin: 0;
   font-size: var(--sh-size-small);
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }

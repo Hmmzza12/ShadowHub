@@ -567,7 +567,7 @@
 }
 .sh-pc li b {
   font-weight: var(--sh-weight-strong);
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 .sh-pc__a {
   display: flex;

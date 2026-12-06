@@ -219,7 +219,7 @@
   height: 28px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 2px var(--sh-accent);
-  color: var(--sh-accent);
+  color: var(--sh-accent-text);
   font-size: 14px;
 }
 .sh-toast {
@@ -348,10 +348,10 @@
   font-size: var(--sh-size-small);
 }
 .sh-field__message--error {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .sh-field__message--saved {
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 
 /* Dialogs */
@@ -493,7 +493,7 @@
   height: 7px;
 }
 .sh-chip--problem {
-  color: var(--sh-problems);
+  color: var(--sh-problems-text);
 }
 .sh-chip:focus-visible {
   outline: none;

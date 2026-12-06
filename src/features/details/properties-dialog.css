@@ -54,7 +54,7 @@
 }
 .sh-props__error {
   margin: 0;
-  color: var(--sh-danger);
+  color: var(--sh-problems-text);
 }
 .sh-props__stores {
   display: grid;

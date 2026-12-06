@@ -78,6 +78,18 @@
   --sh-ring: var(--sh-accent);
   --sh-success: var(--sh-saves);
   --sh-danger: var(--sh-problems);
+  /*
+   * Colours used as TEXT. Most themes read them straight from the palette; Aurora Graphite and
+   * Silver (D61) keep the owner's palette values for fills, dots and lines and give the text its
+   * own value where the palette's would fall under 4.5:1. `--sh-on-art` is text over game art,
+   * which always sits on the dark art scrim, so it stays light in a light palette.
+   */
+  --sh-accent-text: var(--sh-accent);
+  --sh-saves-text: var(--sh-saves);
+  --sh-warning-text: var(--sh-warning);
+  --sh-problems-text: var(--sh-problems);
+  --sh-on-art: var(--sh-foreground);
+  --sh-on-art-2: var(--sh-text-2);
   --sh-radius-small: var(--sh-radius-chip);
   --sh-radius-medium: var(--sh-radius-card);
   --sh-radius-large: var(--sh-radius-card);
@@ -87,9 +99,9 @@
   --sh-shadow-card: none;
   /* The one overlay shadow (toasts, dialogs); Batch B. */
   --sh-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
-  --sh-focus-ring: 0 0 0 3px var(--sh-background), 0 0 0 6px var(--sh-accent);
+  --sh-focus-ring: 0 0 0 3px var(--sh-background), 0 0 0 6px var(--sh-ring);
   --sh-focus-ring-grid:
-    0 0 0 2px var(--sh-background), 0 0 0 4px var(--sh-accent);
+    0 0 0 2px var(--sh-background), 0 0 0 4px var(--sh-ring);
   --sh-greyed-art: grayscale(1) brightness(0.7);
   --sh-font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --sh-font-display:
@@ -178,32 +190,90 @@
   --danger-border: color-mix(in srgb, var(--sh-danger) 72%, var(--sh-border));
 }
 
-/* Palette: Aurora. Accent hover #e8d7ff approved by the owner (2026-11-03). */
+/*
+ * Palette: Aurora Graphite (D61, board 49, AuroraGraphite.html). Aurora's soft-orbit layout and radii;
+ * the palette is Graphite, the dark one, for everyone who already used Aurora. The owner's values
+ * are used exactly except `--sh-text-3` (#8E8E93, 4.27 on raise) which is #939397, and the text
+ * forms of the accent (#0071E3 is 3.6 on the page) and of problems (#FF453A is 4.1 on raise),
+ * so every text pair reaches 4.5:1. `--sh-raise-2` is the owner's raise2.
+ */
 :root[data-theme='aurora'] {
-  --sh-background: #120f1c;
-  --sh-sunk: #0c0a13;
-  --sh-raise: #1c1729;
-  --sh-foreground: #f5eef9;
-  --sh-text-2: #c4b8d4;
-  --sh-text-3: #a597b8;
-  --sh-line: #261f36;
-  --sh-line-2: #3a3254;
-  --sh-accent: #dcc2ff;
-  --sh-accent-hover: #e8d7ff;
-  --sh-accent-foreground: #120f1c;
-  --sh-saves: #86efac;
-  --sh-problems: #ff8f7a;
-  --sh-warning: #ffd38a;
-  --sh-on-problems: #120f1c;
-  --sh-warning-surface: #2a2327;
-  --sh-warning-border: #655443;
-  --sh-problems-surface: #2a1c25;
-  --sh-problems-border: #714242;
-  --sh-art-scrim: rgb(18 15 28 / 88%);
+  --sh-background: #1d1d1f;
+  --sh-sunk: #161617;
+  --sh-raise: #2c2c2e;
+  --sh-raise-2: #3a3a3c;
+  --sh-foreground: #f5f5f7;
+  --sh-text-2: #aaaaaa;
+  --sh-text-3: #939397;
+  --sh-line: #38383a;
+  --sh-line-2: #48484a;
+  --sh-accent: #0071e3;
+  --sh-accent-hover: #0066cc;
+  --sh-accent-foreground: #ffffff;
+  --sh-saves: #30d158;
+  --sh-problems: #ff453a;
+  --sh-warning: #ff9f0a;
+  --sh-on-problems: #1d1d1f;
+  --sh-warning-surface: #342a1d;
+  --sh-warning-border: #6c4a18;
+  --sh-problems-surface: #342122;
+  --sh-problems-border: #772d2a;
+  --sh-art-scrim: rgb(29 29 31 / 88%);
+  --sh-accent-text: #63a8ee;
+  --sh-problems-text: #ff7b73;
+  --sh-ring: #4296ea;
+  /* Muted fills (code chips) are the sunk colour here: the line colour is too light to hold text. */
+  --sh-muted: var(--sh-sunk);
   --sh-radius-chip: 9px;
   --sh-radius-card: 18px;
   --sh-radius-dialog: 22px;
   --sh-radius-tile: 12px;
+}
+
+/*
+ * Palette: Aurora Silver (D61, board 50, AuroraSilver.html), the first light theme. #AAAAAA is for
+ * lines only (`--sh-line-2`), never text. Text over game art stays light on the dark scrim
+ * (`--sh-on-art`). The owner's values are used exactly except the text colours that fell under 4.5:1
+ * on some surface: `--sh-text-2` and `--sh-text-3` are #68686D (the owner's #6E6E73 is 4.15 on raise-2
+ * and 4.27 on sunk), and the accent, saves, warning and problems have text forms (`--sh-*-text`), a
+ * little darker, for text; their palette values stay for fills, dots and rings. Banner tints are 6 %.
+ */
+:root[data-theme='aurora'][data-palette='silver'] {
+  color-scheme: light;
+  --sh-background: #f5f5f7;
+  --sh-sunk: #ebebf0;
+  --sh-raise: #ffffff;
+  --sh-raise-2: #e8e8ed;
+  --sh-foreground: #1d1d1f;
+  --sh-text-2: #68686d;
+  --sh-text-3: #68686d;
+  --sh-line: #e5e5ea;
+  --sh-line-2: #aaaaaa;
+  --sh-accent: #0071e3;
+  --sh-accent-hover: #0066cc;
+  --sh-accent-foreground: #ffffff;
+  --sh-saves: #248a3d;
+  --sh-problems: #d70015;
+  --sh-warning: #b25000;
+  --sh-on-problems: #ffffff;
+  --sh-warning-surface: #f1ebe8;
+  --sh-warning-border: #e1c4ad;
+  --sh-problems-surface: #f3e6e9;
+  --sh-problems-border: #ea9fa8;
+  --sh-art-scrim: rgb(29 29 31 / 88%);
+  --sh-accent-text: #0066cc;
+  --sh-saves-text: #1f7835;
+  --sh-warning-text: #ab4d00;
+  --sh-problems-text: #d30015;
+  --sh-ring: #0071e3;
+  --sh-muted: var(--sh-sunk);
+  /* A field's own border: #AAAAAA is only for decorative lines (2.1:1); a field needs 3:1. */
+  --sh-input: #86868b;
+  --sh-on-art: #f5f5f7;
+  --sh-on-art-2: #d1d1d6;
+  /* Lighter shadows on a light page. */
+  --sh-scrim: rgb(29 29 31 / 38%);
+  --sh-shadow-overlay: 0 12px 32px rgb(29 29 31 / 18%);
 }
 
 /*
@@ -295,7 +365,7 @@
     @apply rounded-md border px-2.5 py-1 text-xs font-semibold;
   }
   .configuration-state.configured {
-    color: var(--sh-success);
+    color: var(--sh-saves-text);
     border-color: color-mix(in srgb, var(--sh-success) 55%, var(--sh-border));
     background: color-mix(in srgb, var(--sh-success) 11%, var(--sh-card));
   }
@@ -304,7 +374,7 @@
   }
   .configuration-state.unavailable {
     @apply border-[var(--danger-border)] bg-[var(--danger-surface)];
-    color: var(--sh-danger);
+    color: var(--sh-problems-text);
   }
   .settings-form {
     @apply grid gap-2;
@@ -336,7 +406,7 @@
     @apply min-h-11 rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground;
   }
   .text-action.danger {
-    color: var(--sh-danger);
+    color: var(--sh-problems-text);
   }
   .text-action.danger:hover {
     background: color-mix(in srgb, var(--sh-danger) 12%, var(--sh-card));
@@ -356,10 +426,10 @@
   }
   .form-error {
     @apply border-[var(--danger-border)] bg-[var(--danger-surface)];
-    color: var(--sh-danger);
+    color: var(--sh-problems-text);
   }
   .form-success {
-    color: var(--sh-success);
+    color: var(--sh-saves-text);
     border-color: color-mix(in srgb, var(--sh-success) 55%, var(--sh-border));
     background: color-mix(in srgb, var(--sh-success) 11%, var(--sh-card));
   }

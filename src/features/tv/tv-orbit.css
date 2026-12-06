@@ -250,7 +250,7 @@
 }
 .tv-orbit-ach__item[data-state='unlocked'] .tv-orbit-ach__icon {
   background: color-mix(in srgb, var(--sh-warning) 22%, transparent);
-  color: var(--sh-warning);
+  color: var(--sh-warning-text);
 }
 .tv-orbit-ach__text {
   display: flex;
@@ -268,7 +268,7 @@
   text-overflow: ellipsis;
 }
 .tv-orbit-ach__date {
-  color: var(--sh-saves);
+  color: var(--sh-saves-text);
 }
 .tv-orbit-ach__text .tv-meter {
   flex: none;

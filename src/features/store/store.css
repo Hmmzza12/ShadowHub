@@ -268,7 +268,7 @@
 }
 .sh-store-heart-btn[aria-pressed='true'],
 .sh-store-heart-btn--on {
-  color: var(--sh-warning);
+  color: var(--sh-warning-text);
 }
 .sh-wl-row .sh-store-heart-btn {
   position: static;
@@ -280,7 +280,7 @@
   gap: 6px;
 }
 .sh-store-heart {
-  color: var(--sh-warning);
+  color: var(--sh-warning-text);
   font-style: normal;
 }
 .sh-store-price {

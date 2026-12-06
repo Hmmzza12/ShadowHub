@@ -1,0 +1,26 @@
+/*
+ * Aurora Silver (D61): the light palette's own corrections. The palette is tokens only; these are the
+ * places that assumed a dark page (a hard-coded dark colour, white text on a raised surface, a dark
+ * shadow) and the fields' borders, which need 3:1 where the owner's line colour (#AAAAAA) has 2.1:1.
+ * Everything here is scoped to `data-palette='silver'`, so no other theme changes.
+ */
+:root[data-theme='aurora'][data-palette='silver']
+  :is(
+    .sh-input,
+    .sh-palette__input,
+    .sh-props__input,
+    .sh-props__field select,
+    .sh-preview__field input,
+    .sh-store__search input,
+    .tv-kb__field
+  ) {
+  border-color: var(--sh-input);
+}
+
+/* Controller glyphs are drawn for a dark bar (a light icon, a dark button with a grey edge): on the
+   light page each sits on a small dark chip, whatever it is next to. */
+:root[data-theme='aurora'][data-palette='silver'] .sh-pad-key {
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: #1d1d1f;
+}
