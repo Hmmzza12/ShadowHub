@@ -8,7 +8,12 @@ const anime = vi.hoisted(() => ({
   finishOnItsOwn: true,
 }))
 
-vi.mock('animejs', () => {
+/**
+ * The stand-in for Anime.js. It is registered again for every fresh copy of the guard (below), so
+ * `anime.loads` counts real loads whatever order the tests run in; a factory registered once would
+ * run only for the first test that imported it.
+ */
+const mockAnime = () => {
   anime.loads += 1
   return {
     animate: (target: unknown, params: Record<string, unknown>) => {
@@ -25,12 +30,13 @@ vi.mock('animejs', () => {
       return animation
     },
   }
-})
+}
 
 type Motion = typeof import('./motion')
 
 async function freshMotion(): Promise<Motion> {
   vi.resetModules()
+  vi.doMock('animejs', mockAnime)
   return import('./motion')
 }
 
