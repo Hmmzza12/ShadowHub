@@ -151,3 +151,8 @@
   font-size: var(--sh-tv-size-meta);
   text-align: right;
 }
+
+/* The Wishlist's own heading sits at the top: its notes go under it, above the list. */
+.tv-wishlist .tv-store__note {
+  top: 160px;
+}
