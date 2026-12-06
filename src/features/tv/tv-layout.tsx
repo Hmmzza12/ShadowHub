@@ -453,6 +453,7 @@ export function TvLayout() {
             game={tvFocus.get()}
             onClose={() => setMenu(null)}
             onPower={() => setMenu('power')}
+            holdHint={ui.holdPowerMenu}
           />
         ) : null}
         {menu === 'power' ? <PowerMenu onClose={() => setMenu(null)} /> : null}

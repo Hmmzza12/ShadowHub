@@ -61,8 +61,11 @@ describe('D25: where lime text is allowed', () => {
       // Year in review (C3 board): the recap card's eyebrow and its big figure; not links.
       'features/stats/stats.css: .sh-yir__big',
       'features/stats/stats.css: .sh-yir__eyebrow',
-      // D60: the quick menu's Favorite tile while the game is a favourite (a favourite that is on).
-      'features/tv/tv-quick-menu.css: .tv-quick__tile[data-on]',
+      // D60 (board 53): the quick menu's Favorite star while the game is a favourite, the icon of the
+      // focused row, and the TV mode icon in its header (icons, not text; active and on states).
+      'features/tv/tv-quick-menu.css: .tv-quick__mode-icon',
+      'features/tv/tv-quick-menu.css: .tv-quick__row:focus-visible svg',
+      'features/tv/tv-quick-menu.css: .tv-quick__tile[data-on] svg',
       'features/tv/tv-settings.css: .tv-set__icon',
       // Favourite on, TV.
       "features/tv/tv.css: .tv-button[aria-pressed='true']",

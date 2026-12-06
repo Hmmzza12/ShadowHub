@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Icon, type IconName } from '@/components/icons'
@@ -10,7 +10,14 @@ import {
   minutesSince,
   storeLabel,
 } from '@/components/library/game-text'
-import { emitAction } from '@/features/controller/input'
+import { useController } from '@/features/controller/controller-context'
+import { buttonActions, emitAction } from '@/features/controller/input'
+import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
+import {
+  buttonName,
+  buttonRole,
+  padModel,
+} from '@/features/controller/pad-info'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { useSaveSummary } from '@/features/details/details-data'
 import { useBanner } from '@/features/feedback/banners'
@@ -50,13 +57,13 @@ function SavesLine({ game }: { game: LibraryItem }) {
     text = 'Not backed up yet'
     tone = 'off'
   } else if (saves.lastSyncAt !== null) {
-    text = `Synced to Cloud ${ago(saves.lastSyncAt)}`
+    text = `Synced to Cloud · ${ago(saves.lastSyncAt)}`
   } else {
-    text = `Saves backed up ${ago(saves.lastBackupAt)}`
+    text = `Saves backed up · ${ago(saves.lastBackupAt)}`
   }
   return (
     <div className={`tv-quick__saves tv-quick__saves--${tone}`}>
-      <span className="tv-quick__dot" aria-hidden="true" />
+      <span aria-hidden="true">● </span>
       {text}
     </div>
   )
@@ -79,9 +86,30 @@ function Cover({ game }: { game: LibraryItem }) {
   )
 }
 
+/** The filled play triangle of board 53, drawn as the board draws it. */
+function PlayGlyph() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M8 5.5v13l10.5-6.5z" />
+    </svg>
+  )
+}
+
 /**
- * Play, "Playing now · N min" while it runs (A does nothing) or, for a game that is not installed,
- * the hand-off to its store (D10). Focused when the menu opens.
+ * Play, with "Last played …" inside it on the right; "Playing now · N min" while the game runs (A
+ * does nothing); or, for a game that is not installed, "Install on <store>" (the D10 hand-off), and
+ * when the store has no hand-off it says why, as on the desktop. Focused when the menu opens.
  */
 function PlayRow({
   game,
@@ -96,6 +124,7 @@ function PlayRow({
   const now = useNow(launch?.kind === 'running')
   const installed = isInstalled(game)
   const store = storeLabel(game) ?? 'its store'
+  const reasonId = useId()
   const install = useQuery({
     queryKey: ['handoff', 'install', game.id],
     queryFn: () => playIpc.handoffChoices(game.id, 'install'),
@@ -120,23 +149,38 @@ function PlayRow({
       playIpc.handoff(game.id, associationId, 'install'),
     onSettled: onClose,
   })
-  let label: string
-  let busy = false
-  let action: (() => void) | null = null
+  let kind: 'play' | 'running' | 'starting' | 'install' | 'unavailable' = 'play'
+  let label = 'Play'
+  let side: string | null = game.lastPlayedAt
+    ? `Last played ${ago(game.lastPlayedAt)}`
+    : null
+  let reason: string | null = null
+  let action: (() => void) | null = () => play.mutate()
   if (launch?.kind === 'running') {
     const minutes = minutesSince(launch.startedAt, now)
+    kind = 'running'
     label = `Playing now${minutes === null ? '' : ` · ${minutes} min`}`
+    side = 'Running'
+    action = null
   } else if (launch?.kind === 'starting') {
+    kind = 'starting'
     label = 'Starting…'
-  } else if (installed) {
-    label = 'Play'
-    action = () => play.mutate()
-  } else if (usable) {
+    side = null
+    action = null
+  } else if (!installed && usable) {
+    kind = 'install'
     label = `Install on ${usable.label}`
+    side = `opens ${usable.label} ↗`
     action = () => handoff.mutate(usable.associationId)
-  } else {
+  } else if (!installed) {
+    kind = 'unavailable'
     label = `Install on ${store}`
-    busy = install.isPending
+    side = null
+    reason = install.isPending
+      ? null
+      : install.data?.[0]?.message ||
+        `Install it in ${store}; it shows here once it’s installed.`
+    action = null
   }
   const idle = action === null || play.isPending || handoff.isPending
   return (
@@ -144,26 +188,28 @@ function PlayRow({
       <button
         type="button"
         className="tv-quick__play-button"
+        data-kind={kind}
         data-focus-default
-        aria-disabled={idle || busy ? true : undefined}
+        aria-disabled={idle ? true : undefined}
+        aria-describedby={reason ? reasonId : undefined}
         onClick={() => {
           if (!idle) action?.()
         }}
       >
-        {label === 'Play' ? (
-          <Icon name="play" size={22} />
-        ) : launch?.kind === 'running' ? (
+        {kind === 'play' ? (
+          <PlayGlyph />
+        ) : kind === 'running' ? (
           <span className="tv-quick__live" aria-hidden="true" />
+        ) : kind === 'install' ? (
+          <Icon name="download" size={22} />
         ) : null}
         {label}
-        {label.startsWith('Install on') && usable ? (
-          <span aria-hidden="true"> ↗</span>
-        ) : null}
+        {side ? <span className="tv-quick__play-side">{side}</span> : null}
       </button>
-      {game.lastPlayedAt ? (
-        <span className="tv-quick__last">
-          Last played {ago(game.lastPlayedAt)}
-        </span>
+      {reason ? (
+        <p id={reasonId} className="tv-quick__why">
+          {reason}
+        </p>
       ) : null}
     </div>
   )
@@ -235,17 +281,41 @@ function Tiles({
     <div className="tv-quick__tiles" ref={row} role="group" aria-label="Game">
       {tile('star', 'Favorite', onFavorite, favorite)}
       {tile('stack', 'Collection', onCollection)}
-      {tile('shield', 'Saves', () => open('saves'))}
+      {tile('restore', 'Saves', () => open('saves'))}
       {tile('info', 'Details', () => open())}
     </div>
   )
 }
 
-/** TV MODE: Home layout (‹ value ›, D-pad changes it), Search, TV settings, Back to desktop. */
-function ModeRows({ first, onClose }: { first: boolean; onClose: () => void }) {
+/** The name of the button that searches on the pad in use ("View"), or the key without one. */
+function useSearchButtonName() {
+  const { pads, active, settings } = useController()
+  const style = useHintStyle()
+  const detected = pads.find((candidate) => candidate.index === active)
+  if (!hintGlyphs(detected, style).showPad) return '/'
+  const bindings = JSON.parse(settings.bindingsJson) as number[]
+  const role = buttonRole(bindings[buttonActions.indexOf('search')] ?? -1)
+  return role ? buttonName(padModel(detected), role) : null
+}
+
+/**
+ * TV MODE: Home layout (‹ value ›, the D-pad changes it), Search, TV settings, Back to desktop. A
+ * hidden game's "Show in library" and the current banner's action follow them, only when there is
+ * one, so the rows of the board keep their places.
+ */
+function ModeRows({
+  first,
+  onClose,
+  extra,
+}: {
+  first: boolean
+  onClose: () => void
+  extra?: ReactNode
+}) {
   const navigate = useNavigate()
   const banner = useBanner()
   const { layout, save } = useTvSettings()
+  const searchButton = useSearchButtonName()
   const layoutRow = useRef<HTMLButtonElement>(null)
   const change = (step: 1 | -1) =>
     void save({ tvLayout: cycleLayout(layout, step) })
@@ -272,10 +342,10 @@ function ModeRows({ first, onClose }: { first: boolean; onClose: () => void }) {
     icon: IconName,
     label: string,
     onSelect: () => void,
-    detail?: string,
+    detail?: string | null,
   ) => (
     <button type="button" className="tv-quick__row" onClick={onSelect}>
-      <Icon name={icon} size={24} />
+      <Icon name={icon} size={22} />
       <span className="tv-quick__row-label">{label}</span>
       {detail ? <span className="tv-quick__row-detail">{detail}</span> : null}
     </button>
@@ -290,18 +360,23 @@ function ModeRows({ first, onClose }: { first: boolean; onClose: () => void }) {
         data-focus-default={first || undefined}
         onClick={() => change(1)}
       >
-        <Icon name="grid" size={24} />
+        <Icon name="grid" size={22} />
         <span className="tv-quick__row-label">Home layout</span>
-        <span className="tv-quick__row-detail tv-quick__row-detail--choice">
+        <span className="tv-quick__row-detail">
           <span aria-hidden="true">‹</span> {layoutName(layout)}{' '}
           <span aria-hidden="true">›</span>
         </span>
       </button>
-      {row('search', 'Search', () => {
-        onClose()
-        // After the menu has gone, so the screen behind it answers (the Store searches the Store).
-        window.setTimeout(() => emitAction('search'), 0)
-      })}
+      {row(
+        'search',
+        'Search',
+        () => {
+          onClose()
+          // After the menu has gone, so the screen behind it answers (the Store searches the Store).
+          window.setTimeout(() => emitAction('search'), 0)
+        },
+        searchButton,
+      )}
       {row('gear', 'TV settings', () => {
         onClose()
         void navigate({ to: '/tv/settings' })
@@ -310,6 +385,7 @@ function ModeRows({ first, onClose }: { first: boolean; onClose: () => void }) {
         onClose()
         requestCouchMode(false)
       })}
+      {extra}
       {action
         ? row(
             'cloud',
@@ -376,10 +452,13 @@ export function QuickMenu({
   game,
   onClose,
   onPower,
+  holdHint,
 }: {
   game: LibraryItem | null
   onClose: () => void
   onPower: () => void
+  /** Settings › Hold ≡ is on: the footer says "hold ≡" beside Power…. */
+  holdHint: boolean
 }) {
   const queryClient = useQueryClient()
   const clock = useClock()
@@ -432,9 +511,10 @@ export function QuickMenu({
       footer={
         <footer className="tv-quick__footer">
           <button type="button" className="tv-quick__power" onClick={onPower}>
-            <Icon name="power" size={22} />
+            <Icon name="power" size={18} />
             Power…
           </button>
+          {holdHint ? <span className="tv-quick__hold">hold ≡</span> : null}
           <TvHints
             hints={[
               { action: 'confirm', label: 'Select' },
@@ -458,6 +538,7 @@ export function QuickMenu({
                   game.playedMs
                     ? `${formatPlaytime(game.playedMs)} played`
                     : null,
+                  isInstalled(game) ? null : 'Not installed',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -467,14 +548,18 @@ export function QuickMenu({
           </header>
         ) : (
           <header className="tv-quick__head tv-quick__head--mode">
+            <div className="tv-quick__mode-icon" aria-hidden="true">
+              <Icon name="tv" size={28} />
+            </div>
             <div className="tv-quick__who">
               <div className="tv-quick__title">TV mode</div>
               <div className="tv-quick__meta">
                 <span className="tv-quick__clock">{clock}</span>
+                <span aria-hidden="true"> · </span>
                 <span
                   className={`tv-quick__saves tv-quick__saves--${badge === 'Saves safe' ? 'saves' : 'problem'}`}
                 >
-                  <span className="tv-quick__dot" aria-hidden="true" />
+                  <span aria-hidden="true">● </span>
                   {badge}
                 </span>
               </div>
@@ -491,20 +576,25 @@ export function QuickMenu({
               onCollection={() => setPicking(true)}
               onClose={onClose}
             />
-            {hidden ? (
+          </section>
+        ) : null}
+        <ModeRows
+          first={!game}
+          onClose={onClose}
+          extra={
+            game && hidden ? (
               <button
                 type="button"
                 className="tv-quick__row"
                 onClick={() => show.mutate()}
               >
-                <Icon name="eyeoff" size={24} />
+                <Icon name="eyeoff" size={22} />
                 <span className="tv-quick__row-label">Show in library</span>
                 <span className="tv-quick__row-detail">It is hidden now</span>
               </button>
-            ) : null}
-          </section>
-        ) : null}
-        <ModeRows first={!game} onClose={onClose} />
+            ) : null
+          }
+        />
         <Recent onClose={onClose} />
       </div>
     </Sheet>

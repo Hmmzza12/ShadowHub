@@ -1086,6 +1086,63 @@ describe('TV quick menu (D60)', () => {
     ).toBeNull()
   })
 
+  it('says why Install is not available when the store has no hand-off, as the desktop does', async () => {
+    vi.spyOn(playIpc, 'handoffChoices').mockResolvedValue([
+      {
+        associationId: 'a1',
+        label: 'Epic Games Store',
+        available: false,
+        message: 'Epic’s launcher was not found on this PC.',
+      } as never,
+    ])
+    const handoff = vi.spyOn(playIpc, 'handoff').mockResolvedValue()
+    const { menu } = await openOver({
+      games: {
+        installations: [
+          { gameSourceId: 's-0', locationKey: 'pc', state: 'notInstalled' },
+        ],
+      },
+    })
+    const install = await within(menu).findByRole('button', {
+      name: /Install on Steam/,
+    })
+    expect(install).toHaveAttribute('aria-disabled', 'true')
+    const why = await within(menu).findByText(
+      'Epic’s launcher was not found on this PC.',
+    )
+    expect(why).toBeVisible()
+    expect(install).toHaveAccessibleDescription(
+      'Epic’s launcher was not found on this PC.',
+    )
+    fireEvent.click(install)
+    expect(handoff).not.toHaveBeenCalled()
+  })
+
+  it('without a message from the store it still says why, in the desktop wording', async () => {
+    vi.spyOn(playIpc, 'handoffChoices').mockResolvedValue([])
+    const { menu } = await openOver({
+      games: {
+        installations: [
+          { gameSourceId: 's-0', locationKey: 'pc', state: 'notInstalled' },
+        ],
+      },
+    })
+    expect(
+      await within(menu).findByText(
+        'Install it in Steam; it shows here once it’s installed.',
+      ),
+    ).toBeVisible()
+  })
+
+  it('puts Last played inside the Play button, on its right', async () => {
+    const { menu } = await openOver()
+    const play = within(menu).getByRole('button', { name: /^Play/ })
+    expect(play).toHaveTextContent(/Last played/)
+    expect(within(play).getByText(/Last played/)).toHaveClass(
+      'tv-quick__play-side',
+    )
+  })
+
   it('B closes it and focus goes back to the game it opened over; Power opens the power menu', async () => {
     const { card } = await openOver()
     act(() => emitAction('back'))
@@ -1675,7 +1732,7 @@ describe('TV Store search (Part 2)', () => {
     tvFocus.set(null)
     act(() => emitAction('menu'))
     const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
-    fireEvent.click(within(menu).getByRole('button', { name: 'Search' }))
+    fireEvent.click(within(menu).getByRole('button', { name: /^Search/ }))
     expect(
       await screen.findByRole('region', { name: 'Search the Store' }),
     ).toBeVisible()
