@@ -175,12 +175,20 @@ pub trait StoreFeed: Send + Sync {
 
 pub struct HttpStoreFeed {
     http: ProviderHttp,
+    /// The country of the PC's Windows region: the `cc` of every store address, so lists, search
+    /// and wishlist prices come in one currency. `None` when it cannot be read.
+    country: Option<String>,
 }
 
 impl HttpStoreFeed {
     pub fn new() -> Result<Self, String> {
+        Self::with_country(crate::infrastructure::region::user_country())
+    }
+
+    pub fn with_country(country: Option<String>) -> Result<Self, String> {
         Ok(Self {
             http: ProviderHttp::new().map_err(|_| "Steam requests are unavailable.")?,
+            country,
         })
     }
 }
@@ -193,7 +201,7 @@ impl StoreFeed for HttpStoreFeed {
         }
         let input = serde_json::json!({
             "ids": ids.iter().filter(|id| valid_id(id)).filter_map(|id| id.parse::<u64>().ok()).map(|appid| serde_json::json!({"appid": appid})).collect::<Vec<_>>(),
-            "context": {"language": "english", "country_code": "US"},
+            "context": {"language": "english", "country_code": assets_country(self.country.as_deref())},
             "data_request": {"include_assets": true},
         });
         let mut url =
@@ -209,8 +217,7 @@ impl StoreFeed for HttpStoreFeed {
         Ok(parse_assets(&value))
     }
     async fn browse(&self, list: Browse) -> Result<Vec<FeedItem>, String> {
-        // No country is sent: Steam answers in the currency of the connection.
-        let url = "https://store.steampowered.com/api/featuredcategories?l=english";
+        let url = featured_url(self.country.as_deref());
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
@@ -219,7 +226,8 @@ impl StoreFeed for HttpStoreFeed {
         Ok(parse_featured(&value, list.key()))
     }
     async fn search(&self, term: &str) -> Result<Vec<FeedItem>, String> {
-        let url = search_url(term).ok_or("The store could not be reached.")?;
+        let url =
+            search_url(term, self.country.as_deref()).ok_or("The store could not be reached.")?;
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
@@ -231,10 +239,7 @@ impl StoreFeed for HttpStoreFeed {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let url = format!(
-            "https://store.steampowered.com/api/appdetails?filters=price_overview&appids={}",
-            ids.join(",")
-        );
+        let url = prices_url(ids, self.country.as_deref());
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
@@ -245,14 +250,43 @@ impl StoreFeed for HttpStoreFeed {
 }
 
 /// Steam's store search address. It answers an empty list for every term unless a country is
-/// given (`cc`), so one is always sent; prices in the answer say their own currency.
-pub fn search_url(term: &str) -> Option<reqwest::Url> {
+/// given (`cc`): the person's, and when that cannot be read, US (prices in the answer name their own
+/// currency). Nothing else about the person is sent.
+pub fn search_url(term: &str, country: Option<&str>) -> Option<reqwest::Url> {
     let mut url = reqwest::Url::parse("https://store.steampowered.com/api/storesearch/").ok()?;
     url.query_pairs_mut()
         .append_pair("term", term)
         .append_pair("l", "english")
-        .append_pair("cc", "US");
+        .append_pair("cc", country.unwrap_or("US"));
     Some(url)
+}
+
+/// The lists' address: the person's country as `cc`, or none, so Steam decides by the connection.
+pub fn featured_url(country: Option<&str>) -> String {
+    let mut url = "https://store.steampowered.com/api/featuredcategories?l=english".to_owned();
+    if let Some(country) = country {
+        url.push_str("&cc=");
+        url.push_str(country);
+    }
+    url
+}
+
+/// The wishlist prices' address: the same country, or none.
+pub fn prices_url(ids: &[String], country: Option<&str>) -> String {
+    let mut url = format!(
+        "https://store.steampowered.com/api/appdetails?filters=price_overview&appids={}",
+        ids.join(",")
+    );
+    if let Some(country) = country {
+        url.push_str("&cc=");
+        url.push_str(country);
+    }
+    url
+}
+
+/// The country of the pictures request, which wants one: the person's, else US.
+pub fn assets_country(country: Option<&str>) -> &str {
+    country.unwrap_or("US")
 }
 
 fn valid_id(id: &str) -> bool {

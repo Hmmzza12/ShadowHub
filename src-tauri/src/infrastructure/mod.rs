@@ -6,5 +6,6 @@ pub mod explorer;
 pub mod external_lookup;
 pub mod launch;
 pub mod recovery;
+pub mod region;
 pub mod startup_error;
 pub mod storage;

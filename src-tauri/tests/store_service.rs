@@ -2,10 +2,11 @@ use async_trait::async_trait;
 use serde_json::json;
 use shadow_hub_lib::{
     application::store_service::{
-        parse_assets, parse_featured, parse_prices, parse_search, search_url, store_address,
-        Assets, Browse, FeedItem, StoreFeed, StorePrice, StoreService,
+        assets_country, featured_url, parse_assets, parse_featured, parse_prices, parse_search,
+        prices_url, search_url, store_address, Assets, Browse, FeedItem, StoreFeed, StorePrice,
+        StoreService,
     },
-    infrastructure::storage::StoragePaths,
+    infrastructure::{region::country_code, storage::StoragePaths},
     persistence::Database,
 };
 use std::collections::HashMap;
@@ -200,16 +201,53 @@ fn featured_parses_games_with_prices_and_skips_bundles_and_repeats() {
 }
 
 #[test]
-fn the_search_address_always_names_a_country_or_steam_answers_nothing() {
-    let url = search_url("star drift & co").unwrap();
-    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+fn only_a_real_two_letter_region_is_a_country() {
+    assert_eq!(country_code("MA").as_deref(), Some("MA"));
+    assert_eq!(country_code(" fr\n").as_deref(), Some("FR"));
+    for not_a_country in ["", "  ", "001", "1A", "USA", "M", "XX", "ma-MA", "é"] {
+        assert_eq!(country_code(not_a_country), None, "{not_a_country:?}");
+    }
+}
+
+#[test]
+fn every_store_address_carries_the_one_country_and_nothing_else_about_the_person() {
+    let ids = vec!["10".to_owned(), "20".to_owned()];
+    let search = search_url("star drift & co", Some("MA")).unwrap();
+    let query: std::collections::HashMap<_, _> = search.query_pairs().into_owned().collect();
     assert_eq!(
         query.get("term").map(String::as_str),
         Some("star drift & co")
     );
-    assert_eq!(query.get("cc").map(String::as_str), Some("US"));
+    assert_eq!(query.get("cc").map(String::as_str), Some("MA"));
     assert_eq!(query.get("l").map(String::as_str), Some("english"));
-    assert_eq!(url.host_str(), Some("store.steampowered.com"));
+    assert_eq!(query.len(), 3);
+    assert_eq!(search.host_str(), Some("store.steampowered.com"));
+    assert_eq!(
+        featured_url(Some("MA")),
+        "https://store.steampowered.com/api/featuredcategories?l=english&cc=MA"
+    );
+    assert_eq!(
+        prices_url(&ids, Some("MA")),
+        "https://store.steampowered.com/api/appdetails?filters=price_overview&appids=10,20&cc=MA"
+    );
+    assert_eq!(assets_country(Some("MA")), "MA");
+}
+
+#[test]
+fn without_a_readable_region_the_lists_and_prices_let_steam_decide_and_search_uses_us() {
+    let ids = vec!["10".to_owned()];
+    assert_eq!(
+        featured_url(None),
+        "https://store.steampowered.com/api/featuredcategories?l=english"
+    );
+    assert_eq!(
+        prices_url(&ids, None),
+        "https://store.steampowered.com/api/appdetails?filters=price_overview&appids=10"
+    );
+    let search = search_url("zelda", None).unwrap();
+    let query: std::collections::HashMap<_, _> = search.query_pairs().into_owned().collect();
+    assert_eq!(query.get("cc").map(String::as_str), Some("US"));
+    assert_eq!(assets_country(None), "US");
 }
 
 #[test]
