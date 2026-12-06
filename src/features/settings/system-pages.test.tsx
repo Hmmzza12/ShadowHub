@@ -64,14 +64,14 @@ describe('System & updates and About (W-E4)', () => {
     Object.assign(globalThis, { __BETA__: true })
     try {
       vi.spyOn(appIpc, 'about').mockResolvedValue({
-        version: '0.9.0-beta.1',
+        version: '0.9.0-beta.2',
         portable: false,
         dataFolder: 'C:\\Data',
         edition: 'beta',
       })
       render(<AboutPage />, { wrapper })
       expect(
-        await screen.findByText('Beta · Version 0.9.0-beta.1'),
+        await screen.findByText('Beta · Version 0.9.0-beta.2'),
       ).toBeVisible()
       expect(screen.getByText(/Cloud arrives after the beta/)).toBeVisible()
     } finally {

@@ -721,7 +721,7 @@ mod tests {
 
     fn parts() -> Parts {
         Parts {
-            about: "App version: 0.9.0-beta.1\r\n".into(),
+            about: "App version: 0.9.0-beta.2\r\n".into(),
             settings: "{\"ui_preferences\":{\"sound_volume\":60}}".into(),
             logs: vec![
                 ("shadow-hub.jsonl".into(), "{\"a\":1}\r\n{\"b\":2}".into()),
@@ -899,7 +899,7 @@ mod tests {
         .await
         .ok();
         let about = AppAbout {
-            version: "0.9.0-beta.1".into(),
+            version: "0.9.0-beta.2".into(),
             portable: false,
             data_folder: "C:\\Users\\Someone\\AppData\\Local\\SHADOW HUB".into(),
             edition: "beta".into(),
@@ -935,7 +935,7 @@ mod tests {
         ] {
             assert!(!everything.contains(secret), "{secret} reached the zip");
         }
-        assert!(everything.contains("App version: 0.9.0-beta.1"));
+        assert!(everything.contains("App version: 0.9.0-beta.2"));
         assert!(everything.contains("Edition: beta"));
         assert!(everything.contains("Database version: "));
         assert!(everything.contains("Exported: 2026-12-05 12:20 UTC"));
