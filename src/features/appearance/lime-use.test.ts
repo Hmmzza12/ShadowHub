@@ -61,6 +61,8 @@ describe('D25: where lime text is allowed', () => {
       // Year in review (C3 board): the recap card's eyebrow and its big figure; not links.
       'features/stats/stats.css: .sh-yir__big',
       'features/stats/stats.css: .sh-yir__eyebrow',
+      // D60: the quick menu's Favorite tile while the game is a favourite (a favourite that is on).
+      'features/tv/tv-quick-menu.css: .tv-quick__tile[data-on]',
       'features/tv/tv-settings.css: .tv-set__icon',
       // Favourite on, TV.
       "features/tv/tv.css: .tv-button[aria-pressed='true']",
