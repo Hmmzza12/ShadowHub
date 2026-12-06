@@ -1,6 +1,6 @@
 import { Icon } from '@/components/icons'
 import { useOpenArrival } from './tv-open'
-import { HeroFallback } from '@/components/library/game-art'
+import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,7 +11,10 @@ import {
   formatPlaytime,
   storeLabel,
 } from '@/components/library/game-text'
-import { useIsAurora } from '@/features/appearance/appearance-context'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
 import { GameRings, Ring } from '@/features/details/progress-rings'
 import { ringsToShow } from '@/features/details/progress-rings-data'
 import {
@@ -31,6 +34,7 @@ import { FAVORITE_HINT, SEARCH_HINT, openQuickMenu, useArt } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
 import { Bumper } from './tv-library'
+import { TvSessions } from './tv-sessions'
 import './tv.css'
 
 export type TvTab = 'overview' | 'achievements' | 'saves' | 'news'
@@ -47,6 +51,7 @@ export function TvDetails() {
   const search = useSearch({ strict: false }) as { tab?: TvTab }
   const navigate = useNavigate()
   const aurora = useIsAurora()
+  const studio = useIsStudio()
   const game = useGame(gameId)
   const achievements = useAchievements(gameId)
   const metadata = useGameMetadata(gameId)
@@ -117,10 +122,28 @@ export function TvDetails() {
     facts.genres[0] ?? null,
     item.playedMs ? `${formatPlaytime(item.playedMs)} played` : null,
   ].filter(Boolean)
-  // D45 AU5: GENRE · STORE · YEAR above the title in Aurora.
+  // STV3: "42 h · 18/43 · 31 h to beat", each part only when there is one.
+  const main = facts.completion?.mainMinutes
+  const albumMeta = [
+    item.playedMs ? formatPlaytime(item.playedMs) : null,
+    achievements.data && achievements.data.total > 0
+      ? `${achievements.data.unlocked}/${achievements.data.total}`
+      : null,
+    main && (item.playedMs ?? 0) < main * 60_000
+      ? `${formatPlaytime(main * 60_000 - (item.playedMs ?? 0))} to beat`
+      : null,
+  ].filter(Boolean)
+  // D45 AU5: GENRE · STORE · YEAR above the title in Aurora (STORE · GENRE · YEAR in Studio).
   const eyebrow = [
     facts.genres[0] ?? null,
     storeLabel(item),
+    facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
+  ]
+    .filter((part): part is string => !!part)
+    .map((part) => part.toUpperCase())
+  const albumEyebrow = [
+    storeLabel(item),
+    facts.genres[0] ?? null,
     facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
   ]
     .filter((part): part is string => !!part)
@@ -131,7 +154,9 @@ export function TvDetails() {
       className={
         aurora
           ? 'tv-screen tv-details tv-details--orbit'
-          : 'tv-screen tv-details'
+          : studio
+            ? 'tv-screen tv-details tv-details--album'
+            : 'tv-screen tv-details'
       }
       data-tab={tab}
       aria-labelledby="tv-details-title"
@@ -156,6 +181,25 @@ export function TvDetails() {
         </div>
       ) : null}
       <div className="tv-details__hero">
+        {studio ? (
+          <div className="tv-album__art" aria-hidden="true">
+            <CachedArtwork
+              id={item.coverId}
+              alt=""
+              className="tv-cover__image"
+              fallback={
+                <ArtFallback
+                  title={item.title}
+                  heroId={item.heroId}
+                  logoId={item.logoId}
+                />
+              }
+            />
+          </div>
+        ) : null}
+        {studio && albumEyebrow.length ? (
+          <p className="tv-album__eyebrow">{albumEyebrow.join(' · ')}</p>
+        ) : null}
         {aurora && eyebrow.length ? (
           <p className="tv-orbit__eyebrow">{eyebrow.join(' · ')}</p>
         ) : null}
@@ -175,7 +219,9 @@ export function TvDetails() {
           )}
         </h1>
         <div className="tv-hero-meta">
-          {meta.join(' · ')}
+          {studio && albumMeta.length
+            ? albumMeta.join(' · ')
+            : meta.join(' · ')}
           {extras.data?.reviews ? (
             <span className="tv-review">
               {sentenceCase(extras.data.reviews.description)} ·{' '}
@@ -227,7 +273,7 @@ export function TvDetails() {
             className="tv-details__tab"
             onClick={() => setTab(id)}
           >
-            {label}
+            {studio && id === 'overview' ? 'Sessions' : label}
           </button>
         ))}
         {aurora ? <Bumper side="right" /> : null}
@@ -235,10 +281,16 @@ export function TvDetails() {
       <div
         className="tv-details__panel"
         role="tabpanel"
-        aria-label={TABS.find(([id]) => id === tab)![1]}
+        aria-label={
+          studio && tab === 'overview'
+            ? 'Sessions'
+            : TABS.find(([id]) => id === tab)![1]
+        }
       >
         {tab === 'overview' ? (
-          aurora ? (
+          studio ? (
+            <TvSessions gameId={gameId} />
+          ) : aurora ? (
             <OrbitOverview
               gameId={gameId}
               summary={facts.summary}
@@ -273,7 +325,9 @@ export function TvDetails() {
           { action: 'menu', label: 'Menu' },
           {
             action: 'previous',
-            label: 'Overview · Achievements · Saves · News',
+            label: studio
+              ? 'Sessions · Achievements · Saves · News'
+              : 'Overview · Achievements · Saves · News',
             buttons: ['leftBumper', 'rightBumper'],
           },
         ]}

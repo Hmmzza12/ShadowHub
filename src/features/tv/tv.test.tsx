@@ -1196,6 +1196,118 @@ describe('TV saves (D5)', () => {
   })
 })
 
+describe('Studio TV pages (STV3, STV4, STV7)', () => {
+  it('shows the game page as an album: art, mono facts, Sessions first and the recorded sessions', async () => {
+    configure({ theme: 'studio' })
+    const day = 86_400_000
+    const now = Date.now()
+    vi.spyOn(playIpc, 'time').mockResolvedValue({
+      localMs: 0,
+      correctionsMs: 0,
+      reported: [],
+      corrections: [],
+      sessions: [
+        {
+          id: 'a',
+          startedAt: now - 3 * day,
+          endedAt: now - 3 * day + 6_000_000,
+          gameSourceId: null,
+          state: 'closed',
+          endReason: null,
+        },
+        {
+          id: 'b',
+          startedAt: now - 5 * day,
+          endedAt: now - 5 * day + 7_920_000,
+          gameSourceId: null,
+          state: 'closed',
+          endReason: null,
+        },
+        // Never ended: it is not a recorded length, so it is not listed.
+        {
+          id: 'c',
+          startedAt: now - day,
+          endedAt: null,
+          gameSourceId: null,
+          state: 'open',
+          endReason: null,
+        },
+      ],
+    })
+    open('/tv/game/game-1')
+    expect(
+      await screen.findByRole('tab', { name: 'Sessions', selected: true }),
+    ).toBeVisible()
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull()
+    for (const name of ['Achievements', 'Saves', 'News'])
+      expect(screen.getByRole('tab', { name })).toBeVisible()
+    expect(document.querySelector('.tv-details--album')).not.toBeNull()
+    expect(document.querySelector('.tv-album__art')).not.toBeNull()
+    const list = await screen.findByRole('list', { name: 'Sessions' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    // Newest first, numbered from the oldest, with how long each lasted.
+    expect(rows[0]).toHaveTextContent('02')
+    expect(rows[0]).toHaveTextContent('1 h 40 m')
+    expect(rows[1]).toHaveTextContent('01')
+    expect(rows[1]).toHaveTextContent('2 h 12 m')
+  })
+
+  it('says so when no session was recorded, and keeps Overview on the other themes', async () => {
+    configure({ theme: 'studio' })
+    vi.spyOn(playIpc, 'time').mockResolvedValue({
+      localMs: 0,
+      correctionsMs: 0,
+      reported: [],
+      corrections: [],
+      sessions: [],
+    })
+    const studio = open('/tv/game/game-1')
+    expect(await screen.findByText('No sessions recorded yet.')).toBeVisible()
+    studio.unmount()
+    configure()
+    open('/tv/game/game-1')
+    expect(
+      await screen.findByRole('tab', { name: 'Overview', selected: true }),
+    ).toBeVisible()
+    expect(document.querySelector('.tv-details--album')).toBeNull()
+  })
+
+  it('lists the copies of a game under its cover and name, and still asks before restoring', async () => {
+    configure({ theme: 'studio' })
+    const now = Date.now()
+    vi.spyOn(saveIpc, 'view').mockResolvedValue(
+      saveView([snapshot('s1', now - 60_000), snapshot('s2', now - 3_600_000)]),
+    )
+    vi.spyOn(cloudIpc, 'view').mockRejectedValue(new Error('offline'))
+    vi.spyOn(saveIpc, 'restore').mockResolvedValue('job')
+    open('/tv/saves')
+    await screen.findByText(/2 copies/)
+    expect(document.querySelector('.tv-saves--studio')).not.toBeNull()
+    expect(document.querySelector('.tv-saves__head')).toHaveTextContent('SAVES')
+    expect(document.querySelector('.tv-saves__head')).toHaveTextContent(
+      'B Game 1',
+    )
+    fireEvent.click(
+      document.querySelector<HTMLElement>('[data-snapshot-id="s2"]')!,
+    )
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Restore this copy',
+    })
+    expect(saveIpc.restore).not.toHaveBeenCalled()
+    fireEvent.click(within(question).getByRole('button', { name: 'Restore' }))
+    await waitFor(() => expect(saveIpc.restore).toHaveBeenCalledWith('s2'))
+  })
+
+  it('searches with the same keyboard and live results', async () => {
+    configure({ theme: 'studio' })
+    open('/tv/search')
+    const field = await screen.findByRole('region', { name: 'Search' })
+    expect(field).toBeVisible()
+    expect(document.querySelector('.tv-kb__field')).not.toBeNull()
+  })
+})
+
 describe('TV Aurora screens (D44)', () => {
   it('shows collections as fanned cover stacks with the open one as chips', async () => {
     configure({ theme: 'aurora' })

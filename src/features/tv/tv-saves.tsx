@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
+import { ArtFallback } from '@/components/library/game-art'
+import { useGame } from '@/features/details/details-data'
 import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
@@ -38,6 +40,7 @@ export function TvSaves() {
   const queryClient = useQueryClient()
   const { appearance } = useAppearance()
   const aurora = appearance.resolvedThemeId === 'aurora'
+  const studio = appearance.resolvedThemeId === 'studio'
   const profile = useProfileState()
   const view = useQuery({
     queryKey: ['saves', 'view', 'all'],
@@ -181,7 +184,11 @@ export function TvSaves() {
   return (
     <section
       className={
-        aurora ? 'tv-screen tv-saves tv-saves--timeline' : 'tv-screen tv-saves'
+        aurora
+          ? 'tv-screen tv-saves tv-saves--timeline'
+          : studio
+            ? 'tv-screen tv-saves tv-saves--studio'
+            : 'tv-screen tv-saves'
       }
       aria-label="Saves"
     >
@@ -233,7 +240,11 @@ export function TvSaves() {
       </div>
       {current ? (
         <div className="tv-saves__detail">
-          <div className="tv-saves__title">{current.title}</div>
+          {studio ? (
+            <StudioSavesHead gameId={current.gameId} title={current.title} />
+          ) : (
+            <div className="tv-saves__title">{current.title}</div>
+          )}
           <div className="tv-hero-meta">
             {current.snapshots.length}{' '}
             {current.snapshots.length === 1 ? 'copy' : 'copies'} ·{' '}
@@ -349,6 +360,33 @@ export function TvSaves() {
         }
       />
     </section>
+  )
+}
+
+/** Studio (STV4): the game's small cover, "SAVES" and its name above the list of copies. */
+function StudioSavesHead({ gameId, title }: { gameId: string; title: string }) {
+  const game = useGame(gameId)
+  return (
+    <div className="tv-saves__head">
+      <span className="tv-saves__art" aria-hidden="true">
+        <CachedArtwork
+          id={game.data?.coverId}
+          alt=""
+          className="tv-cover__image"
+          fallback={
+            <ArtFallback
+              title={title}
+              heroId={game.data?.heroId}
+              logoId={game.data?.logoId}
+            />
+          }
+        />
+      </span>
+      <div>
+        <div className="tv-saves__eyebrow">SAVES</div>
+        <div className="tv-saves__title">{title}</div>
+      </div>
+    </div>
   )
 }
 

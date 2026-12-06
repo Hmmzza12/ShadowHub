@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsStudio } from '@/features/appearance/appearance-context'
 import { libraryIpc, type LibrarySource } from '@/lib/ipc'
 import {
   saveIpc as ipc,
@@ -535,6 +536,8 @@ function ProfilePanel({
   ask: (c: Confirm) => void
 }) {
   const p = data.profile
+  // ST7: in Studio the version history is the list you see, not a closed disclosure.
+  const studio = useIsStudio()
   const [draft, setDraft] = useState<{
     name: string
     active: boolean
@@ -653,7 +656,7 @@ function ProfilePanel({
       >
         Backup Now
       </button>
-      <details>
+      <details open={studio || undefined} className="save-history">
         <summary>Version history</summary>
         {data.history.length === 0 && (
           <p>No snapshots yet. Backup Now creates the first version.</p>

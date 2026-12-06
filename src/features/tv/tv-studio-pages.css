@@ -1,0 +1,278 @@
+/* D56 Studio on the TV, the pages after Home and Library (StudioTV.html STV3, STV4, STV5, STV7):
+   the same data, actions, focus order and hints as the other themes, in Studio's skin. Blue only on
+   focus, the main action and the chosen item; numbers in the monospaced face; hairline rules. */
+
+/* STV3: the game page as an album page. The art is a 240 px square on the left, the title is big
+   and light, Play is the one blue thing; below, tabs with a hairline and the sessions as a track
+   list. The backdrop stays (the open-game motion lands on it) but is a quiet wash, not a picture. */
+:root[data-theme='studio'] .tv-details--album .tv-backdrop {
+  opacity: 0.16;
+}
+:root[data-theme='studio'] .tv-details--album .tv-details__hero {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-auto-rows: min-content;
+  column-gap: 34px;
+  align-content: start;
+}
+:root[data-theme='studio'] .tv-details--album .tv-details__hero > * {
+  grid-column: 2;
+}
+:root[data-theme='studio']
+  .tv-details--album
+  .tv-details__hero
+  > .tv-album__art {
+  grid-row: 1 / span 6;
+  grid-column: 1;
+  width: 240px;
+  height: 240px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-raise);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.5);
+}
+:root[data-theme='studio'] .tv-album__art .tv-cover__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:root[data-theme='studio'] .tv-album__eyebrow {
+  margin: 4px 0 0;
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers);
+  font-size: 14px;
+  letter-spacing: 0.2em;
+}
+:root[data-theme='studio'] .tv-details--album .tv-hero-title--details {
+  margin-top: 8px;
+  font-size: 56px;
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+:root[data-theme='studio'] .tv-details--album .tv-hero-meta {
+  margin-top: 10px;
+  color: var(--sh-text-2);
+  font-size: 16px;
+}
+:root[data-theme='studio'] .tv-details--album .tv-details__summary {
+  margin-top: 10px;
+  font-size: 16px;
+}
+:root[data-theme='studio'] .tv-details--album .tv-hero-actions {
+  margin-top: 16px;
+}
+/* Tabs: a hairline under all of them, the chosen one underlined; no pills. */
+:root[data-theme='studio'] .tv-details--album .tv-details__tabs {
+  gap: 26px;
+  padding-bottom: 0;
+  border-bottom: 1px solid var(--sh-line);
+}
+:root[data-theme='studio'] .tv-details--album .tv-details__tab {
+  padding: 0 0 10px;
+  border-radius: 0;
+  font-size: 18px;
+  font-weight: 400;
+}
+:root[data-theme='studio']
+  .tv-details--album
+  .tv-details__tab[aria-selected='true'] {
+  color: var(--sh-foreground);
+}
+:root[data-theme='studio']
+  .tv-details--album
+  .tv-details__tab[aria-selected='true']::after {
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: var(--sh-foreground);
+}
+:root[data-theme='studio'] .tv-details--album .tv-details__panel {
+  height: 188px;
+}
+.tv-tracks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-track {
+  display: grid;
+  grid-template-columns: 40px 120px 1fr 120px;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--sh-line);
+  font-size: 17px;
+}
+.tv-track__no,
+.tv-track__start,
+.tv-track__time {
+  font-family: var(--sh-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+.tv-track__no {
+  color: var(--sh-text-3);
+}
+.tv-track__start {
+  color: var(--sh-text-2);
+}
+.tv-track__time {
+  color: var(--sh-text-2);
+  text-align: right;
+}
+.tv-tracks__more {
+  margin: 8px 16px 0;
+  color: var(--sh-text-3);
+  font-size: 15px;
+}
+
+/* STV4: Saves as a list of copies, one a line: a dot (green for the latest), the time in the
+   monospaced face, why it was made, the size on the right. */
+:root[data-theme='studio'] .tv-saves--studio .tv-saves__head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-saves__art {
+  display: block;
+  flex: none;
+  width: 70px;
+  height: 70px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-raise);
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-saves__art .tv-cover__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:root[data-theme='studio'] .tv-saves__eyebrow {
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers);
+  font-size: 14px;
+  letter-spacing: 0.2em;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-saves__title {
+  margin-top: 4px;
+  font-size: 40px;
+  font-weight: 300;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-snapshot {
+  grid-template-columns: 220px minmax(0, 1fr) auto;
+  height: 64px;
+  padding: 0 20px 0 48px;
+  border-radius: 8px;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-snapshot__when {
+  grid-column: 1;
+  font-family: var(--sh-font-numbers);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-snapshot__reason {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 19px;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-snapshot__size {
+  grid-column: 3;
+  grid-row: 1;
+  font-family: var(--sh-font-numbers);
+  font-size: 15px;
+}
+:root[data-theme='studio'] .tv-saves--studio .tv-snapshot:focus {
+  background: var(--sh-raise);
+}
+
+/* STV5: the TV settings. Categories as plain words, rows without a card and a hairline between,
+   values in the monospaced face; blue only on focus and on the chosen category's rule. */
+:root[data-theme='studio'] .tv-set .tv-set__cat {
+  height: 44px;
+  border-radius: 6px;
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-set .tv-set__cat--on {
+  background: transparent;
+  box-shadow: inset 2px 0 0 var(--sh-accent);
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-set .tv-set__title,
+:root[data-theme='studio'] .tv-set .tv-set__heading {
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+:root[data-theme='studio'] .tv-set .tv-set__group {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+:root[data-theme='studio'] .tv-set .tv-set__row {
+  border-top: none;
+  border-bottom: 1px solid var(--sh-line);
+  border-radius: 8px;
+}
+:root[data-theme='studio'] .tv-set .tv-set__t {
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-set .tv-set__val {
+  font-family: var(--sh-font-numbers);
+  font-weight: 400;
+}
+
+/* STV7: Search. A hairline field, quiet square keys, the focused key the one blue, and the
+   results as a list. */
+:root[data-theme='studio'] .tv-kb__field {
+  height: 64px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  font-size: 26px;
+  font-weight: 300;
+}
+:root[data-theme='studio'] .tv-kb__key {
+  border: none;
+  border-radius: 6px;
+  background: var(--sh-raise);
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-kb__key--done {
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+}
+:root[data-theme='studio'] .tv-kb__key:focus,
+:root[data-theme='studio'] .tv-kb__key--done:focus {
+  background: var(--sh-accent);
+  color: var(--sh-accent-foreground);
+}
+:root[data-theme='studio'] .tv-search__summary {
+  font-family: var(--sh-font-numbers);
+}
+:root[data-theme='studio'] .tv-search__games {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+}
+:root[data-theme='studio'] .tv-search__game {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 16px;
+  align-items: center;
+}
+:root[data-theme='studio'] .tv-search__game .tv-cover {
+  grid-row: 1 / span 2;
+  width: 56px;
+}
+:root[data-theme='studio'] .tv-search__name {
+  margin-top: 0;
+  font-size: 20px;
+  font-weight: 400;
+}

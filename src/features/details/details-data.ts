@@ -136,6 +136,15 @@ export function formatBytes(bytes: number) {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
 
+/** "1 h 30 m", "2 h", "30 m": one session is short enough to show minutes. */
+export function sessionLength(ms: number) {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (hours === 0) return `${rest} m`
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} m`
+}
+
 export function usePlaytime(gameId: string) {
   return useQuery({
     queryKey: ['playtime', gameId],

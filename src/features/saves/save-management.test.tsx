@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SaveManagement } from './save-management'
+import { AppearanceContext } from '@/features/appearance/appearance-context'
+import { fallbackAppearance } from '@/lib/appearance-ipc'
 import { saveIpc as ipc, type SaveView } from '@/lib/save-ipc'
 const fixture: SaveView = {
   profiles: [
@@ -140,5 +142,32 @@ it('corruption is isolated with actionable recovery guidance', async () => {
   )
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Try an earlier healthy version',
+  )
+})
+
+it('shows the version history open in Studio (ST7) and closed in the other themes', async () => {
+  vi.spyOn(ipc, 'view').mockResolvedValue(fixture)
+  const themed = (theme: string) => (
+    <AppearanceContext.Provider
+      value={{
+        appearance: { ...fallbackAppearance, resolvedThemeId: theme },
+        isPending: false,
+        isError: false,
+        replace: () => {},
+      }}
+    >
+      <QueryClientProvider client={new QueryClient()}>
+        <SaveManagement gameId="game" gameTitle="Synthetic Game" />
+      </QueryClientProvider>
+    </AppearanceContext.Provider>
+  )
+  const studio = render(themed('studio'))
+  await screen.findByText('Version history')
+  expect(document.querySelector('details.save-history')).toHaveAttribute('open')
+  studio.unmount()
+  render(themed('obsidian'))
+  await screen.findByText('Version history')
+  expect(document.querySelector('details.save-history')).not.toHaveAttribute(
+    'open',
   )
 })

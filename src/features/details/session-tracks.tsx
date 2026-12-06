@@ -1,15 +1,6 @@
-import { usePlaytime } from './details-data'
+import { sessionLength as length, usePlaytime } from './details-data'
 
 const SHOWN = 10
-
-/** "1 h 30 m", "2 h", "30 m": a session is short enough to show minutes. */
-function length(ms: number) {
-  const minutes = Math.max(1, Math.round(ms / 60_000))
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  if (hours === 0) return `${rest} m`
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} m`
-}
 
 /**
  * Studio's album page (ST4): the game's sessions listed like tracks, newest first, from the
