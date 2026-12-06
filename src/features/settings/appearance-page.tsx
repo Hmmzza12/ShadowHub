@@ -129,16 +129,8 @@ export function AppearancePage() {
               theme={theme}
               selected={theme.id === appearance.resolvedThemeId}
               disabled={save.isPending}
-              onSelect={() =>
-                update({
-                  themeId: theme.id,
-                  // Studio's library is a track list (D56); the grid is one toggle away.
-                  ...(theme.id === 'studio' &&
-                  appearance.libraryLayout === 'cover_grid'
-                    ? { libraryLayout: 'detailed_list' as const }
-                    : {}),
-                })
-              }
+              // D59: the library is the cover grid in every theme; choosing a theme never changes it.
+              onSelect={() => update({ themeId: theme.id })}
             />
           ))}
           <div className="sh-set-card sh-set-card--more">

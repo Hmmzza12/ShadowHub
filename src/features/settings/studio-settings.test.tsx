@@ -103,7 +103,7 @@ describe('Studio in Settings › Appearance (ST8)', () => {
     )
   })
 
-  it('choosing Studio from its card switches a grid library to the track list', async () => {
+  it('choosing Studio keeps the library as it is: the cover grid stays the grid (D59)', async () => {
     const { updates } = configure('obsidian')
     vi.spyOn(appearanceIpc, 'state').mockResolvedValue({
       ...fallbackAppearance,
@@ -112,6 +112,30 @@ describe('Studio in Settings › Appearance (ST8)', () => {
     open()
     const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
     fireEvent.click(within(themes).getByRole('radio', { name: /Studio/ }))
+    await waitFor(() =>
+      expect(updates).toContainEqual(
+        expect.objectContaining({
+          themeId: 'studio',
+          libraryLayout: 'cover_grid',
+        }),
+      ),
+    )
+    expect(updates).not.toContainEqual(
+      expect.objectContaining({ libraryLayout: 'detailed_list' }),
+    )
+  })
+
+  it('a person’s own Tracks choice is still remembered (it is saved as the layout)', async () => {
+    const { updates } = configure('studio')
+    vi.spyOn(appearanceIpc, 'state').mockResolvedValue({
+      ...fallbackAppearance,
+      activeThemeId: 'studio',
+      resolvedThemeId: 'studio',
+      libraryLayout: 'cover_grid',
+    })
+    open()
+    const view = await screen.findByRole('radiogroup', { name: 'Library view' })
+    fireEvent.click(within(view).getByRole('radio', { name: 'Tracks' }))
     await waitFor(() =>
       expect(updates).toContainEqual(
         expect.objectContaining({
