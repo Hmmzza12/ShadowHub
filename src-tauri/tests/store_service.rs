@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use serde_json::json;
 use shadow_hub_lib::{
     application::store_service::{
-        parse_featured, parse_prices, parse_search, store_address, Browse, FeedItem, StoreFeed,
-        StorePrice, StoreService,
+        parse_assets, parse_featured, parse_prices, parse_search, store_address, Assets, Browse,
+        FeedItem, StoreFeed, StorePrice, StoreService,
     },
     infrastructure::storage::StoragePaths,
     persistence::Database,
@@ -27,6 +27,7 @@ fn price(current: i64, initial: i64, percent: u8) -> StorePrice {
 /// Answers like Steam would, counts calls, and can be told to fail. No network.
 #[derive(Default)]
 struct FakeFeed {
+    asset_calls: AtomicUsize,
     browses: AtomicUsize,
     prices: AtomicUsize,
     failing: AtomicBool,
@@ -34,6 +35,30 @@ struct FakeFeed {
 
 #[async_trait]
 impl StoreFeed for FakeFeed {
+    async fn assets(&self, ids: &[String]) -> Result<HashMap<String, Assets>, String> {
+        self.asset_calls.fetch_add(1, Ordering::SeqCst);
+        if self.failing.load(Ordering::SeqCst) {
+            return Err("offline".into());
+        }
+        // Game 570 has a portrait; the others only a header, as Steam says for some games.
+        Ok(ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    Assets {
+                        portrait: (id == "570").then(|| {
+                            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/abc/library_capsule_2x.jpg".to_owned()
+                        }),
+                        header: Some(format!(
+                            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/def/header.jpg"
+                        )),
+                        hero: None,
+                    },
+                )
+            })
+            .collect())
+    }
     async fn browse(&self, _list: Browse) -> Result<Vec<FeedItem>, String> {
         self.browses.fetch_add(1, Ordering::SeqCst);
         if self.failing.load(Ordering::SeqCst) {
@@ -228,9 +253,15 @@ async fn browse_marks_owned_and_wishlisted_games_and_caches_for_twenty_minutes()
     assert_eq!(page.items[0].library_game_id.as_deref(), Some("g-440"));
     assert_eq!(page.items[0].wishlist_id, None);
     assert_eq!(page.items[1].wishlist_id.as_deref(), Some(id.as_str()));
+    // Game 570 has a portrait cover; 440 has none, so the page falls back to its header.
     assert!(page.items[1]
         .cover_url
-        .ends_with("/570/library_600x900.jpg"));
+        .as_deref()
+        .is_some_and(|url| url.ends_with("/570/abc/library_capsule_2x.jpg")));
+    assert_eq!(page.items[0].cover_url, None);
+    assert!(page.items[0].header_url.ends_with("/440/def/header.jpg"));
+    // The pictures are asked for once and kept for hours, not on every visit.
+    assert_eq!(f.feed.asset_calls.load(Ordering::SeqCst), 1);
     f.service.browse(Browse::Popular, true).await.unwrap();
     assert_eq!(f.feed.browses.load(Ordering::SeqCst), 1);
     f.now.fetch_add(21 * 60_000, Ordering::SeqCst);
@@ -371,4 +402,40 @@ async fn migration_turns_an_owned_wanted_game_into_backlog_and_keeps_the_others(
             ("own".to_string(), "backlog".to_string())
         ]
     );
+}
+
+#[test]
+fn pictures_are_read_from_steams_browse_service_and_only_steams_own_files_are_kept() {
+    let value = json!({"response": {"store_items": [
+        {"appid": 2272360, "assets": {
+            "library_capsule": "c7dfb77d135e6da1b8a392af39b4272c59b1162a/library_capsule.jpg",
+            "library_capsule_2x": "c7dfb77d135e6da1b8a392af39b4272c59b1162a/library_capsule_2x.jpg",
+            "header": "f50a309da98ef75cbdae400a7d492e36314ce415/header.jpg",
+            "library_hero": "3333333333333333333333333333333333333333/library_hero.jpg"}},
+        {"appid": 1174180, "assets": {"library_capsule": "library_600x900.jpg", "header": "header.jpg"}},
+        {"appid": 5, "assets": {"library_capsule_2x": "../../evil.jpg", "header": "nothex/header.jpg"}},
+        {"appid": 6}
+    ]}});
+    let found = parse_assets(&value);
+    let base = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
+    // The 2x portrait is preferred, and there is no cache-busting query.
+    assert_eq!(
+        found["2272360"].portrait.as_deref(),
+        Some(
+            format!(
+                "{base}/2272360/c7dfb77d135e6da1b8a392af39b4272c59b1162a/library_capsule_2x.jpg"
+            )
+            .as_str()
+        )
+    );
+    assert!(found["2272360"].hero.is_some());
+    // An older game keeps its plain file names.
+    assert_eq!(
+        found["1174180"].portrait.as_deref(),
+        Some(format!("{base}/1174180/library_600x900.jpg").as_str())
+    );
+    // Anything that is not one of Steam's own picture names is dropped.
+    assert_eq!(found["5"].portrait, None);
+    assert_eq!(found["5"].header, None);
+    assert!(!found.contains_key("6"));
 }

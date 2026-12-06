@@ -264,7 +264,7 @@ impl LibraryStore {
                GROUP BY selected.game_id \
              ) \
              SELECT g.id AS game_id, g.title, g.title_sort, g.last_played, g.played_ms, g.save_status, \
-                    COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, \
+                    COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, hero.id AS hero_id, logo.id AS logo_id, \
                     COALESCE(achievement_totals.achievement_total,0) AS achievement_total, COALESCE(achievement_totals.achievement_unlocked,0) AS achievement_unlocked, \
                     preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
@@ -273,6 +273,8 @@ impl LibraryStore {
              FROM requested_games g \
              LEFT JOIN collection_entries collection ON collection.game_id=g.id \
              LEFT JOIN artwork_assets art ON art.game_id=g.id AND art.kind='cover' AND art.selected=1 AND art.relative_path IS NOT NULL \
+             LEFT JOIN artwork_assets hero ON hero.game_id=g.id AND hero.kind='hero' AND hero.selected=1 AND hero.relative_path IS NOT NULL \
+             LEFT JOIN artwork_assets logo ON logo.game_id=g.id AND logo.kind='logo' AND logo.selected=1 AND logo.relative_path IS NOT NULL \
              LEFT JOIN achievement_totals ON achievement_totals.game_id=g.id \
              LEFT JOIN preferred_game_sources preference ON preference.game_id=g.id \
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
@@ -300,6 +302,8 @@ impl LibraryStore {
                     collection_status: row.try_get("collection_status")?,
                     hidden: row.try_get("hidden")?,
                     cover_id: row.try_get("cover_id")?,
+                    hero_id: row.try_get("hero_id")?,
+                    logo_id: row.try_get("logo_id")?,
                     achievement_total: to_u64(
                         "achievement total",
                         row.try_get("achievement_total")?,
@@ -936,6 +940,9 @@ pub struct LibraryItem {
     pub collection_status: Option<String>,
     pub hidden: bool,
     pub cover_id: Option<String>,
+    /// The background and the logo, used to build a cover for a game that has none (B4).
+    pub hero_id: Option<String>,
+    pub logo_id: Option<String>,
     pub achievement_total: u64,
     pub achievement_unlocked: u64,
     pub preferred_source_id: Option<String>,

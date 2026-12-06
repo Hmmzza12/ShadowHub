@@ -263,7 +263,10 @@ pub fn run() -> Result<(), StartupError> {
         Arc::new(application::launcher_art::native_gog_webcache),
         true,
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
-    );
+    )
+    .with_steam(Arc::new(
+        application::store_service::HttpStoreFeed::new().map_err(StartupError::Metadata)?,
+    ));
     tauri::async_runtime::spawn(launcher_art.run(
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),

@@ -9,10 +9,16 @@
 //!   (`ProgramData\GOG.com\Galaxy\webcache\<user>\gog\<product>\`); they are read from disk and
 //!   told apart by their shape (tall = cover, wide = background, small square = icon).
 //!
+//! - **Steam games the local cache has no portrait for** (B4): Steam's public store lists each
+//!   game's pictures (the portrait "library capsule" and the wide background) on its own picture
+//!   host, including newer games whose files sit in hash folders. Only the cover and background are
+//!   asked for, only for a game with no cover, and only the files Steam names are fetched.
+//!
 //! Only kinds with no selected art are filled, so anything the person picked, or art another
 //! provider supplied, is never replaced. A game is looked at again after a week if art is still
 //! missing. Everything pauses while a game runs.
 
+use crate::application::store_service::StoreFeed;
 use crate::infrastructure::{artwork::ArtworkCache, launch::reparse};
 use base64::Engine as _;
 use serde::Deserialize;
@@ -185,6 +191,8 @@ pub struct LauncherArtService {
     /// False in tests: no network, only what is on disk.
     use_network: bool,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// Steam's public store, asked for the pictures of Steam games with no portrait.
+    steam: Option<Arc<dyn StoreFeed>>,
 }
 
 impl LauncherArtService {
@@ -203,7 +211,14 @@ impl LauncherArtService {
             gog_webcache,
             use_network,
             clock,
+            steam: None,
         }
+    }
+
+    /// Lets the service ask Steam's public store for the pictures of Steam games (B4).
+    pub fn with_steam(mut self, feed: Arc<dyn StoreFeed>) -> Self {
+        self.steam = Some(feed);
+        self
     }
 
     /// Epic and GOG games missing any kind of art and not tried lately:
@@ -215,12 +230,18 @@ impl LauncherArtService {
              FROM games g \
              JOIN game_sources gs ON gs.game_id=g.id \
              JOIN source_instances si ON si.id=gs.source_instance_id \
-             WHERE si.source_type_id IN ('epic','gog') \
-               AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
-                    AND a.kind IN ('cover','hero','logo','icon')) < 4 \
-               AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id=si.source_type_id AND t.attempted_at > ?) \
+             WHERE ( \
+               (si.source_type_id IN ('epic','gog') \
+                AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
+                     AND a.kind IN ('cover','hero','logo','icon')) < 4 \
+                AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id=si.source_type_id AND t.attempted_at > ?1)) \
+               OR \
+               (si.source_type_id='steam' AND gs.external_id NOT GLOB '*[^0-9]*' \
+                AND NOT EXISTS (SELECT 1 FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 AND a.kind='cover') \
+                AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id='steam-store' AND t.attempted_at > ?1)) \
+             ) \
              GROUP BY g.id \
-             ORDER BY g.created_at DESC, g.id LIMIT ?",
+             ORDER BY g.created_at DESC, g.id LIMIT ?2",
         )
         .bind(since)
         .bind(BATCH)
@@ -238,6 +259,9 @@ impl LauncherArtService {
         external_id: &str,
     ) -> Result<usize, String> {
         let mut filled = 0;
+        if launcher == "steam" {
+            return self.fill_steam(game_id, external_id).await;
+        }
         let epic: Vec<EpicImage> = if launcher == "epic" {
             let catalog = (self.epic_catalog)()
                 .and_then(|path| read_local(&path))
@@ -305,6 +329,46 @@ impl LauncherArtService {
         Ok(filled)
     }
 
+    /// A Steam game's cover and background from Steam's public store, for the kinds it lacks.
+    async fn fill_steam(&self, game_id: &str, app_id: &str) -> Result<usize, String> {
+        let mut filled = 0;
+        if let (true, Some(feed)) = (self.use_network, self.steam.as_ref()) {
+            let ids = [app_id.to_owned()];
+            // A failed question is not recorded as an attempt: it is asked again on the next pass.
+            let found = match feed.assets(&ids).await {
+                Ok(found) => found,
+                Err(_) => return Ok(0),
+            };
+            let own = found.get(app_id).cloned().unwrap_or_default();
+            for (kind, url) in [("cover", own.portrait), ("hero", own.hero)] {
+                let Some(url) = url else { continue };
+                if self.taken(game_id, kind).await? {
+                    continue;
+                }
+                let Ok(relative) = self.cache.download(&url).await else {
+                    continue;
+                };
+                if self
+                    .select(game_id, "steam-store", kind, &url, &relative)
+                    .await?
+                {
+                    filled += 1;
+                }
+            }
+        }
+        sqlx::query(
+            "INSERT INTO artwork_attempts(game_id,provider_id,attempted_at) VALUES(?,?,?) \
+             ON CONFLICT(game_id,provider_id) DO UPDATE SET attempted_at=excluded.attempted_at",
+        )
+        .bind(game_id)
+        .bind("steam-store")
+        .bind((self.clock)())
+        .execute(&self.pool)
+        .await
+        .map_err(|_| "Artwork progress could not be saved.")?;
+        Ok(filled)
+    }
+
     async fn taken(&self, game_id: &str, kind: &str) -> Result<bool, String> {
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM artwork_assets WHERE game_id=? AND kind=? AND selected=1)",
@@ -337,10 +401,10 @@ impl LauncherArtService {
         if taken {
             return Ok(false);
         }
-        let attribution = if launcher == "epic" {
-            "Epic Games Launcher"
-        } else {
-            "GOG Galaxy"
+        let attribution = match launcher {
+            "epic" => "Epic Games Launcher",
+            "steam-store" => "Steam store",
+            _ => "GOG Galaxy",
         };
         sqlx::query(
             "INSERT INTO artwork_assets(id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) \

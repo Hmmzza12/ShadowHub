@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 
 pub const FEED_TTL_MS: i64 = 20 * 60_000;
 pub const PRICE_TTL_MS: i64 = 60 * 60_000;
+pub const ASSET_TTL_MS: i64 = 6 * 60 * 60_000;
 const MAX_ITEMS: usize = 40;
 const ART: &str = "https://cdn.akamai.steamstatic.com/steam/apps";
 
@@ -91,8 +92,82 @@ impl Browse {
     }
 }
 
+/// The pictures Steam's public store lists for a game: the portrait (its library capsule), the
+/// header and the wide background. Each is the address on Steam's own picture host, without the
+/// cache-busting query, so the app's checked image fetch accepts it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Assets {
+    pub portrait: Option<String>,
+    pub header: Option<String>,
+    pub hero: Option<String>,
+}
+
+const PICTURES: &str = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
+
+/// A picture file name as Steam writes it: an optional 40-letter hash folder, then a plain name.
+fn picture_file(value: &serde_json::Value, allowed: &[&str]) -> Option<String> {
+    let text = value.as_str()?;
+    let (folder, name) = match text.split_once('/') {
+        Some((folder, name)) => (Some(folder), name),
+        None => (None, text),
+    };
+    let folder_ok =
+        folder.is_none_or(|f| f.len() == 40 && f.bytes().all(|b| b.is_ascii_hexdigit()));
+    let name_ok = allowed.contains(&name);
+    (folder_ok && name_ok && !name.contains('/')).then(|| text.to_owned())
+}
+
+/// Steam's browse service: `response.store_items[].assets`.
+pub fn parse_assets(value: &serde_json::Value) -> HashMap<String, Assets> {
+    let mut out = HashMap::new();
+    let Some(items) = value
+        .get("response")
+        .and_then(|r| r.get("store_items"))
+        .and_then(|i| i.as_array())
+    else {
+        return out;
+    };
+    for item in items {
+        let Some(id) = item.get("appid").and_then(id_of) else {
+            continue;
+        };
+        let Some(assets) = item.get("assets") else {
+            continue;
+        };
+        let url = |file: String| format!("{PICTURES}/{id}/{file}");
+        let pick = |names: &[&str], allowed: &[&str]| {
+            names
+                .iter()
+                .find_map(|name| assets.get(*name).and_then(|v| picture_file(v, allowed)))
+                .map(url)
+        };
+        out.insert(
+            id.clone(),
+            Assets {
+                portrait: pick(
+                    &["library_capsule_2x", "library_capsule"],
+                    &[
+                        "library_capsule_2x.jpg",
+                        "library_capsule.jpg",
+                        "library_600x900_2x.jpg",
+                        "library_600x900.jpg",
+                    ],
+                ),
+                header: pick(&["header"], &["header.jpg"]),
+                hero: pick(
+                    &["library_hero_2x", "library_hero"],
+                    &["library_hero_2x.jpg", "library_hero.jpg"],
+                ),
+            },
+        );
+    }
+    out
+}
+
 #[async_trait]
 pub trait StoreFeed: Send + Sync {
+    /// The pictures of up to fifty games.
+    async fn assets(&self, ids: &[String]) -> Result<HashMap<String, Assets>, String>;
     async fn browse(&self, list: Browse) -> Result<Vec<FeedItem>, String>;
     async fn search(&self, term: &str) -> Result<Vec<FeedItem>, String>;
     async fn prices(&self, ids: &[String]) -> Result<HashMap<String, StorePrice>, String>;
@@ -112,6 +187,27 @@ impl HttpStoreFeed {
 
 #[async_trait]
 impl StoreFeed for HttpStoreFeed {
+    async fn assets(&self, ids: &[String]) -> Result<HashMap<String, Assets>, String> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let input = serde_json::json!({
+            "ids": ids.iter().filter(|id| valid_id(id)).filter_map(|id| id.parse::<u64>().ok()).map(|appid| serde_json::json!({"appid": appid})).collect::<Vec<_>>(),
+            "context": {"language": "english", "country_code": "US"},
+            "data_request": {"include_assets": true},
+        });
+        let mut url =
+            reqwest::Url::parse("https://api.steampowered.com/IStoreBrowseService/GetItems/v1")
+                .map_err(|_| "The store could not be reached.")?;
+        url.query_pairs_mut()
+            .append_pair("input_json", &input.to_string());
+        let value: serde_json::Value = self
+            .http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| "The store could not be reached.")?;
+        Ok(parse_assets(&value))
+    }
     async fn browse(&self, list: Browse) -> Result<Vec<FeedItem>, String> {
         // No country is sent: Steam answers in the currency of the connection.
         let url = "https://store.steampowered.com/api/featuredcategories?l=english";
@@ -335,7 +431,8 @@ pub struct StoreItem {
     pub library_game_id: Option<String>,
     pub wishlist_id: Option<String>,
     /// Allowed image addresses the page asks the backend for (the app never shows a remote image).
-    pub cover_url: String,
+    /// The portrait cover Steam has, if it has one.
+    pub cover_url: Option<String>,
     pub header_url: String,
     pub hero_url: String,
 }
@@ -382,6 +479,7 @@ pub struct WishlistPage {
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 type ListCache = Arc<Mutex<HashMap<Browse, (i64, Vec<FeedItem>)>>>;
 type PriceCache = Arc<Mutex<HashMap<String, (i64, Option<StorePrice>)>>>;
+type AssetCache = Arc<Mutex<HashMap<String, (i64, Assets)>>>;
 
 #[derive(Clone)]
 pub struct StoreService {
@@ -390,6 +488,7 @@ pub struct StoreService {
     clock: Clock,
     lists: ListCache,
     prices: PriceCache,
+    assets: AssetCache,
 }
 
 impl StoreService {
@@ -400,6 +499,7 @@ impl StoreService {
             clock,
             lists: Arc::new(Mutex::new(HashMap::new())),
             prices: Arc::new(Mutex::new(HashMap::new())),
+            assets: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -441,25 +541,71 @@ impl StoreService {
             .collect())
     }
 
-    async fn annotate(&self, items: Vec<FeedItem>) -> Result<Vec<StoreItem>, String> {
+    /// The pictures of these games: what Steam's browse service says, kept six hours. A game it
+    /// has no pictures for is remembered as having none, and nothing is asked for while a game runs.
+    pub async fn assets_for(&self, ids: &[String], network: bool) -> HashMap<String, Assets> {
+        let now = (self.clock)();
+        let mut out = HashMap::new();
+        let mut missing = Vec::new();
+        {
+            let cache = self.assets.lock().await;
+            for id in ids {
+                match cache.get(id) {
+                    Some((at, assets)) if now >= *at && now - *at < ASSET_TTL_MS => {
+                        out.insert(id.clone(), assets.clone());
+                    }
+                    Some((_, assets)) if !network => {
+                        out.insert(id.clone(), assets.clone());
+                    }
+                    _ => missing.push(id.clone()),
+                }
+            }
+        }
+        if network {
+            for chunk in missing.chunks(50) {
+                if let Ok(found) = self.feed.assets(chunk).await {
+                    let mut cache = self.assets.lock().await;
+                    for id in chunk {
+                        let assets = found.get(id).cloned().unwrap_or_default();
+                        cache.insert(id.clone(), (now, assets.clone()));
+                        out.insert(id.clone(), assets);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    async fn annotate(
+        &self,
+        items: Vec<FeedItem>,
+        network: bool,
+    ) -> Result<Vec<StoreItem>, String> {
         let library = self.library_steam().await?;
         let wishlist = self.wishlist_ids().await?;
+        let ids: Vec<String> = items.iter().map(|item| item.external_id.clone()).collect();
+        let assets = self.assets_for(&ids, network).await;
         Ok(items
             .into_iter()
-            .map(|item| StoreItem {
-                store_id: "steam".into(),
-                library_game_id: library.get(&item.external_id).cloned(),
-                wishlist_id: wishlist.get(&item.external_id).cloned(),
-                cover_url: format!("{ART}/{}/library_600x900.jpg", item.external_id),
-                header_url: item
-                    .header
-                    .clone()
-                    .unwrap_or_else(|| format!("{ART}/{}/header.jpg", item.external_id)),
-                hero_url: format!("{ART}/{}/library_hero.jpg", item.external_id),
-                external_id: item.external_id,
-                title: item.title,
-                price: item.price,
-                coming_soon: item.coming_soon,
+            .map(|item| {
+                let own = assets.get(&item.external_id).cloned().unwrap_or_default();
+                StoreItem {
+                    store_id: "steam".into(),
+                    library_game_id: library.get(&item.external_id).cloned(),
+                    wishlist_id: wishlist.get(&item.external_id).cloned(),
+                    cover_url: own.portrait,
+                    header_url: own
+                        .header
+                        .or(item.header.clone())
+                        .unwrap_or_else(|| format!("{ART}/{}/header.jpg", item.external_id)),
+                    hero_url: own
+                        .hero
+                        .unwrap_or_else(|| format!("{ART}/{}/library_hero.jpg", item.external_id)),
+                    external_id: item.external_id,
+                    title: item.title,
+                    price: item.price,
+                    coming_soon: item.coming_soon,
+                }
             })
             .collect())
     }
@@ -486,7 +632,7 @@ impl StoreService {
             }
         };
         Ok(StorePage {
-            items: self.annotate(items).await?,
+            items: self.annotate(items, network).await?,
             offline,
         })
     }
@@ -513,7 +659,7 @@ impl StoreService {
             Err(_) => (Vec::new(), true),
         };
         Ok(StorePage {
-            items: self.annotate(items).await?,
+            items: self.annotate(items, network).await?,
             offline,
         })
     }
@@ -624,6 +770,7 @@ impl StoreService {
             .iter()
             .filter_map(|row| row.try_get::<String, _>(1).ok())
             .collect();
+        let assets = self.assets_for(&ids, network).await;
         let (prices, offline) = self.price_map(ids, network).await;
         let mut entries: Vec<WishlistEntry> = rows
             .iter()
@@ -634,8 +781,15 @@ impl StoreService {
                     id: row.try_get(0).ok()?,
                     store_id: Some("steam".into()),
                     price: prices.get(&external_id).cloned().flatten(),
-                    cover_url: Some(format!("{ART}/{external_id}/library_600x900.jpg")),
-                    header_url: Some(format!("{ART}/{external_id}/header.jpg")),
+                    cover_url: assets
+                        .get(&external_id)
+                        .and_then(|own| own.portrait.clone()),
+                    header_url: Some(
+                        assets
+                            .get(&external_id)
+                            .and_then(|own| own.header.clone())
+                            .unwrap_or_else(|| format!("{ART}/{external_id}/header.jpg")),
+                    ),
                     external_id: Some(external_id),
                     game_id: None,
                     title: row.try_get(2).ok()?,

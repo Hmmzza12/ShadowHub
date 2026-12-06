@@ -169,3 +169,49 @@ fn only_known_source_markers_are_valid_records() {
         assert!(validate_artwork_source(bad).is_err(), "{bad}");
     }
 }
+
+#[tokio::test]
+async fn a_steam_game_without_a_cover_is_asked_about_once_a_week_and_one_with_a_cover_is_left_alone(
+) {
+    let f = fixture().await;
+    for statement in [
+        "INSERT INTO source_instances (id,source_type_id,display_name,enabled,created_at,updated_at) VALUES('steam-main','steam','Steam',1,1,1)",
+        "INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES('s-none','No cover','no cover',1,1)",
+        "INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES('s-has','Has cover','has cover',1,1)",
+        "INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES('s-odd','Odd id','odd id',1,1)",
+        "INSERT INTO game_sources (id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('a','s-none','steam-main','2272360','owned',1,1)",
+        "INSERT INTO game_sources (id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('b','s-has','steam-main','440','owned',1,1)",
+        "INSERT INTO game_sources (id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) VALUES('c','s-odd','steam-main','12x','owned',1,1)",
+        "INSERT INTO artwork_assets (id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) VALUES('x','s-has','steam','cover','https://shared.akamai.steamstatic.com/a.jpg','a.jpg','Steam',1,0,1)",
+    ] {
+        sqlx::query(statement).execute(f.database.pool()).await.unwrap();
+    }
+    let pending = f.service.pending().await.unwrap();
+    let steam: Vec<&str> = pending
+        .iter()
+        .filter(|(_, launcher, _)| launcher == "steam")
+        .map(|(game, _, _)| game.as_str())
+        .collect();
+    // Only the one with no cover and a plain numeric app id.
+    assert_eq!(steam, vec!["s-none"]);
+    // Without a network pass nothing is filled, but the look is recorded and not repeated at once.
+    assert_eq!(
+        f.service.fill("s-none", "steam", "2272360").await.unwrap(),
+        0
+    );
+    assert!(f
+        .service
+        .pending()
+        .await
+        .unwrap()
+        .iter()
+        .all(|(game, _, _)| game != "s-none"));
+    f.now.fetch_add(8 * 24 * 3_600_000, Ordering::SeqCst);
+    assert!(f
+        .service
+        .pending()
+        .await
+        .unwrap()
+        .iter()
+        .any(|(game, _, _)| game == "s-none"));
+}
