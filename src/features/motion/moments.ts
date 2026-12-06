@@ -48,6 +48,22 @@ export async function scaleIn(element: HTMLElement, { duration = 180 } = {}) {
   element.style.transform = ''
 }
 
+/**
+ * A side panel arriving from the right edge (D60): 40 px to the left and a fade, 220 ms. Instant
+ * with reduced motion, performance mode or a running game, like every moment here.
+ */
+export async function slideInFromRight(
+  element: HTMLElement,
+  { duration = 220 } = {},
+) {
+  if (!motionAllowed()) return
+  element.style.opacity = '0'
+  element.style.transform = 'translateX(40px)'
+  await animateTo(element, { opacity: 1, translateX: 0 }, { duration })
+  element.style.transform = ''
+  element.style.opacity = ''
+}
+
 /** A short swell and settle, for a status colour that just changed (a backup finished). */
 export async function pulse(element: HTMLElement, { to = 1.06 } = {}) {
   if (!motionAllowed()) return

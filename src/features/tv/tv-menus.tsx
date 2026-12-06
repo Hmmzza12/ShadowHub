@@ -1,41 +1,38 @@
 import { Icon } from '@/components/icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { requestCouchMode } from '@/features/couch/navigation'
-import { useBanner } from '@/features/feedback/banners'
+import { slideInFromRight } from '@/features/motion/moments'
 import { useRunningGame, useCollections } from '@/features/shell/shell-data'
-import {
-  collectionsIpc,
-  COLLECTIONS_QUERY_KEY,
-  LIBRARY_COUNTS_QUERY_KEY,
-} from '@/lib/collections-ipc'
-import { playIpc, type LibraryItem } from '@/lib/ipc'
-import { metadataIpc } from '@/lib/metadata-ipc'
+import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
+import type { LibraryItem } from '@/lib/ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import { storeLabel, formatPlaytime } from '@/components/library/game-text'
-import { SaveStatus } from '@/components/library/save-status'
-import { CachedArtwork } from '@/features/library/cached-artwork'
-import { showInLibrary } from '@/features/library/show-in-library'
-import { toasts } from '@/features/feedback/toast-queue'
 import { TvHints } from './tv-hints'
-import { layoutName, nextLayout, useTvSettings } from './tv-data'
 import './tv.css'
 import { whileBusy } from '@/lib/poll'
 
-/** A TV sheet (Obsidian: right edge; Aurora: centred card), modal, closed by B or Esc. */
-function Sheet({
+/**
+ * A TV sheet, modal, closed by B or Esc. The quick menu is a panel on the right edge in every theme
+ * (D60) and slides in; the power sheets keep their own shape per theme.
+ */
+export function Sheet({
   label,
   className,
   onClose,
   children,
+  slide = false,
+  footer,
 }: {
   label: string
   className: string
   onClose: () => void
   children: ReactNode
+  /** Arrives from the right in 220 ms (instant when motion is off). */
+  slide?: boolean
+  /** Replaces the default Select / Close hints (the quick menu draws its own footer). */
+  footer?: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
@@ -45,10 +42,12 @@ function Sheet({
     opener.current = document.activeElement
     if (!element.open) element.showModal()
     element.querySelector<HTMLElement>('[data-focus-default]')?.focus()
+    if (slide) void slideInFromRight(element)
     return () => {
       if (opener.current instanceof HTMLElement && opener.current.isConnected)
         opener.current.focus()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the sheet opens
   }, [])
   return (
     <dialog
@@ -64,19 +63,21 @@ function Sheet({
       <button type="button" hidden data-couch-back onClick={onClose}>
         Close
       </button>
-      <div className="tv-sheet__hints">
-        <TvHints
-          hints={[
-            { action: 'confirm', label: 'Select' },
-            { action: 'back', label: 'Close' },
-          ]}
-        />
-      </div>
+      {footer ?? (
+        <div className="tv-sheet__hints">
+          <TvHints
+            hints={[
+              { action: 'confirm', label: 'Select' },
+              { action: 'back', label: 'Close' },
+            ]}
+          />
+        </div>
+      )}
     </dialog>
   )
 }
 
-function Item({
+export function Item({
   icon,
   label,
   detail,
@@ -113,202 +114,7 @@ function Item({
   )
 }
 
-/**
- * D1 quick menu (≡). Same items, wording and first focus in both themes (D44); only the shape
- * differs. The current banner's action is offered too.
- */
-export function QuickMenu({
-  game,
-  onClose,
-  onPower,
-}: {
-  game: LibraryItem | null
-  onClose: () => void
-  /** Settings › Hold ≡ is off: the power menu is reached from here instead. */
-  onPower?: () => void
-}) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const banner = useBanner()
-  const { layout, save } = useTvSettings()
-  const [picking, setPicking] = useState(false)
-  const details = useQuery({
-    queryKey: ['metadata', 'details', game?.id],
-    queryFn: () => metadataIpc.details(game!.id),
-    enabled: !!game,
-    retry: false,
-  })
-  const favorite = details.data?.collection?.favorite ?? game?.favorite ?? false
-  const toggleFavorite = useMutation({
-    mutationFn: () =>
-      metadataIpc.collection(
-        {
-          gameId: game!.id,
-          favorite: !favorite,
-          status: details.data?.collection?.status ?? null,
-          hidden: details.data?.collection?.hidden ?? false,
-          updatedAt: details.data?.collection?.updatedAt ?? 0,
-        },
-        details.data?.revision ?? 0,
-      ),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['metadata'] })
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
-      onClose()
-    },
-  })
-  const play = useMutation({
-    mutationFn: async () => {
-      const usable = (await playIpc.choices(game!.id)).filter(
-        (c) => c.available,
-      )
-      if (usable.length === 1)
-        await playIpc.launch(game!.id, usable[0]!.associationId)
-      else
-        await navigate({ to: '/tv/game/$gameId', params: { gameId: game!.id } })
-    },
-    onSettled: onClose,
-  })
-  const hidden = details.data?.collection?.hidden ?? game?.hidden ?? false
-  const show = useMutation({
-    mutationFn: () => showInLibrary(game!.id),
-    onSuccess: () =>
-      toasts.done({ title: 'Shown in the library', detail: game!.title }),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['metadata'] })
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
-      void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
-      onClose()
-    },
-  })
-  const action = banner?.actions?.[0]
-  const hero =
-    details.data?.artwork.find(
-      (art) => art.kind === 'hero' && art.selected && art.relativePath,
-    )?.id ?? game?.coverId
-  if (picking && game)
-    return <CollectionPicker game={game} onClose={() => setPicking(false)} />
-  return (
-    <Sheet label="Quick menu" className="tv-sheet--quick" onClose={onClose}>
-      {game ? (
-        <header className="tv-sheet__game">
-          <div className="tv-sheet__art" aria-hidden="true">
-            {hero ? <CachedArtwork id={hero} alt="" /> : null}
-          </div>
-          <div>
-            <div className="tv-sheet__title">{game.title}</div>
-            <div className="tv-sheet__meta">
-              {[
-                storeLabel(game),
-                game.playedMs
-                  ? `${formatPlaytime(game.playedMs)} played`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}{' '}
-              · <SaveStatus status={game.saveStatus ?? 'local'} />
-            </div>
-          </div>
-        </header>
-      ) : null}
-      {game ? (
-        <section className="tv-menu-group" aria-label="Game">
-          <div className="tv-menu-group__label">GAME</div>
-          <Item icon="▶" label="Play" first onSelect={() => play.mutate()} />
-          <Item
-            icon={favorite ? '★' : '☆'}
-            label={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
-            onSelect={() => toggleFavorite.mutate()}
-          />
-          <Item
-            icon="▤"
-            label="Add to collection…"
-            onSelect={() => setPicking(true)}
-          />
-          {hidden ? (
-            <Item
-              icon="◉"
-              label="Show in library"
-              detail="It is hidden now"
-              onSelect={() => show.mutate()}
-            />
-          ) : null}
-          <Item
-            icon="⟲"
-            label="Saves & restore…"
-            onSelect={() => {
-              onClose()
-              void navigate({
-                to: '/tv/game/$gameId',
-                params: { gameId: game.id },
-                search: { tab: 'saves' },
-              })
-            }}
-          />
-          <Item
-            icon="ⓘ"
-            label="Game details"
-            onSelect={() => {
-              onClose()
-              void navigate({
-                to: '/tv/game/$gameId',
-                params: { gameId: game.id },
-              })
-            }}
-          />
-        </section>
-      ) : null}
-      <section className="tv-menu-group" aria-label="TV mode">
-        <div className="tv-menu-group__label">TV MODE</div>
-        <Item
-          icon="▦"
-          label="Home layout"
-          detail={`${layoutName(layout)} ›`}
-          first={!game}
-          onSelect={() => void save({ tvLayout: nextLayout(layout) })}
-        />
-        <Item
-          icon="⚙"
-          label="TV settings"
-          detail="Layout, controllers"
-          onSelect={() => {
-            onClose()
-            void navigate({ to: '/tv/settings' })
-          }}
-        />
-        <Item
-          icon="⇄"
-          label="Back to desktop mode"
-          onSelect={() => {
-            onClose()
-            requestCouchMode(false)
-          }}
-        />
-        {onPower ? (
-          <Item
-            icon="⏻"
-            label="Power…"
-            detail="Sleep, restart, close"
-            onSelect={onPower}
-          />
-        ) : null}
-        {action ? (
-          <Item
-            icon="☁"
-            label={action.label}
-            detail={banner?.title}
-            onSelect={() => {
-              onClose()
-              action.run()
-            }}
-          />
-        ) : null}
-      </section>
-    </Sheet>
-  )
-}
-
-function CollectionPicker({
+export function CollectionPicker({
   game,
   onClose,
 }: {

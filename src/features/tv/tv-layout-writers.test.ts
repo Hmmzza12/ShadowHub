@@ -44,8 +44,8 @@ it('only the person’s own choices write the TV layout or library style', () =>
     // Settings › Appearance › TV mode (Home layout, Library style).
     'features/settings/appearance-page.tsx: tvLayout: layout',
     'features/settings/appearance-page.tsx: tvLibraryStyle: style',
-    // The TV quick menu's Layout item (the next layout).
-    'features/tv/tv-menus.tsx: tvLayout: nextLayout(layout)',
+    // The TV quick menu's Home layout row (A or the D-pad: the next or previous layout).
+    'features/tv/tv-quick-menu.tsx: tvLayout: cycleLayout(layout',
     // The TV Settings page (a layout card chosen).
     'features/tv/tv-settings.tsx: tvLayout: id',
     'features/tv/tv-settings.tsx: tvLayout: id as TvLayout',

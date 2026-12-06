@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -36,6 +37,7 @@ import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
 import { configureRumble, pulse } from './rumble'
 import { jumpIndex } from './tv-data'
+import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
 
 function game(index: number, extra: Partial<LibraryItem> = {}): LibraryItem {
@@ -354,7 +356,7 @@ describe('TV menus', () => {
       within(menu).getByRole('button', { name: /Home layout/ }),
     ).toBeVisible()
     expect(
-      within(menu).getByRole('button', { name: /Back to desktop mode/ }),
+      within(menu).getByRole('button', { name: /Back to desktop/ }),
     ).toBeVisible()
     fireEvent.click(within(menu).getByRole('button', { name: /Home layout/ }))
     await waitFor(() =>
@@ -837,6 +839,263 @@ describe('TV mode follows Settings (5.7)', () => {
     fireEvent.keyUp(window, { key: 'm' })
     const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
     fireEvent.click(within(menu).getByRole('button', { name: /Power…/ }))
+    expect(await screen.findByRole('dialog', { name: 'Power' })).toBeVisible()
+  })
+})
+
+describe('TV quick menu (D60)', () => {
+  const NAMES = [
+    'Play',
+    'Favorite',
+    'Collection',
+    'Saves',
+    'Details',
+    /Home layout/,
+    'Search',
+    'TV settings',
+    'Back to desktop',
+  ]
+
+  /** Opens the menu over the library with the first game focused. */
+  async function openOver(
+    options: {
+      games?: Partial<LibraryItem>
+      theme?: string
+      /** Runs once the screen's own mocks are in place, to add or replace some. */
+      before?: () => void
+    } = {},
+  ) {
+    configure({ theme: options.theme })
+    options.before?.()
+    vi.mocked(libraryIpc.page).mockImplementation(async (offset, limit) => {
+      const count = Math.max(0, Math.min(limit, 8 - offset))
+      return {
+        revision: 1,
+        total: 8,
+        unfilteredTotal: 8,
+        installedTotal: 8,
+        items: Array.from({ length: count }, (_, i) =>
+          game(offset + i, {
+            lastPlayedAt: Date.now() - (i + 1) * 3_600_000,
+            ...options.games,
+          }),
+        ),
+      }
+    })
+    open('/tv/library')
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-game-id]').length,
+      ).toBeGreaterThan(0),
+    )
+    const card = document.querySelector<HTMLElement>('[data-game-id]')!
+    act(() => card.focus())
+    act(() => emitAction('menu'))
+    return {
+      card,
+      menu: await screen.findByRole('dialog', { name: 'Quick menu' }),
+    }
+  }
+
+  const buttons = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole('button')
+      .filter((button) => !button.hidden)
+
+  it('shows the focused game, focuses Play and lists the rows in order, the same in every theme', async () => {
+    for (const theme of ['obsidian', 'aurora', 'studio']) {
+      vi.restoreAllMocks()
+      const backedUp = saveView([snapshot('s1', Date.now() - 120_000)])
+      backedUp.profiles[0]!.profile.gameId = 'game-0'
+      vi.spyOn(saveIpc, 'view').mockResolvedValue(backedUp)
+      vi.spyOn(cloudIpc, 'view').mockRejectedValue(new Error('offline'))
+      const { menu } = await openOver({ theme })
+      expect(menu.querySelector('.tv-quick__title')).toHaveTextContent(
+        'A Game 0',
+      )
+      expect(within(menu).getByText('Steam · 3 h played')).toBeVisible()
+      expect(await within(menu).findByText(/Saves backed up/)).toBeVisible()
+      expect(within(menu).getByText(/Last played/)).toBeVisible()
+      // Play has focus when the menu opens.
+      expect(document.activeElement).toHaveTextContent('Play')
+      const names = buttons(menu).map((button) => button.textContent ?? '')
+      const index = (needle: string | RegExp) =>
+        names.findIndex((name) =>
+          typeof needle === 'string'
+            ? name.includes(needle)
+            : needle.test(name),
+        )
+      const order = NAMES.map(index)
+      expect(order.every((at) => at >= 0)).toBe(true)
+      expect([...order].sort((a, b) => a - b)).toEqual(order)
+      // Recent games and "Library" come after the TV mode rows; Power is last.
+      expect(index('Library')).toBeGreaterThan(index('Back to desktop'))
+      expect(index('Power')).toBe(names.length - 1)
+      expect(menu).toHaveClass('tv-quick')
+      cleanup()
+    }
+  })
+
+  it('moves left and right between the four tiles and stays inside the row', async () => {
+    const { menu } = await openOver()
+    const tile = (name: string) =>
+      within(menu).getByRole('button', { name: new RegExp(`^${name}`) })
+    act(() => tile('Favorite').focus())
+    act(() => emitAction('right'))
+    expect(document.activeElement).toBe(tile('Collection'))
+    act(() => emitAction('right'))
+    act(() => emitAction('right'))
+    expect(document.activeElement).toBe(tile('Details'))
+    act(() => emitAction('right'))
+    expect(document.activeElement).toBe(tile('Details'))
+    act(() => emitAction('left'))
+    expect(document.activeElement).toBe(tile('Saves'))
+  })
+
+  it('Favorite stays open and is pressed; Saves opens the game page on its Saves tab', async () => {
+    const save = vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
+    const { menu } = await openOver()
+    const favorite = within(menu).getByRole('button', { name: /^Favorite/ })
+    expect(favorite).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(favorite)
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ gameId: 'game-0', favorite: true }),
+        expect.anything(),
+      ),
+    )
+    expect(screen.getByRole('dialog', { name: 'Quick menu' })).toBeVisible()
+    fireEvent.click(within(menu).getByRole('button', { name: /^Saves/ }))
+    expect(
+      await screen.findByRole('tab', { name: 'Saves', selected: true }),
+    ).toBeVisible()
+  })
+
+  it('changes the Home layout with the D-pad and keeps the other stored settings', async () => {
+    const { menu } = await openOver()
+    const row = within(menu).getByRole('button', { name: /Home layout/ })
+    expect(row).toHaveTextContent('Spotlight')
+    act(() => row.focus())
+    act(() => emitAction('left'))
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tvLayout: 'wall' }),
+      ),
+    )
+    await waitFor(() => expect(row).toHaveTextContent('Wall'))
+    act(() => emitAction('right'))
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tvLayout: 'spotlight' }),
+      ),
+    )
+    // A steps on to the next one.
+    fireEvent.click(row)
+    await waitFor(() =>
+      expect(couchIpc.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ tvLayout: 'rows' }),
+      ),
+    )
+  })
+
+  it('without a game it is headed TV mode with Saves safe, and focus is on Home layout', async () => {
+    configure()
+    open('/tv/settings')
+    await screen.findByRole('navigation', { name: 'TV' })
+    tvFocus.set(null)
+    act(() => emitAction('menu'))
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    expect(within(menu).getByText('TV mode')).toBeVisible()
+    expect(within(menu).getByText('Saves safe')).toBeVisible()
+    expect(within(menu).queryByRole('button', { name: 'Play' })).toBeNull()
+    expect(within(menu).queryByRole('button', { name: /^Favorite/ })).toBeNull()
+    expect(document.activeElement).toHaveAccessibleName(/Home layout/)
+  })
+
+  it('says Playing now while the game runs and A does nothing', async () => {
+    const launch = vi.spyOn(playIpc, 'launch').mockResolvedValue({} as never)
+    const { menu } = await openOver({
+      before: () =>
+        vi.spyOn(playIpc, 'statuses').mockResolvedValue([
+          {
+            id: 'run-1',
+            gameId: 'game-0',
+            state: 'running',
+            startedAt: Date.now() - 12 * 60_000,
+          } as never,
+        ]),
+    })
+    const playing = await within(menu).findByRole('button', {
+      name: /Playing now · 12 min/,
+    })
+    expect(playing).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(playing)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('offers Install on the store for a game that is not installed, and hands off to it', async () => {
+    vi.spyOn(playIpc, 'handoffChoices').mockResolvedValue([
+      {
+        associationId: 'a1',
+        label: 'Steam',
+        available: true,
+        message: '',
+      } as never,
+    ])
+    const handoff = vi.spyOn(playIpc, 'handoff').mockResolvedValue()
+    const { menu } = await openOver({
+      games: {
+        installations: [
+          { gameSourceId: 's-0', locationKey: 'pc', state: 'not_installed' },
+        ],
+      },
+    })
+    const install = await within(menu).findByRole('button', {
+      name: /Install on Steam/,
+    })
+    fireEvent.click(install)
+    await waitFor(() =>
+      expect(handoff).toHaveBeenCalledWith('game-0', 'a1', 'install'),
+    )
+  })
+
+  it('lists the last five played games and opens one; with none played the row is gone', async () => {
+    const { menu } = await openOver()
+    const recent = await within(menu).findByRole('region', {
+      name: 'Jump back in',
+    })
+    await waitFor(() =>
+      expect(within(recent).getAllByRole('button').length).toBe(6),
+    )
+    expect(
+      within(recent).getByRole('button', { name: /Library/ }),
+    ).toBeVisible()
+    fireEvent.click(within(recent).getAllByRole('button')[1]!)
+    expect(
+      await screen.findByRole('tab', { name: 'Overview', selected: true }),
+    ).toBeVisible()
+  })
+
+  it('hides Jump back in when nothing was played', async () => {
+    const { menu } = await openOver({ games: { lastPlayedAt: null } })
+    await waitFor(() =>
+      expect(within(menu).getAllByRole('button').length).toBeGreaterThan(5),
+    )
+    expect(
+      within(menu).queryByRole('region', { name: 'Jump back in' }),
+    ).toBeNull()
+  })
+
+  it('B closes it and focus goes back to the game it opened over; Power opens the power menu', async () => {
+    const { card } = await openOver()
+    act(() => emitAction('back'))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Quick menu' })).toBeNull(),
+    )
+    expect(document.activeElement).toBe(card)
+    act(() => emitAction('menu'))
+    const again = await screen.findByRole('dialog', { name: 'Quick menu' })
+    fireEvent.click(within(again).getByRole('button', { name: /Power/ }))
     expect(await screen.findByRole('dialog', { name: 'Power' })).toBeVisible()
   })
 })

@@ -31,7 +31,8 @@ import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
-import { PowerMenu, QuickMenu } from './tv-menus'
+import { PowerMenu } from './tv-menus'
+import { QuickMenu } from './tv-quick-menu'
 import { configureRumble, pulse } from './rumble'
 import './tv.css'
 import './tv-orbit.css'
@@ -439,7 +440,7 @@ export function TvLayout() {
           <QuickMenu
             game={tvFocus.get()}
             onClose={() => setMenu(null)}
-            onPower={ui.holdPowerMenu ? undefined : () => setMenu('power')}
+            onPower={() => setMenu('power')}
           />
         ) : null}
         {menu === 'power' ? <PowerMenu onClose={() => setMenu(null)} /> : null}

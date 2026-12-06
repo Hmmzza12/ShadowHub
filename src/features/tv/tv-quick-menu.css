@@ -1,0 +1,323 @@
+/* D60 TV quick menu (board 53): one layout in every theme, a panel on the right edge. The skins are
+   the themes' own tokens; Aurora is softer and rounder, Studio is hairlines and monospace. */
+.tv-sheet.tv-quick {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  display: none;
+  width: 460px;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-left: 1px solid var(--sh-line-2);
+  border-radius: 0;
+  background: var(--sh-raise);
+  transform: none;
+}
+.tv-sheet.tv-quick[open] {
+  display: flex;
+  flex-direction: column;
+}
+.tv-quick::backdrop {
+  background: color-mix(in srgb, var(--sh-sunk) 62%, transparent);
+}
+.tv-quick__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 26px 28px 12px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.tv-quick button {
+  font: inherit;
+}
+
+/* Header: the cover, the title, "Store · N h played" and the saves line. */
+.tv-quick__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tv-quick__cover {
+  display: block;
+  flex: none;
+  width: 72px;
+  height: 96px;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-sunk);
+}
+.tv-quick__cover > *,
+.tv-quick__cover-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tv-quick__who {
+  min-width: 0;
+}
+.tv-quick__title {
+  overflow: hidden;
+  font-size: var(--sh-tv-size-value);
+  font-weight: var(--sh-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-quick__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 4px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-meta);
+}
+.tv-quick__clock {
+  font-family: var(--sh-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+.tv-quick__saves {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--sh-size-small);
+}
+.tv-quick__meta .tv-quick__saves {
+  margin-top: 0;
+}
+.tv-quick__saves--saves {
+  color: var(--sh-saves);
+}
+.tv-quick__saves--problem {
+  color: var(--sh-problems);
+}
+.tv-quick__saves--off {
+  color: var(--sh-text-2);
+}
+.tv-quick__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Sections */
+.tv-quick__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+.tv-quick__label {
+  margin-bottom: 2px;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: var(--sh-tracking-label);
+}
+
+/* Play: a big button, and when it was last played on the right. */
+.tv-quick__play {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tv-quick__play-button {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 0 24px;
+  border: none;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-accent);
+  color: var(--sh-accent-foreground);
+  font-size: var(--sh-tv-size-nav);
+  font-weight: var(--sh-weight-strong);
+  cursor: pointer;
+}
+.tv-quick__play-button[aria-disabled='true'] {
+  background: color-mix(in srgb, var(--sh-foreground) 12%, var(--sh-raise));
+  color: var(--sh-foreground);
+  cursor: default;
+}
+.tv-quick__live {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sh-saves);
+}
+.tv-quick__last {
+  flex: none;
+  max-width: 130px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  line-height: 1.3;
+  text-align: right;
+}
+
+/* Four tiles in one row. */
+.tv-quick__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.tv-quick__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 10px 6px;
+  border: none;
+  border-radius: var(--sh-radius-card);
+  background: color-mix(in srgb, var(--sh-foreground) 7%, transparent);
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-small);
+  cursor: pointer;
+}
+.tv-quick__tile[data-on] {
+  color: var(--sh-accent);
+}
+.tv-quick__tile[data-on] svg {
+  fill: currentColor;
+}
+
+/* TV MODE rows, with the D58 icons. */
+.tv-quick__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: none;
+  color: var(--sh-foreground);
+  font-size: var(--sh-tv-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+.tv-quick__row svg {
+  color: var(--sh-text-2);
+}
+.tv-quick__row-detail {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+}
+.tv-quick__row-detail--choice {
+  color: var(--sh-foreground);
+  white-space: nowrap;
+}
+.tv-quick__row-detail--choice span {
+  color: var(--sh-text-3);
+}
+
+/* JUMP BACK IN: the last five played, and Library ›. */
+.tv-quick__recent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tv-quick__recent-game {
+  display: block;
+  flex: none;
+  width: 58px;
+  height: 78px;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: var(--sh-sunk);
+  cursor: pointer;
+}
+.tv-quick__recent-more {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: none;
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-meta);
+  cursor: pointer;
+}
+
+/* Footer: Power… and the pad's hints. */
+.tv-quick__footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px 18px;
+  border-top: 1px solid var(--sh-line);
+}
+.tv-quick__footer .tv-hints {
+  position: static;
+  gap: 14px;
+}
+.tv-quick__power {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: none;
+  color: var(--sh-foreground);
+  font-size: var(--sh-tv-size-body);
+  cursor: pointer;
+}
+
+/* Focus: the one ring from the shared TV rule; the row also gets a quiet fill. */
+.tv-quick__row:focus,
+.tv-quick__tile:focus,
+.tv-quick__power:focus,
+.tv-quick__recent-more:focus {
+  background: color-mix(in srgb, var(--sh-foreground) 10%, transparent);
+}
+
+/* Aurora: the same panel, softer and rounder. */
+:root[data-theme='aurora'] .tv-sheet.tv-quick {
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: 440px;
+  border: 1px solid var(--sh-line-2);
+  border-radius: var(--sh-radius-dialog);
+  transform: none;
+}
+:root[data-theme='aurora'] .tv-quick__play-button {
+  border-radius: var(--sh-radius-pill);
+}
+:root[data-theme='aurora'] .tv-quick__tile {
+  border-radius: var(--sh-radius-card);
+}
+
+/* Studio: hairlines, monospace figures, one blue on Play. */
+:root[data-theme='studio'] .tv-quick__title {
+  font-weight: 300;
+}
+:root[data-theme='studio'] .tv-quick__meta,
+:root[data-theme='studio'] .tv-quick__last,
+:root[data-theme='studio'] .tv-quick__row-detail--choice {
+  font-family: var(--sh-font-numbers);
+}
+:root[data-theme='studio'] .tv-quick__tile {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+}
+:root[data-theme='studio'] .tv-quick__row {
+  border-bottom: 1px solid var(--sh-line);
+  border-radius: 0;
+}

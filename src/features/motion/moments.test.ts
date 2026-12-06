@@ -95,6 +95,25 @@ describe('the moments of the motion pass (D54)', () => {
     expect(el.style.transform).toBe('')
   })
 
+  it('slides a side panel in from the right over 220 ms, and is instant when motion is off', async () => {
+    const { moments, motion } = await fresh()
+    const el = document.createElement('div')
+    await moments.slideInFromRight(el)
+    expect(anime.calls).toHaveLength(1)
+    expect(anime.calls[0]!.params).toMatchObject({
+      opacity: 1,
+      translateX: 0,
+      duration: 220,
+    })
+    expect(el.style.transform).toBe('')
+    anime.calls = []
+    motion.setMotionConditions({ gameRunning: true })
+    const still = document.createElement('div')
+    await moments.slideInFromRight(still)
+    expect(anime.calls).toHaveLength(0)
+    expect(still.style.opacity).toBe('')
+  })
+
   it('springs the TV focus 1.09 then 1.06 within 260 ms, and releases to nothing', async () => {
     const { moments } = await fresh()
     const el = document.createElement('div')

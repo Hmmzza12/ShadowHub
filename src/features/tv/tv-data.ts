@@ -32,9 +32,10 @@ export function layoutName(layout: TvLayout) {
   return TV_LAYOUTS.find(([id]) => id === layout)![1]
 }
 
-export function nextLayout(layout: TvLayout): TvLayout {
+/** The layout `step` places on from this one (1 = next, -1 = previous), wrapping round. */
+export function cycleLayout(layout: TvLayout, step: 1 | -1): TvLayout {
   const index = TV_LAYOUTS.findIndex(([id]) => id === layout)
-  return TV_LAYOUTS[(index + 1) % TV_LAYOUTS.length]![0]
+  return TV_LAYOUTS[(index + step + TV_LAYOUTS.length) % TV_LAYOUTS.length]![0]
 }
 
 /** D44: each theme sets its own TV defaults; custom themes use Obsidian's. */
