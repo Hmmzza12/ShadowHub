@@ -98,6 +98,77 @@ pub async fn open_steam_news(
     let url = reqwest::Url::parse(&link).map_err(|_| "That news post can't be opened.")?;
     crate::infrastructure::billing_browser::open(&url)
 }
+/// Whether Steam may be asked right now: never while a game runs.
+async fn store_network(launches: &crate::application::launch_service::LaunchService) -> bool {
+    !launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running")
+}
+#[tauri::command]
+pub async fn store_browse(
+    list: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<crate::application::store_service::StorePage, String> {
+    let list = crate::application::store_service::Browse::parse(&list)
+        .ok_or("That list isn't available.")?;
+    store.browse(list, store_network(&launches).await).await
+}
+#[tauri::command]
+pub async fn store_search(
+    term: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<crate::application::store_service::StorePage, String> {
+    store.search(&term, store_network(&launches).await).await
+}
+/// "View in store": the store's own page or search, in the browser. Nothing is bought here.
+#[tauri::command]
+pub async fn store_open(
+    store: String,
+    external_id: Option<String>,
+    title: String,
+) -> Result<(), String> {
+    let url =
+        crate::application::store_service::store_address(&store, external_id.as_deref(), &title)?;
+    crate::infrastructure::billing_browser::open(&url)
+}
+#[tauri::command]
+pub async fn wishlist_page(
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<crate::application::store_service::WishlistPage, String> {
+    store.wishlist(store_network(&launches).await).await
+}
+#[tauri::command]
+pub async fn wishlist_add(
+    external_id: String,
+    title: String,
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<String, String> {
+    store.add(&external_id, &title).await
+}
+#[tauri::command]
+pub async fn wishlist_remove(
+    id: String,
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<(), String> {
+    store.remove(&id).await
+}
+#[tauri::command]
+pub async fn wishlist_count(
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<i64, String> {
+    store.count().await
+}
+#[tauri::command]
+pub async fn wishlist_notice_seen(
+    store: State<'_, crate::application::store_service::StoreService>,
+) -> Result<(), String> {
+    store.notice_seen().await
+}
 #[tauri::command]
 pub async fn launch_game(
     game_id: String,
