@@ -131,7 +131,7 @@ pub async fn disk_usage(
     launches: State<'_, crate::application::launch_service::LaunchService>,
     stats: State<'_, crate::application::stats_service::StatsService>,
 ) -> Result<crate::application::stats_service::DiskView, String> {
-    stats.disk(&launches, fresh).await
+    stats.disk(&*launches, fresh).await
 }
 #[tauri::command]
 pub async fn store_browse(

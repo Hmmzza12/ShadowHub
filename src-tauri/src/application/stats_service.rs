@@ -2,7 +2,8 @@
 //! sessions (never a made-up figure), collection statuses, and the install folders of installed
 //! games. Nothing leaves the PC. Months are in the person's own time zone.
 
-use super::launch_service::{folder_size, LaunchService};
+use super::launch_service::{folder_size, InstallSize, LaunchService};
+use async_trait::async_trait;
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
 use std::path::PathBuf;
@@ -152,6 +153,20 @@ pub struct StatsService {
     disk: Arc<Mutex<Option<(i64, DiskView)>>>,
 }
 
+/// Where the size of an installed game comes from (the store's own figure, or its folder).
+#[async_trait]
+pub trait InstallSizes: Send + Sync {
+    /// None when the size cannot be read: it is then counted as unknown, never estimated.
+    async fn install_size(&self, game: &str) -> Result<Option<InstallSize>, String>;
+}
+
+#[async_trait]
+impl InstallSizes for LaunchService {
+    async fn install_size(&self, game: &str) -> Result<Option<InstallSize>, String> {
+        LaunchService::install_size(self, game).await
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskGame {
@@ -212,7 +227,7 @@ impl StatsService {
     /// Disk space (C5): what the installed games take, per drive, biggest first. Sizes come from the
     /// store's own figure or the install folder, exactly as on a game's page; a game whose size
     /// cannot be read is counted as unknown, never estimated.
-    pub async fn disk(&self, launches: &LaunchService, fresh: bool) -> Result<DiskView, String> {
+    pub async fn disk(&self, launches: &dyn InstallSizes, fresh: bool) -> Result<DiskView, String> {
         let now = (self.clock)();
         if !fresh {
             if let Some((at, view)) = self.disk.lock().await.as_ref() {

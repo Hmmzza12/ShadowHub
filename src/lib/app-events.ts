@@ -23,6 +23,17 @@ export function setEventsLive(value: boolean) {
   live = value
 }
 
+/**
+ * Poll timers armed while events were not yet known to arrive (`whileBusy`) are cancelled the moment
+ * they are: each observer recomputes its refetch interval now, which is `false` while nothing runs,
+ * instead of waiting for its next poll to find that out (C1: nothing is left ticking while idle).
+ */
+export function stopIdlePolls(client: QueryClient) {
+  for (const query of client.getQueryCache().getAll())
+    for (const observer of query.observers)
+      observer.setOptions(observer.options)
+}
+
 /** Refreshes the screens that show `topic`. */
 export function refreshFor(client: QueryClient, topic: string) {
   return Promise.all(
@@ -53,6 +64,7 @@ export function subscribeAppEvents(client: QueryClient) {
       else {
         stop = unlisten
         live = true
+        stopIdlePolls(client)
       }
     })
     .catch(() => {

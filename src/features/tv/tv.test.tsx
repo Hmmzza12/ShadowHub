@@ -1348,6 +1348,21 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
   })
 })
 
+describe('the stored TV layout (C3)', () => {
+  it('is never written by changing theme, opening TV mode or visiting its pages', async () => {
+    configure({ theme: 'studio' })
+    open('/tv')
+    await screen.findByRole('navigation', { name: 'TV' })
+    for (const to of ['/tv/library', '/tv/store', '/tv/saves', '/tv']) {
+      act(() => emitAction('next'))
+      void to
+    }
+    expect(couchIpc.save).not.toHaveBeenCalled()
+    expect(settings.tvLayout).toBeNull()
+    expect(settings.tvLibraryStyle).toBeNull()
+  })
+})
+
 describe('TV Store and Wishlist (ST1, ST2)', () => {
   const steamItem = (id: string, title: string, extra = {}) => ({
     storeId: 'steam',
