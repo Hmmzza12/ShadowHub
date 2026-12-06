@@ -58,6 +58,8 @@ export const playIpc = {
     invoke<void>('store_handoff', { gameId, associationId, action }),
   openFolder: (gameId: string) =>
     invoke<void>('open_install_folder', { gameId }),
+  /** The folder "Open folder" would show, or null when the game has none that can be shown. */
+  folder: (gameId: string) => invoke<string | null>('game_folder', { gameId }),
   /** OB2: installed size (Steam's own figure, else the install folder's); null when unknown. */
   installSize: (gameId: string) =>
     invoke<{ bytes: number; drive: string | null } | null>(

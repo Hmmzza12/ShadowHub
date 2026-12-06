@@ -1,0 +1,123 @@
+/* Properties (A2): the same dialog in every theme, through the theme's own tokens. */
+.sh-props {
+  display: grid;
+  gap: 18px;
+  max-height: 64vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.sh-props__sec {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--sh-line);
+}
+.sh-props__label {
+  margin: 0;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label, 600);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sh-props__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sh-props__input {
+  flex: 1 1 260px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  font: inherit;
+}
+.sh-props__input:focus-visible,
+.sh-props__field select:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+.sh-props__path {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--sh-size-small);
+  overflow-wrap: anywhere;
+}
+.sh-props__note {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__error {
+  margin: 0;
+  color: var(--sh-danger);
+}
+.sh-props__stores {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-props__stores li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-props__stores code {
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+}
+.sh-props__stores span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__field {
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__field select {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+}
+.sh-props__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.sh-props__more {
+  padding: 10px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-props__more > summary {
+  cursor: pointer;
+  font-weight: var(--sh-weight-strong, 600);
+}
+.sh-props__more[open] > summary {
+  margin-bottom: 10px;
+}

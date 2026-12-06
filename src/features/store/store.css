@@ -18,8 +18,22 @@
   font-weight: var(--sh-weight-heading, 600);
 }
 .sh-store__search {
+  position: relative;
   flex: 1 1 280px;
   max-width: 560px;
+}
+.sh-store__kbd {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--sh-raise-2, var(--sh-line));
+  color: var(--sh-text-2);
+  font-family: inherit;
+  font-size: var(--sh-size-label);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .sh-store__search input {
   width: 100%;

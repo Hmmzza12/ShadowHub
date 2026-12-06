@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { Button } from '@/components/feedback/button'
@@ -252,6 +252,20 @@ export function StorePage() {
   const search = useStoreSearch(term)
   const browse = useStoreList(list)
   const { add, removeItem } = useWishlistActions()
+  const field = useRef<HTMLInputElement>(null)
+  // Ctrl K on this page searches the Store, not the library: it goes to this field.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k')
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      field.current?.focus()
+      field.current?.select()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
   const searching = term.trim().length > 0
   const page = searching ? search.query.data : browse.data
   const pending =
@@ -276,12 +290,16 @@ export function StorePage() {
         <label className="sh-store__search">
           <span className="sr-only">Search any game</span>
           <input
+            ref={field}
             type="search"
             value={term}
             placeholder="Search any game on Steam"
             maxLength={80}
             onChange={(event) => setTerm(event.target.value)}
           />
+          <kbd className="sh-store__kbd" aria-hidden="true">
+            Ctrl K
+          </kbd>
         </label>
         <p className="sh-store__credit">Game info and prices from Steam</p>
       </header>

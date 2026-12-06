@@ -194,6 +194,18 @@ describe('Store (OB4)', () => {
     expect(await screen.findByText(/No games match “zelda”/)).toBeVisible()
   })
 
+  it('Ctrl K on the Store searches the Store: it focuses the search field and does not open the library palette', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue(page)
+    show('/discover/store')
+    const field = await screen.findByRole('searchbox')
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(field).toHaveFocus()
+    expect(
+      screen.queryByRole('dialog', { name: 'Search everything' }),
+    ).toBeNull()
+  })
+
   it('says Steam can’t be reached and keeps the last list when offline', async () => {
     configure()
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({
@@ -220,6 +232,53 @@ describe('Store (OB4)', () => {
     expect(
       document.querySelector('.sh-store-card[data-landscape]'),
     ).not.toBeNull()
+  })
+})
+
+describe('Every Store and Wishlist button goes where its label says (A3)', () => {
+  it('Wishlist → on the Store opens the Wishlist, and Open the Store on an empty Wishlist opens the Store', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [item('1', 'One game')],
+    })
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      entries: [],
+      offline: false,
+      notice: null,
+    })
+    show('/discover/store')
+    fireEvent.click(await screen.findByRole('button', { name: 'Wishlist →' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Wishlist' }),
+    ).toBeVisible()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open the Store' }),
+    )
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Store' }),
+    ).toBeVisible()
+  })
+
+  it('the featured game’s two buttons add it and open its own store page, nothing else', async () => {
+    const { open } = configure()
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [item('7', 'Featured One')],
+    })
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-7')
+    show('/discover/store')
+    const featured = await screen.findByRole('region', {
+      name: 'Featured game',
+    })
+    fireEvent.click(
+      within(featured).getByRole('button', { name: /Add to wishlist/ }),
+    )
+    await waitFor(() => expect(add).toHaveBeenCalledWith('7', 'Featured One'))
+    fireEvent.click(
+      within(featured).getByRole('button', { name: /View in store/ }),
+    )
+    expect(open).toHaveBeenCalledWith('steam', '7', 'Featured One')
   })
 })
 

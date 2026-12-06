@@ -8,7 +8,8 @@ import { isInstalled, unlinked } from '@/components/library/game-text'
 import { banners } from '@/features/feedback/banners'
 import { popStar } from '@/features/motion/moments'
 import { toasts } from '@/features/feedback/toast-queue'
-import { GameAssociations } from '@/features/library/game-associations'
+import { PropertiesDialog } from './properties-dialog'
+import { useOpenFolder } from './open-folder'
 import { MediaEditor } from '@/features/library/media-editor'
 import { librarySelection } from '@/features/library/selection'
 import { useCollections } from '@/features/shell/shell-data'
@@ -279,6 +280,7 @@ export function MoreMenu({
     void queryClient.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
   }
   const [properties, setProperties] = useState(false)
+  const openFolder = useOpenFolder(game)
   const [artwork, setArtwork] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const installed = isInstalled(game)
@@ -327,10 +329,7 @@ export function MoreMenu({
               <MenuItem
                 onSelect={() => {
                   close()
-                  void run(
-                    () => playIpc.openFolder(game.id),
-                    'The install folder could not be opened.',
-                  )
+                  void openFolder()
                 }}
               >
                 Open folder
@@ -565,24 +564,11 @@ export function MoreMenu({
         />
       ) : null}
       {properties ? (
-        <ModalDialog
-          open
-          title={`${game.title} · Properties`}
-          layout="wide"
-          onCancel={() => setProperties(false)}
-          actions={
-            <Button variant="ghost" onClick={() => setProperties(false)}>
-              Close
-            </Button>
-          }
-        >
-          {/* The pre-redesign details: artwork, metadata, sources and identity. */}
-          <GameAssociations
-            game={game}
-            revision={revision}
-            onClose={() => setProperties(false)}
-          />
-        </ModalDialog>
+        <PropertiesDialog
+          game={game}
+          revision={revision}
+          onClose={() => setProperties(false)}
+        />
       ) : null}
     </>
   )

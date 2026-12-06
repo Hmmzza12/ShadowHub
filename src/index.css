@@ -428,32 +428,9 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  .merge-controls,
-  .game-associations {
+  .merge-controls {
     @apply shrink-0 overflow-auto rounded-xl border bg-card p-4 text-sm leading-6;
     max-height: 40dvh;
-  }
-  .association-row {
-    @apply flex items-center gap-2 py-1 text-sm;
-  }
-  .association-row input {
-    @apply h-4 w-4;
-  }
-  dialog.game-associations {
-    @apply fixed m-auto w-[min(68rem,calc(100vw-2rem))] text-foreground shadow-xl;
-    max-height: 85dvh;
-  }
-  dialog.game-associations::backdrop {
-    background: var(--sh-scrim);
-  }
-  .game-associations select {
-    @apply my-2 block w-full rounded-md border bg-background p-2 text-foreground;
-  }
-  .association-row code {
-    overflow-wrap: anywhere;
-  }
-  .association-state {
-    @apply block text-xs text-muted-foreground;
   }
   .diagnostic-list {
     @apply m-0 max-h-96 list-none divide-y overflow-auto p-0;
