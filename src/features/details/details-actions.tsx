@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -313,7 +314,7 @@ export function MoreMenu({
         label="More actions"
         triggerClassName={cn('sh-icon-btn', `sh-icon-btn--${size}`)}
         align={size === 'pane' ? 'end' : 'start'}
-        trigger={<span aria-hidden="true">···</span>}
+        trigger={<Icon name="dots" size={20} />}
       >
         {(close) => (
           <>

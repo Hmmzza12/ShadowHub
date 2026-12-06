@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -411,7 +412,7 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
             className="tv-all"
             onClick={() => void navigate({ to: '/tv/library' })}
           >
-            <span aria-hidden="true">▦</span>
+            <Icon name="grid" size={24} />
             All {total.toLocaleString()} games
           </button>
         ) : null}

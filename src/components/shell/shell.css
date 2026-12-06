@@ -249,13 +249,21 @@
   border-radius: 6px;
   font-size: 12px;
   font-weight: 800;
-  color: var(--sh-text-3);
+  /* Icons read at 4.5:1 on the sidebar in every theme (icon-contrast test). */
+  color: var(--sh-text-2);
+}
+.sh-nav-item__icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 .sh-nav-item[aria-current='page'] .sh-nav-item__icon {
   color: var(--sh-accent);
 }
-/* STORES: letter tiles, never logos. */
+/* STORES: letter tiles in a 22 px square, never logos (the emulation store shows the controller). */
 .sh-section[aria-label='Stores'] .sh-nav-item__icon {
+  width: 22px;
+  height: 22px;
   background: var(--sh-raise);
   box-shadow: inset 0 0 0 1px var(--sh-line-2);
   font-size: 10.5px;
@@ -859,4 +867,24 @@
 }
 .sh-rail-host .sh-nav-item__tag {
   display: none;
+}
+
+/* Rail (D58): icons 20 px, a count badge only when there is something to count, Settings above the profile. */
+.sh-sidebar[data-mode='rail'] .sh-nav-item__icon svg {
+  width: 20px;
+  height: 20px;
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-item__count[data-zero] {
+  display: none;
+}
+.sh-sidebar[data-mode='rail'] .sh-rail__settings {
+  margin: auto 0 4px;
+}
+.sh-sidebar[data-mode='rail'] .sh-rail__settings + .sh-profile {
+  margin-top: 0;
+}
+.sh-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }

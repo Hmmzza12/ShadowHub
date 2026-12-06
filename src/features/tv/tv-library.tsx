@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -601,7 +602,7 @@ function EmptyFilter({ filter }: { filter: Filter }) {
   return (
     <div className="tv-empty" data-focus-default tabIndex={0}>
       <span className="tv-empty__icon" aria-hidden="true">
-        ▦
+        <Icon name="grid" size={48} />
       </span>
       <h1>{filter === 'all' ? 'No games yet' : `Nothing in ${label}`}</h1>
       <p>

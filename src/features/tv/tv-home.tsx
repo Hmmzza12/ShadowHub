@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { formatPlaytime } from '@/components/library/game-text'
@@ -64,7 +65,7 @@ export function TvHome() {
       <section className="tv-screen tv-home">
         <div className="tv-empty" data-focus-default tabIndex={0}>
           <span className="tv-empty__icon" aria-hidden="true">
-            ▦
+            <Icon name="grid" size={48} />
           </span>
           <h1>No games yet</h1>
           <p>
@@ -224,7 +225,7 @@ function Spotlight({
             className="tv-all"
             onClick={() => void navigate({ to: '/tv/library' })}
           >
-            <span aria-hidden="true">▦</span>
+            <Icon name="grid" size={24} />
             All games
           </button>
         </div>

@@ -611,6 +611,63 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     ).toHaveAttribute('title', 'All games')
   })
 
+  it('draws icons, not letters, for the library and status entries, and Settings sits above the profile (D58)', async () => {
+    open()
+    await renderApp()
+    const rail = sidebar()
+    await within(rail).findByRole('link', { name: 'All games, 1,248' })
+    // Backlog, Playing and Completed are the list, play and check icons: no more B, P, C.
+    for (const name of [
+      /^Backlog, /,
+      /^Playing, /,
+      /^Completed, /,
+      /^Favorites, /,
+    ]) {
+      // The first match is the library's own entry (a collection may share a name).
+      const icon = within(rail)
+        .getAllByRole('link', { name })[0]!
+        .querySelector('.sh-nav-item__icon')!
+      expect(icon.querySelector('svg')).not.toBeNull()
+      expect(icon.textContent).toBe('')
+    }
+    // Every entry has an accessible name and a tooltip.
+    const entries = within(rail)
+      .getAllByRole('link')
+      .filter((link) => link.classList.contains('sh-nav-item'))
+    for (const link of entries) {
+      expect(link.getAttribute('aria-label') ?? link.textContent).toBeTruthy()
+      expect(link.getAttribute('title')).toBeTruthy()
+    }
+    // Stores stay letters in their tile, never logos or icons.
+    const stores = within(rail).getByRole('region', { name: 'Stores' })
+    expect(
+      within(stores)
+        .getByRole('link', { name: /^Steam/ })
+        .querySelector('.sh-nav-item__icon')!.textContent,
+    ).toBe('S')
+    // Settings is in the rail, last of the links.
+    expect(entries[entries.length - 1]).toHaveAccessibleName('Settings')
+  })
+
+  it('reads 99+ above 99 on a badge and hides a badge of 0 on the rail, keeping the real number for screen readers', async () => {
+    open()
+    configure({ counts: { ...baseCounts, backlog: 0 } })
+    await renderApp()
+    const rail = sidebar()
+    const epic = await within(rail).findByRole('link', {
+      name: 'Epic Games, 412',
+    })
+    expect(epic.querySelector('.sh-nav-item__count')!.textContent).toBe('99+')
+    // A zero is marked so the rail can leave it out.
+    const zero = within(rail)
+      .getAllByRole('link')
+      .find((link) => link.getAttribute('aria-label')?.endsWith(', 0'))
+    expect(zero?.querySelector('.sh-nav-item__count')).toHaveAttribute(
+      'data-zero',
+      'true',
+    )
+  })
+
   it('opens on click, keeps the keyboard inside, and Esc closes it and returns to the button', async () => {
     open()
     await renderApp()

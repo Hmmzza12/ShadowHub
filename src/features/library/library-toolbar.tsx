@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
 import type { LibrarySort } from '@/lib/ipc'
 import { requestCouchMode } from '@/features/couch/navigation'
@@ -156,7 +157,7 @@ export function LibraryToolbar({
         aria-controls="sh-library-tools"
         onClick={onTools}
       >
-        <span aria-hidden="true">···</span>
+        <Icon name="dots" size={20} />
       </button>
     </div>
   )

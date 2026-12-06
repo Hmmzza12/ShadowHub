@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Icon, type IconName } from '@/components/icons'
 import { CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
@@ -46,6 +47,7 @@ export type SettingsPageId =
 
 interface SettingsPageEntry {
   id: SettingsPageId
+  icon: IconName
   label: string
   group: 'GENERAL' | 'YOUR DATA' | 'ADVANCED' | 'ABOUT'
   lead: string
@@ -64,6 +66,7 @@ interface SettingsPageEntry {
 const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'appearance',
+    icon: 'palette',
     label: 'Appearance',
     group: 'GENERAL',
     lead: 'Themes change colours on the desktop and the whole style in TV mode.',
@@ -83,6 +86,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'profile',
+    icon: 'user',
     label: 'Profile (Preview)',
     group: 'GENERAL',
     lead: 'Your page: banner, favourites and rarest achievements. Not finished yet.',
@@ -91,6 +95,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'library',
+    icon: 'folder',
     label: 'Library & sources',
     group: 'GENERAL',
     lead: 'Where SHADOW HUB finds your games. It only reads what the stores already know; nothing is installed or uploaded.',
@@ -111,6 +116,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'games',
+    icon: 'play',
     label: 'Games & launching',
     group: 'GENERAL',
     lead: 'What happens around a game. SHADOW HUB goes quiet while you play.',
@@ -128,6 +134,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'controllers',
+    icon: 'pad',
     label: 'Controllers',
     group: 'GENERAL',
     lead: 'SHADOW HUB works with Xbox, PlayStation and most other controllers, and always with a keyboard.',
@@ -147,6 +154,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'sound',
+    icon: 'speaker',
     label: 'Sound',
     group: 'GENERAL',
     lead: 'Short interface sounds. Every sound has something you can see, so nothing depends on hearing it.',
@@ -155,6 +163,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'saves',
+    icon: 'shield',
     label: 'Saves & backups',
     group: 'YOUR DATA',
     lead: 'Copied after every session. Backups on this PC are free, forever.',
@@ -169,6 +178,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'disk',
+    icon: 'drive',
     label: 'Disk space',
     group: 'YOUR DATA',
     lead: 'What your installed games take, drive by drive, and SHADOW HUB’s own files.',
@@ -177,6 +187,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'saveguard',
+    icon: 'restore',
     label: 'Save Guard & Discord (Preview)',
     group: 'YOUR DATA',
     lead: 'A safety copy at every Play, and your Discord status. Not finished yet.',
@@ -185,6 +196,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'restore-pc',
+    icon: 'restore',
     label: 'Restore this PC',
     group: 'YOUR DATA',
     parent: 'saves',
@@ -194,6 +206,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'cloud',
+    icon: 'cloud',
     label: 'Cloud & devices',
     group: 'YOUR DATA',
     lead: 'Your saves and settings on every PC you play on, encrypted before they leave this one.',
@@ -207,6 +220,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'plans',
+    icon: 'card',
     label: 'Plans & billing',
     group: 'YOUR DATA',
     lead: 'Local features are free forever. Cloud is optional.',
@@ -227,6 +241,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'account',
+    icon: 'lock',
     label: 'Account & security',
     group: 'YOUR DATA',
     lead: 'Your library works without an account.',
@@ -248,6 +263,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'privacy',
+    icon: 'eyeoff',
     label: 'Privacy & diagnostics',
     group: 'YOUR DATA',
     lead: 'Nothing about you or your games leaves this PC unless you send it.',
@@ -256,6 +272,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'metadata',
+    icon: 'image',
     label: 'Metadata & artwork',
     group: 'ADVANCED',
     lead: 'Where descriptions, release dates and artwork come from.',
@@ -271,6 +288,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'emulators',
+    icon: 'chip',
     label: 'Emulators',
     group: 'ADVANCED',
     lead: 'Emulators and the ROM folders they play.',
@@ -279,6 +297,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'extensions',
+    icon: 'puzzle',
     label: 'Extensions',
     group: 'ADVANCED',
     lead: 'Programs that read or add to your library through SHADOW HUB’s local API.',
@@ -287,6 +306,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'achievements',
+    icon: 'trophy',
     label: 'Local achievements',
     group: 'ADVANCED',
     lead: 'Achievements you define for games that have none.',
@@ -295,6 +315,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'system',
+    icon: 'gear',
     label: 'System & updates',
     group: 'ABOUT',
     lead: 'This copy of SHADOW HUB and where it keeps its data.',
@@ -310,6 +331,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   },
   {
     id: 'about',
+    icon: 'info',
     label: 'About SHADOW HUB',
     group: 'ABOUT',
     lead: 'SHADOW HUB, a local game library for Windows.',
@@ -358,7 +380,7 @@ export function SettingsPage() {
           <span aria-hidden="true">←</span> Library
         </button>
         <label className="sh-settings__search">
-          <span aria-hidden="true">⌕</span>
+          <Icon name="search" size={16} />
           <input
             type="search"
             placeholder="Search settings"
@@ -396,6 +418,7 @@ export function SettingsPage() {
                     }
                     onClick={() => open(entry.id)}
                   >
+                    <Icon name={entry.icon} size={18} />
                     {entry.label}
                   </button>
                 ))}

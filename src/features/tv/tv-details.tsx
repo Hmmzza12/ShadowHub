@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { HeroFallback } from '@/components/library/game-art'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -643,7 +644,7 @@ function Saves({ gameId }: { gameId: string }) {
     <ul className="tv-list">
       {snapshots.slice(0, 12).map((snapshot) => (
         <li key={snapshot.id} className="tv-list__item">
-          <span aria-hidden="true">{snapshot.pinned ? '★' : '⟲'}</span>
+          <Icon name={snapshot.pinned ? 'star' : 'restore'} size={24} />
           <span className="tv-list__title">
             {new Date(snapshot.createdAt).toLocaleString([], {
               weekday: 'short',

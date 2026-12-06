@@ -1,3 +1,4 @@
+import { Icon, type IconName } from '@/components/icons'
 import {
   useEffect,
   useId,
@@ -21,7 +22,7 @@ type Option =
       id: string
       label: string
       meta: string
-      icon: string
+      icon: IconName
       run: () => void
     }
 
@@ -84,32 +85,32 @@ const ACTIONS: {
   id: string
   label: string
   meta: string
-  icon: string
+  icon: IconName
   to?: { filter?: string }
   settings?: boolean
   tv?: boolean
 }[] = [
-  { id: 'all', label: 'Show all games', meta: 'Library', icon: '▦', to: {} },
+  { id: 'all', label: 'Show all games', meta: 'Library', icon: 'grid', to: {} },
   {
     id: 'installed',
     label: 'Show installed games',
     meta: 'Library',
-    icon: '⤓',
+    icon: 'download',
     to: { filter: 'installed' },
   },
   {
     id: 'favorites',
     label: 'Show favorites',
     meta: 'Library',
-    icon: '★',
+    icon: 'star',
     to: { filter: 'favorites' },
   },
-  { id: 'tv', label: 'Switch to TV mode', meta: 'F11', icon: '▭', tv: true },
+  { id: 'tv', label: 'Switch to TV mode', meta: 'F11', icon: 'tv', tv: true },
   {
     id: 'settings',
     label: 'Open settings',
     meta: 'Settings',
-    icon: '⚙',
+    icon: 'gear',
     settings: true,
   },
 ]
@@ -304,11 +305,13 @@ function Palette({ onClose }: { onClose: () => void }) {
                   }
                 >
                   <span className="sh-palette__icon" aria-hidden="true">
-                    {option.kind === 'game'
-                      ? option.label.slice(0, 1).toUpperCase()
-                      : option.kind === 'collection'
-                        ? '▤'
-                        : option.icon}
+                    {option.kind === 'game' ? (
+                      option.label.slice(0, 1).toUpperCase()
+                    ) : option.kind === 'collection' ? (
+                      <Icon name="stack" size={16} />
+                    ) : (
+                      <Icon name={option.icon} size={16} />
+                    )}
                   </span>
                   <span className="sh-palette__label">
                     {highlight(option.label, term)}

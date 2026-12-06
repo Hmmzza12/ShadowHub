@@ -8,6 +8,7 @@ import {
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
+import { Icon } from '@/components/icons'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { toasts } from '@/features/feedback/toast-queue'
@@ -37,6 +38,12 @@ const VISIBLE_ITEMS = 5
 const count = (value: number | undefined) =>
   value === undefined ? '…' : value.toLocaleString()
 
+/** Badges read "99+" above 99 (board 52); the accessible label keeps the real number. */
+const badge = (value: string) => {
+  const digits = Number(value.replace(/\D/g, ''))
+  return /^[\d,.\s]+$/.test(value) && digits > 99 ? '99+' : value
+}
+
 /**
  * The list the library shows. Read from the router's location: the shell sits above the library
  * route, so the route's own validated search is not visible here.
@@ -57,7 +64,7 @@ function NavItem({
 }: {
   filter: string
   label: string
-  icon: string
+  icon: ReactNode
   value: string
   error?: boolean
 }) {
@@ -78,14 +85,18 @@ function NavItem({
         {icon}
       </span>
       <span className="sh-nav-item__label">{label}</span>
-      <span className="sh-nav-item__count" aria-hidden="true">
+      <span
+        className="sh-nav-item__count"
+        aria-hidden="true"
+        data-zero={value === '0' || undefined}
+      >
         {error ? (
           <>
             <span className="sh-dot sh-dot--problems" />
             Couldn’t read
           </>
         ) : (
-          value
+          badge(value)
         )}
       </span>
     </Link>
@@ -102,7 +113,7 @@ function PageItem({
 }: {
   page: string
   label: string
-  icon: string
+  icon: ReactNode
   value?: string
   /** Not finished: the full sidebar says so beside the name. */
   preview?: boolean
@@ -124,8 +135,12 @@ function PageItem({
       <span className="sh-nav-item__label">{label}</span>
       {preview ? <span className="sh-nav-item__tag">Preview</span> : null}
       {value === undefined ? null : (
-        <span className="sh-nav-item__count" aria-hidden="true">
-          {value}
+        <span
+          className="sh-nav-item__count"
+          aria-hidden="true"
+          data-zero={value === '0' || undefined}
+        >
+          {badge(value)}
         </span>
       )}
     </Link>
@@ -323,7 +338,7 @@ function SidebarPanel({
           title="Show the full sidebar (Ctrl B)"
           onClick={onOpen}
         >
-          <span aria-hidden="true">≡</span>
+          <Icon name="menu" />
         </button>
       ) : (
         <div className="sh-sidebar__top">
@@ -339,6 +354,7 @@ function SidebarPanel({
             }
             onClick={onPin}
           >
+            <Icon name="pin" size={16} />
             {pinned ? 'Pinned' : 'Pin'}
           </button>
         </div>
@@ -349,41 +365,46 @@ function SidebarPanel({
           <NavItem
             filter="all"
             label="All games"
-            icon="▦"
+            icon={<Icon name="grid" />}
             value={count(c?.all)}
           />
           <NavItem
             filter="recent"
             label="Recently played"
-            icon="⟲"
+            icon={<Icon name="clock" />}
             value={count(c?.recent)}
           />
           <NavItem
             filter="favorites"
             label="Favorites"
-            icon="★"
+            icon={<Icon name="star" />}
             value={count(c?.favorites)}
           />
           <NavItem
             filter="installed"
             label="Installed"
-            icon="⤓"
+            icon={<Icon name="download" />}
             value={count(c?.installed)}
           />
         </Section>
 
         <Section title="Discover">
-          <PageItem page="play" label="What to play tonight" icon="✦" preview />
-          <PageItem page="store" label="Store" icon="▣" />
+          <PageItem
+            page="play"
+            label="What to play tonight"
+            icon={<Icon name="moon" />}
+            preview
+          />
+          <PageItem page="store" label="Store" icon={<Icon name="bag" />} />
           <PageItem
             page="wishlist"
             label="Wishlist"
-            icon="♡"
+            icon={<Icon name="heart" />}
             value={
               wishlist.data === undefined ? undefined : String(wishlist.data)
             }
           />
-          <PageItem page="stats" label="Stats" icon="▥" />
+          <PageItem page="stats" label="Stats" icon={<Icon name="chart" />} />
         </Section>
 
         <Section title="Status">
@@ -391,19 +412,19 @@ function SidebarPanel({
           <NavItem
             filter="backlog"
             label="Backlog"
-            icon="B"
+            icon={<Icon name="list" />}
             value={count(c?.backlog)}
           />
           <NavItem
             filter="playing"
             label="Playing"
-            icon="P"
+            icon={<Icon name="playc" />}
             value={count(c?.playing)}
           />
           <NavItem
             filter="completed"
             label="Completed"
-            icon="C"
+            icon={<Icon name="check" />}
             value={count(c?.completed)}
           />
         </Section>
@@ -418,7 +439,13 @@ function SidebarPanel({
                   key={source.sourceInstanceId}
                   filter={`source:${source.sourceInstanceId}`}
                   label={source.displayName}
-                  icon={source.displayName.slice(0, 1).toUpperCase()}
+                  icon={
+                    source.sourceInstanceId === 'emulation-local' ? (
+                      <Icon name="pad" />
+                    ) : (
+                      source.displayName.slice(0, 1).toUpperCase()
+                    )
+                  }
                   value={count(source.count)}
                   error={failing.has(source.sourceInstanceId)}
                 />
@@ -466,19 +493,36 @@ function SidebarPanel({
               </div>
             )}
           />
-          <PageItem page="smart" label="Smart collections" icon="◇" preview />
+          <PageItem
+            page="smart"
+            label="Smart collections"
+            icon={<Icon name="layers" />}
+            preview
+          />
         </Section>
         {(c?.hidden ?? 0) > 0 ? (
           <div className="sh-sidebar__tail">
             <NavItem
               filter="hidden"
               label="Hidden games"
-              icon="◌"
+              icon={<Icon name="eyeoff" />}
               value={count(c?.hidden)}
             />
           </div>
         ) : null}
       </div>
+      {mode === 'rail' ? (
+        <Link
+          to="/settings"
+          className="sh-nav-item sh-rail__settings"
+          aria-label="Settings"
+          title="Settings"
+        >
+          <span className="sh-nav-item__icon" aria-hidden="true">
+            <Icon name="gear" />
+          </span>
+        </Link>
+      ) : null}
       <SavesMeter />
       <ProfileCard />
       {editing ? (

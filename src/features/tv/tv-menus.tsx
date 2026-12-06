@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -83,7 +84,7 @@ function Item({
   disabledReason,
   first = false,
 }: {
-  icon: string
+  icon: ReactNode
   label: string
   detail?: string
   onSelect: () => void
@@ -367,30 +368,30 @@ type PowerConfirm = 'sleep' | 'restart' | 'shutdown' | 'close'
 
 const CONFIRM: Record<
   PowerConfirm,
-  { title: string; question: string; icon: string; action: string }
+  { title: string; question: string; icon: ReactNode; action: string }
 > = {
   sleep: {
     title: 'Sleep PC',
     question: 'Put this PC to sleep now?',
-    icon: '☾',
+    icon: <Icon name="moon" size={24} />,
     action: 'Sleep PC',
   },
   restart: {
     title: 'Restart PC',
     question: 'Restart this PC now?',
-    icon: '↻',
+    icon: <Icon name="restore" size={24} />,
     action: 'Restart PC',
   },
   shutdown: {
     title: 'Shut down PC',
     question: 'Shut down this PC now?',
-    icon: '⏻',
+    icon: <Icon name="power" size={24} />,
     action: 'Shut down PC',
   },
   close: {
     title: 'Close SHADOW HUB',
     question: 'Close SHADOW HUB now?',
-    icon: '✕',
+    icon: <Icon name="back" size={24} />,
     action: 'Close SHADOW HUB',
   },
 }
@@ -456,7 +457,12 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
             before it finishes.
           </p>
         ) : null}
-        <Item icon="←" label="Cancel" first onSelect={() => setConfirm(null)} />
+        <Item
+          icon={<Icon name="back" size={24} />}
+          label="Cancel"
+          first
+          onSelect={() => setConfirm(null)}
+        />
         <Item
           icon={text.icon}
           label={text.action}
@@ -490,7 +496,7 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
       <section className="tv-menu-group" aria-label="SHADOW HUB">
         <div className="tv-menu-group__label">SHADOW HUB</div>
         <Item
-          icon="⏏"
+          icon={<Icon name="swap" size={24} />}
           label="Exit TV mode"
           first
           onSelect={() => {
@@ -499,7 +505,7 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
           }}
         />
         <Item
-          icon="✕"
+          icon={<Icon name="back" size={24} />}
           label="Close SHADOW HUB"
           detail={running || busy ? 'asks first' : undefined}
           onSelect={closeApp}
@@ -508,19 +514,19 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
       <section className="tv-menu-group" aria-label="This PC">
         <div className="tv-menu-group__label">THIS PC</div>
         <Item
-          icon="☾"
+          icon={<Icon name="moon" size={24} />}
           label="Sleep PC…"
           detail="asks again"
           onSelect={() => setConfirm('sleep')}
         />
         <Item
-          icon="↻"
+          icon={<Icon name="restore" size={24} />}
           label="Restart PC…"
           detail="asks again"
           onSelect={() => setConfirm('restart')}
         />
         <Item
-          icon="⏻"
+          icon={<Icon name="power" size={24} />}
           label="Shut down PC…"
           detail="asks again"
           onSelect={() => setConfirm('shutdown')}
