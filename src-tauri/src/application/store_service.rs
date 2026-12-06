@@ -219,11 +219,7 @@ impl StoreFeed for HttpStoreFeed {
         Ok(parse_featured(&value, list.key()))
     }
     async fn search(&self, term: &str) -> Result<Vec<FeedItem>, String> {
-        let mut url = reqwest::Url::parse("https://store.steampowered.com/api/storesearch/")
-            .map_err(|_| "The store could not be reached.")?;
-        url.query_pairs_mut()
-            .append_pair("term", term)
-            .append_pair("l", "english");
+        let url = search_url(term).ok_or("The store could not be reached.")?;
         let value: serde_json::Value = self
             .http
             .json(self.http.client.get(url))
@@ -246,6 +242,17 @@ impl StoreFeed for HttpStoreFeed {
             .map_err(|_| "The store could not be reached.")?;
         Ok(parse_prices(&value))
     }
+}
+
+/// Steam's store search address. It answers an empty list for every term unless a country is
+/// given (`cc`), so one is always sent; prices in the answer say their own currency.
+pub fn search_url(term: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse("https://store.steampowered.com/api/storesearch/").ok()?;
+    url.query_pairs_mut()
+        .append_pair("term", term)
+        .append_pair("l", "english")
+        .append_pair("cc", "US");
+    Some(url)
 }
 
 fn valid_id(id: &str) -> bool {

@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use serde_json::json;
 use shadow_hub_lib::{
     application::store_service::{
-        parse_assets, parse_featured, parse_prices, parse_search, store_address, Assets, Browse,
-        FeedItem, StoreFeed, StorePrice, StoreService,
+        parse_assets, parse_featured, parse_prices, parse_search, search_url, store_address,
+        Assets, Browse, FeedItem, StoreFeed, StorePrice, StoreService,
     },
     infrastructure::storage::StoragePaths,
     persistence::Database,
@@ -197,6 +197,19 @@ fn featured_parses_games_with_prices_and_skips_bundles_and_repeats() {
         )[0]
         .coming_soon
     );
+}
+
+#[test]
+fn the_search_address_always_names_a_country_or_steam_answers_nothing() {
+    let url = search_url("star drift & co").unwrap();
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(
+        query.get("term").map(String::as_str),
+        Some("star drift & co")
+    );
+    assert_eq!(query.get("cc").map(String::as_str), Some("US"));
+    assert_eq!(query.get("l").map(String::as_str), Some("english"));
+    assert_eq!(url.host_str(), Some("store.steampowered.com"));
 }
 
 #[test]
