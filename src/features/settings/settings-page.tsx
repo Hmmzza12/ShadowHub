@@ -4,6 +4,11 @@ import { CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
+import {
+  ProfilePreview,
+  SaveGuardDiscord,
+} from '@/features/preview/preview-pages'
+import { DiskSpace } from '@/features/stats/disk-space'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { AppearancePage } from './appearance-page'
 import { ControllersPage } from './controllers-page'
@@ -19,11 +24,14 @@ import './settings.css'
 
 export type SettingsPageId =
   | 'appearance'
+  | 'profile'
   | 'library'
   | 'games'
   | 'controllers'
   | 'sound'
   | 'saves'
+  | 'disk'
+  | 'saveguard'
   | 'restore-pc'
   | 'cloud'
   | 'plans'
@@ -72,6 +80,14 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'custom theme',
     ],
     render: () => <AppearancePage />,
+  },
+  {
+    id: 'profile',
+    label: 'Profile (Preview)',
+    group: 'GENERAL',
+    lead: 'Your page: banner, favourites and rarest achievements. Not finished yet.',
+    keywords: ['profile', 'avatar', 'banner', 'bio', 'preview'],
+    render: () => <ProfilePreview />,
   },
   {
     id: 'library',
@@ -150,6 +166,22 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'restore this pc',
     ],
     render: () => <SavesPage />,
+  },
+  {
+    id: 'disk',
+    label: 'Disk space',
+    group: 'YOUR DATA',
+    lead: 'What your installed games take, drive by drive, and SHADOW HUB’s own files.',
+    keywords: ['disk', 'space', 'storage', 'drive', 'size', 'uninstall'],
+    render: () => <DiskSpace />,
+  },
+  {
+    id: 'saveguard',
+    label: 'Save Guard & Discord (Preview)',
+    group: 'YOUR DATA',
+    lead: 'A safety copy at every Play, and your Discord status. Not finished yet.',
+    keywords: ['save guard', 'discord', 'status', 'preview', 'safety copy'],
+    render: () => <SaveGuardDiscord />,
   },
   {
     id: 'restore-pc',

@@ -45,6 +45,8 @@ describe('settings shell (Batch E)', () => {
         .map((item) => item.textContent),
     ).toEqual([
       'Saves & backups',
+      'Disk space',
+      'Save Guard & Discord (Preview)',
       'Cloud & devices',
       'Plans & billing',
       'Account & security',

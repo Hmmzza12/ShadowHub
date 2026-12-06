@@ -1,0 +1,266 @@
+import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { CachedArtwork } from '@/features/library/cached-artwork'
+import {
+  durationText,
+  hoursText,
+  type StatsStore,
+  type StatsView,
+} from '@/lib/stats-ipc'
+import { bucketLabel, biggest, useStats, versus } from './stats-data'
+import './stats.css'
+
+const STORE_SHADES = [
+  'var(--sh-saves)',
+  'var(--sh-accent)',
+  'var(--sh-warning)',
+]
+
+function StoreBar({ stores, total }: { stores: StatsStore[]; total: number }) {
+  if (!stores.length || total <= 0) return null
+  const share = (store: StatsStore) => (store.ms / total) * 100
+  return (
+    <div className="sh-stats__stores">
+      <h3 className="sh-stats__label">By store</h3>
+      <div className="sh-stats__storebar" role="img" aria-label="Play by store">
+        {stores.map((store, index) => (
+          <i
+            key={store.storeId}
+            style={{
+              width: `${share(store)}%`,
+              background: STORE_SHADES[index] ?? 'var(--sh-text-3)',
+            }}
+          />
+        ))}
+      </div>
+      <ul className="sh-stats__legend">
+        {stores.map((store, index) => (
+          <li key={store.storeId}>
+            <i
+              style={{
+                background: STORE_SHADES[index] ?? 'var(--sh-text-3)',
+              }}
+              aria-hidden="true"
+            />
+            {store.label} {Math.round(share(store))}%
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** DISCOVER › Stats (C2): year totals, hours per month, most played, by store, and Year in review. */
+export function StatsPage() {
+  const navigate = useNavigate()
+  const [period, setPeriod] = useState<StatsView['period']>('year')
+  const [year, setYear] = useState<number | null>(null)
+  const stats = useStats(period, period === 'year' ? year : null)
+  const view = stats.data
+  const years = view?.years ?? []
+  const label =
+    period === 'month'
+      ? 'this month'
+      : period === 'all'
+        ? 'all time'
+        : String(view?.year ?? '')
+  const top = view?.mostPlayed[0]?.ms ?? 0
+  const peak = Math.max(0, ...(view?.buckets.map((bucket) => bucket.ms) ?? []))
+  const compare = view ? versus(view) : null
+  const empty = view && view.playedMs <= 0
+  return (
+    <section className="sh-stats" aria-labelledby="stats-title">
+      <header className="sh-stats__head">
+        <h1 id="stats-title">Stats</h1>
+        <p>Playtime counted by SHADOW HUB on this PC.</p>
+        <div className="sh-stats__tabs" role="group" aria-label="Period">
+          <button
+            type="button"
+            aria-pressed={period === 'month'}
+            onClick={() => setPeriod('month')}
+          >
+            This month
+          </button>
+          <button
+            type="button"
+            aria-pressed={period === 'year'}
+            onClick={() => setPeriod('year')}
+          >
+            {view?.period === 'year'
+              ? view.year
+              : (year ?? new Date().getFullYear())}
+          </button>
+          <button
+            type="button"
+            aria-pressed={period === 'all'}
+            onClick={() => setPeriod('all')}
+          >
+            All time
+          </button>
+          {period === 'year' && years.length > 1 ? (
+            <label className="sh-stats__yearpick">
+              <span className="sr-only">Year</span>
+              <select
+                value={view?.year}
+                onChange={(event) => setYear(Number(event.target.value))}
+              >
+                {years.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      </header>
+
+      {stats.isError ? (
+        <div className="sh-alert sh-alert--problem" role="alert">
+          <span>
+            <b>Stats couldn’t be read.</b> Your play history is still on this
+            PC.
+          </span>
+          <span className="sh-alert__actions">
+            <Button variant="secondary" onClick={() => void stats.refetch()}>
+              Try again
+            </Button>
+          </span>
+        </div>
+      ) : null}
+      {stats.isPending ? (
+        <p className="sh-stats__empty" role="status" aria-busy="true">
+          Adding up your play…
+        </p>
+      ) : null}
+      {empty ? (
+        <p className="sh-stats__empty">
+          No play recorded{' '}
+          {label === 'all time'
+            ? 'yet'
+            : label === 'this month'
+              ? 'this month yet'
+              : `in ${label}`}
+          . Play a game from SHADOW HUB and its hours show up here.
+        </p>
+      ) : null}
+
+      {view && !empty ? (
+        <>
+          <div className="sh-stats__cards" role="group" aria-label="Totals">
+            <div className="sh-stats__card">
+              <span className="sh-stats__label">
+                Played {label === 'all time' ? 'in all' : label}
+              </span>
+              <strong>{hoursText(view.playedMs)}</strong>
+              <span>{compare ?? 'Recorded sessions only'}</span>
+            </div>
+            <div className="sh-stats__card">
+              <span className="sh-stats__label">Games played</span>
+              <strong>{view.gamesPlayed}</strong>
+              <span>{view.firstTime} for the first time</span>
+            </div>
+            <div className="sh-stats__card">
+              <span className="sh-stats__label">Completed</span>
+              <strong>{view.completed}</strong>
+              <span>Status set to Completed</span>
+            </div>
+            <div className="sh-stats__card">
+              <span className="sh-stats__label">Longest session</span>
+              <strong>
+                {view.longest ? durationText(view.longest.ms) : '–'}
+              </strong>
+              <span>
+                {view.longest
+                  ? `${view.longest.title} · ${new Date(view.longest.startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+                  : 'No session yet'}
+              </span>
+            </div>
+          </div>
+
+          <div className="sh-stats__panels">
+            <section className="sh-stats__panel" aria-label="Hours">
+              <h2 className="sh-stats__panel-title">
+                {period === 'all'
+                  ? 'Hours per year'
+                  : period === 'month'
+                    ? 'Hours per day'
+                    : 'Hours per month'}
+                {biggest(view) ? ` · ${biggest(view)}` : ''}
+              </h2>
+              <div className="sh-stats__chart" role="list" aria-label="Hours">
+                {view.buckets.map((bucket) => (
+                  <div
+                    key={bucket.key}
+                    className="sh-stats__bar"
+                    role="listitem"
+                    aria-label={`${bucketLabel(view, bucket.key)}: ${hoursText(bucket.ms)}`}
+                  >
+                    <i
+                      data-peak={bucket.ms === peak || undefined}
+                      style={{
+                        height: `${peak ? Math.max(4, (bucket.ms / peak) * 100) : 0}%`,
+                      }}
+                    />
+                    <span aria-hidden="true">
+                      {bucketLabel(view, bucket.key)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="sh-stats__panel" aria-label="Most played">
+              <h2 className="sh-stats__panel-title">Most played</h2>
+              <ol className="sh-stats__top">
+                {view.mostPlayed.map((game) => (
+                  <li key={game.gameId}>
+                    <span className="sh-stats__cover" aria-hidden="true">
+                      {game.coverId ? (
+                        <CachedArtwork
+                          id={game.coverId}
+                          alt=""
+                          className="sh-stats__cover-image"
+                          fallback={null}
+                        />
+                      ) : null}
+                    </span>
+                    <span className="sh-stats__title">{game.title}</span>
+                    <span className="sh-stats__meter" aria-hidden="true">
+                      <i
+                        style={{ width: `${top ? (game.ms / top) * 100 : 0}%` }}
+                      />
+                    </span>
+                    <span className="sh-stats__hours">
+                      {hoursText(game.ms)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <StoreBar stores={view.byStore} total={view.playedMs} />
+            </section>
+          </div>
+
+          {view.period === 'year' ? (
+            <div className="sh-stats__year">
+              <span className="sh-stats__year-text">
+                <b>Your {view.year} in games is ready</b>
+                <span>A short recap you can keep or share as an image.</span>
+              </span>
+              <Button
+                onClick={() =>
+                  void navigate({
+                    to: '/discover/$page',
+                    params: { page: 'year' },
+                  })
+                }
+              >
+                Open Year in review
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  )
+}

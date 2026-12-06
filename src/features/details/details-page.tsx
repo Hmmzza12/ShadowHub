@@ -9,6 +9,7 @@ import {
   formatPlaytime,
   storeLabel,
 } from '@/components/library/game-text'
+import { GameInsightsPreview } from '@/features/preview/preview-pages'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { SaveManagement } from '@/features/saves/save-management'
@@ -340,10 +341,8 @@ function Overview({
       )}
       <h2 className="sh-section-label">RECENT NEWS</h2>
       <NewsCard game={game} extras={extras} compact />
-      {/*
-        Reserved for pre-launch features I ("Will it run on this PC") and J ("More from this
-        series"), built in Step 5C. No data and no code for them yet.
-      */}
+      {/* I and J: "Will it run" and "More from this series" are previews with sample content. */}
+      <GameInsightsPreview />
     </>
   )
 }

@@ -58,6 +58,9 @@ describe('D25: where lime text is allowed', () => {
       "features/settings/settings.css: .sh-seg__option[aria-checked='true']",
       'features/settings/settings.css: .sh-set-chip--accent',
       // TV settings in Aurora: the category card's icon, as drawn on T3 (not text, not a link).
+      // Year in review (C3 board): the recap card's eyebrow and its big figure; not links.
+      'features/stats/stats.css: .sh-yir__big',
+      'features/stats/stats.css: .sh-yir__eyebrow',
       'features/tv/tv-settings.css: .tv-set__icon',
       // Favourite on, TV.
       "features/tv/tv.css: .tv-button[aria-pressed='true']",

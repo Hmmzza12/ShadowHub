@@ -845,3 +845,18 @@
   line-height: 1.55;
   color: var(--sh-text-2);
 }
+
+/* "Preview" beside a sidebar entry that is not finished (shown in the full sidebar only). */
+.sh-nav-item__tag {
+  margin-left: 8px;
+  padding: 0 7px;
+  border: 1px solid var(--sh-warning);
+  border-radius: var(--sh-radius-pill);
+  color: var(--sh-warning);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sh-rail-host .sh-nav-item__tag {
+  display: none;
+}

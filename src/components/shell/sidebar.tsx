@@ -98,11 +98,14 @@ function PageItem({
   label,
   icon,
   value,
+  preview = false,
 }: {
   page: string
   label: string
   icon: string
   value?: string
+  /** Not finished: the full sidebar says so beside the name. */
+  preview?: boolean
 }) {
   const path = useRouterState({ select: (state) => state.location.pathname })
   const active = path === `/discover/${page}`
@@ -119,6 +122,7 @@ function PageItem({
         {icon}
       </span>
       <span className="sh-nav-item__label">{label}</span>
+      {preview ? <span className="sh-nav-item__tag">Preview</span> : null}
       {value === undefined ? null : (
         <span className="sh-nav-item__count" aria-hidden="true">
           {value}
@@ -369,6 +373,7 @@ function SidebarPanel({
         </Section>
 
         <Section title="Discover">
+          <PageItem page="play" label="What to play tonight" icon="✦" preview />
           <PageItem page="store" label="Store" icon="▣" />
           <PageItem
             page="wishlist"
@@ -378,6 +383,7 @@ function SidebarPanel({
               wishlist.data === undefined ? undefined : String(wishlist.data)
             }
           />
+          <PageItem page="stats" label="Stats" icon="▥" />
         </Section>
 
         <Section title="Status">
@@ -460,6 +466,7 @@ function SidebarPanel({
               </div>
             )}
           />
+          <PageItem page="smart" label="Smart collections" icon="◇" preview />
         </Section>
         {(c?.hidden ?? 0) > 0 ? (
           <div className="sh-sidebar__tail">

@@ -1,0 +1,286 @@
+/* Screens that are not finished (Part 5): a "Preview" badge and sample content, on every theme. */
+.sh-preview {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 28px 32px 40px;
+}
+.sh-preview--inline {
+  padding: 0;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.sh-preview__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.sh-preview__head h1 {
+  margin: 0;
+  font-size: var(--sh-size-title, 28px);
+  font-weight: var(--sh-weight-heading, 600);
+}
+.sh-preview__badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid var(--sh-warning);
+  border-radius: var(--sh-radius-pill);
+  color: var(--sh-warning);
+  font-size: var(--sh-size-label);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sh-preview__note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-preview__filters,
+.sh-preview__seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sh-preview__filters button,
+.sh-preview__seg button,
+.sh-preview__ghost {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-pill);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.sh-preview__filters button[aria-pressed='true'],
+.sh-preview__seg button[aria-pressed='true'] {
+  background: var(--sh-foreground);
+  border-color: var(--sh-foreground);
+  color: var(--sh-background);
+}
+.sh-preview__ghost:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.sh-preview button:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+.sh-preview__picks,
+.sh-preview__rules,
+.sh-preview__checks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-preview__pick {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-preview__art {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 96px;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: 700;
+}
+.sh-preview__pickbody {
+  display: grid;
+  gap: 2px;
+}
+.sh-preview__pickbody span,
+.sh-preview__fine,
+.sh-preview__row span span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-preview__empty {
+  padding: 16px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-preview__field {
+  display: grid;
+  gap: 6px;
+  max-width: 520px;
+  font-weight: 600;
+}
+.sh-preview__field input {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--sh-line-2, var(--sh-border));
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  font: inherit;
+}
+.sh-preview__rulehead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.sh-preview__rules li {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 10px;
+  max-width: 640px;
+}
+.sh-preview__rules li > span {
+  padding: 10px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-preview__rules li > button {
+  width: 36px;
+  border: none;
+  background: none;
+  color: var(--sh-text-2);
+  cursor: pointer;
+}
+.sh-preview__count {
+  margin: 0;
+  font-weight: 600;
+}
+.sh-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-preview__card {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-preview__cardhead,
+.sh-preview__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sh-preview__row > span {
+  display: grid;
+  gap: 2px;
+}
+.sh-preview__label {
+  margin: 0;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sh-preview__card p {
+  margin: 0;
+}
+.sh-preview__switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border: none;
+  border-radius: 13px;
+  background: var(--sh-line-2, var(--sh-line));
+  cursor: pointer;
+}
+.sh-preview__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sh-foreground);
+  transition: transform 120ms;
+}
+.sh-preview__switch[aria-checked='true'] {
+  background: var(--sh-accent);
+}
+.sh-preview__switch[aria-checked='true']::after {
+  transform: translateX(18px);
+  background: var(--sh-on-accent, var(--sh-background));
+}
+.sh-preview__discord {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise-2, var(--sh-line));
+}
+.sh-preview__discord span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-preview__banner {
+  height: 140px;
+  border-radius: var(--sh-radius-card);
+  background: linear-gradient(
+    120deg,
+    var(--sh-raise-2, var(--sh-line)),
+    var(--sh-raise)
+  );
+}
+.sh-preview__who {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.sh-preview__who > span:last-child {
+  display: grid;
+}
+.sh-preview__who > span:last-child span {
+  color: var(--sh-text-2);
+}
+.sh-preview__avatar {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--sh-raise-2, var(--sh-line));
+  font-size: 26px;
+  font-weight: 700;
+}
+.sh-preview__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.sh-preview__checks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--sh-text-2);
+}
+.sh-preview__checks b {
+  color: var(--sh-saves);
+}
+.sh-preview__checks i {
+  color: var(--sh-warning);
+  font-style: normal;
+}
+:root[data-theme='studio'] .sh-preview__head h1 {
+  font-family: var(--sh-font-display);
+}
