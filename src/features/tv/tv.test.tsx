@@ -1577,8 +1577,8 @@ describe('TV Store search (Part 2)', () => {
     libraryGameId: null,
     wishlistId: null,
     coverUrl: null,
-    headerUrl: null,
-    heroUrl: null,
+    headerUrl: 'https://cdn.akamai.steamstatic.com/y.jpg',
+    heroUrl: 'https://cdn.akamai.steamstatic.com/z.jpg',
     ...extra,
   })
 
@@ -1602,7 +1602,9 @@ describe('TV Store search (Part 2)', () => {
     const keyboard = document.querySelector<HTMLElement>('.tv-kb')!
     for (const letter of text)
       fireEvent.click(
-        within(keyboard).getByRole('button', { name: letter, exact: true }),
+        within(keyboard).getByRole('button', {
+          name: new RegExp(`^${letter}$`),
+        }),
       )
   }
 
