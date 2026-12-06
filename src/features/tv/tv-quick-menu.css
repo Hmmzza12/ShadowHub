@@ -376,7 +376,7 @@
 
 /* Aurora: a floating sheet, 16 px in, 28 px corners, pills. */
 :root[data-theme='aurora'] .tv-sheet.tv-quick {
-  --tvq-panel: rgb(28 23 41 / 0.96);
+  --tvq-panel: color-mix(in srgb, var(--sh-raise) 96%, transparent);
   --tvq-radius: 16px;
   --tvq-row-radius: 999px;
   top: 16px;

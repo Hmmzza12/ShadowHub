@@ -24,3 +24,186 @@
   border-radius: 999px;
   background: #1d1d1f;
 }
+
+/*
+ * Text over game art stays light on a dark scrim (D61). A place where art sits under text is a
+ * dark island: it takes Graphite's tokens, so everything inside it (titles, chips, buttons, cards,
+ * the hint bar) is already the dark Aurora that was checked for contrast. The aliases are declared
+ * again because a token that is written as `var(--sh-raise)` is worked out once, on the page, and
+ * is inherited as that value.
+ */
+:root[data-theme='aurora'][data-palette='silver']
+  :is(
+    .sh-hero,
+    .sh-continue-banner,
+    .sh-landscape,
+    .sh-store-featured,
+    .tv-details,
+    .tv-spotlight,
+    .tv-rows,
+    .tv-library--landscape,
+    .tv-library--orbit,
+    .tv-saves--timeline,
+    .tv-shell:has(
+        .tv-details,
+        .tv-spotlight,
+        .tv-rows,
+        .tv-library--landscape,
+        .tv-library--orbit,
+        .tv-saves--timeline
+      )
+      .tv-top
+  ) {
+  color-scheme: dark;
+  --sh-background: #1d1d1f;
+  --sh-sunk: #161617;
+  --sh-raise: #2c2c2e;
+  --sh-raise-2: #3a3a3c;
+  --sh-foreground: #f5f5f7;
+  --sh-text-2: #aaaaaa;
+  --sh-text-3: #939397;
+  --sh-line: #38383a;
+  --sh-line-2: #48484a;
+  --sh-accent-hover: #0066cc;
+  --sh-saves: #30d158;
+  --sh-problems: #ff453a;
+  --sh-warning: #ff9f0a;
+  --sh-on-problems: #1d1d1f;
+  --sh-warning-surface: #342a1d;
+  --sh-warning-border: #6c4a18;
+  --sh-problems-surface: #342122;
+  --sh-problems-border: #772d2a;
+  --sh-art-scrim: rgb(29 29 31 / 88%);
+  --sh-accent-text: #63a8ee;
+  --sh-saves-text: #30d158;
+  --sh-warning-text: #ff9f0a;
+  --sh-problems-text: #ff7b73;
+  --sh-ring: #4296ea;
+  --sh-surface: #2c2c2e;
+  --sh-surface-raised: #38383a;
+  --sh-card: #2c2c2e;
+  --sh-card-foreground: #f5f5f7;
+  --sh-muted: #161617;
+  --sh-muted-foreground: #aaaaaa;
+  --sh-border: #38383a;
+  --sh-input: #48484a;
+  --sh-success: #30d158;
+  --sh-danger: #ff453a;
+  --sh-on-art: #f5f5f7;
+  --sh-on-art-2: #d1d1d6;
+  --sh-scrim: rgb(0 0 0 / 68%);
+  --sh-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
+  --sh-focus-ring: 0 0 0 3px #1d1d1f, 0 0 0 6px #4296ea;
+  --sh-focus-ring-grid: 0 0 0 2px #1d1d1f, 0 0 0 4px #4296ea;
+  --background: #1d1d1f;
+  --foreground: #f5f5f7;
+  --card: #2c2c2e;
+  --card-foreground: #f5f5f7;
+  --muted: #161617;
+  --muted-foreground: #aaaaaa;
+  --border: #38383a;
+  --ring: #4296ea;
+  color: var(--sh-foreground);
+}
+
+/* The Silver hero is dark where the text is: the art fades into a dark scrim, not into the light page. */
+:root[data-theme='aurora'][data-palette='silver'] .sh-hero__art::after {
+  background:
+    linear-gradient(0deg, var(--sh-art-scrim) 0%, transparent 70%),
+    linear-gradient(90deg, var(--sh-art-scrim) 0%, transparent 65%);
+}
+
+/* The dark screens paint their own dark page (their art fades into it), and the details hero is a
+   dark block with the art on it instead of art that fades into the light page. */
+:root[data-theme='aurora'][data-palette='silver']
+  :is(
+    .tv-details,
+    .tv-spotlight,
+    .tv-rows,
+    .tv-library--landscape,
+    .tv-library--orbit,
+    .tv-saves--timeline
+  ) {
+  background: var(--sh-background);
+}
+:root[data-theme='aurora'][data-palette='silver'] .sh-hero {
+  background: var(--sh-sunk);
+}
+:root[data-theme='aurora'][data-palette='silver'] .sh-hero__art {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* The top of a dark art screen has a scrim so the clock and the saves badge read on bright art. */
+:root[data-theme='aurora'][data-palette='silver'] .tv-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 150px;
+  background: linear-gradient(180deg, rgb(29 29 31 / 80%), transparent);
+}
+
+/* A dialog or a menu that opens from inside a dark island (the Properties dialog is opened from the
+   hero) is still a Silver one: the light tokens come back inside it. */
+:root[data-theme='aurora'][data-palette='silver']
+  :is(
+    .sh-hero,
+    .sh-continue-banner,
+    .sh-landscape,
+    .sh-store-featured,
+    .tv-details,
+    .tv-spotlight,
+    .tv-rows,
+    .tv-library--landscape,
+    .tv-library--orbit,
+    .tv-saves--timeline
+  )
+  :is(dialog, [role='menu'], [role='dialog']) {
+  color-scheme: light;
+  --sh-background: #f5f5f7;
+  --sh-sunk: #ebebf0;
+  --sh-raise: #ffffff;
+  --sh-raise-2: #e8e8ed;
+  --sh-foreground: #1d1d1f;
+  --sh-text-2: #68686d;
+  --sh-text-3: #68686d;
+  --sh-line: #e5e5ea;
+  --sh-line-2: #aaaaaa;
+  --sh-saves: #248a3d;
+  --sh-problems: #d70015;
+  --sh-warning: #b25000;
+  --sh-on-problems: #ffffff;
+  --sh-warning-surface: #f1ebe8;
+  --sh-warning-border: #e1c4ad;
+  --sh-problems-surface: #f3e6e9;
+  --sh-problems-border: #ea9fa8;
+  --sh-accent-text: #0066cc;
+  --sh-saves-text: #1f7835;
+  --sh-warning-text: #ab4d00;
+  --sh-problems-text: #d30015;
+  --sh-ring: #0071e3;
+  --sh-surface: #ffffff;
+  --sh-surface-raised: #e5e5ea;
+  --sh-card: #ffffff;
+  --sh-card-foreground: #1d1d1f;
+  --sh-muted: #ebebf0;
+  --sh-muted-foreground: #68686d;
+  --sh-border: #e5e5ea;
+  --sh-input: #86868b;
+  --sh-success: #248a3d;
+  --sh-danger: #d70015;
+  --sh-scrim: rgb(29 29 31 / 38%);
+  --sh-shadow-overlay: 0 12px 32px rgb(29 29 31 / 18%);
+  --sh-focus-ring: 0 0 0 3px #f5f5f7, 0 0 0 6px #0071e3;
+  --sh-focus-ring-grid: 0 0 0 2px #f5f5f7, 0 0 0 4px #0071e3;
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --muted: #ebebf0;
+  --muted-foreground: #68686d;
+  --border: #e5e5ea;
+  --ring: #0071e3;
+  color: var(--sh-foreground);
+}

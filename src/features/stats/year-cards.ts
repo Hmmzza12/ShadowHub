@@ -126,7 +126,7 @@ export async function drawCard(card: Card): Promise<Blob | null> {
   const raise = token('--sh-raise', '#16181d')
   const text = token('--sh-foreground', '#ffffff')
   const soft = token('--sh-text-2', '#b8b9c0')
-  const accent = token('--sh-accent', '#9be564')
+  const accent = token('--sh-accent-text', '#9be564')
   const gradient = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT)
   gradient.addColorStop(0, raise)
   gradient.addColorStop(1, background)

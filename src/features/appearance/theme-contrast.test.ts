@@ -265,6 +265,38 @@ describe.each(['aurora', 'aurora-silver'] as const)('%s palette', (name) => {
   })
 })
 
+describe('Aurora Silver dark islands', () => {
+  it('give back every colour token Graphite sets, and the aliases built from them, so art text is the checked dark Aurora', () => {
+    const css = readFileSync(
+      resolvePath(process.cwd(), 'src/features/appearance/aurora-silver.css'),
+      'utf8',
+    )
+    const island = css.slice(css.indexOf('color-scheme: dark'))
+    const names = (text: string) =>
+      new Set([...text.matchAll(/(--sh-[\w-]+)\s*:/g)].map((m) => m[1]!))
+    const given = names(island.slice(0, island.indexOf('}')))
+    const graphite = Object.keys(block(":root[data-theme='aurora']")).filter(
+      (name) =>
+        // Radii and the layout are the same on both palettes.
+        !name.startsWith('--sh-radius') &&
+        // The accent and its label are the same blue and white on both palettes.
+        !['--sh-ring', '--sh-accent', '--sh-accent-foreground'].includes(name),
+    )
+    expect(graphite.filter((name) => !given.has(name))).toEqual([])
+    // The aliases the stylesheet works out once on the page.
+    for (const alias of [
+      '--sh-card',
+      '--sh-border',
+      '--sh-surface',
+      '--sh-muted-foreground',
+      '--sh-success',
+      '--sh-danger',
+      '--sh-ring',
+    ])
+      expect(given.has(alias), alias).toBe(true)
+  })
+})
+
 describe('Aurora Silver', () => {
   const c = (token: string) => color(resolve(auroraSilver, token))
   it('is a light palette: #AAAAAA is only for lines, and art text stays light', () => {
