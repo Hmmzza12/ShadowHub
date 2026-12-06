@@ -58,6 +58,7 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "sound_where",
             "sidebar_pinned",
             "player_bar",
+            "aurora_palette",
             "onboarding",
         ],
     ),

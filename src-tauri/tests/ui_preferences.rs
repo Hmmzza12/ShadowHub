@@ -34,6 +34,8 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     assert!(!preferences.sidebar_pinned);
     // Studio's player bar is on until the person turns it off (D56).
     assert!(preferences.player_bar);
+    // Everyone who already uses Aurora gets Graphite (D61).
+    assert_eq!(preferences.aurora_palette, "graphite");
     assert_eq!(
         (
             preferences.launch_window_desktop.as_str(),
@@ -63,6 +65,7 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         sound_where: "everywhere".into(),
         sidebar_pinned: true,
         player_bar: false,
+        aurora_palette: "silver".into(),
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
@@ -78,6 +81,10 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         },
         UiPreferences {
             sound_volume: 101,
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            aurora_palette: "purple".into(),
             ..UiPreferences::default()
         },
         UiPreferences {
@@ -145,4 +152,14 @@ async fn a_new_data_root_shows_the_welcome_until_it_is_done() {
     // "Show the welcome again" in Settings.
     set_onboarding(database.pool(), "pending").await.unwrap();
     assert_eq!(onboarding(database.pool()).await.unwrap(), "pending");
+}
+
+#[test]
+fn a_snapshot_from_before_the_palettes_restores_as_graphite() {
+    let older = r#"{"motionIgnoreSystem":false,"performanceMode":false,"openDetailsFirst":true,
+        "hintStyle":"auto","holdPowerMenu":true,"launchWindowDesktop":"stay","launchWindowTv":"minimize",
+        "soundEnabled":true,"soundVolume":60,"soundWhere":"tv"}"#;
+    let restored: UiPreferences = serde_json::from_str(older).unwrap();
+    assert_eq!(restored.aurora_palette, "graphite");
+    restored.validate().unwrap();
 }

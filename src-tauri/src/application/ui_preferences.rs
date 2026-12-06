@@ -28,6 +28,13 @@ pub struct UiPreferences {
     /// D56: Studio's player bar is shown (on by default; only Studio has one).
     #[serde(default = "player_bar_default")]
     pub player_bar: bool,
+    /// D61: which Aurora palette this PC uses, "graphite" (dark) or "silver" (light).
+    #[serde(default = "aurora_palette_default")]
+    pub aurora_palette: String,
+}
+
+fn aurora_palette_default() -> String {
+    "graphite".into()
 }
 
 fn player_bar_default() -> bool {
@@ -49,13 +56,14 @@ impl Default for UiPreferences {
             sound_where: "tv".into(),
             sidebar_pinned: false,
             player_bar: true,
+            aurora_palette: aurora_palette_default(),
         }
     }
 }
 
 const SELECT: &str = "SELECT motion_ignore_system,performance_mode,open_details_first,hint_style,\
      hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where,\
-     sidebar_pinned,player_bar FROM ui_preferences WHERE singleton=1";
+     sidebar_pinned,player_bar,aurora_palette FROM ui_preferences WHERE singleton=1";
 
 /// Whether this PC still shows the welcome (onboarding, 5.9): "pending" or "done".
 pub async fn onboarding(pool: &SqlitePool) -> Result<String, String> {
@@ -86,6 +94,7 @@ impl UiPreferences {
         ) || !window(&self.launch_window_desktop)
             || !window(&self.launch_window_tv)
             || !matches!(self.sound_where.as_str(), "tv" | "everywhere")
+            || !matches!(self.aurora_palette.as_str(), "graphite" | "silver")
             || !(0..=100).contains(&self.sound_volume)
         {
             return Err("That setting is not available.");
@@ -117,7 +126,7 @@ impl UiPreferences {
         sqlx::query::<Sqlite>(
             "UPDATE ui_preferences SET motion_ignore_system=?,performance_mode=?,\
              open_details_first=?,hint_style=?,hold_power_menu=?,launch_window_desktop=?,\
-             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=?,sidebar_pinned=?,player_bar=? WHERE singleton=1",
+             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=?,sidebar_pinned=?,player_bar=?,aurora_palette=? WHERE singleton=1",
         )
         .bind(self.motion_ignore_system)
         .bind(self.performance_mode)
@@ -131,6 +140,7 @@ impl UiPreferences {
         .bind(&self.sound_where)
         .bind(self.sidebar_pinned)
         .bind(self.player_bar)
+        .bind(&self.aurora_palette)
         .execute(executor)
         .await
         .map_err(|_| "Settings could not be saved.".to_owned())?;
