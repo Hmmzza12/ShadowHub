@@ -121,6 +121,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "emulator_profiles",
             "extension_settings",
             "field_provenance",
+            "game_info_cache",
             "game_sources",
             "game_sync_keys",
             "games",
@@ -188,7 +189,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        30
+        31
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(

@@ -40,12 +40,12 @@ async fn migration_004_preserves_existing_rows_and_enforces_constraints() {
     for sql in [
         "INSERT INTO session_tracking VALUES('missing','a','running',100,NULL)",
         "INSERT INTO session_tracking VALUES('p','a','nonsense',100,NULL)",
-        "INSERT INTO reported_playtime VALUES('a',-1,1,'platform')",
+        "INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance) VALUES('a',-1,1,'platform')",
         "INSERT INTO playtime_corrections VALUES('c','g',0,'zero',1,NULL)",
     ] {
         assert!(sqlx::query(sql).execute(&pool).await.is_err(), "{sql}");
     }
-    sqlx::raw_sql("INSERT INTO session_tracking VALUES('p','a','completed',200,'observed'); INSERT INTO reported_playtime VALUES('a',60000,1,'platform'); INSERT INTO playtime_corrections VALUES('c','g',1000,'User correction',1,NULL);").execute(&pool).await.unwrap();
+    sqlx::raw_sql("INSERT INTO session_tracking VALUES('p','a','completed',200,'observed'); INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance) VALUES('a',60000,1,'platform'); INSERT INTO playtime_corrections VALUES('c','g',1000,'User correction',1,NULL);").execute(&pool).await.unwrap();
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM sqlite_schema WHERE name IN ('ix_session_tracking_source','ux_session_tracking_active_source','ix_playtime_corrections_game_created')").fetch_one(&pool).await.unwrap(),3);
 }
 
@@ -62,7 +62,7 @@ async fn snapshot_v3_preserves_tracking_reports_and_reversal_audit() {
         webview: root.join("webview"),
     };
     let db = Database::initialize(&paths).await.unwrap();
-    sqlx::raw_sql("INSERT INTO games VALUES('g','Game','game',1,1); INSERT INTO source_instances VALUES('s','steam','Steam',1,1,1); INSERT INTO game_sources(id,game_id,source_instance_id,external_id,first_seen_at,last_seen_at) VALUES('a','g','s','620',1,1); INSERT INTO play_sessions VALUES('p','g',100,200,100); INSERT INTO session_tracking VALUES('p','a','interrupted',200,'App exited'); INSERT INTO reported_playtime VALUES('a',60000,1,'platform'); INSERT INTO playtime_corrections VALUES('c','g',1000,'User correction',1,NULL); INSERT INTO playtime_corrections VALUES('r','g',-1000,'Undo correction',2,'c');").execute(db.pool()).await.unwrap();
+    sqlx::raw_sql("INSERT INTO games VALUES('g','Game','game',1,1); INSERT INTO source_instances VALUES('s','steam','Steam',1,1,1); INSERT INTO game_sources(id,game_id,source_instance_id,external_id,first_seen_at,last_seen_at) VALUES('a','g','s','620',1,1); INSERT INTO play_sessions VALUES('p','g',100,200,100); INSERT INTO session_tracking VALUES('p','a','interrupted',200,'App exited'); INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance) VALUES('a',60000,1,'platform'); INSERT INTO playtime_corrections VALUES('c','g',1000,'User correction',1,NULL); INSERT INTO playtime_corrections VALUES('r','g',-1000,'Undo correction',2,'c');").execute(db.pool()).await.unwrap();
     let store = SnapshotStore::new(&db);
     let before = store.export().await.unwrap();
     let service = shadow_hub_lib::application::LibrarySnapshotService::new(&db);

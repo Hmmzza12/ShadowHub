@@ -185,7 +185,7 @@ async fn restore_builds_and_verifies_a_replacement_then_applies_on_restart() {
         .correct("game-1", 60000, "Unobserved interval", None, true)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO reported_playtime VALUES('association-1',120000,100,'platform')")
+    sqlx::query("INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance) VALUES('association-1',120000,100,'platform')")
         .execute(source.database.pool())
         .await
         .unwrap();

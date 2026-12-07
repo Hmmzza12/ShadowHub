@@ -77,8 +77,7 @@ fn read_ui_language() -> Option<String> {
             std::ptr::null_mut(),
             &mut length,
         ) == 0
-            || length < 2
-            || length > 4096
+            || !(2..=4096).contains(&length)
         {
             return None;
         }
