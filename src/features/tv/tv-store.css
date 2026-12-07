@@ -1,7 +1,7 @@
 /* TV Store and Wishlist (StoreWishlistTV ST1-ST4): the same screens as the desktop, big enough for the couch. */
 .tv-store__grid {
   position: absolute;
-  top: 156px;
+  top: 150px;
   right: 0;
   bottom: 80px;
   left: 0;
@@ -10,7 +10,9 @@
   align-content: start;
   gap: 22px;
   overflow-y: auto;
-  padding: 8px var(--sh-tv-gutter) 0;
+  /* Room for the focus ring above the first row and below the last. */
+  padding: 14px var(--sh-tv-gutter) 14px;
+  scroll-padding: 14px;
   scrollbar-width: none;
 }
 .tv-store-tile {

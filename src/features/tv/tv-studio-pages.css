@@ -88,8 +88,10 @@
   height: 1px;
   background: var(--sh-foreground);
 }
+/* The page's own height is shared: with a description and Play under it the hero needs the room, so
+   the sessions strip is three tracks high. */
 :root[data-theme='studio'] .tv-details--album .tv-details__panel {
-  height: 188px;
+  height: 150px;
 }
 .tv-tracks {
   margin: 0;

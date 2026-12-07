@@ -60,7 +60,8 @@
   bottom: 80px;
   left: 392px;
   overflow-y: auto;
-  padding: 6px;
+  padding: 12px;
+  scroll-padding: 12px;
 }
 .tv-set__title,
 .tv-set__heading {
@@ -69,10 +70,17 @@
   font-weight: var(--sh-weight-label);
   color: var(--sh-foreground);
 }
+/* The focused row's ring is 6 px: the rows sit that far inside their group, and groups and notes keep
+   more than that between them, so a ring never covers the text next to it. */
 .tv-set__group {
-  padding: 4px;
+  padding: 10px;
   border-radius: 12px;
   background: var(--sh-raise);
+}
+.tv-set__group + .tv-set__group,
+.tv-set__pad-note + .tv-set__group,
+.tv-set__group + .tv-set__pad-note {
+  margin-top: 16px;
 }
 .tv-set__row {
   display: flex;
@@ -208,7 +216,7 @@
   font-weight: var(--sh-weight-strong);
 }
 .tv-set__pad-note {
-  margin: 4px 0 0;
+  margin: 12px 0 16px;
   font-size: 14px;
   color: var(--sh-text-2);
 }
@@ -246,7 +254,12 @@
   align-items: center;
   padding: 110px 120px 96px;
   box-sizing: border-box;
+  /* A focused option scrolls in with its 6 px ring clear of the top and of the hint bar. */
+  scroll-padding: 24px 12px 96px;
   overflow-y: auto;
+}
+.tv-set__pad > .tv-set__pad-note:last-child {
+  margin-bottom: 0;
 }
 .tv-set--aurora .tv-set__heading {
   margin-bottom: 6px;

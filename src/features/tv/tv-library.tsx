@@ -121,6 +121,8 @@ function useOpen() {
 const ORBIT_ROW = 177
 /** STV2: a Studio list row, 48 px and a 4 px gap. */
 const LIST_ROW = 52
+/** A cover grid row before it is measured: the cover, two text lines, and room for the next ring. */
+const COVER_ROW = 330
 
 function PortraitGrid({
   count,
@@ -154,7 +156,11 @@ function PortraitGrid({
   const virtualizer = useVirtualizer({
     count: rows,
     getScrollElement: () => scroller.current,
-    estimateSize: () => (list ? LIST_ROW : orbit ? ORBIT_ROW : 300),
+    estimateSize: () => (list ? LIST_ROW : orbit ? ORBIT_ROW : COVER_ROW),
+    // Layout pixels (the canvas is scaled), and the estimate where nothing is laid out (tests).
+    measureElement: (element) =>
+      (element as HTMLElement).offsetHeight ||
+      (list ? LIST_ROW : orbit ? ORBIT_ROW : COVER_ROW),
     overscan: 2,
     initialRect: { width: 1168, height: 520 },
     // The scroller has a fixed size on the 1280 × 720 canvas; fall back to it before layout.
@@ -285,6 +291,10 @@ function PortraitGrid({
               <div
                 key={row.key}
                 className="tv-library__row"
+                // The cover grid measures each row (a long "Played for 19 minutes · 0/43" wraps to a
+                // second line), so the next row's focus ring never lands on the line above it.
+                ref={orbit || list ? undefined : virtualizer.measureElement}
+                data-index={row.index}
                 style={{ transform: `translateY(${row.start}px)` }}
               >
                 {items

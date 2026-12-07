@@ -59,9 +59,11 @@
 .tv-sstore__list {
   display: grid;
   align-content: start;
-  gap: 2px;
-  margin: 0;
-  padding: 2px 0 0;
+  gap: 8px;
+  /* The focus ring (6 px) of a row stays whole: the list is inset and the scroll box is wider. */
+  margin: -10px -12px;
+  padding: 12px;
+  scroll-padding: 12px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -160,7 +162,8 @@
   gap: 8px;
   min-width: 0;
   max-height: 100%;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 12px;
 }
 .tv-sdetail__art {
   width: 150px;

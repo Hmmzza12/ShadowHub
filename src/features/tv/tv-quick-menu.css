@@ -38,7 +38,8 @@
 .tv-quick__body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 28px 24px 12px;
+  padding: 28px 24px 18px;
+  scroll-padding: 12px;
   overflow-y: auto;
   scrollbar-width: none;
 }
