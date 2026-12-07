@@ -256,6 +256,18 @@ pub fn run() -> Result<(), StartupError> {
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
+    // Steam's own play figures for the Steam games already in the library: a few seconds after start,
+    // every ten minutes, and again after a game closes. A refresh of the library is not needed.
+    tauri::async_runtime::spawn(
+        application::steam_play::SteamPlayRefresh::new(
+            database.pool().clone(),
+            Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+        )
+        .run(
+            launches.clone(),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ),
+    );
     let media_editor =
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
     // Art for Epic and GOG games from what each launcher itself keeps (D55): paused while a game runs.

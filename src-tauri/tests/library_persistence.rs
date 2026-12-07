@@ -22,10 +22,14 @@ struct FakeSource {
 
 impl FakeSource {
     fn new(instance_id: &str) -> Self {
+        Self::of_type(instance_id, "fake")
+    }
+
+    fn of_type(instance_id: &str, source_type: &str) -> Self {
         Self {
             instance_id: SourceInstanceId::new(instance_id),
             descriptor: SourceDescriptor {
-                source_type_id: SourceTypeId::new("fake"),
+                source_type_id: SourceTypeId::new(source_type),
                 display_name: format!("Source {instance_id}"),
                 capabilities: SourceCapabilities {
                     library_scan: true,
@@ -624,6 +628,111 @@ async fn the_stores_play_time_and_last_play_count_beside_sessions_and_the_higher
     assert_eq!(
         by_title(&items, "Played In Steam").played_ms,
         50 * 3_600_000
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn steams_figures_reach_steam_games_already_in_the_library_without_a_refresh() {
+    use shadow_hub_lib::{application::steam_play::SteamPlayRefresh, sources::steam::LocalPlay};
+    use std::{collections::HashMap, sync::Arc};
+
+    let fixture = Fixture::new().await;
+    fixture
+        .register(&FakeSource::of_type("steam-default", "steam"))
+        .await;
+    fixture.register(&FakeSource::new("other")).await;
+    fixture
+        .service
+        .ingest_batch(batch(vec![
+            observation("steam-default", "1245620", Some("Steam Game")),
+            observation("steam-default", "480", Some("Last Play Only")),
+            observation("steam-default", "999", Some("Not In Steams Files")),
+            // The same number in a store that is not Steam is not Steam's.
+            observation("other", "1245620", Some("Other Store Game")),
+        ]))
+        .await
+        .unwrap();
+    let figures = |minutes: u64| -> HashMap<u32, LocalPlay> {
+        HashMap::from([
+            (
+                1_245_620,
+                LocalPlay {
+                    minutes,
+                    last_played: Some(1_780_000_000),
+                },
+            ),
+            (
+                480,
+                LocalPlay {
+                    minutes: 0,
+                    last_played: Some(1_600_000_000),
+                },
+            ),
+            // Steam knows an app this library does not hold: nothing is added.
+            (
+                7,
+                LocalPlay {
+                    minutes: 5,
+                    last_played: None,
+                },
+            ),
+        ])
+    };
+    let refresh_with = |minutes: u64| {
+        SteamPlayRefresh::with_reader(
+            fixture.database.pool().clone(),
+            Arc::new(move || figures(minutes)),
+            Arc::new(|| 1_790_000_000_000),
+        )
+    };
+    let page = || async {
+        fixture
+            .service
+            .library_page(LibraryPageRequest::new(0, 20).unwrap())
+            .await
+            .unwrap()
+    };
+    let before = page().await;
+
+    assert_eq!(refresh_with(3600).refresh().await.unwrap(), 2);
+    let after = page().await;
+    assert_eq!(after.items.len(), 4);
+    assert!(after.revision > before.revision);
+    assert_eq!(
+        by_title(&after.items, "Steam Game").played_ms,
+        3600 * 60_000
+    );
+    assert_eq!(
+        by_title(&after.items, "Steam Game").last_played_at,
+        Some(1_780_000_000_000)
+    );
+    assert_eq!(by_title(&after.items, "Last Play Only").played_ms, 0);
+    assert_eq!(
+        by_title(&after.items, "Last Play Only").last_played_at,
+        Some(1_600_000_000_000)
+    );
+    assert_eq!(by_title(&after.items, "Not In Steams Files").played_ms, 0);
+    assert_eq!(by_title(&after.items, "Other Store Game").played_ms, 0);
+
+    // The same figures again change nothing, and the library revision stays where it was.
+    assert_eq!(refresh_with(3600).refresh().await.unwrap(), 0);
+    assert_eq!(page().await.revision, after.revision);
+    // Played more in Steam since: the figure moves.
+    assert_eq!(refresh_with(4000).refresh().await.unwrap(), 1);
+    assert_eq!(
+        by_title(&page().await.items, "Steam Game").played_ms,
+        4000 * 60_000
+    );
+    // Steam's files unreadable (no figures): what is kept stays.
+    let none = SteamPlayRefresh::with_reader(
+        fixture.database.pool().clone(),
+        Arc::new(HashMap::new),
+        Arc::new(|| 1_790_000_000_000),
+    );
+    assert_eq!(none.refresh().await.unwrap(), 0);
+    assert_eq!(
+        by_title(&page().await.items, "Steam Game").played_ms,
+        4000 * 60_000
     );
 }
 

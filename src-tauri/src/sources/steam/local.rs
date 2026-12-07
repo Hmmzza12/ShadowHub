@@ -687,4 +687,38 @@ mod local_play_tests {
             .local_play()
             .is_empty());
     }
+
+    /// The layout of a current Steam install, as found on a real PC: no `MostRecent` flag at all (the
+    /// latest `Timestamp` names the account), app entries that also hold nested `cloud` and `BadgeData`
+    /// blocks, `Playtime2wks`, `PlaytimeDisconnected`, `<id>_eula_<n>` keys and sections of other kinds.
+    const REAL_LAYOUT_LOGIN: &str = "\"users\"\n{\n\t\"76561198000000001\"\n\t{\n\t\t\"AccountName\"\t\t\"a\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"WantsOfflineMode\"\t\t\"0\"\n\t\t\"Timestamp\"\t\t\"1700000000\"\n\t}\n\t\"76561198000000002\"\n\t{\n\t\t\"AccountName\"\t\t\"b\"\n\t\t\"Timestamp\"\t\t\"1790000000\"\n\t}\n}\n";
+    const REAL_LAYOUT_CONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Broadcast\"\n\t{\n\t\t\"Permissions\"\t\t\"3\"\n\t}\n\t\"friends\"\n\t{\n\t\t\"PersonaName\"\t\t\"Name with \\\"quotes\\\"\"\n\t}\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"LastPlayedTimesSyncTime\"\t\t\"1790000000\"\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"1245620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1780000000\"\n\t\t\t\t\t\t\"cloud\"\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\"last_sync_state\"\t\t\"synchronized\"\n\t\t\t\t\t\t}\n\t\t\t\t\t\t\"Playtime\"\t\t\"3600\"\n\t\t\t\t\t\t\"Playtime2wks\"\t\t\"120\"\n\t\t\t\t\t\t\"BadgeData\"\t\t\"AAAA\"\n\t\t\t\t\t\t\"autocloud\"\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\"lastexit\"\t\t\"1780000000\"\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\t\"480\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"480_eula_0\"\t\t\"1\"\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1600000000\"\n\t\t\t\t\t\t\"PlaytimeDisconnected\"\t\t\"15\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\t\"WebStorage\"\n\t{\n\t\t\"UIDisplayPrefs_1\"\t\t\"x\"\n\t}\n}\n";
+
+    #[test]
+    fn a_current_steam_install_with_no_most_recent_flag_still_gives_hours() {
+        // 76561198000000002 - 76561197960265728 = 39734274: the latest Timestamp, with no flag set.
+        assert_eq!(most_recent_account(REAL_LAYOUT_LOGIN), Some(39_734_274));
+        let play = parse_local_play(REAL_LAYOUT_CONFIG);
+        assert_eq!(
+            play[&1_245_620],
+            LocalPlay {
+                minutes: 3600,
+                last_played: Some(1_780_000_000)
+            }
+        );
+        // A game with only a last play (its time lives in the disconnected figure) is kept without minutes.
+        assert_eq!(play[&480].minutes, 0);
+        assert_eq!(play[&480].last_played, Some(1_600_000_000));
+        assert_eq!(play.len(), 2);
+
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("loginusers.vdf"), REAL_LAYOUT_LOGIN).unwrap();
+        let dir = root.path().join("userdata").join("39734274").join("config");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("localconfig.vdf"), REAL_LAYOUT_CONFIG).unwrap();
+        let scanner = LocalSteamScanner::new(Some(root.path().to_path_buf()));
+        assert_eq!(scanner.local_play()[&1_245_620].minutes, 3600);
+    }
 }
