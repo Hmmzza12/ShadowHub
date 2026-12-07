@@ -63,6 +63,7 @@ impl Fixture {
 fn observation(source: &str, id: &str, title: &str, path: Option<&str>) -> ScanObservation {
     ScanObservation {
         reported_playtime_ms: None,
+        reported_last_played_at: None,
         game: SourceGameRef {
             source_instance_id: source.into(),
             source_game_id: id.into(),

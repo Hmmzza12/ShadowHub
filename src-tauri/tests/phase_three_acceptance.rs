@@ -53,6 +53,7 @@ async fn prepare_portable_helper_library() {
                     title: Some("Harmless probe Ω".into()),
                     identifiers: vec![],
                     reported_playtime_ms: None,
+                    reported_last_played_at: None,
                     ownership: OwnershipState::Owned,
                     installations: vec![InstallationObservation {
                         location_key: "fixture".into(),

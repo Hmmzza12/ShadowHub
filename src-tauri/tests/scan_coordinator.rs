@@ -251,6 +251,7 @@ fn storage_paths(root: &Path) -> StoragePaths {
 fn observation(source: &str, game: &str) -> ScanObservation {
     ScanObservation {
         reported_playtime_ms: None,
+        reported_last_played_at: None,
         identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(source),

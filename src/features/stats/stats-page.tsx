@@ -77,7 +77,7 @@ export function StatsPage() {
   const top = view?.mostPlayed[0]?.ms ?? 0
   const peak = Math.max(0, ...(view?.buckets.map((bucket) => bucket.ms) ?? []))
   const compare = view ? versus(view) : null
-  const empty = view && view.playedMs <= 0
+  const empty = view && view.playedMs + view.storeExtraMs <= 0
   return (
     <section className="sh-stats-page" aria-labelledby="stats-title">
       <header className="sh-statp__head">
@@ -162,8 +162,12 @@ export function StatsPage() {
               <span className="sh-statp__label">
                 Played {label === 'all time' ? 'in all' : label}
               </span>
-              <strong>{hoursText(view.playedMs)}</strong>
-              <span>{compare ?? 'Recorded sessions only'}</span>
+              <strong>{hoursText(view.playedMs + view.storeExtraMs)}</strong>
+              <span>
+                {view.storeExtraMs > 0
+                  ? 'incl. Steam'
+                  : (compare ?? 'Recorded sessions only')}
+              </span>
             </div>
             <div className="sh-statp__card">
               <span className="sh-statp__label">Games played</span>

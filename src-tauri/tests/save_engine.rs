@@ -530,6 +530,7 @@ async fn portable_real_process_save_acceptance() {
                     title: Some("Synthetic Save Acceptance".into()),
                     identifiers: vec![],
                     reported_playtime_ms: None,
+                    reported_last_played_at: None,
                     ownership: OwnershipState::Owned,
                     installations: vec![InstallationObservation {
                         location_key: "local".into(),

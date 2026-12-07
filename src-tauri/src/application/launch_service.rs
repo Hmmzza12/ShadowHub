@@ -781,13 +781,15 @@ fn drive_of(path: &Path) -> Option<String> {
 }
 
 /// Where `game` stands among the library's played games by total play time, as
-/// (rank, games played): sessions plus corrections, removed games left out. None when not played.
+/// (rank, games played): the higher of sessions plus corrections and the store's own figure, removed
+/// games left out. None when not played.
 pub async fn playtime_rank(pool: &SqlitePool, game: &str) -> Result<Option<(i64, i64)>, String> {
     let row: Option<(i64, i64, i64)> = sqlx::query_as(
         "WITH played AS (SELECT g.id, \
-               (SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
+               MAX((SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
                   FROM play_sessions p LEFT JOIN session_tracking t ON t.session_id=p.id WHERE p.game_id=g.id) \
-               + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=g.id) AS ms \
+               + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=g.id), \
+                  (SELECT COALESCE(SUM(r.reported_ms),0) FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=g.id)) AS ms \
              FROM games g WHERE NOT EXISTS (SELECT 1 FROM removed_games r WHERE r.game_id=g.id)) \
              SELECT (SELECT COUNT(*) FROM played WHERE ms > me.ms) + 1, \
                     (SELECT COUNT(*) FROM played WHERE ms > 0), me.ms \

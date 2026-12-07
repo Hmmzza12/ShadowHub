@@ -259,6 +259,7 @@ fn parse_response(
         .into_iter()
         .map(|(app_id, (title, reported))| ScanObservation {
             reported_playtime_ms: reported,
+            reported_last_played_at: None,
             identifiers: vec![crate::domain::ExternalIdentifier {
                 namespace: "steam:appid".into(),
                 value: app_id.to_string(),

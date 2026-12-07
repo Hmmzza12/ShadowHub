@@ -420,11 +420,12 @@ impl SnapshotStore {
                 .await?;
         }
         for t in &snapshot.reported_playtime {
-            sqlx::query("INSERT INTO reported_playtime VALUES(?,?,?,?)")
+            sqlx::query("INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance,last_played_at) VALUES(?,?,?,?,?)")
                 .bind(&t.game_source_id)
                 .bind(t.reported_ms)
                 .bind(t.observed_at)
                 .bind(&t.provenance)
+                .bind(t.last_played_at)
                 .execute(&mut *transaction)
                 .await?;
         }

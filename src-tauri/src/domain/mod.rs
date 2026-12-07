@@ -150,6 +150,8 @@ pub struct ExternalIdentifier {
 pub struct ScanObservation {
     /// Latest platform-reported total; never merged into local session durations.
     pub reported_playtime_ms: Option<i64>,
+    /// When the platform says the game was last played (ms since 1970); also never a session.
+    pub reported_last_played_at: Option<i64>,
     pub identifiers: Vec<ExternalIdentifier>,
     pub game: SourceGameRef,
     pub title: Option<String>,

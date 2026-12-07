@@ -165,6 +165,7 @@ async fn reliable_source_identity_attaches_to_existing_wishlist_record() {
                     ownership: OwnershipState::Owned,
                     installations: vec![],
                     reported_playtime_ms: None,
+                    reported_last_played_at: None,
                 }])
                 .unwrap(),
         )

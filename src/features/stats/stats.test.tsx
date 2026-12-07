@@ -22,6 +22,7 @@ const year: StatsView = {
   period: 'year',
   year: 2026,
   playedMs: 412 * HOUR,
+  storeExtraMs: 0,
   previousMs: 349 * HOUR,
   gamesPlayed: 38,
   firstTime: 9,
@@ -120,6 +121,20 @@ describe('Stats (C2)', () => {
     expect(within(top).getByText('Steam 73%')).toBeVisible()
     expect(within(top).getByText('Epic Games Store 27%')).toBeVisible()
     expect(screen.getByText('Your 2026 in games is ready')).toBeVisible()
+  })
+
+  it('all time adds the stores’ own play time and says so; the charts stay sessions (B1)', async () => {
+    configure()
+    vi.spyOn(statsIpc, 'view').mockResolvedValue({
+      ...year,
+      period: 'all',
+      playedMs: 100 * HOUR,
+      storeExtraMs: 250 * HOUR,
+    })
+    show('/discover/stats')
+    const totals = await screen.findByRole('group', { name: 'Totals' })
+    expect(within(totals).getByText('350 h')).toBeVisible()
+    expect(within(totals).getByText('incl. Steam')).toBeVisible()
   })
 
   it('asks for another period and says plainly when nothing was played', async () => {

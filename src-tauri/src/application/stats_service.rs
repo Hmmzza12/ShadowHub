@@ -115,6 +115,9 @@ pub struct StatsView {
     pub period: String,
     pub year: i32,
     pub played_ms: i64,
+    /// All time only: play the stores report that no recorded session covers ("incl. Steam"). The
+    /// charts stay session-based; only the all-time total may add this.
+    pub store_extra_ms: i64,
     /// The year before (or nothing for a month or all time); None when it has no play.
     pub previous_ms: Option<i64>,
     pub games_played: i64,
@@ -240,7 +243,8 @@ impl StatsService {
             "SELECT g.id, g.title, \
                     (SELECT a.id FROM artwork_assets a WHERE a.game_id=g.id AND a.kind='cover' \
                        AND a.selected=1 AND a.relative_path IS NOT NULL LIMIT 1), \
-                    (SELECT MAX(p.started_at) FROM play_sessions p WHERE p.game_id=g.id) \
+                    NULLIF(MAX(COALESCE((SELECT MAX(p.started_at) FROM play_sessions p WHERE p.game_id=g.id),0), \
+                               COALESCE((SELECT MAX(r.last_played_at) FROM reported_playtime r JOIN game_sources s2 ON s2.id=r.game_source_id WHERE s2.game_id=g.id),0)),0) \
              FROM games g WHERE EXISTS (SELECT 1 FROM installations i \
                     JOIN game_sources gs ON gs.id=i.game_source_id \
                     WHERE gs.game_id=g.id AND i.state='installed') \
@@ -332,6 +336,22 @@ impl StatsService {
         .map_err(err)?;
         let played_ms: i64 = totals.try_get(0).unwrap_or(0);
         let games_played: i64 = totals.try_get(1).unwrap_or(0);
+        let store_extra_ms: i64 = if matches!(period, Period::All) {
+            sqlx::query_scalar(
+                "SELECT COALESCE(SUM(MAX(0, s - l)),0) FROM (SELECT \
+                   (SELECT COALESCE(SUM(r.reported_ms),0) FROM reported_playtime r \
+                      JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=g.id) AS s, \
+                   (SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
+                      FROM play_sessions p LEFT JOIN session_tracking t ON t.session_id=p.id \
+                      WHERE p.game_id=g.id) AS l \
+                 FROM games g WHERE NOT EXISTS (SELECT 1 FROM removed_games r WHERE r.game_id=g.id))",
+            )
+            .fetch_one(&self.pool)
+            .await
+            .unwrap_or(0)
+        } else {
+            0
+        };
 
         // Games whose very first recorded session falls in the period.
         let first_time: i64 = scalar(format!(
@@ -466,6 +486,7 @@ impl StatsService {
                 _ => year_now,
             },
             played_ms,
+            store_extra_ms,
             previous_ms,
             games_played,
             first_time,

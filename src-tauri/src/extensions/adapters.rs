@@ -141,6 +141,7 @@ impl LibrarySource for Adapter {
                     installations: vec![],
                     identifiers: vec![],
                     reported_playtime_ms: None,
+                    reported_last_played_at: None,
                 })
                 .collect();
             for chunk in observations.chunks(context.max_batch_size().get()) {

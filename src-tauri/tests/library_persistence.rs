@@ -102,6 +102,7 @@ impl Fixture {
 fn observation(source: &str, external_id: &str, title: Option<&str>) -> ScanObservation {
     ScanObservation {
         reported_playtime_ms: None,
+        reported_last_played_at: None,
         identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: SourceInstanceId::new(source),
@@ -540,4 +541,95 @@ async fn source_registration_is_idempotent_and_rejects_type_changes() {
             .unwrap_err(),
         LibraryServiceError::Persistence(LibraryPersistenceError::SourceTypeMismatch { .. })
     ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_stores_play_time_and_last_play_count_beside_sessions_and_the_higher_wins() {
+    let fixture = Fixture::new().await;
+    fixture.register(&FakeSource::new("source-a")).await;
+    let mut played = observation("source-a", "1", Some("Played In Steam"));
+    played.reported_playtime_ms = Some(3 * 3_600_000);
+    played.reported_last_played_at = Some(1_700_000_000_000);
+    let never = observation("source-a", "2", Some("Never Played"));
+    fixture
+        .service
+        .ingest_batch(batch(vec![played.clone(), never]))
+        .await
+        .unwrap();
+    let page = |fixture: &Fixture| {
+        let service = fixture.service.clone();
+        async move {
+            service
+                .library_page(LibraryPageRequest::new(0, 10).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    let items = page(&fixture).await.items;
+    let by = |title: &str| items.iter().find(|i| i.title == title).unwrap().clone();
+    // The store's figure shows when there are no sessions; "not played" only when both are zero.
+    assert_eq!(by("Played In Steam").played_ms, 3 * 3_600_000);
+    assert_eq!(
+        by("Played In Steam").last_played_at,
+        Some(1_700_000_000_000)
+    );
+    assert_eq!(by("Never Played").played_ms, 0);
+    assert_eq!(by("Never Played").last_played_at, None);
+    // A scan that gives no figures does not erase the ones kept.
+    let mut silent = observation("source-a", "1", Some("Played In Steam"));
+    silent.reported_playtime_ms = None;
+    fixture
+        .service
+        .ingest_batch(batch(vec![silent]))
+        .await
+        .unwrap();
+    assert_eq!(
+        by_title(&page(&fixture).await.items, "Played In Steam").played_ms,
+        3 * 3_600_000
+    );
+    // SHADOW HUB's own session of one hour, later than the store's last play: the last play moves to
+    // it, but the time stays the store's higher figure (never added together).
+    let game_id = by("Played In Steam").id;
+    sqlx::query("INSERT INTO play_sessions(id,game_id,started_at,ended_at,created_at) VALUES('s1',?,1800000000000,1800003600000,1800003600000)")
+        .bind(game_id.as_str())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let items = page(&fixture).await.items;
+    assert_eq!(by_title(&items, "Played In Steam").played_ms, 3 * 3_600_000);
+    assert_eq!(
+        by_title(&items, "Played In Steam").last_played_at,
+        Some(1_800_000_000_000)
+    );
+    // When the sessions are the higher figure they win.
+    sqlx::query("INSERT INTO play_sessions(id,game_id,started_at,ended_at,created_at) VALUES('s2',?,1810000000000,1810018000000,1810018000000)")
+        .bind(game_id.as_str())
+        .execute(fixture.database.pool())
+        .await
+        .unwrap();
+    let items = page(&fixture).await.items;
+    assert_eq!(
+        by_title(&items, "Played In Steam").played_ms,
+        3_600_000 + 18_000_000
+    );
+    // A new, higher store figure replaces the old one.
+    let mut more = played;
+    more.reported_playtime_ms = Some(50 * 3_600_000);
+    fixture
+        .service
+        .ingest_batch(batch(vec![more]))
+        .await
+        .unwrap();
+    let items = page(&fixture).await.items;
+    assert_eq!(
+        by_title(&items, "Played In Steam").played_ms,
+        50 * 3_600_000
+    );
+}
+
+fn by_title<'a>(
+    items: &'a [shadow_hub_lib::persistence::LibraryItem],
+    title: &str,
+) -> &'a shadow_hub_lib::persistence::LibraryItem {
+    items.iter().find(|i| i.title == title).unwrap()
 }

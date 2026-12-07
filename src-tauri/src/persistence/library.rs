@@ -118,14 +118,24 @@ impl LibraryStore {
 
         for observation in &observations {
             let mut changed = ingest_observation(&mut transaction, observation, now).await?;
-            if let Some(reported) = observation.reported_playtime_ms {
-                if !(0..=super::playtime::MAX_PLAYTIME_MS).contains(&reported) {
+            if observation.reported_playtime_ms.is_some()
+                || observation.reported_last_played_at.is_some()
+            {
+                if let Some(reported) = observation.reported_playtime_ms {
+                    if !(0..=super::playtime::MAX_PLAYTIME_MS).contains(&reported) {
+                        return Err(LibraryPersistenceError::InvalidObservation {
+                            field: "reported playtime",
+                        });
+                    }
+                }
+                if observation.reported_last_played_at.is_some_and(|at| at < 0) {
                     return Err(LibraryPersistenceError::InvalidObservation {
-                        field: "reported playtime",
+                        field: "reported last played",
                     });
                 }
-                let updated=sqlx::query("INSERT INTO reported_playtime SELECT id,?,?,'platform' FROM game_sources WHERE source_instance_id=? AND external_id=? ON CONFLICT(game_source_id) DO UPDATE SET reported_ms=excluded.reported_ms,observed_at=excluded.observed_at WHERE reported_playtime.reported_ms!=excluded.reported_ms")
-                    .bind(reported).bind(now).bind(observation.game.source_instance_id.as_str()).bind(&observation.game.source_game_id).execute(&mut *transaction).await?;
+                // A figure the store did not give leaves the one already kept.
+                let updated=sqlx::query("INSERT INTO reported_playtime(game_source_id,reported_ms,observed_at,provenance,last_played_at) SELECT id,COALESCE(?1,0),?2,'platform',?3 FROM game_sources WHERE source_instance_id=?4 AND external_id=?5 ON CONFLICT(game_source_id) DO UPDATE SET reported_ms=COALESCE(?1,reported_playtime.reported_ms),observed_at=excluded.observed_at,last_played_at=COALESCE(?3,reported_playtime.last_played_at) WHERE reported_playtime.reported_ms IS NOT COALESCE(?1,reported_playtime.reported_ms) OR reported_playtime.last_played_at IS NOT COALESCE(?3,reported_playtime.last_played_at)")
+                    .bind(observation.reported_playtime_ms).bind(now).bind(observation.reported_last_played_at).bind(observation.game.source_instance_id.as_str()).bind(&observation.game.source_game_id).execute(&mut *transaction).await?;
                 if updated.rows_affected() > 0 {
                     changed = true;
                 }
@@ -223,10 +233,12 @@ impl LibraryStore {
         };
         let mut page = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
             "WITH requested_games AS (SELECT id, title, title_sort, created_at, \
-             (SELECT MAX(started_at) FROM play_sessions p WHERE p.game_id=games.id) AS last_played, \
-             (SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
+             NULLIF(MAX(COALESCE((SELECT MAX(started_at) FROM play_sessions p WHERE p.game_id=games.id),0), \
+                        COALESCE((SELECT MAX(r.last_played_at) FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=games.id),0)),0) AS last_played, \
+             MAX((SELECT COALESCE(SUM(COALESCE(p.ended_at,t.last_observed_at,p.started_at)-p.started_at),0) \
                 FROM play_sessions p LEFT JOIN session_tracking t ON t.session_id=p.id WHERE p.game_id=games.id) \
-              + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=games.id) AS played_ms, ",
+              + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=games.id), \
+                 (SELECT COALESCE(SUM(r.reported_ms),0) FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=games.id)) AS played_ms, ",
         );
         page.push(SAVE_STATUS)
             .push(" AS save_status FROM games WHERE ");
@@ -1063,7 +1075,7 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             "backlog" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='backlog')",
             "playing" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
             "completed" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
-            "recent" => "EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id)",
+            "recent" => "(EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id) OR EXISTS(SELECT 1 FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=games.id AND r.last_played_at IS NOT NULL))",
             _ => "1=1",
         });
     }

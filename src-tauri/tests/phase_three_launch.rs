@@ -142,6 +142,7 @@ impl Fixture {
                 ScanContext::default()
                     .batch(vec![ScanObservation {
                         reported_playtime_ms: None,
+                        reported_last_played_at: None,
                         identifiers: vec![],
                         game: SourceGameRef {
                             source_instance_id: "test".into(),
@@ -351,6 +352,7 @@ async fn corrections_are_explicit_auditable_reversible_and_survive_merge_split()
             ScanContext::default()
                 .batch(vec![ScanObservation {
                     reported_playtime_ms: None,
+                    reported_last_played_at: None,
                     identifiers: vec![],
                     game: SourceGameRef {
                         source_instance_id: "test".into(),
@@ -417,6 +419,7 @@ async fn historical_resync_replaces_snapshot_without_touching_local_time_or_corr
                 ScanContext::default()
                     .batch(vec![ScanObservation {
                         reported_playtime_ms: Some(value),
+                        reported_last_played_at: None,
                         identifiers: vec![],
                         game: SourceGameRef {
                             source_instance_id: "test".into(),

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     path::{Component, Path, PathBuf},
@@ -11,6 +11,10 @@ use super::vdf::{self, Value};
 
 const LIBRARY_FOLDERS_LIMIT: u64 = 4 * 1024 * 1024;
 const APP_MANIFEST_LIMIT: u64 = 2 * 1024 * 1024;
+const LOGIN_USERS_LIMIT: u64 = 1024 * 1024;
+const LOCAL_CONFIG_LIMIT: u64 = 64 * 1024 * 1024;
+/// A SteamID64 is this number plus the account number the `userdata` folders are named by.
+const STEAM_ID64_BASE: u64 = 76_561_197_960_265_728;
 
 #[derive(Clone, Debug)]
 pub struct LocalSteamScanner {
@@ -81,6 +85,32 @@ impl LocalSteamScanner {
         })
     }
 
+    /// What Steam's own files say about play: minutes played and the last play of each game, from the
+    /// most recent account's `localconfig.vdf`. Nothing is asked of Steam and nothing is written; a
+    /// missing, unreadable or odd file is simply no figures.
+    pub fn local_play(&self) -> HashMap<u32, LocalPlay> {
+        let Ok(root) = self.resolve_root() else {
+            return HashMap::new();
+        };
+        let Ok(users) = read_bounded(
+            &root.join("config").join("loginusers.vdf"),
+            LOGIN_USERS_LIMIT,
+        ) else {
+            return HashMap::new();
+        };
+        let Some(account) = most_recent_account(&users) else {
+            return HashMap::new();
+        };
+        let path = root
+            .join("userdata")
+            .join(account.to_string())
+            .join("config")
+            .join("localconfig.vdf");
+        read_bounded(&path, LOCAL_CONFIG_LIMIT)
+            .map(|text| parse_local_play(&text))
+            .unwrap_or_default()
+    }
+
     pub fn resolve_root(&self) -> Result<PathBuf, SteamRootError> {
         if let Some(root) = &self.configured_root {
             if !safe_absolute_path(root) {
@@ -96,6 +126,89 @@ impl Default for LocalSteamScanner {
     fn default() -> Self {
         Self::new(None)
     }
+}
+
+/// A game's play as Steam's own files record it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalPlay {
+    pub minutes: u64,
+    /// Seconds since 1970 of the last play, when Steam recorded one.
+    pub last_played: Option<u64>,
+}
+
+/// The account number of the most recent Steam login (`MostRecent` 1, else the latest `Timestamp`).
+pub fn most_recent_account(login_users: &str) -> Option<u64> {
+    let tree = vdf::parse(login_users).ok()?;
+    let Value::Object(users) = vdf::field(&tree, "users")? else {
+        return None;
+    };
+    let mut best: Option<(bool, u64, u64)> = None;
+    for (id, value) in users {
+        let Value::Object(user) = value else { continue };
+        let Some(account) = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id64| id64.checked_sub(STEAM_ID64_BASE))
+            .filter(|account| *account > 0)
+        else {
+            continue;
+        };
+        let number = |name: &str| match vdf::field(user, name) {
+            Some(Value::String(text)) => text.trim().parse::<u64>().ok(),
+            _ => None,
+        };
+        let key = (
+            number("MostRecent") == Some(1),
+            number("Timestamp").unwrap_or(0),
+            account,
+        );
+        if best.is_none_or(|b| key > b) {
+            best = Some(key);
+        }
+    }
+    best.map(|(_, _, account)| account)
+}
+
+/// `Software/Valve/Steam/apps/<appid>/{Playtime, LastPlayed}` of a `localconfig.vdf`. Playtime is minutes,
+/// LastPlayed seconds since 1970; an app with neither is left out, and an absurd figure is no figure.
+pub fn parse_local_play(local_config: &str) -> HashMap<u32, LocalPlay> {
+    let mut out = HashMap::new();
+    let Ok(tree) = vdf::parse(local_config) else {
+        return out;
+    };
+    let Some(Value::Object(store)) = vdf::field(&tree, "UserLocalConfigStore") else {
+        return out;
+    };
+    let mut node = store;
+    for name in ["Software", "Valve", "Steam", "apps"] {
+        match vdf::field(node, name) {
+            Some(Value::Object(next)) => node = next,
+            _ => return out,
+        }
+    }
+    let max_minutes = (crate::persistence::playtime::MAX_PLAYTIME_MS / 60_000) as u64;
+    for (id, value) in node {
+        let (Ok(app_id), Value::Object(app)) = (id.parse::<u32>(), value) else {
+            continue;
+        };
+        let number = |name: &str| match vdf::field(app, name) {
+            Some(Value::String(text)) => text.trim().parse::<u64>().ok(),
+            _ => None,
+        };
+        let minutes = number("Playtime").filter(|m| *m <= max_minutes);
+        let last_played = number("LastPlayed").filter(|at| *at > 0 && *at < 32_503_680_000);
+        if minutes.is_none() && last_played.is_none() {
+            continue;
+        }
+        out.insert(
+            app_id,
+            LocalPlay {
+                minutes: minutes.unwrap_or(0),
+                last_played,
+            },
+        );
+    }
+    out
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -443,5 +556,135 @@ mod size_on_disk_tests {
         std::fs::write(&manifest, "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n}\n").unwrap();
         assert_eq!(manifest_size_on_disk(&manifest), None);
         assert_eq!(manifest_size_on_disk(&dir.path().join("missing.acf")), None);
+    }
+}
+
+#[cfg(test)]
+mod local_play_tests {
+    use super::{most_recent_account, parse_local_play, LocalPlay, LocalSteamScanner};
+
+    const LOGIN_USERS: &str = r#""users"
+{
+	"76561198000000005"
+	{
+		"AccountName"		"older"
+		"MostRecent"		"0"
+		"Timestamp"		"1700000000"
+	}
+	"76561198000000009"
+	{
+		"AccountName"		"current"
+		"MostRecent"		"1"
+		"Timestamp"		"1600000000"
+	}
+	"not-an-id"
+	{
+		"MostRecent"		"1"
+	}
+}
+"#;
+
+    const LOCAL_CONFIG: &str = r#""UserLocalConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"440"
+					{
+						"LastPlayed"		"1700000000"
+						"Playtime"		"250"
+						"Playtime2wks"		"10"
+					}
+					"570"
+					{
+						"Playtime"		"0"
+					}
+					"730"
+					{
+						"LastPlayed"		"1650000000"
+					}
+					"999"
+					{
+						"cloud"		"x"
+					}
+					"abc"
+					{
+						"Playtime"		"5"
+					}
+					"12"
+					{
+						"Playtime"		"99999999999999"
+						"LastPlayed"		"0"
+					}
+				}
+			}
+		}
+	}
+}
+"#;
+
+    #[test]
+    fn the_most_recent_login_names_the_account_folder() {
+        // 76561198000000009 - 76561197960265728 = 39734281
+        assert_eq!(most_recent_account(LOGIN_USERS), Some(39_734_281));
+        let no_flag = LOGIN_USERS.replace("\"MostRecent\"\t\t\"1\"", "\"MostRecent\"\t\t\"0\"");
+        // Without a MostRecent flag the latest Timestamp wins: 76561198000000005 - base = 39734277.
+        assert_eq!(most_recent_account(&no_flag), Some(39_734_277));
+        assert_eq!(most_recent_account("not vdf"), None);
+        assert_eq!(most_recent_account("\"users\" { }"), None);
+    }
+
+    #[test]
+    fn play_time_and_last_played_come_from_localconfig_and_odd_values_are_dropped() {
+        let play = parse_local_play(LOCAL_CONFIG);
+        assert_eq!(
+            play[&440],
+            LocalPlay {
+                minutes: 250,
+                last_played: Some(1_700_000_000)
+            }
+        );
+        // Zero minutes with no last play is nothing; a last play alone is kept.
+        assert!(play.contains_key(&570));
+        assert_eq!(play[&570].minutes, 0);
+        assert_eq!(play[&730].last_played, Some(1_650_000_000));
+        assert_eq!(play[&730].minutes, 0);
+        // No figures, a non-number id, or an absurd total (and a zero time) are left out.
+        assert!(!play.contains_key(&999));
+        assert!(!play.contains_key(&12));
+        assert_eq!(play.len(), 3);
+        assert!(parse_local_play("garbage").is_empty());
+        assert!(parse_local_play("\"UserLocalConfigStore\" { }").is_empty());
+    }
+
+    #[test]
+    fn the_scanner_reads_the_most_recent_account_from_the_steam_folder_and_nothing_else() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("loginusers.vdf"), LOGIN_USERS).unwrap();
+        // The other account's folder holds figures that must not be read.
+        for (account, minutes) in [("39734281", "250"), ("39734277", "9999")] {
+            let dir = root.path().join("userdata").join(account).join("config");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("localconfig.vdf"),
+                LOCAL_CONFIG.replace("\"250\"", &format!("\"{minutes}\"")),
+            )
+            .unwrap();
+        }
+        let scanner = LocalSteamScanner::new(Some(root.path().to_path_buf()));
+        let play = scanner.local_play();
+        assert_eq!(play[&440].minutes, 250);
+        // No Steam folder, or no files: no figures, no failure.
+        let nothing = tempfile::tempdir().unwrap();
+        assert!(LocalSteamScanner::new(Some(nothing.path().to_path_buf()))
+            .local_play()
+            .is_empty());
     }
 }

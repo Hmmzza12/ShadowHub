@@ -399,6 +399,7 @@ async fn emit_groups(
             .collect();
         pending.push(ScanObservation {
             reported_playtime_ms: None,
+            reported_last_played_at: None,
             identifiers: vec![],
             game: SourceGameRef {
                 source_instance_id: SourceInstanceId::new(super::SOURCE_INSTANCE_ID),

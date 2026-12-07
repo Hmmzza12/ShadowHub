@@ -83,6 +83,7 @@ pub fn installed(
     }
     Ok(ScanObservation {
         reported_playtime_ms: None,
+        reported_last_played_at: None,
         identifiers: vec![],
         game: SourceGameRef {
             source_instance_id: instance.clone(),

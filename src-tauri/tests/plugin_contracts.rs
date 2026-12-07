@@ -44,6 +44,7 @@ impl FakeLibrarySource {
             availability: Ok(Availability::Available),
             observations: vec![ScanObservation {
                 reported_playtime_ms: None,
+                reported_last_played_at: None,
                 identifiers: vec![],
                 game: SourceGameRef {
                     source_instance_id: instance_id.clone(),

@@ -30,6 +30,8 @@ export interface StatsView {
   period: 'month' | 'year' | 'all'
   year: number
   playedMs: number
+  /** All time only: play the stores report that no recorded session covers ("incl. Steam"). */
+  storeExtraMs: number
   previousMs: number | null
   gamesPlayed: number
   firstTime: number

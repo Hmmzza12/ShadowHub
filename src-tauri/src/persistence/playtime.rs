@@ -17,6 +17,9 @@ pub struct ReportedPlaytime {
     pub reported_ms: i64,
     pub observed_at: i64,
     pub provenance: String,
+    /// When the store says the game was last played (ms); null when it did not say.
+    #[serde(default)]
+    pub last_played_at: Option<i64>,
 }
 #[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::{
-    LocalInstallState, LocalSteamGame, LocalSteamScanner, SteamOwnedGamesClient,
+    local::LocalPlay, LocalInstallState, LocalSteamGame, LocalSteamScanner, SteamOwnedGamesClient,
     SteamOwnershipProvider,
 };
 
@@ -186,13 +186,21 @@ impl LibrarySource for SteamSource {
         let mut incomplete = false;
         let mut pending = Vec::with_capacity(context.max_batch_size().get());
 
+        // Steam's own record of play (minutes and last play), kept as the store's figure, never as sessions.
+        let plays = {
+            let scanner = self.local.clone();
+            tokio::task::spawn_blocking(move || scanner.local_play())
+                .await
+                .unwrap_or_default()
+        };
         let scanner = self.local.clone();
         let (sender, mut receiver) = mpsc::channel(LOCAL_CHANNEL_CAPACITY);
         let local_worker = tokio::task::spawn_blocking(move || {
             scanner.scan(&mut |game| sender.blocking_send(game).is_ok())
         });
         while let Some(game) = receiver.recv().await {
-            pending.push(local_observation(self.instance_id(), game));
+            let play = plays.get(&game.app_id).copied();
+            pending.push(local_observation(self.instance_id(), game, play));
             if pending.len() == context.max_batch_size().get() {
                 send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
             }
@@ -270,9 +278,16 @@ async fn send_pending(
 fn local_observation(
     source_instance_id: &SourceInstanceId,
     game: LocalSteamGame,
+    play: Option<LocalPlay>,
 ) -> ScanObservation {
     ScanObservation {
-        reported_playtime_ms: None,
+        reported_playtime_ms: play
+            .and_then(|p| i64::try_from(p.minutes).ok())
+            .and_then(|minutes| minutes.checked_mul(60_000)),
+        reported_last_played_at: play
+            .and_then(|p| p.last_played)
+            .and_then(|secs| i64::try_from(secs).ok())
+            .and_then(|secs| secs.checked_mul(1000)),
         identifiers: vec![crate::domain::ExternalIdentifier {
             namespace: "steam:appid".into(),
             value: game.app_id.to_string(),
