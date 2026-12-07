@@ -1,0 +1,245 @@
+/* The TV Achievements tab, the same on every theme. The picture shrinks to a band and the title gets
+   smaller (as on Aurora's other tabs), so the list has the room: a header with the ring and the
+   numbers, the filters in one row, then the achievements in two columns. Rows and filters take focus,
+   so the D-pad walks them and the panel scrolls; a focused row keeps its 6 px ring whole. */
+
+/* Room for the list: the hero gives way, the panel takes the rest. */
+.tv-details[data-tab='achievements'] .tv-backdrop {
+  -webkit-mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+  mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+}
+.tv-details[data-tab='achievements'] > .tv-details__hero {
+  flex: none;
+}
+.tv-details[data-tab='achievements'] .tv-hero-title--details {
+  font-size: 40px;
+}
+.tv-details[data-tab='achievements'] .tv-hero-logo,
+.tv-details[data-tab='achievements'] .tv-hero-logo > img {
+  max-height: 52px;
+}
+.tv-details[data-tab='achievements'] .tv-hero-meta,
+.tv-details[data-tab='achievements'] .tv-details__summary,
+.tv-details[data-tab='achievements'] .tv-orbit__eyebrow {
+  display: none;
+}
+.tv-details[data-tab='achievements'] .tv-hero-actions {
+  margin-top: 14px;
+}
+.tv-details[data-tab='achievements'] > .tv-details__panel,
+:root[data-theme='studio']
+  .tv-details--album[data-tab='achievements']
+  > .tv-details__panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  scroll-padding: 12px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* Studio's album page: no cover and no sessions strip on this tab, the title and actions in one column. */
+:root[data-theme='studio']
+  .tv-details--album[data-tab='achievements']
+  .tv-album__art {
+  display: none;
+}
+:root[data-theme='studio']
+  .tv-details--album[data-tab='achievements']
+  .tv-details__hero {
+  display: block;
+}
+
+.tv-ach {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+
+/* Header: ring, count, three facts */
+.tv-ach__head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 10px 18px;
+  border-radius: var(--sh-radius-dialog);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+}
+.tv-ach__ring {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+.tv-ach__ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.tv-ach__ring-track {
+  fill: none;
+  stroke: var(--sh-line-2, var(--sh-line));
+  stroke-width: 9;
+}
+.tv-ach__ring-value {
+  fill: none;
+  stroke: var(--sh-accent);
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+.tv-ach__ring b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-ach__count {
+  display: grid;
+  gap: 2px;
+  flex: none;
+  min-width: 0;
+}
+.tv-ach__count b {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-ach__count span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.tv-ach__facts {
+  display: flex;
+  flex: 1;
+  gap: 28px;
+  min-width: 0;
+  margin: 0 0 0 8px;
+}
+.tv-ach__facts > div {
+  min-width: 0;
+}
+.tv-ach__facts dt {
+  color: var(--sh-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.tv-ach__facts dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Filters: one row of pills, with room around them for the ring */
+.tv-ach__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 2px 0;
+}
+.tv-ach__filter {
+  height: 40px;
+  padding: 0 20px;
+  border: none;
+  border-radius: var(--sh-radius-pill);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+  color: var(--sh-text-2);
+  font: inherit;
+  font-size: var(--sh-tv-size-meta);
+  font-weight: var(--sh-weight-strong);
+}
+.tv-ach__filter[aria-pressed='true'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+}
+
+/* The list: two columns of rows */
+.tv-ach__items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+}
+.tv-ach__item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--sh-radius-dialog);
+  background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
+  outline: none;
+}
+.tv-ach__item:focus {
+  box-shadow: var(--sh-focus-ring);
+}
+.tv-ach__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+  object-fit: cover;
+  font-size: 20px;
+}
+.tv-ach__icon--locked {
+  filter: grayscale(1) brightness(0.75);
+}
+.tv-ach__icon--secret {
+  filter: none;
+  font-weight: 700;
+}
+.tv-ach__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.tv-ach__text b {
+  overflow: hidden;
+  color: var(--sh-foreground);
+  font-size: var(--sh-tv-size-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-ach__tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(
+    in srgb,
+    var(--sh-warning-text, var(--sh-warning)) 16%,
+    transparent
+  );
+  color: var(--sh-warning-text, var(--sh-warning));
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.tv-ach__date {
+  color: var(--sh-saves-text);
+}
+.tv-ach__text .tv-meter {
+  flex: none;
+  margin-top: 6px;
+}
+.tv-ach__rarity {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  font-variant-numeric: tabular-nums;
+}
+.tv-ach__showing {
+  margin: 0 4px;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}

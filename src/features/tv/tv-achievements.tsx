@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Ring } from '@/features/details/progress-rings'
 import { useAchievements } from '@/features/details/details-data'
 import { AchievementIcon } from '@/features/library/achievement-icon'
 import {
@@ -17,9 +16,12 @@ import {
   summarize,
   type Filter,
 } from '@/features/library/achievement-model'
-import { useAchievementReread } from '@/features/library/achievement-reread'
+import {
+  useAchievementReread,
+  useIconsArriving,
+} from '@/features/library/achievement-reread'
 import { achievementIpc } from '@/lib/achievement-ipc'
-import './tv-orbit.css'
+import './tv-achievements.css'
 
 /** D7: nothing to show is a centred card with the real reason, on every theme. */
 function Empty({ line }: { line: string }) {
@@ -34,10 +36,14 @@ function Empty({ line }: { line: string }) {
   )
 }
 
+const RING_RADIUS = 40
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS
+
 /**
- * The TV Achievements tab, the same data as the desktop tab (ach.html): the ring and the three numbers
- * with filter buttons beside the list of achievements, each with its icon, when it unlocked or how far
- * it is, and how rare. Rows and filters take focus, so the D-pad walks the list and it scrolls.
+ * The TV Achievements tab, the same data as the desktop tab (ach.html): a header with the ring, the
+ * count and the facts, the filters in one row, then the achievements, each with its icon, when it
+ * unlocked or how far it is, and how rare. Rows and filters take focus, so the D-pad walks them and
+ * the panel scrolls.
  */
 export function TvAchievements({
   gameId,
@@ -59,6 +65,7 @@ export function TvAchievements({
     onError: () => void achievements.refetch(),
   })
   useAchievementReread(gameId, data, refresh.mutate)
+  useIconsArriving(data, achievements.refetch)
   if (!data) return null
   if (!data.items.length)
     return (
@@ -77,21 +84,39 @@ export function TvAchievements({
     'rarest',
   )
   const [source, sourceNote] = sourceWords(data)
+  const percent = Math.round(summary.ratio * 100)
   return (
     <div className="tv-ach">
-      <div className="tv-ach__ring">
-        <Ring
-          size="lg"
-          spec={{
-            key: 'achievements',
-            ratio: summary.ratio,
-            value: `${summary.unlocked} / ${summary.total}`,
-            label: `${Math.round(summary.ratio * 100)}% unlocked`,
-            note: '',
-            tone: 'accent',
-            known: true,
-          }}
-        />
+      <div className="tv-ach__head">
+        <span
+          className="tv-ach__ring"
+          role="img"
+          aria-label={`${percent}% of achievements unlocked`}
+        >
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle
+              className="tv-ach__ring-track"
+              cx="50"
+              cy="50"
+              r={RING_RADIUS}
+            />
+            <circle
+              className="tv-ach__ring-value"
+              cx="50"
+              cy="50"
+              r={RING_RADIUS}
+              strokeDasharray={RING_LENGTH}
+              strokeDashoffset={RING_LENGTH * (1 - summary.ratio)}
+            />
+          </svg>
+          <b>{percent}%</b>
+        </span>
+        <span className="tv-ach__count">
+          <b>
+            {summary.unlocked} / {summary.total}
+          </b>
+          <span>unlocked</span>
+        </span>
         <dl className="tv-ach__facts">
           {summary.rarest ? (
             <div>
@@ -118,98 +143,97 @@ export function TvAchievements({
             </dd>
           </div>
         </dl>
-        <div className="tv-ach__filters" aria-label="Achievement filters">
-          {FILTERS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              className="tv-ach__filter"
-              aria-pressed={filter === id}
-              onClick={() => setFilter(id)}
+      </div>
+      <div
+        className="tv-ach__filters"
+        role="group"
+        aria-label="Achievement filters"
+      >
+        {FILTERS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className="tv-ach__filter"
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {FILTER_LABELS[id]} {counts[id]}
+          </button>
+        ))}
+      </div>
+      <ul className="tv-ach__items" aria-label="Achievements">
+        {shown.map((item) => {
+          const concealed = isConcealed(item)
+          const unlocked = item.state === 'unlocked'
+          const target = item.progressTarget
+          const current = item.progressCurrent
+          return (
+            <li
+              key={item.id}
+              className="tv-ach__item"
+              data-state={item.state}
+              tabIndex={0}
             >
-              {FILTER_LABELS[id]} {counts[id]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="tv-ach__list">
-        <ul className="tv-ach__items" aria-label="Achievements">
-          {shown.map((item) => {
-            const concealed = isConcealed(item)
-            const unlocked = item.state === 'unlocked'
-            const target = item.progressTarget
-            const current = item.progressCurrent
-            return (
-              <li
-                key={item.id}
-                className="tv-ach__item"
-                data-state={item.state}
-                tabIndex={0}
-              >
-                {concealed ? (
-                  <span
-                    className="tv-ach__icon tv-ach__icon--secret"
-                    aria-hidden="true"
-                  >
-                    ?
-                  </span>
-                ) : (
-                  <AchievementIcon
-                    path={
-                      unlocked
-                        ? item.iconPath
-                        : (item.iconLockedPath ?? item.iconPath)
-                    }
-                    className={
-                      unlocked
-                        ? 'tv-ach__icon'
-                        : 'tv-ach__icon tv-ach__icon--locked'
-                    }
-                  />
-                )}
-                <span className="tv-ach__text">
-                  <b>
-                    {concealed ? 'Hidden achievement' : item.name}
-                    {isRare(item) ? <i className="tv-ach__tag">RARE</i> : null}
-                  </b>
-                  <span>
-                    {concealed
-                      ? 'Keep playing to reveal it'
-                      : (item.description ?? '')}
-                  </span>
-                  {unlocked && item.unlockedAt ? (
-                    <span className="tv-ach__date">
-                      {`Unlocked · ${new Date(
-                        item.unlockedAt,
-                      ).toLocaleDateString([], {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}`}
-                    </span>
-                  ) : !unlocked && !concealed && current !== null && target ? (
-                    <span className="tv-meter" aria-hidden="true">
-                      <span
-                        style={{
-                          width: `${Math.min(100, (current / target) * 100)}%`,
-                        }}
-                      />
-                    </span>
-                  ) : null}
+              {concealed ? (
+                <span
+                  className="tv-ach__icon tv-ach__icon--locked tv-ach__icon--secret"
+                  aria-hidden="true"
+                >
+                  ?
                 </span>
-                <span className="tv-ach__rarity">
-                  {item.globalPercent === null
-                    ? ''
-                    : formatPercent(item.globalPercent)}
+              ) : (
+                <AchievementIcon
+                  path={
+                    unlocked
+                      ? item.iconPath
+                      : (item.iconLockedPath ?? item.iconPath)
+                  }
+                  className={
+                    unlocked
+                      ? 'tv-ach__icon'
+                      : 'tv-ach__icon tv-ach__icon--locked'
+                  }
+                />
+              )}
+              <span className="tv-ach__text">
+                <b>
+                  {concealed ? 'Hidden achievement' : item.name}
+                  {isRare(item) ? <i className="tv-ach__tag">RARE</i> : null}
+                </b>
+                <span>
+                  {concealed
+                    ? 'Keep playing to reveal it'
+                    : (item.description ?? '')}
                 </span>
-              </li>
-            )
-          })}
-        </ul>
-        <p className="tv-ach__count">
-          Showing {shown.length} of {data.items.length}
-        </p>
-      </div>
+                {unlocked && item.unlockedAt ? (
+                  <span className="tv-ach__date">
+                    {`Unlocked · ${new Date(item.unlockedAt).toLocaleDateString(
+                      [],
+                      { day: 'numeric', month: 'short', year: 'numeric' },
+                    )}`}
+                  </span>
+                ) : !unlocked && !concealed && current !== null && target ? (
+                  <span className="tv-meter" aria-hidden="true">
+                    <span
+                      style={{
+                        width: `${Math.min(100, (current / target) * 100)}%`,
+                      }}
+                    />
+                  </span>
+                ) : null}
+              </span>
+              <span className="tv-ach__rarity">
+                {item.globalPercent === null
+                  ? ''
+                  : formatPercent(item.globalPercent)}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="tv-ach__showing">
+        Showing {shown.length} of {data.items.length}
+      </p>
     </div>
   )
 }
