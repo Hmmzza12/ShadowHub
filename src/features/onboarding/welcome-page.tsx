@@ -11,7 +11,9 @@ import {
 import { AccountSettings } from '@/features/cloud/account-settings'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { ACTION_EVENT, type Action } from '@/features/controller/input'
-import { animateTo, motionAllowed } from '@/features/motion/motion'
+import { finishMotion } from '@/features/motion/motion'
+import { logoReveal } from '@/features/motion/moments'
+import { BrandWord } from '@/components/brand/brand-mark'
 import { ThemeCard } from '@/features/settings/appearance-page'
 import {
   LaterUpdate,
@@ -174,27 +176,41 @@ function Welcome({
   onSignIn: () => void
 }) {
   const mark = useRef<HTMLImageElement>(null)
+  const glow = useRef<HTMLSpanElement>(null)
+  const word = useRef<HTMLSpanElement>(null)
+  // The first-launch logo (board 36) plays once, on the very first launch; any key skips it.
   useEffect(() => {
-    const element = mark.current
-    if (!element || !motionAllowed()) return
-    element.style.opacity = '0'
-    element.style.transform = 'scale(0.86)'
-    void animateTo(
-      element,
-      { opacity: 1, scale: 1 },
-      { duration: 520, ease: 'out(4)' },
-    )
+    const icon = mark.current
+    if (!icon) return
+    let seen = false
+    try {
+      seen = window.localStorage.getItem('sh-logo-played') === '1'
+      window.localStorage.setItem('sh-logo-played', '1')
+    } catch {
+      // Storage may be unavailable; the logo then simply plays.
+    }
+    if (seen) return
+    void logoReveal({ icon, glow: glow.current, word: word.current })
+    const skip = () => finishMotion()
+    window.addEventListener('keydown', skip, { once: true })
+    return () => window.removeEventListener('keydown', skip)
   }, [])
   return (
     <section className="sh-wel__center" aria-labelledby="welcome-title">
-      <img
-        ref={mark}
-        src={logo}
-        alt=""
-        className="sh-wel__logo"
-        width={88}
-        height={88}
-      />
+      <span className="sh-wel__logo-wrap">
+        <span ref={glow} className="sh-wel__glow" aria-hidden="true" />
+        <img
+          ref={mark}
+          src={logo}
+          alt=""
+          className="sh-wel__logo"
+          width={88}
+          height={88}
+        />
+      </span>
+      <span ref={word} className="sh-wel__word">
+        <BrandWord />
+      </span>
       <h1 id="welcome-title" className="sh-wel__title">
         Welcome to SHADOW HUB
       </h1>

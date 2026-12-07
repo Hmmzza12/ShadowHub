@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { popStar, riseIn } from '@/features/motion/moments'
+import { riseIn, unlockCard } from '@/features/motion/moments'
 import { cn } from '@/lib/utils'
 import {
   toasts as appToasts,
@@ -53,11 +53,14 @@ function ToastItem({
 }) {
   const card = useRef<HTMLLIElement>(null)
   const star = useRef<HTMLSpanElement>(null)
+  const shine = useRef<HTMLSpanElement>(null)
   const achievement = toast.variant === 'achievement'
   useEffect(() => {
-    // D54: a toast rises into place; an achievement card also pops its star.
-    if (card.current) void riseIn(card.current)
-    if (achievement && star.current) void popStar(star.current)
+    // D54: a toast rises into place; an achievement card slides in, pops its icon and shines once
+    // (board 36).
+    if (!card.current) return
+    if (achievement) void unlockCard(card.current, star.current, shine.current)
+    else void riseIn(card.current)
   }, [achievement])
   return (
     <li
@@ -78,9 +81,12 @@ function ToastItem({
       }}
     >
       {achievement ? (
-        <span ref={star} className="sh-toast__star" aria-hidden="true">
-          ★
-        </span>
+        <>
+          <span ref={star} className="sh-toast__star" aria-hidden="true">
+            ★
+          </span>
+          <span ref={shine} className="sh-toast__shine" aria-hidden="true" />
+        </>
       ) : (
         <span
           className={cn('sh-dot', toast.tone === 'saves' && 'sh-dot--saves')}

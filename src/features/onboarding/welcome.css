@@ -270,3 +270,31 @@
     flex-wrap: wrap;
   }
 }
+
+/* The first-launch logo (board 36): the icon with one soft glow behind it, the wordmark under it. */
+.sh-wel__logo-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+}
+.sh-wel__logo-wrap .sh-wel__logo {
+  position: relative;
+  margin-bottom: 0;
+}
+.sh-wel__glow {
+  position: absolute;
+  inset: -28px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--sh-accent) 38%, transparent),
+    transparent
+  );
+  opacity: 0.35;
+  pointer-events: none;
+}
+.sh-wel__word {
+  display: block;
+  margin-bottom: 18px;
+}

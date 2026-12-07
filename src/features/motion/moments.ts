@@ -89,7 +89,8 @@ export async function popStar(star: HTMLElement) {
       dots.push(dot)
     }
   }
-  const radius = 16
+  // Board 36: six dots fly out 50 px and fade in 350 ms.
+  const radius = 50
   const flights = dots.map((dot, index) => {
     const angle = (index / 6) * Math.PI * 2 - Math.PI / 2
     return animateTo(
@@ -100,13 +101,102 @@ export async function popStar(star: HTMLElement) {
         scale: 0.3,
         opacity: 0,
       },
-      { duration: 380 },
+      { duration: 350 },
     ).then(() => dot.remove())
   })
-  await animateTo(star, { scale: 1.3 }, { duration: 110, ease: 'out(2)' })
-  await animateTo(star, { scale: 1 }, { duration: 170 })
+  // The pop is 1 → 1.35 → 1 in 300 ms; the star turns lime through the pressed state (CSS).
+  await animateTo(star, { scale: 1.35 }, { duration: 120, ease: 'out(2)' })
+  await animateTo(star, { scale: 1 }, { duration: 180 })
   star.style.transform = ''
   await Promise.all(flights)
+}
+
+/**
+ * The achievement unlock card (board 36): it slides in from the right in 420 ms (ease-out
+ * cubic-bezier .2,.8,.2,1), the icon pops 0.6 → 1.15 → 1 in 300 ms and one shine sweeps across in
+ * 500 ms. It stays 4 s (the toast's own timer) and leaves with a 180 ms fade. Instant otherwise.
+ */
+export async function unlockCard(
+  card: HTMLElement,
+  icon: HTMLElement | null,
+  shine: HTMLElement | null,
+) {
+  if (!motionAllowed()) return
+  card.style.opacity = '0'
+  card.style.transform = 'translateX(48px)'
+  const arrival = animateTo(
+    card,
+    { opacity: 1, translateX: 0 },
+    { duration: 420, ease: 'cubicBezier(0.2, 0.8, 0.2, 1)' },
+  )
+  if (icon) {
+    icon.style.transform = 'scale(0.6)'
+    void animateTo(icon, { scale: 1.15 }, { duration: 160, ease: 'out(2)' })
+      .then(() => animateTo(icon, { scale: 1 }, { duration: 140 }))
+      .then(() => {
+        icon.style.transform = ''
+      })
+  }
+  if (shine) {
+    shine.style.opacity = '1'
+    shine.style.transform = 'translateX(-120%)'
+    void animateTo(
+      shine,
+      { translateX: '120%' },
+      { duration: 500, delay: 200 },
+    ).then(() => {
+      shine.style.opacity = '0'
+      shine.style.transform = ''
+    })
+  }
+  await arrival
+  card.style.transform = ''
+}
+
+/**
+ * The first-launch logo (board 36): the icon fades in and scales 0.8 → 1.04 → 1 with a −8° turn in
+ * 700 ms, one soft glow pulses behind it, and the wordmark rises 12 px and fades in 400 ms after the
+ * icon; about 1.2 s in all. `done` resolves when it has finished or was skipped. Instant when motion
+ * is off (logo and text just appear).
+ */
+export async function logoReveal(parts: {
+  icon: HTMLElement
+  glow: HTMLElement | null
+  word: HTMLElement | null
+}) {
+  const { icon, glow, word } = parts
+  if (!motionAllowed()) return
+  icon.style.opacity = '0'
+  icon.style.transform = 'scale(0.8) rotate(-8deg)'
+  if (word) {
+    word.style.opacity = '0'
+    word.style.transform = 'translateY(12px)'
+  }
+  if (glow) glow.style.opacity = '0'
+  const steps: Promise<unknown>[] = [
+    animateTo(
+      icon,
+      { opacity: 1, scale: 1.04, rotate: 0 },
+      { duration: 460, ease: 'out(3)' },
+    ).then(() => animateTo(icon, { scale: 1 }, { duration: 240 })),
+  ]
+  if (glow)
+    steps.push(
+      animateTo(glow, { opacity: 0.9, scale: 1.1 }, { duration: 420 }).then(
+        () => animateTo(glow, { opacity: 0.35, scale: 1 }, { duration: 500 }),
+      ),
+    )
+  if (word)
+    steps.push(
+      animateTo(
+        word,
+        { opacity: 1, translateY: 0 },
+        { duration: 400, delay: 400 },
+      ),
+    )
+  await Promise.all(steps)
+  icon.style.transform = ''
+  if (word) word.style.transform = ''
 }
 
 /** The TV focus spring: 1.09 then settling at the steady 1.06 (260 ms in all). */

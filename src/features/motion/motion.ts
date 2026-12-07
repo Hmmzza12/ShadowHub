@@ -63,6 +63,11 @@ export function setMotionConditions(next: Partial<MotionConditions>) {
   }
 }
 
+/** Everything animating jumps to its end state now (a key press skips the first-launch logo). */
+export function finishMotion() {
+  for (const animation of [...running]) animation.complete()
+}
+
 export function getMotionConditions(): MotionConditions {
   return { ...conditions }
 }

@@ -197,6 +197,8 @@ export function useAchievements(gameId: string) {
         toasts.done({
           title: `${fresh.length} achievements unlocked`,
           variant: 'achievement',
+          // Board 36: the card stays 4 s.
+          duration: 4000,
         })
       else
         for (const item of fresh)
@@ -204,6 +206,7 @@ export function useAchievements(gameId: string) {
             title: 'Achievement unlocked',
             detail: item.name,
             variant: 'achievement',
+            duration: 4000,
           })
     }
     seen.current = new Set(unlocked.map((item) => item.id))

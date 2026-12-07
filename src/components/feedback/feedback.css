@@ -210,6 +210,21 @@
     var(--sh-raise)
   );
 }
+/* The one shine of an achievement card: a soft band that sweeps across once (board 36). */
+.sh-toast__shine {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--sh-foreground) 18%, transparent) 50%,
+    transparent 70%
+  );
+}
 .sh-toast__star {
   position: relative;
   display: grid;

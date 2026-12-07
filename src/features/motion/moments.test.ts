@@ -143,7 +143,70 @@ describe('the moments of the motion pass (D54)', () => {
       anime.calls
         .filter((call) => call.target === star)
         .map((call) => call.params.scale),
-    ).toEqual([1.3, 1])
+    ).toEqual([1.35, 1])
+    // Board 36: the dots fly 50 px and fade in 350 ms.
+    const dots = anime.calls.filter((call) => call.params.opacity === 0)
+    expect(dots.every((call) => call.params.duration === 350)).toBe(true)
+    const reach = dots.map((call) =>
+      Math.hypot(
+        call.params.translateX as number,
+        call.params.translateY as number,
+      ),
+    )
+    expect(reach.every((r) => Math.abs(r - 50) < 0.001)).toBe(true)
+  })
+
+  it('slides an achievement card in over 420 ms, pops its icon 0.6 → 1.15 → 1 and sweeps one shine (board 36)', async () => {
+    const { moments } = await fresh()
+    const card = document.createElement('li')
+    const icon = document.createElement('span')
+    const shine = document.createElement('span')
+    await moments.unlockCard(card, icon, shine)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const slide = anime.calls.find((call) => call.target === card)!
+    expect(slide.params.duration).toBe(420)
+    expect(slide.params.ease).toBe('cubicBezier(0.2, 0.8, 0.2, 1)')
+    expect(slide.params.translateX).toBe(0)
+    expect(
+      anime.calls
+        .filter((call) => call.target === icon)
+        .map((call) => call.params.scale),
+    ).toEqual([1.15, 1])
+    const sweep = anime.calls.find((call) => call.target === shine)!
+    expect(sweep.params.duration).toBe(500)
+    expect(card.style.transform).toBe('')
+  })
+
+  it('reveals the first-launch logo: icon 0.8 → 1.04 → 1 with a -8° turn, the wordmark 400 ms after (board 36)', async () => {
+    const { moments } = await fresh()
+    const icon = document.createElement('img')
+    const glow = document.createElement('span')
+    const word = document.createElement('span')
+    const reveal = moments.logoReveal({ icon, glow, word })
+    expect(icon.style.transform).toContain('rotate(-8deg)')
+    await reveal
+    const iconCalls = anime.calls.filter((call) => call.target === icon)
+    expect(iconCalls[0]!.params.scale).toBe(1.04)
+    expect(iconCalls[0]!.params.rotate).toBe(0)
+    expect(iconCalls[1]!.params.scale).toBe(1)
+    expect(
+      (iconCalls[0]!.params.duration as number) +
+        (iconCalls[1]!.params.duration as number),
+    ).toBe(700)
+    const rise = anime.calls.find((call) => call.target === word)!
+    expect(rise.params.delay).toBe(400)
+    expect(rise.params.translateY).toBe(0)
+    expect(word.style.transform).toBe('')
+  })
+
+  it('shows the logo and the card at once when motion is off', async () => {
+    const { motion, moments } = await fresh()
+    motion.setMotionConditions({ reduceMotion: true })
+    const icon = document.createElement('img')
+    await moments.logoReveal({ icon, glow: null, word: null })
+    await moments.unlockCard(document.createElement('li'), null, null)
+    expect(anime.calls).toHaveLength(0)
+    expect(icon.style.opacity).toBe('')
   })
 
   it('fades staggered items 20 ms apart, capped at twelve steps', async () => {

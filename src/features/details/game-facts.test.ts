@@ -31,7 +31,10 @@ describe('gameFacts with the store’s own information (B2)', () => {
   })
 
   it('keeps the words of a language the date cannot be read in', () => {
-    const facts = gameFacts(undefined, { ...info, releaseDate: '1 октября 2007 г.' })
+    const facts = gameFacts(undefined, {
+      ...info,
+      releaseDate: '1 октября 2007 г.',
+    })
     expect(facts.releaseDate).toBeNull()
     expect(facts.releaseText).toBe('1 октября 2007 г.')
   })
