@@ -34,6 +34,9 @@ pub struct NewsItem {
     pub feed_label: String,
     /// Unix ms.
     pub published_at: i64,
+    /// The first lines of the post as plain text (its markup removed), for the news card.
+    #[serde(default)]
+    pub excerpt: String,
     #[serde(skip_serializing)]
     #[serde(default)]
     pub url: String,
@@ -211,7 +214,7 @@ impl SteamStoreClient for HttpSteamStore {
     }
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String> {
         let url = format!(
-            "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={app_id}&count={MAX_NEWS}&maxlength=1&feeds=steam_community_announcements&format=json"
+            "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={app_id}&count={MAX_NEWS}&maxlength=600&feeds=steam_community_announcements&format=json"
         );
         let value: serde_json::Value = self
             .http
@@ -295,6 +298,50 @@ pub fn steam_link(url: &str) -> bool {
     })
 }
 
+/// The first lines of a Steam post as plain text: its BBCode, tags, links to Steam's own images and
+/// character references removed, cut at a word, at most 220 characters.
+pub fn news_excerpt(raw: &str) -> String {
+    // A picture's address is not text: [img]...[/img] goes whole.
+    let mut source = raw.to_owned();
+    while let Some(start) = source.find("[img]") {
+        let end = source[start..]
+            .find("[/img]")
+            .map_or(source.len(), |at| start + at + "[/img]".len());
+        source.replace_range(start..end, " ");
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut depth_bracket = false;
+    let mut in_tag = false;
+    for c in source.chars() {
+        match c {
+            '[' if !in_tag => depth_bracket = true,
+            ']' if depth_bracket => {
+                depth_bracket = false;
+                out.push(' ');
+            }
+            '<' if !depth_bracket => in_tag = true,
+            '>' if in_tag => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if depth_bracket || in_tag => {}
+            _ => out.push(c),
+        }
+    }
+    let text = super::store_lists::decode_entities(&out);
+    let words: Vec<&str> = text
+        .split_whitespace()
+        .filter(|w| !w.starts_with("{STEAM_CLAN_IMAGE}") && !w.starts_with("http"))
+        .collect();
+    let joined = words.join(" ");
+    if joined.chars().count() <= 220 {
+        return joined;
+    }
+    let cut: String = joined.chars().take(220).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head);
+    format!("{}…", cut.trim_end_matches(|c: char| ".,;:- ".contains(c)))
+}
+
 pub fn parse_news(value: &serde_json::Value) -> Vec<NewsItem> {
     let Some(items) = value
         .get("appnews")
@@ -330,6 +377,11 @@ pub fn parse_news(value: &serde_json::Value) -> Vec<NewsItem> {
                         .map(|l| l.chars().take(64).collect())
                         .unwrap_or_else(|| "Steam news".into()),
                     published_at: date.saturating_mul(1000),
+                    excerpt: item
+                        .get("contents")
+                        .and_then(|c| c.as_str())
+                        .map(news_excerpt)
+                        .unwrap_or_default(),
                     url: url.to_owned(),
                 })
         })
@@ -539,7 +591,7 @@ impl SteamStoreService {
                     let json = serde_json::to_string(
                         &news
                             .iter()
-                            .map(|n| serde_json::json!({"gid":n.gid,"title":n.title,"feedLabel":n.feed_label,"publishedAt":n.published_at,"url":n.url}))
+                            .map(|n| serde_json::json!({"gid":n.gid,"title":n.title,"feedLabel":n.feed_label,"publishedAt":n.published_at,"excerpt":n.excerpt,"url":n.url}))
                             .collect::<Vec<_>>(),
                     )
                     .unwrap_or_else(|_| "[]".into());

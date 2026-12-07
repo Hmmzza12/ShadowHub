@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use shadow_hub_lib::{
     application::steam_store::{
-        info_url, parse_histogram, parse_info, parse_news, parse_reviews, steam_label, steam_link,
-        GameInfo, NewsItem, ReviewSummary, SteamStoreClient, SteamStoreService, INFO_TTL_MS,
-        NEWS_TTL_MS, REVIEWS_TTL_MS,
+        info_url, news_excerpt, parse_histogram, parse_info, parse_news, parse_reviews,
+        steam_label, steam_link, GameInfo, NewsItem, ReviewSummary, SteamStoreClient,
+        SteamStoreService, INFO_TTL_MS, NEWS_TTL_MS, REVIEWS_TTL_MS,
     },
     infrastructure::{region::steam_language, storage::StoragePaths},
     persistence::Database,
@@ -59,6 +59,7 @@ impl SteamStoreClient for FakeSteam {
             title: "Patch 1.2".into(),
             feed_label: "Community Announcements".into(),
             published_at: 1_000,
+            excerpt: "First lines.".into(),
             url: "https://store.steampowered.com/news/app/440/view/5120".into(),
         }])
     }
@@ -336,4 +337,27 @@ async fn the_background_fills_one_steam_game_at_a_time_and_does_not_retry_a_fail
     f.steam.failing.store(false, Ordering::SeqCst);
     assert!(f.service.backfill_one().await);
     assert_eq!(f.steam.infos.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_news_post_gives_its_first_lines_as_plain_text() {
+    let raw = "[p]Patch [b]1.2[/b] is out &amp; fixes the &quot;menu&quot;.[/p][img]{STEAM_CLAN_IMAGE}/1/a.png[/img]<br>Read more at https://example.com/post today";
+    assert_eq!(
+        news_excerpt(raw),
+        "Patch 1.2 is out & fixes the \"menu\". Read more at today"
+    );
+    let long = format!("[p]{}[/p]", "word ".repeat(100));
+    let cut = news_excerpt(&long);
+    assert!(cut.chars().count() <= 221, "{}", cut.chars().count());
+    assert!(cut.ends_with('…'));
+    assert_eq!(news_excerpt("[img]{STEAM_CLAN_IMAGE}/x.png[/img]"), "");
+    // The feed's `contents` becomes the excerpt, and the post still has no link in its JSON.
+    let parsed = parse_news(&serde_json::json!({"appnews": {"newsitems": [{
+        "gid": "5", "title": "Patch", "url": "https://store.steampowered.com/news/app/440/view/5",
+        "date": 100, "feedlabel": "Community Announcements", "contents": "[p]Hello there[/p]"
+    }]}}));
+    assert_eq!(parsed[0].excerpt, "Hello there");
+    assert!(!serde_json::to_string(&parsed[0])
+        .unwrap()
+        .contains("steampowered"));
 }
