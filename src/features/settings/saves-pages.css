@@ -722,3 +722,8 @@
 .sh-plans--beta .sh-pc__a {
   order: 3;
 }
+
+/* The beta plans sit a little apart from the note above them (ST9). */
+.sh-plans--beta {
+  margin-top: 16px;
+}
