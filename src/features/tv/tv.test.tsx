@@ -1012,6 +1012,20 @@ describe('TV quick menu (D60)', () => {
     expect(document.activeElement).toHaveAccessibleName(/Home layout/)
   })
 
+  it('on Home the game shown large counts as the focused game, with no tile focused yet (A2)', async () => {
+    configure()
+    open()
+    await screen.findByText('Continue playing')
+    tvFocus.set(null)
+    act(() => emitAction('menu'))
+    const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
+    expect(within(menu).queryByText('TV mode')).toBeNull()
+    expect(within(menu).getByRole('button', { name: 'Play' })).toBeVisible()
+    // The sheet stays inside the scaled canvas, and the screen under it is out of reach.
+    expect(menu.closest('.tv-canvas')).not.toBeNull()
+    expect(document.querySelector('.tv-main')).toHaveAttribute('inert')
+  })
+
   it('says Playing now while the game runs and A does nothing', async () => {
     const launch = vi.spyOn(playIpc, 'launch').mockResolvedValue({} as never)
     const { menu } = await openOver({

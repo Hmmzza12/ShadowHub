@@ -1,6 +1,6 @@
 import { Icon } from '@/components/icons'
 import { openGame } from './tv-open'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   formatPlaytime,
@@ -137,6 +137,10 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
   const items = games.data?.items ?? []
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const game = items.find((item) => item.id === focusedId) ?? items[0] ?? null
+  useEffect(() => {
+    tvFocus.setHero(game)
+    return () => tvFocus.setHero(null)
+  }, [game])
   const total = useLibraryCounts().data?.all
   useFilterCycle(INSPECTOR_FILTERS, filter, setFilter)
   usePlayFocused(items, open)
@@ -390,6 +394,10 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
   const total = games.data?.total ?? 0
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const game = items.find((item) => item.id === focusedId) ?? items[0] ?? null
+  useEffect(() => {
+    tvFocus.setHero(game)
+    return () => tvFocus.setHero(null)
+  }, [game])
   useFilterCycle(WALL_FILTERS, filter, setFilter)
   usePlayFocused(items, open)
   return (

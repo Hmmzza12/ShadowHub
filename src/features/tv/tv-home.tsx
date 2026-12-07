@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { tvFocus } from './tv-focus'
 import { useNavigate } from '@tanstack/react-router'
 import { formatPlaytime } from '@/components/library/game-text'
 import { SaveStatus } from '@/components/library/save-status'
@@ -49,6 +50,11 @@ export function TvHome() {
   )
   const navigate = useNavigate()
   const game = focused ?? continuing[0] ?? null
+  // The quick menu (≡) acts on the game shown large, even before a tile has focus.
+  useEffect(() => {
+    tvFocus.setHero(game)
+    return () => tvFocus.setHero(null)
+  }, [game])
   const open = (item: LibraryItem) =>
     void navigate({ to: '/tv/game/$gameId', params: { gameId: item.id } })
 

@@ -359,7 +359,7 @@ export function TvLayout() {
   return (
     <TvCanvas>
       <div className="tv-shell" data-couch-scope data-tv-scope>
-        <header className="tv-top">
+        <header className="tv-top" inert={menu !== null}>
           {path.startsWith('/tv/game/') ? (
             <span className="tv-top__back">
               {pad ? (
@@ -445,7 +445,7 @@ export function TvLayout() {
             ) : null}
           </div>
         ) : null}
-        <main className="tv-main">
+        <main className="tv-main" inert={menu !== null}>
           <Outlet />
         </main>
         {menu === 'quick' ? (

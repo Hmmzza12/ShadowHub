@@ -767,9 +767,20 @@
   border-radius: var(--sh-radius-chip);
 }
 
-/* Sheets: quick and power menus (Obsidian: right edge) */
+/* Sheets: quick and power menus (Obsidian: right edge). They sit inside the scaled canvas (not in the
+   browser's top layer), so they scale with the rest of TV mode; the scrim is their own. */
+.tv-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--sh-sunk) 55%, transparent);
+}
+.tv-sheet-scrim--quick {
+  background: rgb(0 0 0 / 0.58);
+}
 .tv-sheet {
-  position: fixed;
+  z-index: 31;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;

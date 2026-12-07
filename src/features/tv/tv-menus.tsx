@@ -36,44 +36,71 @@ export function Sheet({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
   useEffect(() => {
     const element = dialog.current
     if (!element) return
     opener.current = document.activeElement
-    if (!element.open) element.showModal()
+    // Not showModal(): a modal dialog sits in the browser's top layer, outside the scaled 1280 x 720
+    // canvas (D32), and would not scale with the rest of TV mode. The sheet stays inside the canvas,
+    // with its own scrim, and the screen under it is made inert by the layout.
+    if (!element.open) element.show()
     element.querySelector<HTMLElement>('[data-focus-default]')?.focus()
     if (slide) void slideInFromRight(element)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('keydown', onKey)
       if (opener.current instanceof HTMLElement && opener.current.isConnected)
         opener.current.focus()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the sheet opens
   }, [])
   return (
-    <dialog
-      ref={dialog}
-      className={`tv-sheet ${className}`}
-      aria-label={label}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      {children}
-      <button type="button" hidden data-couch-back onClick={onClose}>
-        Close
-      </button>
-      {footer ?? (
-        <div className="tv-sheet__hints">
-          <TvHints
-            hints={[
-              { action: 'confirm', label: 'Select' },
-              { action: 'back', label: 'Close' },
-            ]}
-          />
-        </div>
-      )}
-    </dialog>
+    <>
+      <div
+        className={
+          className.includes('tv-quick')
+            ? 'tv-sheet-scrim tv-sheet-scrim--quick'
+            : 'tv-sheet-scrim'
+        }
+        aria-hidden="true"
+        onClick={onClose}
+      />
+      <dialog
+        ref={dialog}
+        className={`tv-sheet ${className}`}
+        aria-label={label}
+        aria-modal="true"
+        onCancel={(event) => {
+          event.preventDefault()
+          onClose()
+        }}
+      >
+        {children}
+        <button type="button" hidden data-couch-back onClick={onClose}>
+          Close
+        </button>
+        {footer ?? (
+          <div className="tv-sheet__hints">
+            <TvHints
+              hints={[
+                { action: 'confirm', label: 'Select' },
+                { action: 'back', label: 'Close' },
+              ]}
+            />
+          </div>
+        )}
+      </dialog>
+    </>
   )
 }
 

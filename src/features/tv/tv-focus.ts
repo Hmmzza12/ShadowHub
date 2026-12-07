@@ -5,10 +5,15 @@ import type { LibraryItem } from '@/lib/ipc'
  * it. Screens set it when a game tile or page takes focus.
  */
 let current: LibraryItem | null = null
+/** The game Home shows large (its hero or preview): it counts as focused until a tile takes focus. */
+let hero: LibraryItem | null = null
 
 export const tvFocus = {
-  get: () => current,
+  get: () => current ?? hero,
   set: (game: LibraryItem | null) => {
     current = game
+  },
+  setHero: (game: LibraryItem | null) => {
+    hero = game
   },
 }
