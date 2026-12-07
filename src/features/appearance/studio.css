@@ -323,11 +323,31 @@
   font-family: var(--sh-font-numbers);
   letter-spacing: 0.2em;
 }
+/* Two lines: the name, and under it where the game is and how long it was played; the keys that act
+   on the row sit on its right. */
 :root[data-theme='studio'] .sh-palette__option {
-  gap: 14px;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: center;
   padding: 8px 12px;
   border-radius: var(--sh-radius-chip);
   font-size: 17px;
+}
+:root[data-theme='studio'] .sh-palette__icon {
+  grid-row: 1 / span 2;
+}
+:root[data-theme='studio'] .sh-palette__label {
+  grid-column: 2;
+  grid-row: 1;
+}
+:root[data-theme='studio'] .sh-palette__meta {
+  grid-column: 2;
+  grid-row: 2;
+}
+:root[data-theme='studio'] .sh-palette__hint {
+  grid-column: 3;
+  grid-row: 1 / span 2;
 }
 :root[data-theme='studio'] .sh-palette__option[aria-selected='true'] {
   background: var(--sh-raise-2);
@@ -343,14 +363,8 @@
   font-family: var(--sh-font-numbers);
   font-size: 12.5px;
 }
-:root[data-theme='studio']
-  .sh-palette__option[aria-selected='true']
-  .sh-palette__meta {
-  display: none;
-}
 :root[data-theme='studio'] .sh-palette__hint {
   display: inline;
-  margin-left: auto;
   color: var(--sh-text-2);
   font-family: var(--sh-font-numbers);
   font-size: 12.5px;
@@ -452,4 +466,26 @@
   font-family: var(--sh-font-display);
   font-size: 22px;
   font-weight: var(--sh-weight-heading);
+}
+
+/* Welcome, the buttons in the board's order (ST13): the main one first, then adding a folder, and Back
+   at the far end. */
+:root[data-theme='studio'] .sh-wel__foot:has(.sh-set-buttons) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+}
+:root[data-theme='studio'] .sh-wel__foot .sh-set-buttons {
+  display: contents;
+}
+:root[data-theme='studio'] .sh-wel__foot .sh-set-buttons > :last-child {
+  order: 1;
+}
+:root[data-theme='studio'] .sh-wel__foot > :first-child {
+  order: 2;
+}
+:root[data-theme='studio'] .sh-wel__foot .sh-set-buttons > :first-child {
+  order: 3;
+  margin-left: auto;
 }
