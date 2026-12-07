@@ -237,10 +237,16 @@ pub fn convert(bytes: &[u8], max_input: usize) -> Result<Vec<u8>, String> {
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let image = reader
+    let decoded = reader
         .decode()
-        .map_err(|_| "Artwork is corrupt or exceeds decoding limits.")?
-        .thumbnail(1600, 1600);
+        .map_err(|_| "Artwork is corrupt or exceeds decoding limits.")?;
+    // Only ever scaled down: `thumbnail` also scales a small picture UP to fill the box, which turned a
+    // 184 px achievement icon (2 KB) into a 1600 px PNG of 1.7 MB and filled the 1 GiB cache.
+    let image = if decoded.width() > 1600 || decoded.height() > 1600 {
+        decoded.thumbnail(1600, 1600)
+    } else {
+        decoded
+    };
     let mut output = Cursor::new(Vec::new());
     image
         .write_to(&mut output, image::ImageFormat::Png)
@@ -254,6 +260,30 @@ pub fn convert(bytes: &[u8], max_input: usize) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(width, height)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn a_small_picture_keeps_its_size_and_a_large_one_is_scaled_down() {
+        let size = |bytes: &[u8]| {
+            let decoded = image::load_from_memory(&convert(bytes, MAX_DOWNLOAD).unwrap()).unwrap();
+            (decoded.width(), decoded.height())
+        };
+        // An achievement icon is 184 px: it must not grow to the 1600 px box (it became 1.7 MB).
+        assert_eq!(size(&png(184, 184)), (184, 184));
+        assert_eq!(size(&png(600, 900)), (600, 900));
+        assert_eq!(size(&png(1600, 900)), (1600, 900));
+        // Larger than the box on one side: scaled down to fit, keeping the proportions.
+        assert_eq!(size(&png(3200, 1600)), (1600, 800));
+        assert_eq!(size(&png(1000, 4000)), (400, 1600));
+        assert!(convert(&png(184, 184), MAX_DOWNLOAD).unwrap().len() < 20_000);
+    }
+
     #[test]
     fn validates_content_reuses_hashes_and_rejects_traversal() {
         let temp = tempfile::tempdir().unwrap();

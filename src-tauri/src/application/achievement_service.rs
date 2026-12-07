@@ -425,6 +425,8 @@ impl AchievementService {
             .filter(|o| o.state == crate::domain::AchievementUnlockState::Unlocked)
             .map(|o| o.id.as_str())
             .collect();
+        let (mut fetched, mut failed) = (0_u32, 0_u32);
+        let mut first_error = None;
         for definition in &snapshot.definitions {
             let (has_colour, has_grey) = have
                 .get(definition.id.as_str())
@@ -452,13 +454,28 @@ impl AchievementService {
             if cancellation.load(Ordering::Acquire) {
                 return;
             }
-            if let Ok(path) = self.cache.download(url).await {
-                let _ = self
-                    .store
-                    .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
-                    .await;
+            match self.cache.download(url).await {
+                Ok(path) => {
+                    let _ = self
+                        .store
+                        .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
+                        .await;
+                    fetched += 1;
+                }
+                Err(error) => {
+                    failed += 1;
+                    first_error.get_or_insert(error);
+                }
             }
         }
+        // Counts and the cache's own fixed wording only: no names, no addresses.
+        tracing::info!(
+            event = "achievement_icons_cached",
+            fetched,
+            failed,
+            first_error = first_error.as_deref().unwrap_or(""),
+            "Achievement pictures fetched"
+        );
     }
 
     pub async fn cancel(&self, game_id: &str, provider_id: &str) -> Result<(), String> {
