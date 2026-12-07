@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIsAurora } from '@/features/appearance/appearance-context'
+import {
+  useIsAurora,
+  useIsStudio,
+} from '@/features/appearance/appearance-context'
 import {
   STORE_LISTS,
   useStoreList,
@@ -18,6 +21,12 @@ import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
 import { StoreTile } from './tv-store-tile'
 import { TvStoreSearch } from './tv-store-search'
+import {
+  StudioStoreDetail,
+  StudioStoreRow,
+  StudioWishDetail,
+  StudioWishRow,
+} from './tv-store-studio'
 import './tv.css'
 import './tv-store.css'
 
@@ -83,6 +92,8 @@ const STORE_HINTS: TvHint[] = [
 /** TV Store (ST1/ST3): Steam's lists as a grid; A opens the store's page, Y adds to the wishlist. */
 export function TvStore() {
   const aurora = useIsAurora()
+  const studio = useIsStudio()
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
   const [list, setList] = useState<(typeof STORE_LISTS)[number][0]>('popular')
   const store = useStoreList(list)
   const { add, removeItem } = useWishlistActions()
@@ -164,14 +175,45 @@ export function TvStore() {
       return true
     },
   })
+  // The game the pad is on: the detail pane and the hints follow it.
+  const focused =
+    listed.find((entry) => entry.externalId === focusedKey) ?? listed[0]
+  const hints: TvHint[] = searching
+    ? onKeyboard
+      ? SEARCH_KEYBOARD_HINTS
+      : SEARCH_RESULT_HINTS
+    : STORE_HINTS.flatMap((hint) => {
+        if (hint.action === 'confirm')
+          return [
+            {
+              ...hint,
+              label: studio
+                ? focused?.storeId === 'epic'
+                  ? 'Open in Epic'
+                  : 'Store page'
+                : hint.label,
+            },
+          ]
+        // The wishlist keeps Steam games only.
+        if (hint.action === 'favorite' && focused?.storeId === 'epic') return []
+        return [hint]
+      })
   return (
     <section
-      className={
-        searching
-          ? 'tv-screen tv-store tv-store--searching'
-          : 'tv-screen tv-store'
-      }
+      className={[
+        'tv-screen tv-store',
+        searching ? 'tv-store--searching' : '',
+        studio ? 'tv-store--studio' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       aria-label="Store"
+      onFocus={(event) => {
+        const key = (event.target as HTMLElement).closest<HTMLElement>(
+          '[data-store-key]',
+        )?.dataset.storeKey
+        if (key) setFocusedKey(key)
+      }}
     >
       {searching ? (
         <TvStoreSearch
@@ -190,6 +232,11 @@ export function TvStore() {
         aria-label="Lists"
         inert={searching}
       >
+        {studio ? (
+          <span className="tv-filters__bumper" aria-hidden="true">
+            LB
+          </span>
+        ) : null}
         {STORE_LISTS.map(([id, label]) => (
           <button
             key={id}
@@ -203,7 +250,15 @@ export function TvStore() {
             {label}
           </button>
         ))}
+        {studio ? (
+          <span className="tv-filters__bumper" aria-hidden="true">
+            RB
+          </span>
+        ) : null}
       </div>
+      {studio ? (
+        <p className="tv-studio-eyebrow">Store · Steam and Epic</p>
+      ) : null}
       {store.data?.offline ? (
         <p className="tv-store__note" role="status">
           This list isn’t available right now.
@@ -222,29 +277,41 @@ export function TvStore() {
             : 'Nothing to show in this list right now.'}
         </p>
       ) : null}
-      <div
-        className="tv-store__grid"
-        role="region"
-        aria-label="Games"
-        inert={searching}
-      >
-        {listed.map((item, index) => (
-          <StoreTile
-            key={item.externalId}
-            item={item}
-            first={index === 0 && !searching}
+      {studio ? (
+        <div className="tv-sstore" inert={searching}>
+          <div className="tv-sstore__list" role="region" aria-label="Games">
+            {listed.map((item, index) => (
+              <StudioStoreRow
+                key={item.externalId}
+                item={item}
+                index={index}
+                first={index === 0 && !searching}
+              />
+            ))}
+          </div>
+          <StudioStoreDetail
+            item={focused}
+            onAdd={() => focused && add.mutate(focused)}
+            onRemove={() => focused && removeItem.mutate(focused)}
           />
-        ))}
-      </div>
-      <TvHints
-        hints={
-          searching
-            ? onKeyboard
-              ? SEARCH_KEYBOARD_HINTS
-              : SEARCH_RESULT_HINTS
-            : STORE_HINTS
-        }
-      />
+        </div>
+      ) : (
+        <div
+          className="tv-store__grid"
+          role="region"
+          aria-label="Games"
+          inert={searching}
+        >
+          {listed.map((item, index) => (
+            <StoreTile
+              key={item.externalId}
+              item={item}
+              first={index === 0 && !searching}
+            />
+          ))}
+        </div>
+      )}
+      <TvHints hints={hints} />
     </section>
   )
 }
@@ -279,8 +346,14 @@ function sortEntries(entries: WishlistEntry[], sort: Sort) {
 export function TvWishlist() {
   const wishlist = useWishlist()
   const { remove } = useWishlistActions()
+  const studio = useIsStudio()
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
   const [sort, setSort] = useState<Sort>('recent')
   const entries = sortEntries(wishlist.data?.entries ?? [], sort)
+  const focused = entries.find((entry) => entry.id === focusedKey) ?? entries[0]
+  const onSale = entries.filter(
+    (entry) => (entry.price?.discountPercent ?? 0) > 0,
+  ).length
   useTvEvents({
     action: (action, key) => {
       if (action === 'options') {
@@ -297,9 +370,30 @@ export function TvWishlist() {
     },
   })
   return (
-    <section className="tv-screen tv-wishlist" aria-label="Wishlist">
+    <section
+      className={
+        studio
+          ? 'tv-screen tv-wishlist tv-wishlist--studio'
+          : 'tv-screen tv-wishlist'
+      }
+      aria-label="Wishlist"
+      onFocus={(event) => {
+        const key = (event.target as HTMLElement).closest<HTMLElement>(
+          '[data-store-key]',
+        )?.dataset.storeKey
+        if (key) setFocusedKey(key)
+      }}
+    >
       <header className="tv-wishlist__head">
-        <h1>Wishlist</h1>
+        <h1>
+          Wishlist
+          {studio ? (
+            <span className="tv-wishlist__count">
+              {entries.length} {entries.length === 1 ? 'game' : 'games'}
+              {onSale ? ` · ${onSale} on sale` : ''}
+            </span>
+          ) : null}
+        </h1>
         <span className="tv-wishlist__sort">
           Sort · {SORTS.find(([id]) => id === sort)![1]}
         </span>
@@ -315,8 +409,24 @@ export function TvWishlist() {
           here.
         </p>
       ) : null}
-      <ul className="tv-wishlist__list" aria-label="Games">
-        {entries.map((entry, index) => (
+      {studio ? (
+        <div className="tv-sstore">
+          <ul className="tv-sstore__list" aria-label="Games">
+            {entries.map((entry, index) => (
+              <li key={entry.id}>
+                <StudioWishRow entry={entry} index={index} />
+              </li>
+            ))}
+          </ul>
+          <StudioWishDetail entry={focused} />
+        </div>
+      ) : null}
+      <ul
+        className="tv-wishlist__list"
+        aria-label="Games"
+        hidden={studio || undefined}
+      >
+        {(studio ? [] : entries).map((entry, index) => (
           <li key={entry.id}>
             <button
               type="button"

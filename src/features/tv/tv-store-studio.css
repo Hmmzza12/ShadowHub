@@ -1,0 +1,251 @@
+/* D63 Studio on the TV: Store, Wishlist and Store search (STV8, STV8b, STV9, STV10). One game a line
+   with its rank, a small portrait cover, a light title and monospaced numbers; the focused game's
+   cover large on the right; underlined tabs; one blue accent. */
+
+:root[data-theme='studio'] .tv-store--studio .tv-filters {
+  top: 124px;
+  gap: 22px;
+}
+:root[data-theme='studio'] .tv-store--studio .tv-filter {
+  position: relative;
+  padding: 6px 2px;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+}
+:root[data-theme='studio'] .tv-store--studio .tv-filter[aria-selected='true'] {
+  background: none;
+  color: var(--sh-foreground);
+  font-weight: 400;
+}
+:root[data-theme='studio']
+  .tv-store--studio
+  .tv-filter[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--sh-accent);
+}
+:root[data-theme='studio'] .tv-store--studio .tv-filters__bumper {
+  font-family: var(--sh-font-numbers);
+  font-size: 12px;
+}
+.tv-studio-eyebrow {
+  position: absolute;
+  top: 92px;
+  left: var(--sh-tv-gutter);
+  margin: 0;
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers);
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* The list on the left, the focused game on the right. */
+.tv-sstore {
+  position: absolute;
+  top: 172px;
+  right: var(--sh-tv-gutter);
+  bottom: 80px;
+  left: var(--sh-tv-gutter);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 56px;
+}
+.tv-sstore__list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  margin: 0;
+  padding: 2px 0 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.tv-srow {
+  display: grid;
+  grid-template-columns: 36px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 62px;
+  padding: 6px 14px;
+  border: none;
+  border-bottom: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+}
+.tv-srow:focus {
+  background: var(--sh-raise);
+}
+.tv-srow[data-upcoming] .tv-srow__art,
+.tv-srow[data-upcoming] .tv-srow__name {
+  opacity: 0.6;
+}
+.tv-srow__rank {
+  color: var(--sh-text-3);
+  font-family: var(--sh-font-numbers);
+  font-variant-numeric: tabular-nums;
+}
+.tv-srow__art {
+  display: block;
+  width: 36px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--sh-raise);
+}
+.tv-srow__art > *,
+.tv-srow__art .tv-cover__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tv-srow__name {
+  display: grid;
+  min-width: 0;
+}
+.tv-srow__title {
+  overflow: hidden;
+  font-family: var(--sh-font-display);
+  font-size: 24px;
+  font-weight: var(--sh-weight-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-srow__sub {
+  overflow: hidden;
+  color: var(--sh-text-3);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-srow__state {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--sh-text-2);
+  font-family: var(--sh-font-numbers);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-srow__state .sh-store-price__where {
+  display: none;
+}
+.tv-srow__state .sh-store-price {
+  flex-wrap: nowrap;
+}
+.tv-srow__lib,
+.tv-srow__free {
+  color: var(--sh-saves-text);
+}
+.tv-srow__soon {
+  color: var(--sh-text-3);
+}
+.tv-srow__heart {
+  color: var(--sh-accent-text);
+  font-style: normal;
+}
+
+.tv-sdetail {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+.tv-sdetail__art {
+  width: 220px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.tv-sdetail__art > *,
+.tv-sdetail__art .tv-cover__image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tv-sdetail__title {
+  margin: 10px 0 0;
+  font-family: var(--sh-font-display);
+  font-size: 30px;
+  font-weight: var(--sh-weight-heading);
+  line-height: 1.1;
+}
+.tv-sdetail__line {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: 15px;
+}
+.tv-sdetail__line:empty {
+  display: none;
+}
+.tv-sdetail__facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--sh-text-2);
+  font-family: var(--sh-font-numbers);
+  font-size: 14px;
+}
+.tv-sdetail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.tv-sbtn {
+  padding: 8px 14px;
+  border: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: 6px;
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 15px;
+}
+.tv-sbtn--main {
+  border-color: var(--sh-accent);
+  background: var(--sh-accent);
+  color: var(--sh-accent-foreground);
+}
+
+/* The Wishlist's heading above its list. */
+.tv-wishlist--studio .tv-wishlist__head {
+  top: 92px;
+}
+.tv-wishlist--studio .tv-wishlist__head h1 {
+  font-size: 40px;
+}
+.tv-wishlist__count {
+  margin-left: 14px;
+  color: var(--sh-text-2);
+  font-family: var(--sh-font-numbers);
+  font-size: 16px;
+}
+
+/* Search (STV10): the keyboard in seven columns of capitals, the results as rows that are never covered. */
+:root[data-theme='studio'] .tv-kb__grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+:root[data-theme='studio'] .tv-kb__key {
+  text-transform: uppercase;
+}
+:root[data-theme='studio'] .tv-kb__key--space,
+:root[data-theme='studio'] .tv-kb__key--wide,
+:root[data-theme='studio'] .tv-kb__key--done {
+  text-transform: none;
+}
+.tv-store-search__rows {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 6px;
+}

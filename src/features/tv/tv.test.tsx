@@ -2033,6 +2033,113 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     await waitFor(() => expect(storeIpc.browse).toHaveBeenCalledWith('new'))
   })
 
+  it('Studio shows the Store as ranked rows with the focused game large on the right, and the hints follow the game', async () => {
+    configure({ theme: 'studio' })
+    vi.spyOn(metadataIpc, 'preview').mockRejectedValue('no network in tests')
+    const ends = Date.UTC(2026, 11, 10, 16)
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [
+        steamItem('1', 'Big Game', {
+          price: {
+            currency: 'EUR',
+            initial: 2499,
+            current: 1999,
+            discountPercent: 20,
+          },
+        }),
+        steamItem('lumen-fall', 'Lumen Fall', {
+          storeId: 'epic',
+          free: { upcoming: false, startsAt: ends - 86_400_000, endsAt: ends },
+        }),
+      ],
+    })
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-1')
+    const opened = vi.spyOn(storeIpc, 'open').mockResolvedValue()
+    open('/tv/store')
+    const first = await screen.findByRole('button', {
+      name: 'Big Game. View in store',
+    })
+    expect(document.querySelector('.tv-store--studio')).not.toBeNull()
+    expect(screen.getByText('Store · Steam and Epic')).toBeVisible()
+    const rows = document.querySelectorAll('.tv-srow')
+    expect(rows[0]!.querySelector('.tv-srow__rank')).toHaveTextContent('01')
+    expect(rows[1]!.querySelector('.tv-srow__rank')).toHaveTextContent('02')
+    // The first game is in the pane, with its sale, and A and Y say what they do.
+    const pane = screen.getByRole('complementary', { name: 'Selected game' })
+    expect(
+      within(pane).getByRole('heading', { name: 'Big Game' }),
+    ).toBeVisible()
+    expect(within(pane).getByText('On sale now: −20% on Steam.')).toBeVisible()
+    const hints = () =>
+      within(document.querySelector<HTMLElement>('.tv-hints')!)
+    expect(hints().getByText('Store page')).toBeVisible()
+    expect(hints().getByText('Wishlist')).toBeVisible()
+    act(() => first.focus())
+    act(() => emitAction('favorite'))
+    await waitFor(() => expect(add).toHaveBeenCalledWith('1', 'Big Game'))
+    // On the Epic game the pane says how long it is free, Claim opens Epic, and there is no wishlist.
+    const epicRow = screen.getByRole('button', {
+      name: 'Lumen Fall. Claim in store',
+    })
+    act(() => epicRow.focus())
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole('complementary', { name: 'Selected game' }),
+        ).getByRole('heading', { name: 'Lumen Fall' }),
+      ).toBeVisible(),
+    )
+    expect(hints().getByText('Open in Epic')).toBeVisible()
+    expect(hints().queryByText('Wishlist')).toBeNull()
+    fireEvent.click(
+      within(
+        screen.getByRole('complementary', { name: 'Selected game' }),
+      ).getByRole('button', { name: 'Claim on Epic ↗' }),
+    )
+    expect(opened).toHaveBeenCalledWith('epic', 'lumen-fall', 'Lumen Fall')
+  })
+
+  it('Studio shows the Wishlist as ranked rows with the focused game on the right and Epic and GOG buttons', async () => {
+    configure({ theme: 'studio' })
+    vi.spyOn(metadataIpc, 'preview').mockRejectedValue('no network in tests')
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      offline: false,
+      notice: null,
+      entries: [
+        {
+          kind: 'store',
+          id: 'wl-1',
+          storeId: 'steam',
+          externalId: '1',
+          gameId: null,
+          title: 'Neon Harbor',
+          addedAt: Date.now() - 3 * 86_400_000,
+          price: {
+            currency: 'EUR',
+            initial: 2999,
+            current: 1949,
+            discountPercent: 35,
+          },
+          coverUrl: null,
+          headerUrl: null,
+        },
+      ],
+    })
+    const opened = vi.spyOn(storeIpc, 'open').mockResolvedValue()
+    open('/tv/wishlist')
+    const pane = await screen.findByRole('complementary', {
+      name: 'Selected game',
+    })
+    expect(screen.getByText('1 game · 1 on sale')).toBeVisible()
+    expect(screen.getByText('Steam · added 3 days ago')).toBeVisible()
+    expect(within(pane).getByText('On sale now: −35% on Steam.')).toBeVisible()
+    fireEvent.click(within(pane).getByRole('button', { name: 'Epic' }))
+    expect(opened).toHaveBeenCalledWith('epic', null, 'Neon Harbor')
+    fireEvent.click(within(pane).getByRole('button', { name: 'GOG' }))
+    expect(opened).toHaveBeenCalledWith('gog', null, 'Neon Harbor')
+  })
+
   it('lists the Wishlist as big rows: Y removes, X changes the sort', async () => {
     configure()
     const entry = (id: string, title: string, current: number | null) => ({

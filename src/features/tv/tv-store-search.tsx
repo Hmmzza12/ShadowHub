@@ -1,5 +1,7 @@
+import { useIsStudio } from '@/features/appearance/appearance-context'
 import type { StoreItem } from '@/lib/store-ipc'
 import { TvKeyboard } from './tv-keyboard'
+import { StudioStoreRow } from './tv-store-studio'
 import { StoreTile } from './tv-store-tile'
 import './tv.css'
 import './tv-store.css'
@@ -29,6 +31,7 @@ export function TvStoreSearch({
   card: boolean
 }) {
   const typed = term.trim()
+  const studio = useIsStudio()
   return (
     <div
       className={
@@ -72,13 +75,19 @@ export function TvStoreSearch({
               {items.length} {items.length === 1 ? 'game' : 'games'} on Steam
             </p>
             <div
-              className="tv-store-search__grid"
+              className={
+                studio ? 'tv-store-search__rows' : 'tv-store-search__grid'
+              }
               role="list"
               aria-label="Games"
             >
-              {items.map((item) => (
+              {items.map((item, index) => (
                 <div key={item.externalId} role="listitem">
-                  <StoreTile item={item} first={false} />
+                  {studio ? (
+                    <StudioStoreRow item={item} index={index} first={false} />
+                  ) : (
+                    <StoreTile item={item} first={false} />
+                  )}
                 </div>
               ))}
             </div>
