@@ -1,0 +1,53 @@
+/* Obsidian (C4): the TV settings row is the one look of a list row or a nav item that is active or
+   focused, on the desktop and on the TV: a raised row with a lime bar on its left edge. Cards and
+   tiles keep their focus ring; the other themes are unchanged. The bar is an inset shadow, so it
+   moves nothing and needs no extra element. */
+:root[data-theme='obsidian']
+  :is(
+    .sh-nav-item[aria-current='page'],
+    .sh-settings__item[aria-current='page'],
+    .sh-row[aria-current='true'],
+    .tv-inspector__row[aria-current='true']
+  ) {
+  background: color-mix(in srgb, var(--sh-foreground) 7%, var(--sh-raise));
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}
+/* The old glowing bar outside the item goes: the row's own bar replaces it. */
+:root[data-theme='obsidian'] .sh-nav-item[aria-current='page']::before,
+:root[data-theme='obsidian'] .sh-settings__item[aria-current='page']::before {
+  content: none;
+}
+
+/* Menus and the rows people move through with a pad: raised, with the bar, instead of a ring. */
+:root[data-theme='obsidian']
+  :is(
+    .sh-menu__item:hover,
+    .sh-menu__item:focus-visible,
+    .sh-nav-item:focus-visible,
+    .sh-settings__item:focus-visible,
+    .sh-wl-row:focus-within
+  ) {
+  background: color-mix(in srgb, var(--sh-foreground) 7%, var(--sh-raise));
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+  outline: none;
+}
+:root[data-theme='obsidian']
+  .tv-shell
+  :is(
+    .tv-inspector__row,
+    .tv-quick__row,
+    .tv-set__row,
+    .tv-set__cat,
+    .tv-wishlist__row,
+    .tv-list-row
+  ):is(:focus-visible, :focus),
+:root[data-theme='obsidian']
+  .tv-sheet
+  :is(.tv-quick__row, .tv-sheet__row):is(:focus-visible, :focus) {
+  outline: none;
+  background: color-mix(in srgb, var(--sh-foreground) 7%, var(--sh-raise));
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}
+:root[data-theme='obsidian'] .tv-set__cat--on {
+  box-shadow: inset 3px 0 0 var(--sh-accent);
+}

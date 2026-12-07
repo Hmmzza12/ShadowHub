@@ -11,6 +11,7 @@ import { riseIn } from '@/features/motion/moments'
 import '@/features/appearance/aurora-orbit.css'
 import '@/features/appearance/studio.css'
 import '@/features/appearance/aurora-silver.css'
+import '@/features/appearance/obsidian-rows.css'
 
 /**
  * D54: a page that replaces another (Library to Details and back) fades in over 180 ms and rises
