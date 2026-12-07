@@ -159,9 +159,11 @@
   align-content: start;
   gap: 8px;
   min-width: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 .tv-sdetail__art {
-  width: 220px;
+  width: 150px;
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: var(--sh-radius-card);
@@ -176,7 +178,7 @@
 .tv-sdetail__title {
   margin: 10px 0 0;
   font-family: var(--sh-font-display);
-  font-size: 30px;
+  font-size: 26px;
   font-weight: var(--sh-weight-heading);
   line-height: 1.1;
 }

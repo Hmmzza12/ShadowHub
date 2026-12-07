@@ -177,7 +177,8 @@ export function TvStore() {
   })
   // The game the pad is on: the detail pane and the hints follow it.
   const focused =
-    listed.find((entry) => entry.externalId === focusedKey) ?? listed[0]
+    listed.find((entry) => focusedKey === `${list}|${entry.externalId}`) ??
+    listed[0]
   const hints: TvHint[] = searching
     ? onKeyboard
       ? SEARCH_KEYBOARD_HINTS
@@ -212,7 +213,7 @@ export function TvStore() {
         const key = (event.target as HTMLElement).closest<HTMLElement>(
           '[data-store-key]',
         )?.dataset.storeKey
-        if (key) setFocusedKey(key)
+        if (key) setFocusedKey(`${list}|${key}`)
       }}
     >
       {searching ? (
