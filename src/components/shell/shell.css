@@ -12,6 +12,21 @@
   background: var(--sh-background);
   color: var(--sh-foreground);
 }
+/* Each part has its row. A notice area that renders nothing must not let the page slide up into its
+   row and push Studio's player bar below the window (the window then scrolled by the bar's height). */
+.sh-shell > .sh-titlebar {
+  grid-row: 1;
+}
+.sh-shell > .sh-banner-area {
+  grid-row: 2;
+}
+.sh-shell > .sh-shell__body,
+.sh-shell > .sh-shell__main {
+  grid-row: 3;
+}
+.sh-shell > .sh-player {
+  grid-row: 4;
+}
 .sh-shell__body {
   position: relative;
   display: grid;
@@ -420,11 +435,29 @@
 .sh-pane-toggle:hover {
   color: var(--sh-foreground);
 }
-.sh-pane-open {
+/* With the pane closed, "Show details" has an edge strip of its own (a third column) so it is never on
+   top of the page's scrollbar or content. */
+.sh-shell__body:has(> .sh-pane-open) {
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+}
+.sh-shell__body:has(> .sh-pane-open)::after {
+  content: '';
   position: absolute;
-  top: 18px;
-  right: 18px;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  border-left: 1px solid var(--sh-line);
+  pointer-events: none;
+}
+.sh-pane-open {
+  position: relative;
+  grid-column: 3;
+  grid-row: 1;
   z-index: 5;
+  align-self: start;
+  justify-self: center;
+  margin-top: 12px;
 }
 .sh-pane__empty {
   display: flex;
@@ -691,9 +724,18 @@
     0 0 0 2px var(--sh-background),
     0 0 0 4px var(--sh-accent);
 }
+/* The rail never scrolls sideways and never shows a scrollbar: if the items do not fit it scrolls up and
+   down with the wheel and the keyboard, the bar hidden. */
+.sh-sidebar__scroll {
+  overflow-x: hidden;
+}
 .sh-sidebar[data-mode='rail'] .sh-sidebar__scroll {
   padding: 8px;
   align-items: center;
+  scrollbar-width: none;
+}
+.sh-sidebar[data-mode='rail'] .sh-sidebar__scroll::-webkit-scrollbar {
+  display: none;
 }
 .sh-sidebar[data-mode='rail'] .sh-section__head,
 .sh-sidebar[data-mode='rail'] .sh-nav-item__label,
@@ -728,14 +770,15 @@
   font-weight: 700;
 }
 .sh-sidebar[data-mode='rail'] .sh-nav-item__count {
+  /* A badge on the icon's corner, never on the icon: the icon is 20 px in the middle of the 44 px row. */
   position: absolute;
-  top: 0;
-  right: 0;
+  top: -3px;
+  right: -7px;
   display: block;
   min-width: 14px;
-  max-width: 30px;
+  max-width: 26px;
   overflow: hidden;
-  padding: 0 4px;
+  padding: 0 3px;
   border-radius: 8px;
   background: var(--sh-raise);
   box-shadow: 0 0 0 1px var(--sh-line);

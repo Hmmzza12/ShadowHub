@@ -147,11 +147,6 @@
 .sh-library-tools {
   flex: none;
 }
-/* The detail pane's "Show details" button sits over the top-right corner: keep the toolbar
-   clear of it (the toolbar wraps instead of running underneath). */
-.sh-shell__body:has(> .sh-pane-open) .sh-library-toolbar {
-  padding-right: 40px;
-}
 .sh-pill--add {
   font-weight: var(--sh-weight-strong);
 }
