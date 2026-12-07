@@ -1979,7 +1979,7 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
     // AU6: the rings card goes; the big ring and two columns come in.
     expect(screen.queryByRole('group', { name: 'Progress' })).toBeNull()
     expect(await screen.findByText('1 / 3')).toBeVisible()
-    expect(screen.getByText(/^Unlocked (3 Nov|Nov 3)$/)).toBeVisible()
+    expect(screen.getByText(/^Unlocked · (3 Nov|Nov 3).*2026$/)).toBeVisible()
     expect(screen.getByText('Hidden achievement')).toBeVisible()
     expect(screen.getByText('Showing 3 of 3')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Locked 2' }))
@@ -2006,7 +2006,7 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
         message: '',
       })
       open('/tv/game/game-0?tab=achievements')
-      const title = await screen.findByText('Not available for this store yet')
+      const title = await screen.findByText('No achievements to show')
       const card = title.closest('.tv-empty')!
       expect(card).not.toBeNull()
       expect(card.querySelector('.tv-empty__icon')).not.toBeNull()

@@ -3,6 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { achievementIpc, type AchievementDetails } from '@/lib/achievement-ipc'
 import { AchievementPanel } from './achievement-panel'
+import { emptyReason, summarize } from './achievement-model'
+
+const base = {
+  evidenceKind: 'official' as const,
+  userCorrected: false,
+  progressCurrent: null,
+  progressTarget: null,
+  iconPath: null,
+  iconLockedPath: null,
+}
 
 const official: AchievementDetails = {
   gameId: 'game',
@@ -36,55 +46,54 @@ const official: AchievementDetails = {
     lastAttemptAt: 1_700_000_000_000,
     lastSuccessAt: 1_700_000_000_000,
   },
-  total: 3,
+  total: 4,
   unlocked: 1,
-  completionPercent: 100 / 3,
+  completionPercent: 25,
   message: 'Cached achievements are available offline.',
   items: [
     {
+      ...base,
       id: 'open-door',
       name: 'Open the Door',
       description: 'Enter the first room.',
       hidden: false,
       state: 'unlocked',
-      evidenceKind: 'official',
-      userCorrected: false,
       unlockedAt: 1_700_000_000_000,
       globalPercent: 82.5,
-      progressCurrent: null,
-      progressTarget: null,
-      iconPath: null,
-      iconLockedPath: null,
     },
     {
+      ...base,
       id: 'secret',
       name: 'Spoiler Name',
       description: 'Spoiler description.',
       hidden: true,
       state: 'locked',
-      evidenceKind: 'official',
-      userCorrected: false,
       unlockedAt: null,
       globalPercent: 4.2,
-      progressCurrent: null,
-      progressTarget: null,
-      iconPath: null,
-      iconLockedPath: null,
     },
     {
+      ...base,
       id: 'unknown',
       name: 'Clouded',
       description: null,
       hidden: false,
       state: 'unknown',
-      evidenceKind: 'official',
-      userCorrected: false,
       unlockedAt: null,
       globalPercent: null,
       progressCurrent: 2,
       progressTarget: 5,
-      iconPath: null,
-      iconLockedPath: null,
+    },
+    {
+      ...base,
+      id: 'herbs',
+      name: 'Herbalist',
+      description: 'Collect every herb.',
+      hidden: false,
+      state: 'locked',
+      unlockedAt: null,
+      globalPercent: 40,
+      progressCurrent: 37,
+      progressTarget: 50,
     },
   ],
 }
@@ -106,62 +115,89 @@ function show(store?: string) {
   return client
 }
 
-it('renders cached official progress without exposing locked hidden details', async () => {
+const names = () =>
+  Array.from(document.querySelectorAll('.ach-row__name strong')).map(
+    (node) => node.textContent,
+  )
+
+it('the header gives the ring, the unlocked count, the rarest you have, where it is from and the next one up (A1)', async () => {
   show()
-  expect(await screen.findByText('1 / 3')).toBeVisible()
-  expect(screen.getByText(/33[,.]3% complete/)).toBeVisible()
+  expect(
+    await screen.findByRole('img', { name: '25% of achievements unlocked' }),
+  ).toBeVisible()
+  const stats = document.querySelector('.ach-stats')!
+  expect(stats).toHaveTextContent('UNLOCKED')
+  expect(stats).toHaveTextContent(/1\s*\/ 4/)
+  expect(stats).toHaveTextContent('RAREST YOU HAVE')
+  expect(stats).toHaveTextContent('82.5%')
+  expect(stats).toHaveTextContent('Open the Door')
+  expect(stats).toHaveTextContent('FROM')
+  // "Next up" is the locked, visible achievement most players have: the hidden one is never it.
+  const next = document.querySelector('.ach-next')!
+  expect(next).toHaveTextContent('NEXT UP · MOST PLAYERS HAVE IT')
+  expect(next).toHaveTextContent('Herbalist')
+  expect(next).toHaveTextContent('40% of players')
+  expect(next).not.toHaveTextContent('Spoiler')
+})
+
+it('a locked hidden achievement shows nothing about itself, only how rare it is', async () => {
+  show()
+  await screen.findByRole('list', { name: 'Achievements' })
   expect(screen.getByText('Hidden achievement')).toBeVisible()
+  expect(screen.getByText('Keep playing to reveal it')).toBeVisible()
   expect(screen.queryByText('Spoiler Name')).not.toBeInTheDocument()
   expect(screen.queryByText('Spoiler description.')).not.toBeInTheDocument()
-  expect(screen.getByText(/Global rarity unavailable/)).toBeVisible()
-  expect(screen.queryByText(/Correct to/)).not.toBeInTheDocument()
+  expect(screen.getByText('4.2% of players')).toBeVisible()
 })
 
-it('filters rare achievements without treating missing rarity as zero', async () => {
+it('counts every filter and sorts rarest first by default, unknown rarity last (A1)', async () => {
   show()
-  await screen.findByText('Open the Door')
-  fireEvent.click(screen.getByRole('button', { name: /^Rare/ }))
-  expect(screen.getByText('Hidden achievement')).toBeVisible()
-  expect(screen.queryByText('Open the Door')).not.toBeInTheDocument()
-  expect(screen.queryByText('Clouded')).not.toBeInTheDocument()
-})
-
-it('counts every filter, including Hidden, and sorts rarest first with unknown rarity last (H1)', async () => {
-  show()
-  await screen.findByText('Open the Door')
-  const bar = screen.getByLabelText('Achievement filters')
-  const names = Array.from(bar.querySelectorAll('button')).map(
-    (button) => button.textContent,
-  )
-  expect(names).toEqual([
-    'All 3',
-    'Unlocked 1',
-    'Locked 1',
-    'Hidden 1',
-    'Rare 1',
-  ])
-  fireEvent.change(screen.getByLabelText('Sort'), {
-    target: { value: 'rarest' },
-  })
-  const rows = Array.from(document.querySelectorAll('.achievement-name strong'))
-  expect(rows.map((row) => row.textContent)).toEqual([
+  await screen.findByRole('list', { name: 'Achievements' })
+  const bar = screen.getByRole('group', { name: 'Achievement filters' })
+  expect(
+    Array.from(bar.querySelectorAll('button')).map((b) => b.textContent),
+  ).toEqual(['All 4', 'Unlocked 1', 'Locked 2', 'Rare 1', 'Hidden 1'])
+  expect(names()).toEqual([
     'Hidden achievement',
+    'Herbalist',
     'Open the Door',
     'Clouded',
   ])
+  fireEvent.click(screen.getByRole('button', { name: /^Rare/ }))
+  expect(names()).toEqual(['Hidden achievement'])
   fireEvent.click(screen.getByRole('button', { name: /^Hidden/ }))
-  expect(document.querySelectorAll('.achievement-row')).toHaveLength(1)
+  expect(names()).toEqual(['Hidden achievement'])
+  fireEvent.click(screen.getByRole('button', { name: /^Unlocked/ }))
+  expect(names()).toEqual(['Open the Door'])
+  fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } })
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }))
+  // A to Z follows the real names (the hidden one is "Spoiler Name" underneath), shown as hidden.
+  expect(names()).toEqual([
+    'Clouded',
+    'Herbalist',
+    'Open the Door',
+    'Hidden achievement',
+  ])
 })
 
-it('shows when it unlocked and how many players have it on the right (H1)', async () => {
+it('each row shows the unlock date or the progress, and how many players have it', async () => {
   show()
-  await screen.findByText('Open the Door')
-  const side = document.querySelectorAll('.achievement-side')[0]!
-  expect(side).toHaveTextContent(/Unlocked .*2023/)
-  expect(side).toHaveTextContent('82.5% of players')
+  await screen.findByRole('list', { name: 'Achievements' })
+  const rows = Array.from(document.querySelectorAll('.ach-row'))
+  const row = (name: string) => rows.find((r) => r.textContent?.includes(name))!
+  expect(row('Open the Door')).toHaveTextContent(/Unlocked · .*2023/)
+  expect(row('Open the Door')).toHaveTextContent('82.5% of players')
+  expect(row('Herbalist')).toHaveTextContent('Locked · 37 / 50')
+  expect(row('Herbalist').querySelector('[role=progressbar]')).toHaveAttribute(
+    'aria-valuenow',
+    '37',
+  )
+  // A rare one is tagged, and one with no known rarity says nothing about it.
+  expect(row('Hidden achievement')).toHaveTextContent('RARE')
+  expect(row('Clouded')).not.toHaveTextContent('of players')
 })
 
-it('persists explicit provider selection and supports returning to Auto', async () => {
+it('the provider choice and the refresh are inside a small Options menu (A3)', async () => {
   const local = {
     ...official,
     selectionMode: 'explicit' as const,
@@ -173,16 +209,32 @@ it('persists explicit provider selection and supports returning to Auto', async 
     .spyOn(achievementIpc, 'selectProvider')
     .mockResolvedValueOnce(local)
     .mockResolvedValueOnce(official)
+  const refresh = vi
+    .spyOn(achievementIpc, 'refresh')
+    .mockResolvedValue(official)
   show()
-  const provider = await screen.findByLabelText('Achievement provider')
-  expect(provider).toHaveValue('')
-  fireEvent.change(provider, { target: { value: 'local-achievements' } })
+  await screen.findByRole('list', { name: 'Achievements' })
+  expect(screen.queryByText('Achievements come from')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Options' }))
+  expect(screen.getByText('Achievements come from')).toBeVisible()
+  const automatic = screen.getByRole('menuitemradio', { name: /^Automatic/ })
+  expect(automatic).toHaveAttribute('aria-checked', 'true')
+  fireEvent.click(
+    screen.getByRole('menuitemradio', { name: /Local Achievements/ }),
+  )
   await waitFor(() =>
     expect(select).toHaveBeenCalledWith('game', 'local-achievements'),
   )
-  expect(provider).toHaveValue('local-achievements')
-  fireEvent.change(provider, { target: { value: '' } })
+  fireEvent.click(
+    await screen.findByRole('menuitemradio', { name: /^Automatic/ }),
+  )
   await waitFor(() => expect(select).toHaveBeenCalledWith('game', null))
+  fireEvent.click(screen.getByRole('button', { name: /Refresh now/ }))
+  await waitFor(() => expect(refresh).toHaveBeenCalledWith('game', null))
+  expect(screen.getByText(/Last read:/)).toBeVisible()
+  // Escape closes it.
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.queryByText('Achievements come from')).not.toBeInTheDocument()
 })
 
 it('requires review and confirmation for a local user correction', async () => {
@@ -225,7 +277,7 @@ it('requires review and confirmation for a local user correction', async () => {
   )
 })
 
-it('shows incomplete cached state and can refresh manually', async () => {
+it('an incomplete read says so and keeps what was there', async () => {
   vi.spyOn(achievementIpc, 'details').mockResolvedValue({
     ...official,
     sync: {
@@ -236,21 +288,14 @@ it('shows incomplete cached state and can refresh manually', async () => {
       errorMessage: 'Player unlock state is unavailable.',
     },
   })
-  const refresh = vi
-    .spyOn(achievementIpc, 'refresh')
-    .mockResolvedValue(official)
   show()
   expect(
-    await screen.findByText(
-      'This result is incomplete. Existing unlocks were preserved.',
-    ),
+    await screen.findByText('Player unlock state is unavailable.'),
   ).toBeVisible()
-  expect(screen.getByText(/Player unlock state is unavailable/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh achievements' }))
-  await waitFor(() => expect(refresh).toHaveBeenCalledWith('game', null))
+  expect(names()).toContain('Open the Door')
 })
 
-it('a store with no achievements gets a centred card, and the provider picker sits behind Options (C5)', async () => {
+it('a store with no achievements gets one compact card with the real reason, never 0 / 0 (A2)', async () => {
   vi.spyOn(achievementIpc, 'details').mockResolvedValue({
     ...official,
     providerId: null,
@@ -265,17 +310,92 @@ it('a store with no achievements gets a centred card, and the provider picker si
     message: 'No achievement provider supports this game yet.',
   })
   show('Epic Games Store')
+  expect(await screen.findByText('No achievements to show')).toBeVisible()
   expect(
-    await screen.findByText('Not available for Epic Games Store games yet'),
+    screen.getByText(
+      "Achievements for Epic Games Store games aren't available yet.",
+    ),
   ).toBeVisible()
-  expect(screen.getByText(/nothing supports this game yet/)).toBeVisible()
-  // The provider picker and the refresh are not the first thing: they are inside a closed Options.
-  const options = screen.getByText('Options').closest('details')!
-  expect(options.open).toBe(false)
-  expect(options).toContainElement(
-    screen.getByLabelText('Achievement provider'),
+  expect(document.body).not.toHaveTextContent('0 / 0')
+  expect(document.querySelector('.ach-ring')).toBeNull()
+  // No provider, so nothing to choose: no Options at all.
+  expect(screen.queryByRole('button', { name: 'Options' })).toBeNull()
+})
+
+it('a Steam game Steam has not listed says to start it once, and Options stays for the refresh (A2)', async () => {
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+    ...official,
+    providerId: 'steam-local-achievements',
+    providerName: 'Steam (on this PC)',
+    providers: [
+      {
+        id: 'steam-local-achievements',
+        name: 'Steam (on this PC)',
+        kind: 'official',
+        availability: 'available',
+        message: 'Available',
+        cached: false,
+      },
+    ],
+    sync: {
+      state: 'unavailable',
+      completeness: 'unknown',
+      errorCode: 'provider_unavailable',
+      errorMessage:
+        "Steam has not listed this game's achievements on this PC yet. Start the game once from Steam, then refresh.",
+      lastAttemptAt: Date.now(),
+      lastSuccessAt: null,
+    },
+    total: 0,
+    unlocked: 0,
+    completionPercent: null,
+    items: [],
+  })
+  show('Steam')
+  expect(
+    await screen.findByText(/Start the game once from Steam/),
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Options' })).toBeVisible()
+  expect(document.body).not.toHaveTextContent('0 / 0')
+})
+
+it('a page on a Steam game reads Steam’s files again when the last read is old, once', async () => {
+  const stale = {
+    ...official,
+    providerId: 'steam-local-achievements',
+    providers: [
+      {
+        id: 'steam-local-achievements',
+        name: 'Steam (on this PC)',
+        kind: 'official' as const,
+        availability: 'available' as const,
+        message: 'Available',
+        cached: true,
+      },
+    ],
+    sync: { ...official.sync!, lastAttemptAt: Date.now() - 3_600_000 },
+  }
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue(stale)
+  const refresh = vi.spyOn(achievementIpc, 'refresh').mockResolvedValue(stale)
+  show('Steam')
+  await screen.findByRole('list', { name: 'Achievements' })
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  expect(refresh).toHaveBeenCalledWith('game', null)
+})
+
+it('the model names the reason there is nothing, and finds the rarest and the next', () => {
+  expect(emptyReason({ ...official, providerId: null, items: [] }, null)).toBe(
+    "Achievements aren't available for this game's store yet.",
   )
-  expect(options).toContainElement(
-    screen.getByRole('button', { name: 'Refresh achievements' }),
-  )
+  expect(
+    emptyReason(
+      { ...official, items: [], sync: { ...official.sync!, lastAttemptAt: 0 } },
+      'Steam',
+    ),
+  ).toMatch(/not been read/)
+  const summary = summarize(official.items)
+  expect(summary.rarest?.id).toBe('open-door')
+  expect(summary.next?.id).toBe('herbs')
+  expect(summary.lastUnlockedAt).toBe(1_700_000_000_000)
+  expect(summarize([]).next).toBeNull()
 })

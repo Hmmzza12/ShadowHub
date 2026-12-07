@@ -220,6 +220,11 @@ export function ProgressCard({
           title="This game has no achievements"
           text={`${data.providerName ?? store} lists none for ${game.title}.`}
         />
+      ) : data?.sync?.errorMessage ? (
+        <EmptyLine
+          title="No achievements to show"
+          text={data.sync.errorMessage}
+        />
       ) : (
         <EmptyLine
           title="No achievements loaded yet"

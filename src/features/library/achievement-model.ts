@@ -1,0 +1,144 @@
+import type { AchievementDetails, AchievementItem } from '@/lib/achievement-ipc'
+
+export type Filter = 'all' | 'unlocked' | 'locked' | 'rare' | 'hidden'
+export type Sort = 'rarest' | 'newest' | 'name' | 'default'
+
+export const FILTERS: Filter[] = ['all', 'unlocked', 'locked', 'rare', 'hidden']
+export const SORTS: [Sort, string][] = [
+  ['rarest', 'Rarest first'],
+  ['newest', 'Newest unlock first'],
+  ['name', 'A to Z'],
+  ['default', 'Provider order'],
+]
+
+/** Steam's local-files provider: it costs nothing to read, so a game's page reads it when it opens. */
+export const LOCAL_STEAM_PROVIDER = 'steam-local-achievements'
+
+/** An achievement is "rare" when this share of players or fewer have it. */
+export const RARE_UNDER = 10
+
+export const FILTER_LABELS: Record<Filter, string> = {
+  all: 'All',
+  unlocked: 'Unlocked',
+  locked: 'Locked',
+  rare: 'Rare',
+  hidden: 'Hidden',
+}
+
+export function isRare(item: AchievementItem) {
+  return item.globalPercent !== null && item.globalPercent <= RARE_UNDER
+}
+
+/** A hidden achievement shows nothing about itself until it is unlocked. */
+export function isConcealed(item: AchievementItem) {
+  return item.hidden && item.state !== 'unlocked'
+}
+
+export function matches(item: AchievementItem, filter: Filter) {
+  if (filter === 'unlocked') return item.state === 'unlocked'
+  if (filter === 'locked') return item.state === 'locked'
+  if (filter === 'hidden') return item.hidden
+  if (filter === 'rare') return isRare(item)
+  return true
+}
+
+export function countFilters(items: AchievementItem[]) {
+  return Object.fromEntries(
+    FILTERS.map((filter) => [
+      filter,
+      items.filter((item) => matches(item, filter)).length,
+    ]),
+  ) as Record<Filter, number>
+}
+
+/** Rarest first puts the lowest share of players first; unknown rarity goes last. */
+export function sorted(items: AchievementItem[], sort: Sort) {
+  if (sort === 'default') return items
+  const list = [...items]
+  if (sort === 'rarest')
+    list.sort(
+      (a, b) =>
+        (a.globalPercent ?? Infinity) - (b.globalPercent ?? Infinity) ||
+        a.name.localeCompare(b.name),
+    )
+  else if (sort === 'newest')
+    list.sort((a, b) => (b.unlockedAt ?? -1) - (a.unlockedAt ?? -1))
+  else list.sort((a, b) => a.name.localeCompare(b.name))
+  return list
+}
+
+export interface AchievementSummary {
+  total: number
+  unlocked: number
+  /** 0 to 1. */
+  ratio: number
+  /** When the newest unlock happened, if any carries a time. */
+  lastUnlockedAt: number | null
+  /** The unlocked achievement the fewest players have, when rarity is known. */
+  rarest: AchievementItem | null
+  /** The locked, visible achievement most players have: the likely next one. */
+  next: AchievementItem | null
+}
+
+export function summarize(items: AchievementItem[]): AchievementSummary {
+  const unlockedItems = items.filter((item) => item.state === 'unlocked')
+  const times = unlockedItems
+    .map((item) => item.unlockedAt)
+    .filter((at): at is number => at !== null && at > 0)
+  const withRarity = unlockedItems.filter((item) => item.globalPercent !== null)
+  const rarest =
+    [...withRarity].sort((a, b) => a.globalPercent! - b.globalPercent!)[0] ??
+    null
+  const next =
+    items
+      .filter(
+        (item) =>
+          item.state !== 'unlocked' &&
+          !item.hidden &&
+          item.globalPercent !== null,
+      )
+      .sort((a, b) => b.globalPercent! - a.globalPercent!)[0] ?? null
+  return {
+    total: items.length,
+    unlocked: unlockedItems.length,
+    ratio: items.length ? unlockedItems.length / items.length : 0,
+    lastUnlockedAt: times.length ? Math.max(...times) : null,
+    rarest,
+    next,
+  }
+}
+
+/** Where the achievements come from, in a few words, for the header ("Steam", "read from this PC"). */
+export function sourceWords(
+  data: Pick<
+    AchievementDetails,
+    'providerId' | 'providerName' | 'providerKind'
+  >,
+): [string, string] {
+  if (data.providerId === LOCAL_STEAM_PROVIDER)
+    return ['Steam', 'read from this PC']
+  if (data.providerId === 'steam-achievements')
+    return ['Steam', 'with your Steam key']
+  if (data.providerKind === 'local')
+    return [data.providerName ?? 'Local pack', 'a local pack on this PC']
+  return [data.providerName ?? 'Unknown', 'official']
+}
+
+/** The one real reason there is nothing to show, never "0 / 0". */
+export function emptyReason(
+  data: AchievementDetails,
+  store?: string | null,
+): string {
+  if (!data.providerId)
+    return store
+      ? `Achievements for ${store} games aren't available yet.`
+      : "Achievements aren't available for this game's store yet."
+  if (data.sync?.errorMessage) return data.sync.errorMessage
+  if (!data.sync || !data.sync.lastAttemptAt)
+    return 'Achievements have not been read for this game yet.'
+  return 'This game has no achievements, or its store has not shared any.'
+}
+
+export function formatPercent(value: number) {
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`
+}

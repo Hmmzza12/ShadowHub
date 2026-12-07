@@ -960,7 +960,7 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     expect(screen.getAllByText(/11 h played/).length).toBeGreaterThan(0)
   })
 
-  it('shows the Achievements tab as a big ring with counted pill filters and two columns', async () => {
+  it('shows the same Achievements tab as every theme: header ring, counted filters, one list', async () => {
     configure({
       achievements: achievements({
         total: 3,
@@ -975,19 +975,25 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     })
     aurora()
     await renderDetails('/game/g-1?tab=achievements')
-    const ring = await screen.findByRole('complementary', { name: 'Progress' })
-    expect(within(ring).getByText('1 / 3')).toBeTruthy()
-    expect(within(ring).getByText('33.3% unlocked')).toBeTruthy()
-    const filters = within(ring).getByLabelText('Achievement filters')
+    const ring = await screen.findByRole('img', {
+      name: '33% of achievements unlocked',
+    })
+    expect(ring).toBeTruthy()
+    const head = document.querySelector('.ach-head')!
+    expect(head).toHaveTextContent(/1\s*\/ 3/)
+    const filters = screen.getByRole('group', { name: 'Achievement filters' })
     expect(
       within(filters)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['All 3', 'Unlocked 1', 'Locked 2', 'Hidden 0', 'Rare 1'])
-    expect(document.querySelector('.achievement-list--two')).toBeTruthy()
+    ).toEqual(['All 3', 'Unlocked 1', 'Locked 2', 'Rare 1', 'Hidden 0'])
     fireEvent.click(within(filters).getByRole('button', { name: 'Locked 2' }))
-    await waitFor(() => expect(screen.queryByText('Achievement a')).toBeNull())
-    expect(screen.getByText('Achievement b')).toBeTruthy()
+    await waitFor(() =>
+      expect(document.querySelectorAll('.ach-row')).toHaveLength(2),
+    )
+    expect(document.querySelectorAll('.ach-row')[0]).toHaveTextContent(
+      'Achievement b',
+    )
   })
 
   it('keeps the Obsidian strip and list as they are', async () => {

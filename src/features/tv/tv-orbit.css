@@ -179,14 +179,14 @@
   scrollbar-width: none;
 }
 
-/* AU6 Achievements: the ring card and two columns of soft pills */
-.tv-orbit-ach {
+/* Achievements tab (every theme): the ring card and two columns of soft pills */
+.tv-ach {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
   align-items: start;
   gap: 20px;
 }
-.tv-orbit-ach__ring {
+.tv-ach__ring {
   position: sticky;
   top: 0;
   display: flex;
@@ -197,13 +197,13 @@
   border-radius: var(--sh-radius-dialog);
   background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
 }
-.tv-orbit-ach__filters {
+.tv-ach__filters {
   display: flex;
   flex-direction: column;
   align-self: stretch;
   gap: 4px;
 }
-.tv-orbit-ach__filter {
+.tv-ach__filter {
   height: 40px;
   border: none;
   border-radius: var(--sh-radius-pill);
@@ -213,11 +213,11 @@
   font-size: var(--sh-tv-size-meta);
   font-weight: var(--sh-weight-strong);
 }
-.tv-orbit-ach__filter[aria-pressed='true'] {
+.tv-ach__filter[aria-pressed='true'] {
   background: var(--sh-foreground);
   color: var(--sh-background);
 }
-.tv-orbit-ach__items {
+.tv-ach__items {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
@@ -225,7 +225,7 @@
   padding: 4px;
   list-style: none;
 }
-.tv-orbit-ach__item {
+.tv-ach__item {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto;
   align-items: center;
@@ -235,10 +235,10 @@
   background: color-mix(in srgb, var(--sh-raise) 90%, transparent);
   outline: none;
 }
-.tv-orbit-ach__item:focus {
+.tv-ach__item:focus {
   box-shadow: var(--sh-focus-ring);
 }
-.tv-orbit-ach__icon {
+.tv-ach__icon {
   display: grid;
   place-items: center;
   width: 48px;
@@ -248,11 +248,11 @@
   color: var(--sh-text-3);
   font-size: 20px;
 }
-.tv-orbit-ach__item[data-state='unlocked'] .tv-orbit-ach__icon {
+.tv-ach__item[data-state='unlocked'] .tv-ach__icon {
   background: color-mix(in srgb, var(--sh-warning) 22%, transparent);
   color: var(--sh-warning-text);
 }
-.tv-orbit-ach__text {
+.tv-ach__text {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -260,27 +260,81 @@
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
-.tv-orbit-ach__text b {
+.tv-ach__text b {
   overflow: hidden;
   color: var(--sh-foreground);
   font-size: var(--sh-tv-size-meta);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tv-orbit-ach__date {
+.tv-ach__date {
   color: var(--sh-saves-text);
 }
-.tv-orbit-ach__text .tv-meter {
+.tv-ach__text .tv-meter {
   flex: none;
   margin-top: 6px;
 }
-.tv-orbit-ach__rarity {
+.tv-ach__rarity {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
   font-variant-numeric: tabular-nums;
 }
-.tv-orbit-ach__count {
+.tv-ach__count {
   margin: 12px 4px 0;
   color: var(--sh-text-3);
   font-size: var(--sh-size-small);
+}
+
+.tv-ach__facts {
+  display: grid;
+  gap: 10px;
+  align-self: stretch;
+  margin: 0;
+}
+.tv-ach__facts dt {
+  color: var(--sh-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+.tv-ach__facts dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-ach__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+  object-fit: cover;
+  font-size: 20px;
+}
+.tv-ach__icon--locked {
+  filter: grayscale(1) brightness(0.75);
+}
+.tv-ach__icon--secret {
+  filter: none;
+  font-weight: 700;
+}
+.tv-ach__tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(
+    in srgb,
+    var(--sh-warning-text, var(--sh-warning)) 16%,
+    transparent
+  );
+  color: var(--sh-warning-text, var(--sh-warning));
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }

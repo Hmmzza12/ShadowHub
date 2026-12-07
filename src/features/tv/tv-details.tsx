@@ -1,7 +1,7 @@
 import { Icon } from '@/components/icons'
 import { useOpenArrival } from './tv-open'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -15,7 +15,7 @@ import {
   useIsAurora,
   useIsStudio,
 } from '@/features/appearance/appearance-context'
-import { GameRings, Ring } from '@/features/details/progress-rings'
+import { GameRings } from '@/features/details/progress-rings'
 import { ringsToShow } from '@/features/details/progress-rings-data'
 import {
   formatBytes,
@@ -35,6 +35,7 @@ import { FAVORITE_HINT, SEARCH_HINT, openQuickMenu, useArt } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
 import { Bumper } from './tv-library'
+import { TvAchievements } from './tv-achievements'
 import { TvSessions } from './tv-sessions'
 import './tv.css'
 
@@ -304,11 +305,7 @@ export function TvDetails() {
             <Overview gameId={gameId} facts={facts} item={item} />
           )
         ) : tab === 'achievements' ? (
-          aurora ? (
-            <OrbitAchievements gameId={gameId} added={addedByYou(item)} />
-          ) : (
-            <Achievements gameId={gameId} added={addedByYou(item)} />
-          )
+          <TvAchievements gameId={gameId} store={storeLabel(item)} />
         ) : tab === 'saves' ? (
           <Saves gameId={gameId} />
         ) : (
@@ -488,200 +485,6 @@ function OrbitOverview({
         ) : null}
       </div>
     </div>
-  )
-}
-
-type OrbitFilter = 'all' | 'unlocked' | 'locked'
-
-/**
- * AU6: a big ring with filter pills beside the achievements as soft pills in two columns, with
- * rarity, the unlock date and a bar on ones that count up. The pills take focus, so the D-pad
- * walks the list and it scrolls.
- */
-function OrbitAchievements({
-  gameId,
-  added,
-}: {
-  gameId: string
-  added: boolean
-}) {
-  const achievements = useAchievements(gameId)
-  const [filter, setFilter] = useState<OrbitFilter>('all')
-  const data = achievements.data
-  const items = data?.items ?? []
-  if (!data || !items.length)
-    return (
-      <AchievementsEmpty
-        added={added}
-        noProvider={data?.providers.length === 0}
-      />
-    )
-  const unlocked = items.filter((item) => item.state === 'unlocked').length
-  const counts: Record<OrbitFilter, number> = {
-    all: items.length,
-    unlocked,
-    locked: items.filter((item) => item.state === 'locked').length,
-  }
-  const shown = items.filter(
-    (item) => filter === 'all' || item.state === filter,
-  )
-  const labels: [OrbitFilter, string][] = [
-    ['all', 'All'],
-    ['unlocked', 'Unlocked'],
-    ['locked', 'Locked'],
-  ]
-  return (
-    <div className="tv-orbit-ach">
-      <div className="tv-orbit-ach__ring">
-        <Ring
-          size="lg"
-          spec={{
-            key: 'achievements',
-            ratio: data.total ? data.unlocked / data.total : 0,
-            value: `${data.unlocked} / ${data.total}`,
-            label: data.total
-              ? `${Math.round((data.unlocked / data.total) * 100)}% unlocked`
-              : 'Unlocked',
-            note: '',
-            tone: 'accent',
-            known: true,
-          }}
-        />
-        <div className="tv-orbit-ach__filters" aria-label="Achievement filters">
-          {labels.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className="tv-orbit-ach__filter"
-              aria-pressed={filter === id}
-              onClick={() => setFilter(id)}
-            >
-              {label} {counts[id]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="tv-orbit-ach__list">
-        <ul className="tv-orbit-ach__items" aria-label="Achievements">
-          {shown.map((achievement) => {
-            const concealed =
-              achievement.hidden && achievement.state !== 'unlocked'
-            const target = achievement.progressTarget
-            const current = achievement.progressCurrent
-            return (
-              <li
-                key={achievement.id}
-                className="tv-orbit-ach__item"
-                data-state={achievement.state}
-                tabIndex={0}
-              >
-                <span className="tv-orbit-ach__icon" aria-hidden="true">
-                  {achievement.state === 'unlocked'
-                    ? '★'
-                    : concealed
-                      ? '?'
-                      : '○'}
-                </span>
-                <span className="tv-orbit-ach__text">
-                  <b>{concealed ? 'Hidden achievement' : achievement.name}</b>
-                  <span>
-                    {concealed
-                      ? 'Keep playing to find out'
-                      : (achievement.description ?? '')}
-                  </span>
-                  {achievement.state === 'unlocked' &&
-                  achievement.unlockedAt ? (
-                    <span className="tv-orbit-ach__date">
-                      {`Unlocked ${new Date(
-                        achievement.unlockedAt,
-                      ).toLocaleDateString([], {
-                        day: 'numeric',
-                        month: 'short',
-                      })}`}
-                    </span>
-                  ) : current !== null && target ? (
-                    <span className="tv-meter" aria-hidden="true">
-                      <span
-                        style={{
-                          width: `${Math.min(100, (current / target) * 100)}%`,
-                        }}
-                      />
-                    </span>
-                  ) : null}
-                </span>
-                <span className="tv-orbit-ach__rarity">
-                  {achievement.globalPercent === null
-                    ? ''
-                    : `${achievement.globalPercent.toLocaleString(undefined, {
-                        maximumFractionDigits: 1,
-                      })}%`}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-        <p className="tv-orbit-ach__count">
-          Showing {shown.length} of {items.length}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-/** D7: an empty tab is a centred card with a round icon, as on the other TV screens. */
-function AchievementsEmpty({
-  added,
-  noProvider,
-}: {
-  added: boolean
-  noProvider: boolean
-}) {
-  const [title, line] = added
-    ? ['No achievements here', 'Games added by you have none to show.']
-    : noProvider
-      ? [
-          'Not available for this store yet',
-          'Achievements arrive with a later update.',
-        ]
-      : [
-          'No achievements loaded yet',
-          'They appear once the store has shared them.',
-        ]
-  return (
-    <div className="tv-empty tv-empty--panel">
-      <span className="tv-empty__icon" aria-hidden="true">
-        ★
-      </span>
-      <h2>{title}</h2>
-      <p>{line}</p>
-    </div>
-  )
-}
-
-function Achievements({ gameId, added }: { gameId: string; added: boolean }) {
-  const achievements = useAchievements(gameId)
-  const items = achievements.data?.items ?? []
-  if (!items.length)
-    return (
-      <AchievementsEmpty
-        added={added}
-        noProvider={achievements.data?.providers.length === 0}
-      />
-    )
-  return (
-    <ul className="tv-list">
-      {items.slice(0, 30).map((achievement) => (
-        <li key={achievement.id} className="tv-list__item">
-          <span aria-hidden="true">
-            {achievement.state === 'unlocked' ? '✓' : '○'}
-          </span>
-          <span className="tv-list__title">{achievement.name}</span>
-          <span className="tv-list__meta">
-            {achievement.state === 'unlocked' ? 'Unlocked' : 'Locked'}
-          </span>
-        </li>
-      ))}
-    </ul>
   )
 }
 
