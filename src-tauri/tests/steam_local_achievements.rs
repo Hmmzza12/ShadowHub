@@ -227,7 +227,7 @@ fn percentages_server(body: &'static str) -> (String, std::thread::JoinHandle<()
     (url, handle)
 }
 
-const PERCENTAGES: &str = r#"{"achievementpercentages":{"achievements":[{"name":"ACH_ONE","percent":61.5},{"name":"ACH_TWO","percent":12.25},{"name":"ACH_SECRET","percent":0.8}]}}"#;
+const PERCENTAGES: &str = r#"{"achievementpercentages":{"achievements":[{"name":"ACH_ONE","percent":"61.5"},{"name":"ACH_TWO","percent":"12.25"},{"name":"ACH_SECRET","percent":"0.8"}]}}"#;
 
 fn provider(
     pool: sqlx::SqlitePool,

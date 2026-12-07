@@ -351,7 +351,25 @@ struct GlobalPercentages {
 #[derive(Deserialize)]
 struct GlobalAchievement {
     name: String,
+    #[serde(deserialize_with = "number_or_text")]
     percent: f64,
+}
+
+/// Steam's percentages page writes each figure as text ("49.4"); a plain number is accepted too.
+fn number_or_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Figure {
+        Number(f64),
+        Text(String),
+    }
+    match Figure::deserialize(deserializer)? {
+        Figure::Number(value) => Ok(value),
+        Figure::Text(text) => text
+            .trim()
+            .parse()
+            .map_err(|_| serde::de::Error::custom("not a number")),
+    }
 }
 
 /// The one Steam app a game is (the default Steam source, exactly one), for the other Steam provider.
@@ -581,5 +599,21 @@ mod tests {
         )
         .unwrap();
         assert!(global_percentages(bad_global).is_err());
+    }
+
+    #[test]
+    fn steams_percentages_written_as_text_are_read() {
+        // The live page writes each figure as a string.
+        let live: GlobalEnvelope = serde_json::from_str(
+            r#"{"achievementpercentages":{"achievements":[{"name":"A","percent":"49.4"},{"name":"B","percent":3}]}}"#,
+        )
+        .unwrap();
+        let rarity = global_percentages(live).unwrap();
+        assert_eq!(rarity["A"], 49.4);
+        assert_eq!(rarity["B"], 3.0);
+        assert!(serde_json::from_str::<GlobalEnvelope>(
+            r#"{"achievementpercentages":{"achievements":[{"name":"A","percent":"many"}]}}"#
+        )
+        .is_err());
     }
 }
