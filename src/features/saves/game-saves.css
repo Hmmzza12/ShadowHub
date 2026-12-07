@@ -1,0 +1,70 @@
+/* A game's Saves tab: the Protected card and the copies timeline (boards 33 and 42). */
+.sh-saves-tab {
+  display: grid;
+  gap: 16px;
+}
+.sh-protected {
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-protected__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--sh-size-body-lg, 18px);
+}
+.sh-protected__facts {
+  margin: 0;
+  color: var(--sh-text-2);
+}
+.sh-protected__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+.sh-copies {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 0 0 6px;
+  list-style: none;
+}
+.sh-copies__item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  padding: 8px 0 8px 22px;
+  border-left: 1px solid var(--sh-line-2);
+}
+.sh-copies__dot {
+  position: absolute;
+  top: 14px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sh-saves);
+  box-shadow: 0 0 0 3px var(--sh-background);
+}
+.sh-copies__when b {
+  color: var(--sh-saves-text);
+  font-weight: var(--sh-weight-strong, 600);
+}
+.sh-copies__what {
+  grid-column: 1;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-copies__size {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--sh-text-3);
+  font-variant-numeric: tabular-nums;
+}

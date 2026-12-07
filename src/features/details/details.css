@@ -718,3 +718,23 @@
     margin: 0 24px;
   }
 }
+
+/* The News tab: each post is a card with its title, its date and its first lines (C5). */
+.sh-news--cards {
+  display: grid;
+  gap: 12px;
+}
+.sh-news--cards .sh-news__item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  text-align: left;
+}
+.sh-news__text {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+}

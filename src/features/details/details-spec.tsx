@@ -139,6 +139,8 @@ export function SessionsChart({ gameId }: { gameId: string }) {
     total += length
   }
   const most = Math.max(...days, 1)
+  // No session in the last 30 days: no empty chart (C5).
+  if (count === 0) return null
   return (
     <section className="sh-sessions" aria-labelledby="sessions-title">
       <div className="sh-sessions__head">
@@ -146,9 +148,7 @@ export function SessionsChart({ gameId }: { gameId: string }) {
           YOUR SESSIONS · LAST 30 DAYS
         </h2>
         <span className="sh-sessions__sum">
-          {count
-            ? `${count} ${count === 1 ? 'session' : 'sessions'} · ${formatPlaytime(total)}`
-            : 'No sessions in the last 30 days'}
+          {`${count} ${count === 1 ? 'session' : 'sessions'} · ${formatPlaytime(total)}`}
         </span>
       </div>
       <div className="sh-sessions__bars" aria-hidden="true">

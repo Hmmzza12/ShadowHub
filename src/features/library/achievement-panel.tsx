@@ -9,6 +9,7 @@ import {
   useIsAurora,
   useIsStudio,
 } from '@/features/appearance/appearance-context'
+import { EmptyCard } from '@/components/feedback/empty-card'
 import { Ring } from '@/features/details/progress-rings'
 import './achievement-panel.css'
 
@@ -38,7 +39,14 @@ function sorted(items: AchievementItem[], sort: Sort) {
   return list
 }
 
-export function AchievementPanel({ gameId }: { gameId: string }) {
+export function AchievementPanel({
+  gameId,
+  store,
+}: {
+  gameId: string
+  /** The game's store, for the empty card ("Not available for Epic Games Store games yet"). */
+  store?: string | null
+}) {
   const client = useQueryClient()
   const aurora = useIsAurora()
   const studio = useIsStudio()
@@ -244,83 +252,6 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
         <span style={{ width: `${data.completionPercent ?? 0}%` }} />
       </div>
 
-      <div className="achievement-tools">
-        <label>
-          Achievement provider
-          <select
-            value={providerValue ?? ''}
-            disabled={select.isPending || refresh.isPending}
-            onChange={(event) =>
-              select.mutate(
-                event.target.value === '' ? null : event.target.value,
-              )
-            }
-          >
-            <option value="">Auto</option>
-            {data.providers.map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.name} ({provider.kind})
-                {provider.availability === 'available' ? '' : ' · unavailable'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          disabled={!data.providerId || !refreshAvailable || refresh.isPending}
-          onClick={() => refresh.mutate()}
-        >
-          {refresh.isPending ? 'Refreshing...' : 'Refresh achievements'}
-        </button>
-        {refresh.isPending && data.providerId ? (
-          <button
-            type="button"
-            disabled={cancel.isPending}
-            onClick={() => cancel.mutate(data.providerId!)}
-          >
-            Cancel refresh
-          </button>
-        ) : null}
-      </div>
-
-      <p className="achievement-status" role="status">
-        {refresh.isPending ? 'Refreshing achievement data.' : data.message}
-        {lastSync
-          ? ` Last sync: ${new Date(lastSync).toLocaleString()}.`
-          : ' No completed sync yet.'}
-      </p>
-      {data.sync?.completeness === 'partial' ? (
-        <p className="achievement-warning">
-          This result is incomplete. Existing unlocks were preserved.
-        </p>
-      ) : null}
-      {data.sync?.errorMessage ? (
-        <p className="achievement-warning">
-          {data.sync.errorMessage}
-          {data.sync.errorCode ? ` (${data.sync.errorCode})` : ''}
-        </p>
-      ) : null}
-      {mutationError ? (
-        <p role="alert" className="form-error">
-          {errorMessage(mutationError)}
-        </p>
-      ) : null}
-
-      {data.providers.length > 1 ? (
-        <details>
-          <summary>Provider availability</summary>
-          <ul className="provider-status-list">
-            {data.providers.map((provider) => (
-              <li key={provider.id}>
-                <strong>{provider.name}</strong> ·{' '}
-                {availabilityLabel(provider.availability)} · {provider.message}
-                {provider.cached ? ' · cached data available' : ''}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-
       {aurora && data.items.length ? null : data.items.length ? (
         <>
           <div className="achievement-bar">
@@ -346,13 +277,103 @@ export function AchievementPanel({ gameId }: { gameId: string }) {
           </div>
           {list}
         </>
+      ) : data.providerId ? (
+        <EmptyCard
+          title="No achievements yet"
+          text="This provider has none cached for this game. Open Options to refresh them."
+        />
       ) : (
-        <p className="achievement-empty">
-          {data.providerId
-            ? 'No cached achievements are available for this provider.'
-            : 'No achievement provider supports this game yet.'}
-        </p>
+        <EmptyCard
+          title={`Not available for ${store ?? 'this store'} games yet`}
+          text="Achievements come from the store or a local pack, and nothing supports this game yet."
+        />
       )}
+
+      {data.sync?.completeness === 'partial' ? (
+        <p className="achievement-warning">
+          This result is incomplete. Existing unlocks were preserved.
+        </p>
+      ) : null}
+      {data.sync?.errorMessage ? (
+        <p className="achievement-warning">
+          {data.sync.errorMessage}
+          {data.sync.errorCode ? ` (${data.sync.errorCode})` : ''}
+        </p>
+      ) : null}
+      {mutationError ? (
+        <p role="alert" className="form-error">
+          {errorMessage(mutationError)}
+        </p>
+      ) : null}
+
+      {/* The provider and the refresh are not the first thing: they sit behind Options. */}
+      <details className="achievement-options">
+        <summary>Options</summary>
+        <div className="achievement-tools">
+          <label>
+            Achievement provider
+            <select
+              value={providerValue ?? ''}
+              disabled={select.isPending || refresh.isPending}
+              onChange={(event) =>
+                select.mutate(
+                  event.target.value === '' ? null : event.target.value,
+                )
+              }
+            >
+              <option value="">Auto</option>
+              {data.providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name} ({provider.kind})
+                  {provider.availability === 'available'
+                    ? ''
+                    : ' · unavailable'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={
+              !data.providerId || !refreshAvailable || refresh.isPending
+            }
+            onClick={() => refresh.mutate()}
+          >
+            {refresh.isPending ? 'Refreshing...' : 'Refresh achievements'}
+          </button>
+          {refresh.isPending && data.providerId ? (
+            <button
+              type="button"
+              disabled={cancel.isPending}
+              onClick={() => cancel.mutate(data.providerId!)}
+            >
+              Cancel refresh
+            </button>
+          ) : null}
+        </div>
+
+        <p className="achievement-status" role="status">
+          {refresh.isPending ? 'Refreshing achievement data.' : data.message}
+          {lastSync
+            ? ` Last sync: ${new Date(lastSync).toLocaleString()}.`
+            : ' No completed sync yet.'}
+        </p>
+        {data.providers.length > 1 ? (
+          <details>
+            <summary>Provider availability</summary>
+            <ul className="provider-status-list">
+              {data.providers.map((provider) => (
+                <li key={provider.id}>
+                  <strong>{provider.name}</strong> ·{' '}
+                  {availabilityLabel(provider.availability)} ·{' '}
+                  {provider.message}
+                  {provider.cached ? ' · cached data available' : ''}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </details>
 
       {correction ? (
         <div

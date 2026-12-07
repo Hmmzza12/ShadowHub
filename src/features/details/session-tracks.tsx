@@ -12,6 +12,8 @@ export function SessionTracks({ gameId }: { gameId: string }) {
     .filter((session) => session.endedAt && session.endedAt > session.startedAt)
     .sort((a, b) => b.startedAt - a.startedAt)
   const shown = sessions.slice(0, SHOWN)
+  // Nothing recorded: no empty list (C5).
+  if (sessions.length === 0) return null
   return (
     <section className="sh-tracks" aria-labelledby="tracks-title">
       <div className="sh-sessions__head">

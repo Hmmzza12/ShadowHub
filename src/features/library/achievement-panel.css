@@ -80,3 +80,12 @@
   justify-items: start;
   text-align: left;
 }
+
+.achievement-options {
+  margin-top: 18px;
+  color: var(--sh-text-2);
+}
+.achievement-options > summary {
+  padding-block: 4px;
+  font-size: var(--sh-size-small);
+}

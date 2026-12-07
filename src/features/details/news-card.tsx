@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addedByYou, storeLabel } from '@/components/library/game-text'
 import { ago } from '@/features/shell/shell-data'
 import { extrasIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
+import { EmptyCard } from '@/components/feedback/empty-card'
 import { EmptyLine } from './details-cards'
 import './details.css'
 
@@ -31,7 +32,7 @@ export function NewsCard({
     >
       {compact ? null : <div className="sh-card__label">NEWS</div>}
       {news.length ? (
-        <ul className="sh-news">
+        <ul className={compact ? 'sh-news' : 'sh-news sh-news--cards'}>
           {news.map((item) => (
             <li key={item.gid}>
               <button
@@ -54,27 +55,45 @@ export function NewsCard({
                   {item.title} <span aria-hidden="true">↗</span>
                 </span>
                 <span className="sh-news__meta">
-                  Steam news · {ago(item.publishedAt)}
+                  Steam news ·{' '}
+                  {compact
+                    ? ago(item.publishedAt)
+                    : new Date(item.publishedAt).toLocaleDateString(undefined, {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
                 </span>
+                {compact || !item.excerpt ? null : (
+                  <span className="sh-news__text">{item.excerpt}</span>
+                )}
               </button>
             </li>
           ))}
         </ul>
-      ) : addedByYou(game) ? (
-        <EmptyLine
-          title="No news for games added by you"
-          text="News comes from a game’s store."
-        />
-      ) : steam ? (
-        <EmptyLine
-          title="No news yet"
-          text="Steam news for this game shows here when there is some."
-        />
       ) : (
-        <EmptyLine
-          title={`Not available for ${store} games yet`}
-          text="News comes from the store, and this store doesn’t share any yet."
-        />
+        (() => {
+          const [title, text] = addedByYou(game)
+            ? [
+                'No news for games added by you',
+                'News comes from a game’s store.',
+              ]
+            : steam
+              ? [
+                  'No news yet',
+                  'Steam news for this game shows here when there is some.',
+                ]
+              : [
+                  `Not available for ${store} games yet`,
+                  'News comes from the store, and this store doesn’t share any yet.',
+                ]
+          // The News tab is a centred card; the Overview's short list keeps its one line.
+          return compact ? (
+            <EmptyLine title={title} text={text} />
+          ) : (
+            <EmptyCard title={title} text={text} />
+          )
+        })()
       )}
       {error ? (
         <p className="sh-why" role="status">

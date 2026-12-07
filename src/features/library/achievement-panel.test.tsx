@@ -94,13 +94,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
-function show() {
+function show(store?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <AchievementPanel gameId="game" />
+      <AchievementPanel gameId="game" store={store} />
     </QueryClientProvider>,
   )
   return client
@@ -248,4 +248,34 @@ it('shows incomplete cached state and can refresh manually', async () => {
   expect(screen.getByText(/Player unlock state is unavailable/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Refresh achievements' }))
   await waitFor(() => expect(refresh).toHaveBeenCalledWith('game', null))
+})
+
+it('a store with no achievements gets a centred card, and the provider picker sits behind Options (C5)', async () => {
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+    ...official,
+    providerId: null,
+    providerName: null,
+    providerKind: null,
+    providers: [],
+    sync: null,
+    total: 0,
+    unlocked: 0,
+    completionPercent: null,
+    items: [],
+    message: 'No achievement provider supports this game yet.',
+  })
+  show('Epic Games Store')
+  expect(
+    await screen.findByText('Not available for Epic Games Store games yet'),
+  ).toBeVisible()
+  expect(screen.getByText(/nothing supports this game yet/)).toBeVisible()
+  // The provider picker and the refresh are not the first thing: they are inside a closed Options.
+  const options = screen.getByText('Options').closest('details')!
+  expect(options.open).toBe(false)
+  expect(options).toContainElement(
+    screen.getByLabelText('Achievement provider'),
+  )
+  expect(options).toContainElement(
+    screen.getByRole('button', { name: 'Refresh achievements' }),
+  )
 })

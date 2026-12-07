@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { playIpc, type LibraryItem, type PlaytimeView } from '@/lib/ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
@@ -148,4 +148,16 @@ it('draws the last 30 days of sessions and sums them (OB2)', async () => {
   )
   show(<SessionsChart gameId="g-1" />)
   expect(await screen.findByText(/^2 sessions · /)).toBeVisible()
+})
+
+it('shows no chart at all when there was no session in the last 30 days (C5)', async () => {
+  const now = Date.now()
+  vi.spyOn(playIpc, 'time').mockResolvedValue(
+    playtime([session(now - 40 * 24 * HOUR, HOUR)]),
+  )
+  show(<SessionsChart gameId="g-1" />)
+  await waitFor(() => expect(playIpc.time).toHaveBeenCalled())
+  expect(screen.queryByText(/YOUR SESSIONS/)).toBeNull()
+  expect(screen.queryByText(/No sessions in the last 30 days/)).toBeNull()
+  expect(document.querySelector('.sh-sessions')).toBeNull()
 })

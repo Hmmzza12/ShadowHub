@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { libraryIpc, type LibrarySource } from '@/lib/ipc'
@@ -31,10 +31,19 @@ export function SaveManagement({
   gameId,
   gameTitle,
   sources = [],
+  compact = false,
+  addOpen = false,
+  discoverSignal = 0,
 }: {
   gameId?: string
   gameTitle?: string
   sources?: LibrarySource[]
+  /** A game's Saves tab: no panel heading; the tools sit in one disclosure under the Protected card. */
+  compact?: boolean
+  /** Opens the disclosure (and the form for adding a save profile). */
+  addOpen?: boolean
+  /** Counts up each time the tab asks to look for the game's save locations. */
+  discoverSignal?: number
 }) {
   const client = useQueryClient()
   const [selected, setSelected] = useState('')
@@ -78,21 +87,25 @@ export function SaveManagement({
     setConfirm(next)
     action.reset()
   }
-  return (
-    <section
-      className="settings-panel save-management"
-      aria-label="Save Management"
-    >
-      <h3>Save Management</h3>
-      <p>
-        Free, local backups. No save data is uploaded.{' '}
-        {gameTitle && `Game: ${gameTitle}.`}
-      </p>
-      <p className="field-help">
-        Only approved roots are read. Close the game before backing up or
-        restoring. A restore keeps a safety snapshot and never repairs
-        proprietary save formats.
-      </p>
+  // "Find it automatically" on the tab: the same discovery, asked once per press.
+  const discover = useMutation({
+    mutationFn: async () => ipc.discover(scope, null),
+    onSuccess: (found) => {
+      setCandidates(found)
+      setNotice(
+        found.length
+          ? `${found.length} scoped candidates found. Review the intended profile.`
+          : 'No supported locations found. Add exact manual paths or a compatible definition.',
+      )
+    },
+  })
+  useEffect(() => {
+    if (discoverSignal > 0 && scope) discover.mutate()
+    // Only a new press asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discoverSignal])
+  const inner = (
+    <>
       {view.isPending && <p role="status">Loading local save history…</p>}
       {view.error && <p role="alert">{saveError(view.error)}</p>}
       {!gameId && view.data && (
@@ -154,7 +167,7 @@ export function SaveManagement({
         </div>
       )}
       {scope && (
-        <details>
+        <details open={addOpen || undefined}>
           <summary>Add a save profile or discover locations</summary>
           <form
             className="settings-form"
@@ -419,6 +432,34 @@ export function SaveManagement({
             </button>
           </div>
         ))}
+    </>
+  )
+  return compact ? (
+    <details className="sh-saves-tools" open={addOpen || undefined}>
+      <summary>Locations and restore</summary>
+      <section
+        className="settings-panel save-management"
+        aria-label="Save Management"
+      >
+        {inner}
+      </section>
+    </details>
+  ) : (
+    <section
+      className="settings-panel save-management"
+      aria-label="Save Management"
+    >
+      <h3>Save Management</h3>
+      <p>
+        Free, local backups. No save data is uploaded.{' '}
+        {gameTitle && `Game: ${gameTitle}.`}
+      </p>
+      <p className="field-help">
+        Only approved roots are read. Close the game before backing up or
+        restoring. A restore keeps a safety snapshot and never repairs
+        proprietary save formats.
+      </p>
+      {inner}
     </section>
   )
 }

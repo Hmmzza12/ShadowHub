@@ -339,7 +339,7 @@ function longDate(date: Date) {
  * "Set location…": for a game whose save folder isn't known, the user picks it in Windows'
  * folder picker; after one question it is backed up like any other game's saves.
  */
-function SetSaveLocation({ game }: { game: LibraryItem }) {
+export function SetSaveLocation({ game }: { game: LibraryItem }) {
   const queryClient = useQueryClient()
   const [folder, setFolder] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

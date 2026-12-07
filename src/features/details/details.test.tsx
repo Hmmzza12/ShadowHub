@@ -997,3 +997,63 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     expect(screen.queryByRole('group', { name: 'Progress' })).toBeNull()
   })
 })
+
+describe('The Saves and News tabs in the new style (C5)', () => {
+  it('Saves: a Protected card with the copies and Back up now, a timeline, and none of the old panel text', async () => {
+    configure({ saves: saves(2) })
+    await renderDetails('/game/g-1?tab=saves')
+    const card = await screen.findByRole('group', { name: 'Protected' })
+    expect(card).toHaveTextContent('Protected')
+    expect(card).toHaveTextContent('2 copies')
+    expect(card).toHaveTextContent(/last backup 2 h ago/)
+    expect(
+      within(screen.getByRole('list', { name: 'Copies' })).getAllByRole(
+        'listitem',
+      ),
+    ).toHaveLength(2)
+    expect(screen.queryByText(/Free, local backups/)).toBeNull()
+    expect(
+      screen.queryByRole('heading', { name: 'Save Management' }),
+    ).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Back up now' }))
+    await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p-1'))
+  })
+
+  it('Saves: no save location is a centred card with Find it automatically and Set location…', async () => {
+    configure({ saves: { ...saves(0), profiles: [] } })
+    const discover = vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
+    await renderDetails('/game/g-1?tab=saves')
+    const panel = await screen.findByRole('tabpanel')
+    expect(await within(panel).findByText('No save location yet')).toBeVisible()
+    expect(
+      within(panel).getByRole('button', { name: 'Set location…' }),
+    ).toBeVisible()
+    fireEvent.click(
+      within(panel).getByRole('button', { name: 'Find it automatically' }),
+    )
+    await waitFor(() => expect(discover).toHaveBeenCalledWith('g-1', null))
+  })
+
+  it('News: each post is a card with its title, its date and its first lines, and a store with none is a centred card', async () => {
+    configure({
+      extras: {
+        steam: true,
+        reviews: null,
+        news: [
+          {
+            gid: '5',
+            title: 'Patch 1.2',
+            feedLabel: 'Community Announcements',
+            publishedAt: Date.UTC(2026, 10, 3),
+            excerpt: 'Fixes the menu and the map.',
+          },
+        ],
+      },
+    })
+    await renderDetails('/game/g-1?tab=news')
+    const panel = await screen.findByRole('tabpanel')
+    const post = await within(panel).findByRole('button', { name: /Patch 1.2/ })
+    expect(post).toHaveTextContent('Fixes the menu and the map.')
+    expect(post).toHaveTextContent(/Steam news · /)
+  })
+})

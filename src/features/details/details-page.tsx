@@ -12,7 +12,7 @@ import {
 import { GameInsightsPreview } from '@/features/preview/preview-pages'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
-import { SaveManagement } from '@/features/saves/save-management'
+import { GameSaves } from '@/features/saves/game-saves'
 import { libraryIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { CollectionsMenu, FavoriteButton, MoreMenu } from './details-actions'
 import { InformationCard, ProgressCard, SavesCard } from './details-cards'
@@ -139,13 +139,9 @@ export function DetailsPage() {
                 rings={aurora}
               />
             ) : tab === 'achievements' ? (
-              <AchievementPanel gameId={gameId} />
+              <AchievementPanel gameId={gameId} store={storeLabel(item)} />
             ) : tab === 'saves' ? (
-              <SaveManagement
-                gameId={gameId}
-                gameTitle={item.title}
-                sources={item.sources}
-              />
+              <GameSaves game={item} />
             ) : (
               <NewsCard game={item} extras={extras.data} />
             )}

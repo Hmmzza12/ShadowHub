@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { playIpc } from '@/lib/ipc'
 import { SessionTracks } from './session-tracks'
@@ -55,10 +55,12 @@ describe('session tracks (Studio, ST4)', () => {
     expect(screen.getByText('3 sessions')).toBeVisible()
   })
 
-  it('says so when nothing has been recorded, and shows ten with a count of the rest', async () => {
+  it('shows nothing when nothing has been recorded, and ten with a count of the rest otherwise', async () => {
     open([])
-    expect(await screen.findByText('No sessions recorded yet')).toBeVisible()
+    await waitFor(() => expect(playIpc.time).toHaveBeenCalled())
+    expect(screen.queryByText('No sessions recorded yet')).toBeNull()
     expect(screen.queryByRole('list')).toBeNull()
+    expect(document.querySelector('.sh-tracks')).toBeNull()
     vi.restoreAllMocks()
     document.body.innerHTML = ''
     open(Array.from({ length: 13 }, (_, n) => session(`s${n}`, n + 1, 1)))

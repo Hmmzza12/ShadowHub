@@ -396,6 +396,8 @@ export interface NewsItem {
   feedLabel: string
   /** Unix ms. */
   publishedAt: number
+  /** The first lines of the post as plain text; empty when it has none. */
+  excerpt?: string
 }
 export interface GameExtras {
   /** False for games without a Steam copy: their cards keep the empty states. */
