@@ -16,6 +16,11 @@ export function SaveStatus({
   store?: string | null
   className?: string
 }) {
+  // The beta has no Cloud, so "Local only" says nothing: the chip is left out (the store stays).
+  if (__BETA__ && status === 'local')
+    return store ? (
+      <span className={cn('sh-save-status', className)}>{store}</span>
+    ) : null
   return (
     <span
       className={cn('sh-save-status', `sh-save-status--${status}`, className)}

@@ -13,7 +13,12 @@ function describe(state: ProfileState): {
 } {
   switch (state.kind) {
     case 'local':
-      return { name: 'This PC', status: 'Local only', dot: null }
+      // The beta has no Cloud, so there is nothing to call "local only".
+      return {
+        name: 'This PC',
+        status: __BETA__ ? '' : 'Local only',
+        dot: null,
+      }
     case 'free':
       return { name: state.name, status: 'Free account · Cloud off', dot: null }
     case 'offline':
@@ -45,7 +50,7 @@ export function ProfileCard({ state: given }: { state?: ProfileState }) {
   const state = given ?? live
   const { name, status, dot } = describe(state)
   return (
-    <div className="sh-profile" title={`${name} · ${status}`}>
+    <div className="sh-profile" title={status ? `${name} · ${status}` : name}>
       <span className="sh-profile__avatar" aria-hidden="true">
         {name.slice(0, 1).toUpperCase()}
       </span>
