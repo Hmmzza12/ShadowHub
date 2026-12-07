@@ -404,8 +404,19 @@ export interface GameExtras {
   news: NewsItem[]
 }
 
+/** What a store says about a game (B2), in its own words, in the PC's language. */
+export interface GameInfo {
+  description: string | null
+  developers: string[]
+  publishers: string[]
+  /** As the store writes it ("1 Oct, 2007"). */
+  releaseDate: string | null
+  genres: string[]
+}
+
 /** Asked only when a game's details open; Steam is never asked while a game runs. */
 export const extrasIpc = {
+  info: (gameId: string) => invoke<GameInfo | null>('game_info', { gameId }),
   get: (gameId: string) => invoke<GameExtras>('game_extras', { gameId }),
   openNews: (gameId: string, gid: string) =>
     invoke<void>('open_steam_news', { gameId, gid }),

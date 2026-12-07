@@ -12,6 +12,8 @@ use tokio::sync::Mutex;
 
 pub const NEWS_TTL_MS: i64 = 4 * 3_600_000;
 pub const REVIEWS_TTL_MS: i64 = 24 * 3_600_000;
+/// What Steam says about a game (its description, makers, release, genres) is kept a week.
+pub const INFO_TTL_MS: i64 = 7 * 24 * 3_600_000;
 const MAX_NEWS: usize = 10;
 
 /// "Very positive · 92% of 12,345 reviews · Steam".
@@ -37,6 +39,106 @@ pub struct NewsItem {
     pub url: String,
 }
 
+/// What a store says about a game, for its About and Information (B2). Everything is the store's own
+/// words; nothing here is ever written over what the person typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameInfo {
+    pub description: Option<String>,
+    pub developers: Vec<String>,
+    pub publishers: Vec<String>,
+    /// As the store writes it, in the PC's language ("1 Oct, 2007").
+    pub release_date: Option<String>,
+    pub genres: Vec<String>,
+}
+
+impl GameInfo {
+    pub fn is_empty(&self) -> bool {
+        self.description.is_none()
+            && self.developers.is_empty()
+            && self.publishers.is_empty()
+            && self.release_date.is_none()
+            && self.genres.is_empty()
+    }
+}
+
+fn plain_text(raw: &str, limit: usize) -> Option<String> {
+    // The store writes plain text with character references; a stray tag is dropped, not shown.
+    let mut text = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for c in raw.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    let text = super::store_lists::decode_entities(&text);
+    let text: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(limit)
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
+fn names(value: Option<&serde_json::Value>, key: Option<&str>) -> Vec<String> {
+    value
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| match key {
+            Some(key) => item.get(key)?.as_str().map(str::to_owned),
+            None => item.as_str().map(str::to_owned),
+        })
+        .filter_map(|name| plain_text(&name, 120))
+        .take(6)
+        .collect()
+}
+
+/// `appdetails` for one app: `{ "<id>": { "success": true, "data": { ... } } }`. None when Steam has
+/// no page for it or says nothing useful.
+pub fn parse_info(value: &serde_json::Value, app_id: &str) -> Option<GameInfo> {
+    let entry = value.get(app_id)?;
+    if entry.get("success")?.as_bool() != Some(true) {
+        return None;
+    }
+    let data = entry.get("data")?;
+    let info = GameInfo {
+        description: data
+            .get("short_description")
+            .and_then(|d| d.as_str())
+            .and_then(|d| plain_text(d, 1200)),
+        developers: names(data.get("developers"), None),
+        publishers: names(data.get("publishers"), None),
+        release_date: data
+            .get("release_date")
+            .and_then(|r| r.get("date"))
+            .and_then(|d| d.as_str())
+            .and_then(|d| plain_text(d, 40)),
+        genres: names(data.get("genres"), Some("description")),
+    };
+    (!info.is_empty()).then_some(info)
+}
+
+/// Steam's store address for one game's details: the PC's country and display language only.
+pub fn info_url(app_id: &str, country: Option<&str>, language: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse("https://store.steampowered.com/api/appdetails").ok()?;
+    {
+        let mut query = url.query_pairs_mut();
+        query
+            .append_pair("appids", app_id)
+            .append_pair("l", language);
+        if let Some(country) = country {
+            query.append_pair("cc", country);
+        }
+    }
+    Some(url)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameExtras {
@@ -50,16 +152,25 @@ pub struct GameExtras {
 pub trait SteamStoreClient: Send + Sync {
     async fn reviews(&self, app_id: &str) -> Result<Option<ReviewSummary>, String>;
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String>;
+    /// The store's own description, makers, release and genres; none when it has no page for the game.
+    async fn info(&self, _app_id: &str) -> Result<Option<GameInfo>, String> {
+        Ok(None)
+    }
 }
 
 pub struct HttpSteamStore {
     http: ProviderHttp,
+    /// The PC's country and display language, the only things about the person that Steam is told.
+    country: Option<String>,
+    language: &'static str,
 }
 
 impl HttpSteamStore {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             http: ProviderHttp::new().map_err(|_| "Steam requests are unavailable.")?,
+            country: crate::infrastructure::region::user_country(),
+            language: crate::infrastructure::region::user_steam_language(),
         })
     }
 }
@@ -87,6 +198,16 @@ impl SteamStoreClient for HttpSteamStore {
             .await
             .map_err(|_| "Steam reviews could not be read.")?;
         Ok(parse_histogram(&value))
+    }
+    async fn info(&self, app_id: &str) -> Result<Option<GameInfo>, String> {
+        let url = info_url(app_id, self.country.as_deref(), self.language)
+            .ok_or("Steam game information could not be read.")?;
+        let value: serde_json::Value = self
+            .http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| "Steam game information could not be read.")?;
+        Ok(parse_info(&value, app_id))
     }
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String> {
         let url = format!(
@@ -225,6 +346,8 @@ pub struct SteamStoreService {
     clock: Clock,
     /// One Steam request sequence at a time across the app.
     single: Arc<Mutex<()>>,
+    /// Epic's own catalog cache on this PC (the launcher keeps a description and developer per game).
+    epic_catalog: Option<Arc<dyn Fn() -> Option<std::path::PathBuf> + Send + Sync>>,
 }
 
 impl SteamStoreService {
@@ -234,7 +357,117 @@ impl SteamStoreService {
             client,
             clock,
             single: Arc::new(Mutex::new(())),
+            epic_catalog: None,
         }
+    }
+
+    /// Lets an Epic game's page use the description and developer the Epic launcher itself keeps.
+    pub fn with_epic_catalog(
+        mut self,
+        catalog: Arc<dyn Fn() -> Option<std::path::PathBuf> + Send + Sync>,
+    ) -> Self {
+        self.epic_catalog = Some(catalog);
+        self
+    }
+
+    async fn cached_info(&self, app_id: &str) -> Option<(Option<GameInfo>, i64)> {
+        let (json, at): (String, i64) =
+            sqlx::query_as("SELECT payload_json, fetched_at FROM game_info_cache WHERE app_id=?")
+                .bind(app_id)
+                .fetch_optional(&self.pool)
+                .await
+                .ok()
+                .flatten()?;
+        Some((serde_json::from_str(&json).ok().flatten(), at))
+    }
+
+    async fn store_info(&self, app_id: &str, info: &Option<GameInfo>, at: i64) {
+        let json = serde_json::to_string(info).unwrap_or_else(|_| "null".into());
+        let _ = sqlx::query(
+            "INSERT INTO game_info_cache(app_id,payload_json,fetched_at) VALUES(?,?,?) \
+             ON CONFLICT(app_id) DO UPDATE SET payload_json=excluded.payload_json, fetched_at=excluded.fetched_at",
+        )
+        .bind(app_id)
+        .bind(json)
+        .bind(at)
+        .execute(&self.pool)
+        .await;
+    }
+
+    /// What the store says about one game: Steam's public page for a Steam game (kept a week, asked
+    /// when the game's page opens), the launcher's own catalog for an Epic game. With `network` false
+    /// (a game is running) only what is kept answers.
+    pub async fn info(&self, game_id: &str, network: bool) -> Result<Option<GameInfo>, String> {
+        if let Some(app_id) = self.app_id(game_id).await? {
+            let now = (self.clock)();
+            let cached = self.cached_info(&app_id).await;
+            if let Some((info, at)) = &cached {
+                if now >= *at && now - *at < INFO_TTL_MS {
+                    return Ok(info.clone());
+                }
+            }
+            if network {
+                let _turn = self.single.lock().await;
+                if let Ok(info) = self.client.info(&app_id).await {
+                    self.store_info(&app_id, &info, now).await;
+                    return Ok(info);
+                }
+            }
+            return Ok(cached.and_then(|(info, _)| info));
+        }
+        Ok(self.epic_info(game_id).await)
+    }
+
+    async fn epic_info(&self, game_id: &str) -> Option<GameInfo> {
+        let catalog = (self.epic_catalog.as_ref()?)()?;
+        let external: String = sqlx::query_scalar(
+            "SELECT gs.external_id FROM game_sources gs \
+             JOIN source_instances si ON si.id=gs.source_instance_id \
+             WHERE gs.game_id=? AND si.source_type_id='epic' ORDER BY gs.id LIMIT 1",
+        )
+        .bind(game_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()?;
+        let item = super::launcher_art::epic_catalog_item_id(&external)?;
+        let bytes = tokio::task::spawn_blocking(move || std::fs::read(catalog).ok())
+            .await
+            .ok()
+            .flatten()?;
+        super::launcher_art::epic_game_info(&bytes, &item)
+    }
+
+    /// One Steam game whose information is missing or a week old, asked for slowly in the background
+    /// (the caller paces it and never calls while a game runs). True when a game was handled.
+    pub async fn backfill_one(&self) -> bool {
+        let now = (self.clock)();
+        let app_id: Option<String> = sqlx::query_scalar(
+            "SELECT gs.external_id FROM game_sources gs \
+             JOIN source_instances si ON si.id=gs.source_instance_id \
+             WHERE si.source_type_id='steam' AND gs.external_id NOT GLOB '*[^0-9]*' \
+               AND length(gs.external_id) BETWEEN 1 AND 16 \
+               AND NOT EXISTS (SELECT 1 FROM game_info_cache c WHERE c.app_id=gs.external_id AND c.fetched_at>?) \
+             ORDER BY gs.id LIMIT 1",
+        )
+        .bind(now - INFO_TTL_MS)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let Some(app_id) = app_id else {
+            return false;
+        };
+        let _turn = self.single.lock().await;
+        match self.client.info(&app_id).await {
+            Ok(info) => self.store_info(&app_id, &info, now).await,
+            // Not reachable now: tried again in an hour, not at once.
+            Err(_) => {
+                self.store_info(&app_id, &None, now - INFO_TTL_MS + 3_600_000)
+                    .await
+            }
+        }
+        true
     }
 
     async fn app_id(&self, game_id: &str) -> Result<Option<String>, String> {

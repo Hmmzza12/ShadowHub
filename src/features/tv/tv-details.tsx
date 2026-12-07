@@ -24,6 +24,7 @@ import {
   useAchievements,
   useGame,
   useGameExtras,
+  useGameInfo,
   useGameMetadata,
   useSaveSummary,
 } from '@/features/details/details-data'
@@ -56,7 +57,8 @@ export function TvDetails() {
   const achievements = useAchievements(gameId)
   const metadata = useGameMetadata(gameId)
   const extras = useGameExtras(gameId)
-  const facts = gameFacts(metadata.data)
+  const info = useGameInfo(gameId)
+  const facts = gameFacts(metadata.data, info.data)
   const hero = useArt(gameId, 'hero')
   const logo = useArt(gameId, 'logo')
   const queryClient = useQueryClient()

@@ -285,6 +285,7 @@ export function InformationCard({
     rows.push(['Publisher', facts.publishers.join(', ')])
   if (facts.releaseDate)
     rows.push(['Release date', longDate(facts.releaseDate)])
+  else if (facts.releaseText) rows.push(['Release date', facts.releaseText])
   if (facts.genres.length) rows.push(['Genre', facts.genres.join(', ')])
   if (own) {
     if (added.data) rows.push(['Added', longDate(new Date(added.data.addedAt))])

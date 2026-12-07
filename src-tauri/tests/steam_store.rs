@@ -1,10 +1,11 @@
 use async_trait::async_trait;
 use shadow_hub_lib::{
     application::steam_store::{
-        parse_histogram, parse_news, parse_reviews, steam_label, steam_link, NewsItem,
-        ReviewSummary, SteamStoreClient, SteamStoreService, NEWS_TTL_MS, REVIEWS_TTL_MS,
+        info_url, parse_histogram, parse_info, parse_news, parse_reviews, steam_label, steam_link,
+        GameInfo, NewsItem, ReviewSummary, SteamStoreClient, SteamStoreService, INFO_TTL_MS,
+        NEWS_TTL_MS, REVIEWS_TTL_MS,
     },
-    infrastructure::storage::StoragePaths,
+    infrastructure::{region::steam_language, storage::StoragePaths},
     persistence::Database,
 };
 use std::sync::{
@@ -18,6 +19,7 @@ use tempfile::TempDir;
 struct FakeSteam {
     reviews: AtomicUsize,
     news: AtomicUsize,
+    infos: AtomicUsize,
     failing: std::sync::atomic::AtomicBool,
 }
 
@@ -32,6 +34,19 @@ impl SteamStoreClient for FakeSteam {
             description: "Very Positive".into(),
             percent: 92,
             total: 12_345,
+        }))
+    }
+    async fn info(&self, app_id: &str) -> Result<Option<GameInfo>, String> {
+        self.infos.fetch_add(1, Ordering::SeqCst);
+        if self.failing.load(Ordering::SeqCst) {
+            return Err("offline".into());
+        }
+        Ok(Some(GameInfo {
+            description: Some(format!("About game {app_id}")),
+            developers: vec!["Dev Studio".into()],
+            publishers: vec!["Pub House".into()],
+            release_date: Some("1 Oct, 2007".into()),
+            genres: vec!["Action".into()],
         }))
     }
     async fn news(&self, _app_id: &str) -> Result<Vec<NewsItem>, String> {
@@ -207,4 +222,118 @@ fn the_histogram_fallback_sums_counts_and_uses_steams_labels() {
     assert_eq!(steam_label(90, 9), None);
     let few = serde_json::json!({"results":{"rollups":[{"recommendations_up":3,"recommendations_down":1}]}});
     assert_eq!(parse_histogram(&few), None);
+}
+
+#[test]
+fn steams_game_details_keep_only_plain_text_and_the_few_fields_the_page_shows() {
+    let value = serde_json::json!({"440": {"success": true, "data": {
+        "short_description": "A &quot;team&quot; game &amp; more.<br>Second <b>line</b>&#39;s end.",
+        "developers": ["Valve", "  ", "A\u{0}B"],
+        "publishers": ["Valve"],
+        "release_date": {"coming_soon": false, "date": "10 Oct, 2007"},
+        "genres": [{"id": "1", "description": "Action"}, {"id": "2"}],
+        "pc_requirements": {"minimum": "<strong>big</strong>"}
+    }}});
+    let info = parse_info(&value, "440").unwrap();
+    assert_eq!(
+        info.description.as_deref(),
+        Some("A \"team\" game & more.Second line's end.")
+    );
+    assert_eq!(info.developers[0], "Valve");
+    assert_eq!(info.publishers, ["Valve"]);
+    assert_eq!(info.release_date.as_deref(), Some("10 Oct, 2007"));
+    assert_eq!(info.genres, ["Action"]);
+    // A page Steam does not have, or one that says nothing, is no information.
+    assert!(parse_info(&serde_json::json!({"440": {"success": false}}), "440").is_none());
+    assert!(parse_info(
+        &serde_json::json!({"440": {"success": true, "data": {}}}),
+        "440"
+    )
+    .is_none());
+    assert!(parse_info(&value, "570").is_none());
+    let long = "x".repeat(5000);
+    let capped = parse_info(
+        &serde_json::json!({"1": {"success": true, "data": {"short_description": long}}}),
+        "1",
+    )
+    .unwrap();
+    assert_eq!(capped.description.unwrap().chars().count(), 1200);
+}
+
+#[test]
+fn steam_is_told_only_the_country_and_the_display_language() {
+    let url = info_url("440", Some("MA"), "french").unwrap();
+    assert_eq!(url.host_str(), Some("store.steampowered.com"));
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    assert_eq!(query.len(), 3);
+    assert_eq!(
+        (
+            query["appids"].as_str(),
+            query["l"].as_str(),
+            query["cc"].as_str()
+        ),
+        ("440", "french", "MA")
+    );
+    let bare: std::collections::HashMap<_, _> = info_url("440", None, "english")
+        .unwrap()
+        .query_pairs()
+        .into_owned()
+        .collect();
+    assert!(!bare.contains_key("cc"));
+    // Windows' display language, in Steam's own names; English when Steam has no such language.
+    for (tag, name) in [
+        ("fr-FR", "french"),
+        ("en-GB", "english"),
+        ("pt-BR", "brazilian"),
+        ("pt-PT", "portuguese"),
+        ("es-ES", "spanish"),
+        ("es-MX", "latam"),
+        ("zh-CN", "schinese"),
+        ("zh-TW", "tchinese"),
+        ("ja-JP", "japanese"),
+        ("ko-KR", "koreana"),
+        ("nb-NO", "norwegian"),
+        ("xx-YY", "english"),
+        ("", "english"),
+    ] {
+        assert_eq!(steam_language(tag), name, "{tag}");
+    }
+}
+
+#[tokio::test]
+async fn a_steam_games_information_is_asked_once_a_week_and_kept_when_steam_cannot_be_reached() {
+    let f = fixture().await;
+    let first = f.service.info("g-steam", true).await.unwrap().unwrap();
+    assert_eq!(first.description.as_deref(), Some("About game 440"));
+    assert_eq!(first.genres, ["Action"]);
+    f.service.info("g-steam", true).await.unwrap();
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 1);
+    // A game is running: only what is kept answers, however old.
+    f.now.fetch_add(INFO_TTL_MS + 1, Ordering::SeqCst);
+    assert!(f.service.info("g-steam", false).await.unwrap().is_some());
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 1);
+    // A week later it is asked again; if Steam cannot be reached the old answer stays.
+    f.steam.failing.store(true, Ordering::SeqCst);
+    assert!(f.service.info("g-steam", true).await.unwrap().is_some());
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 2);
+    // A game that is not a Steam or Epic game has none.
+    assert!(f.service.info("g-gog", true).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn the_background_fills_one_steam_game_at_a_time_and_does_not_retry_a_failure_at_once() {
+    let f = fixture().await;
+    assert!(f.service.backfill_one().await);
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 1);
+    // Only one Steam game: nothing more to do until its week is over.
+    assert!(!f.service.backfill_one().await);
+    f.now.fetch_add(INFO_TTL_MS + 1, Ordering::SeqCst);
+    f.steam.failing.store(true, Ordering::SeqCst);
+    assert!(f.service.backfill_one().await);
+    // The failure is remembered for an hour, so the loop does not hammer Steam.
+    assert!(!f.service.backfill_one().await);
+    f.now.fetch_add(3_600_001, Ordering::SeqCst);
+    f.steam.failing.store(false, Ordering::SeqCst);
+    assert!(f.service.backfill_one().await);
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 3);
 }

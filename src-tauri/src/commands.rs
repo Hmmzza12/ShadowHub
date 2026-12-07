@@ -85,6 +85,21 @@ pub async fn game_playtime_rank(
         .await?
         .map(|(rank, played)| serde_json::json!({ "rank": rank, "played": played })))
 }
+/// What the store says about a game (B2): description, makers, release date and genres. Asked when
+/// the game's page opens, never while a game runs; an Epic game uses the launcher's own catalog.
+#[tauri::command]
+pub async fn game_info(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    steam: State<'_, crate::application::steam_store::SteamStoreService>,
+) -> Result<Option<crate::application::steam_store::GameInfo>, String> {
+    let playing = launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running");
+    steam.info(&game_id, !playing).await
+}
 /// Steam reviews and news for one game's details (D30). Never asks Steam while a game runs.
 #[tauri::command]
 pub async fn game_extras(

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import { extrasIpc, libraryIpc, playIpc } from '@/lib/ipc'
+import { extrasIpc, libraryIpc, playIpc, type GameInfo } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { saveIpc } from '@/lib/save-ipc'
 
@@ -51,7 +51,14 @@ export interface CompletionTimes {
 }
 
 /** The facts the details screens read from metadata; anything missing is simply absent. */
-export function gameFacts(details: GameDetails | undefined) {
+/**
+ * What a game page knows about the game. What was matched or typed comes first; the store's own
+ * description, makers and release (B2) fill what is empty, never over it.
+ */
+export function gameFacts(
+  details: GameDetails | undefined,
+  info?: GameInfo | null,
+) {
   const release = field(details, 'release_date')
   const times = field(details, 'completion_times') as
     CompletionTimes | undefined
@@ -61,13 +68,31 @@ export function gameFacts(details: GameDetails | undefined) {
       (artwork) =>
         artwork.kind === kind && artwork.selected && artwork.relativePath,
     )?.id ?? null
+  const own = (text: unknown) =>
+    typeof text === 'string' && text.trim() ? text : null
+  const list = (own: string[], fallback: string[] | undefined) =>
+    own.length ? own : (fallback ?? [])
+  // The store writes its release date as text in the PC's language; it is a date only when it parses.
+  const stored = info?.releaseDate ? new Date(info.releaseDate) : null
   return {
-    summary: typeof summary === 'string' ? summary : null,
-    developers: strings(field(details, 'developers')),
-    publishers: strings(field(details, 'publishers')),
-    genres: strings(field(details, 'genres')),
+    summary: own(summary) ?? info?.description ?? null,
+    developers: list(strings(field(details, 'developers')), info?.developers),
+    publishers: list(strings(field(details, 'publishers')), info?.publishers),
+    genres: list(strings(field(details, 'genres')), info?.genres),
     // IGDB stores the release as Unix seconds.
-    releaseDate: typeof release === 'number' ? new Date(release * 1000) : null,
+    releaseDate:
+      typeof release === 'number'
+        ? new Date(release * 1000)
+        : stored && !Number.isNaN(stored.getTime())
+          ? stored
+          : null,
+    /** The store's own words for the date when they are not a date this page can read. */
+    releaseText:
+      typeof release !== 'number' &&
+      info?.releaseDate &&
+      (!stored || Number.isNaN(stored.getTime()))
+        ? info.releaseDate
+        : null,
     completion: times && typeof times.source === 'string' ? times : null,
     heroId: art('hero'),
     logoId: art('logo'),
@@ -184,6 +209,16 @@ export function useAchievements(gameId: string) {
     seen.current = new Set(unlocked.map((item) => item.id))
   }, [items])
   return query
+}
+
+/** The store's description, makers and release (B2), kept a week by the backend; the page asks. */
+export function useGameInfo(gameId: string) {
+  return useQuery({
+    queryKey: ['game-info', gameId],
+    queryFn: () => extrasIpc.info(gameId),
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
 }
 
 /** Steam reviews and news (D30), cached by the backend; only the details page asks. */

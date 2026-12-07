@@ -22,6 +22,7 @@ import {
   sentenceCase,
   useGame,
   useGameExtras,
+  useGameInfo,
   useAchievements,
   useGameMetadata,
   type GameFacts,
@@ -59,6 +60,7 @@ export function DetailsPage() {
   const metadata = useGameMetadata(gameId)
   // Steam reviews and news are asked for here only, not from the pane or the grid.
   const extras = useGameExtras(gameId)
+  const info = useGameInfo(gameId)
   const revision = useQuery({
     queryKey: ['library', 'revision'],
     queryFn: libraryIpc.revision,
@@ -86,7 +88,7 @@ export function DetailsPage() {
     )
 
   const item = game.data
-  const facts = gameFacts(metadata.data)
+  const facts = gameFacts(metadata.data, info.data)
   const tab = TABS.some(([id]) => id === search.tab) ? search.tab! : 'overview'
   return (
     <article className="sh-details" aria-labelledby="details-title">

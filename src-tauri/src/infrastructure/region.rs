@@ -10,6 +10,101 @@ pub fn country_code(raw: &str) -> Option<String> {
         .then_some(code)
 }
 
+/// Steam's name for a Windows display language ("fr-FR" is "french"); English when the language is not
+/// one Steam has or cannot be read. Only this name goes to Steam's public store, with the country.
+pub fn steam_language(tag: &str) -> &'static str {
+    let tag = tag.trim().to_ascii_lowercase();
+    let (base, rest) = tag.split_once('-').unwrap_or((tag.as_str(), ""));
+    match base {
+        "en" => "english",
+        "fr" => "french",
+        "de" => "german",
+        "es" if rest.starts_with("419")
+            || matches!(rest, "mx" | "ar" | "co" | "cl" | "pe" | "ve" | "us") =>
+        {
+            "latam"
+        }
+        "es" => "spanish",
+        "it" => "italian",
+        "pt" if rest == "br" => "brazilian",
+        "pt" => "portuguese",
+        "ru" => "russian",
+        "pl" => "polish",
+        "tr" => "turkish",
+        "ja" => "japanese",
+        "ko" => "koreana",
+        "zh" if rest.contains("tw")
+            || rest.contains("hk")
+            || rest.contains("mo")
+            || rest.contains("hant") =>
+        {
+            "tchinese"
+        }
+        "zh" => "schinese",
+        "nl" => "dutch",
+        "sv" => "swedish",
+        "da" => "danish",
+        "fi" => "finnish",
+        "nb" | "nn" | "no" => "norwegian",
+        "cs" => "czech",
+        "hu" => "hungarian",
+        "ro" => "romanian",
+        "uk" => "ukrainian",
+        "ar" => "arabic",
+        "th" => "thai",
+        "vi" => "vietnamese",
+        "el" => "greek",
+        "bg" => "bulgarian",
+        _ => "english",
+    }
+}
+
+/// Steam's name for the PC's Windows display language (English when it cannot be read).
+pub fn user_steam_language() -> &'static str {
+    read_ui_language().map_or("english", |tag| steam_language(&tag))
+}
+
+#[cfg(windows)]
+fn read_ui_language() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    // SAFETY: the first call only asks how long the answer is; the buffer is then that long.
+    unsafe {
+        let mut count = 0u32;
+        let mut length = 0u32;
+        if GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            std::ptr::null_mut(),
+            &mut length,
+        ) == 0
+            || length < 2
+            || length > 4096
+        {
+            return None;
+        }
+        let mut buffer = vec![0u16; length as usize];
+        if GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            buffer.as_mut_ptr(),
+            &mut length,
+        ) == 0
+        {
+            return None;
+        }
+        // A list of zero-terminated names; the first is the preferred one.
+        let end = buffer.iter().position(|c| *c == 0)?;
+        String::from_utf16(&buffer[..end])
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+}
+
+#[cfg(not(windows))]
+fn read_ui_language() -> Option<String> {
+    None
+}
+
 /// The user's Windows region as a country code, or `None` when it cannot be read.
 pub fn user_country() -> Option<String> {
     read_region().and_then(|raw| country_code(&raw))

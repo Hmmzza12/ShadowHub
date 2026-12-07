@@ -177,6 +177,58 @@ fn read_local(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// What an Epic game's `external_id` holds: `[namespace, catalogItemId, appName]`.
+pub fn epic_catalog_item_id(external_id: &str) -> Option<String> {
+    epic_catalog_item(external_id)
+}
+
+/// What the launcher's catalog cache says about one item: its description and developer, in its own
+/// words. None when the item is not there or says nothing.
+pub fn epic_game_info(
+    catalog: &[u8],
+    catalog_item_id: &str,
+) -> Option<super::steam_store::GameInfo> {
+    #[derive(Deserialize)]
+    struct Described {
+        id: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default, rename = "longDescription")]
+        long_description: String,
+        #[serde(default)]
+        developer: String,
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(
+            catalog
+                .iter()
+                .copied()
+                .filter(|b| !b.is_ascii_whitespace())
+                .collect::<Vec<u8>>(),
+        )
+        .ok()?;
+    let items: Vec<Described> = serde_json::from_slice(&decoded).ok()?;
+    let item = items.into_iter().find(|item| item.id == catalog_item_id)?;
+    let text = |raw: &str, limit: usize| {
+        let text: String = raw
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(limit)
+            .collect();
+        (!text.is_empty()).then_some(text)
+    };
+    // The short line, else the start of the long one; the title alone is no description.
+    let description = text(&item.description, 1200).or_else(|| text(&item.long_description, 1200));
+    let developer = text(&item.developer, 120);
+    let info = super::steam_store::GameInfo {
+        description,
+        developers: developer.into_iter().collect(),
+        ..Default::default()
+    };
+    (!info.is_empty()).then_some(info)
+}
+
 fn epic_catalog_item(external_id: &str) -> Option<String> {
     let parts: Vec<String> = serde_json::from_str(external_id).ok()?;
     parts.get(1).filter(|id| !id.is_empty()).cloned()
@@ -535,6 +587,25 @@ mod tests {
         let odd = catalog(serde_json::json!([{"id": "x", "keyImages": [
             {"type": "DieselGameBoxTall", "url": "http://cdn1.epicgames.com/a.jpg"}]}]));
         assert!(epic_images(&odd, "x").is_empty());
+    }
+
+    #[test]
+    fn the_epic_launchers_own_description_and_developer_fill_a_games_information() {
+        let bytes = catalog(serde_json::json!([
+            {"id": "a", "title": "A", "description": "  A short\nline. ", "longDescription": "Long", "developer": "Studio A"},
+            {"id": "b", "title": "B", "description": "", "longDescription": "Only the long one", "developer": ""},
+            {"id": "c", "title": "C", "description": "", "longDescription": "", "developer": ""}
+        ]));
+        let a = epic_game_info(&bytes, "a").unwrap();
+        assert_eq!(a.description.as_deref(), Some("A short line."));
+        assert_eq!(a.developers, ["Studio A"]);
+        let b = epic_game_info(&bytes, "b").unwrap();
+        assert_eq!(b.description.as_deref(), Some("Only the long one"));
+        assert!(b.developers.is_empty());
+        // Nothing to say, no such item, or a broken file: no information.
+        assert!(epic_game_info(&bytes, "c").is_none());
+        assert!(epic_game_info(&bytes, "zzz").is_none());
+        assert!(epic_game_info(b"not base64 at all", "a").is_none());
     }
 
     #[test]

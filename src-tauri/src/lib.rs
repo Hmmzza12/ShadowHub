@@ -91,7 +91,8 @@ pub fn run() -> Result<(), StartupError> {
         database.pool().clone(),
         Arc::new(application::steam_store::HttpSteamStore::new().map_err(StartupError::Metadata)?),
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
-    );
+    )
+    .with_epic_catalog(Arc::new(application::launcher_art::native_epic_catalog));
     let store_service = application::store_service::StoreService::new(
         database.pool().clone(),
         Arc::new(application::store_service::HttpStoreFeed::new().map_err(StartupError::Metadata)?),
@@ -271,6 +272,23 @@ pub fn run() -> Result<(), StartupError> {
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
+    // B2: Steam's own description, makers, release and genres for every Steam game, asked for slowly
+    // (one game every few seconds through the shared gate) and never while a game runs. A game's page
+    // asks at once for itself.
+    let info_store = steam_store.clone();
+    let info_launches = launches.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        loop {
+            let running = info_launches
+                .statuses()
+                .await
+                .iter()
+                .any(|status| status.state == "running");
+            let worked = !running && info_store.backfill_one().await;
+            tokio::time::sleep(std::time::Duration::from_secs(if worked { 4 } else { 600 })).await;
+        }
+    });
     let metadata =
         tauri::async_runtime::block_on(application::metadata_service::MetadataService::new(
             persistence::metadata::MetadataStore(database.pool().clone()),
@@ -612,6 +630,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::open_install_folder,
             commands::game_folder,
             commands::game_extras,
+            commands::game_info,
             commands::open_steam_news,
             commands::store_browse,
             commands::stats_view,
