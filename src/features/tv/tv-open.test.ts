@@ -1,3 +1,5 @@
+import { render } from '@testing-library/react'
+import { createElement, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The motion guard is replaced by one that records what each beat asks for and finishes at once.
@@ -27,6 +29,7 @@ vi.mock('@/features/motion/motion', () => ({
 }))
 
 let openGame: typeof import('./tv-open').openGame
+let useOpenArrival: typeof import('./tv-open').useOpenArrival
 let openLocked: typeof import('./tv-open').openLocked
 
 function rect(x: number, y: number, w: number, h: number) {
@@ -70,7 +73,7 @@ function stage(count: number) {
 beforeEach(async () => {
   // A fresh module each time: the input lock is its own state.
   vi.resetModules()
-  ;({ openGame, openLocked } = await import('./tv-open'))
+  ;({ openGame, openLocked, useOpenArrival } = await import('./tv-open'))
   calls.length = 0
   state.allowed = true
   state.gameRunning = false
@@ -109,17 +112,66 @@ describe('opening a game on TV (D57)', () => {
     expect(delayOf(0)).toBe(90 + 36)
     expect(delayOf(4)).toBe(90 + 36)
 
-    // The dip, then the art to the screen: one uniform scale, so nothing is stretched.
+    // The dip, then (a portrait cover is never stretched into the wide hero) a small lift and a fade.
     const mine = calls.filter((call) => call.element === overlay)
     expect(mine[0]!.final).toEqual({ scale: 0.97 })
     expect(mine[0]!.options.duration).toBe(90)
+    expect(mine).toHaveLength(2)
+    expect(mine[1]!.final).toEqual({ translateY: -10, scale: 1.04, opacity: 0 })
+    expect(mine[1]!.final.scale).toBeLessThan(1.1)
+    expect(mine[1]!.options.duration).toBeLessThanOrEqual(400)
+  })
+
+  it('a landscape card still grows its art to the screen: one uniform scale, nothing stretched', async () => {
+    const cards = stage(3)
+    const art = cards[1]!.querySelector<HTMLElement>('.tv-cover__art')!
+    art.getBoundingClientRect = () => rect(300, 200, 320, 180)
+    const go = vi.fn()
+    openGame(cards[1]!, 'g1', go)
+    const overlay = document.querySelector<HTMLElement>('.tv-open-overlay')!
+    await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+    const mine = calls.filter((call) => call.element === overlay)
     const grow = mine[1]!
     expect(grow.options.duration).toBe(450)
     expect(grow.options.ease).toBe('cubicBezier(.2,.8,.2,1)')
-    // 1280 x 720 over a 160 x 240 card: the bigger need decides the scale (8), so it covers the screen.
-    expect(grow.final.scale).toBe(8)
-    expect(grow.final.translateX).toBe(0 - 460 + (1280 - 160 * 8) / 2)
-    expect(grow.final.translateY).toBe(0 - 200 + (720 - 240 * 8) / 2)
+    // 1280 x 720 over a 320 x 180 card: both needs agree (4), so it covers the screen exactly.
+    expect(grow.final.scale).toBe(4)
+    expect(grow.final.translateX).toBe(0 - 300 + (1280 - 320 * 4) / 2)
+    expect(grow.final.translateY).toBe(0 - 200 + (720 - 180 * 4) / 2)
+  })
+
+  it('the hero of a portrait card is revealed from the card’s rectangle by a clip, in 450 ms (C2)', async () => {
+    const cards = stage(3)
+    const go = vi.fn()
+    openGame(cards[1]!, 'g1', go)
+    await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1))
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<section class="tv-details" id="page"><div class="tv-backdrop"></div><h1 class="tv-hero-title">T</h1><div class="tv-hero-actions"><button class="sh-btn--primary">Play</button></div></section>`,
+    )
+    const page = document.getElementById('page')!
+    const backdrop = page.querySelector<HTMLElement>('.tv-backdrop')!
+    backdrop.getBoundingClientRect = () => rect(0, 0, 1280, 720)
+    Object.defineProperty(backdrop, 'offsetWidth', { value: 1280 })
+    function Page() {
+      const ref = useRef<HTMLElement>(page)
+      useOpenArrival('g1', ref, true)
+      return null
+    }
+    render(createElement(Page))
+    // The hero starts as the card's window (280, 200) 160 x 240, and the clip opens to the whole screen.
+    expect(backdrop.style.clipPath).toBe(
+      'inset(200.0px 840.0px 280.0px 280.0px round 14px)',
+    )
+    const reveal = calls.find((call) => call.element === backdrop)!
+    expect(reveal.final).toEqual({
+      clipPath: 'inset(0px 0px 0px 0px round 0px)',
+    })
+    expect(reveal.options.duration).toBe(450)
+    // Nothing about the hero is scaled: only the window onto it opens.
+    expect(
+      calls.some((call) => call.element === backdrop && 'scale' in call.final),
+    ).toBe(false)
   })
 
   it('a Studio row only fades the other rows; it does not drop them', async () => {

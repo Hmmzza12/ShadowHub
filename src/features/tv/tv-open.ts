@@ -36,6 +36,8 @@ interface OpenRecord {
   title: Rect | null
   overlay: HTMLElement | null
   list: boolean
+  /** A portrait cover: it is never stretched or cropped into the wide hero (the hero is revealed instead). */
+  portrait: boolean
 }
 
 const EASE = 'cubicBezier(.2,.8,.2,1)'
@@ -47,7 +49,12 @@ let record: OpenRecord | null = null
 /** Until this moment (performance.now) A does nothing: Play is always one more deliberate press. */
 let lockedUntil = 0
 /** The last open, kept so B can play it back into the card. */
-let last: { gameId: string; art: Rect; list: boolean } | null = null
+let last: {
+  gameId: string
+  art: Rect
+  list: boolean
+  portrait: boolean
+} | null = null
 
 export function openLocked() {
   return performance.now() < lockedUntil
@@ -99,6 +106,19 @@ function stage() {
   return document.querySelector<HTMLElement>('.tv-canvas, .tv-shell')
 }
 
+/**
+ * `inset(...)` of a card's rectangle inside the element that is revealed from it, in that element's
+ * own pixels (the TV canvas is scaled, so screen pixels are divided by its scale).
+ */
+function insetOf(card: Rect, element: HTMLElement) {
+  const box = rectOf(element) ?? rectOf(stage())
+  if (!box) return null
+  const scale = element.offsetWidth > 0 ? box.w / element.offsetWidth : 1
+  const px = (value: number) =>
+    `${Math.max(0, value / (scale || 1)).toFixed(1)}px`
+  return `inset(${px(card.y - box.y)} ${px(box.x + box.w - (card.x + card.w))} ${px(box.y + box.h - (card.y + card.h))} ${px(card.x - box.x)} round 14px)`
+}
+
 function overlayFor(art: Rect, picture: HTMLCanvasElement | null) {
   const element = document.createElement('div')
   element.className = 'tv-open-overlay'
@@ -133,6 +153,7 @@ export function openGame(card: HTMLElement, gameId: string, go: () => void) {
       title: null,
       overlay: null,
       list: false,
+      portrait: false,
     }
     go()
     return
@@ -153,6 +174,7 @@ export function openGame(card: HTMLElement, gameId: string, go: () => void) {
       title: null,
       overlay: null,
       list: false,
+      portrait: false,
     }
     go()
     return
@@ -169,8 +191,9 @@ export function openGame(card: HTMLElement, gameId: string, go: () => void) {
   const overlay = overlayFor(art, image ? snapshot(image, art) : null)
   if (artElement) artElement.style.visibility = 'hidden'
   const at = performance.now()
-  record = { gameId, mode: 'full', at, art, title, overlay, list }
-  last = { gameId, art, list }
+  const portrait = art.h > art.w * 1.1
+  record = { gameId, mode: 'full', at, art, title, overlay, list, portrait }
+  last = { gameId, art, list, portrait }
   lockedUntil = at + SPRING_MS + 400
 
   // The art grows to cover the screen, centred: one uniform scale, so nothing is stretched.
@@ -197,6 +220,16 @@ export function openGame(card: HTMLElement, gameId: string, go: () => void) {
   )
   void (async () => {
     await animateTo(overlay, { scale: 0.97 }, { duration: 90, ease: EASE })
+    if (portrait) {
+      // A portrait cover is never stretched into the wide hero: it lifts a little and fades while the
+      // hero is revealed from its rectangle (the page does that, under it).
+      await animateTo(
+        overlay,
+        { translateY: -10, scale: 1.04, opacity: 0 },
+        { duration: 320, delay: 30, ease: EASE },
+      )
+      return
+    }
     await animateTo(
       overlay,
       { translateX: toX, translateY: toY, scale },
@@ -239,7 +272,19 @@ function arrive(page: HTMLElement, open: OpenRecord): (() => void) | undefined {
   ]
     .map((selector) => page.querySelector<HTMLElement>(selector))
     .filter((element): element is HTMLElement => !!element)
-  if (backdrop) backdrop.style.opacity = '0'
+  // A portrait cover: the hero is shown at once but clipped to the card's rectangle, and the clip
+  // grows to the whole screen. Nothing is stretched; only the window onto the hero opens.
+  const reveal = open.portrait && backdrop ? insetOf(open.art, backdrop) : null
+  if (backdrop && reveal) {
+    backdrop.style.clipPath = reveal
+    void animateTo(
+      backdrop,
+      { clipPath: 'inset(0px 0px 0px 0px round 0px)' },
+      { duration: FLIP_MS, delay: Math.max(0, 150 - elapsed()), ease: EASE },
+    ).then(() => {
+      backdrop.style.clipPath = ''
+    })
+  } else if (backdrop) backdrop.style.opacity = '0'
   for (const element of rise) {
     element.style.opacity = '0'
     element.style.transform = 'translateY(14px)'
@@ -275,7 +320,7 @@ function arrive(page: HTMLElement, open: OpenRecord): (() => void) | undefined {
   })
   // The art has landed: the real background shows through where the card's picture was.
   const landed = Math.max(0, 120 + 30 + FLIP_MS - elapsed())
-  if (backdrop)
+  if (backdrop && !reveal)
     void animateTo(
       backdrop,
       { opacity: 1 },
@@ -346,6 +391,42 @@ export function closeGame(page: HTMLElement | null, back: () => void): boolean {
   const art = rectOf(backdrop)
   if (!stageRect || !art) return false
   lockedUntil = performance.now() + 600
+  if (target.portrait && backdrop) {
+    // The way back is the reveal played backwards: the window onto the hero closes onto the card.
+    const close = insetOf(target.art, backdrop)
+    if (close) {
+      const parts = [
+        '.tv-hero-meta',
+        '.tv-details__summary',
+        '.tv-hero-actions',
+        '.tv-details__tabs',
+        '.tv-details__panel',
+        '.tv-hero-title',
+      ]
+        .map((selector) => page.querySelector<HTMLElement>(selector))
+        .filter((element): element is HTMLElement => !!element)
+      for (const element of parts)
+        void animateTo(
+          element,
+          { opacity: 0, translateY: 14 },
+          { duration: 160, ease: EASE },
+        )
+      backdrop.style.clipPath = 'inset(0px 0px 0px 0px round 0px)'
+      void (async () => {
+        await animateTo(
+          backdrop,
+          { clipPath: close },
+          { duration: FLIP_MS / 1.25, ease: EASE },
+        )
+        back()
+        lockedUntil = 0
+        document
+          .querySelector<HTMLElement>(`[data-game-id="${target.gameId}"]`)
+          ?.focus()
+      })()
+      return true
+    }
+  }
   const overlay = overlayFor(stageRect, null)
   overlay.classList.add('tv-open-overlay--back')
   const image = backdrop?.querySelector('img') ?? null

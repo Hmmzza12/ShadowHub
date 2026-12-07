@@ -23,6 +23,8 @@ export interface MotionFinalState {
   translateY?: number | string
   scale?: number
   rotate?: number | string
+  /** A reveal: `inset(...)` of the same shape at both ends, so it can be animated. */
+  clipPath?: string
 }
 
 export interface MotionOptions {
@@ -95,6 +97,7 @@ function length(value: number | string, unit: string) {
 /** Writes the final state as inline styles, the same way whichever path got there. */
 export function applyFinalState(element: HTMLElement, final: MotionFinalState) {
   if (final.opacity !== undefined) element.style.opacity = String(final.opacity)
+  if (final.clipPath !== undefined) element.style.clipPath = final.clipPath
   const transforms = [
     final.translateX === undefined
       ? null
