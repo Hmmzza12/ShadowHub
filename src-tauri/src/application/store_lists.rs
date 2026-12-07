@@ -9,10 +9,15 @@
 //! last list and the page says "This list isn't available right now". A game only ever leads to its
 //! store's own page; SHADOW HUB never claims, buys or downloads.
 
-use super::store_service::{clean_title, valid_id, FeedItem, FreeOffer, StorePrice, MAX_ITEMS};
+use super::store_service::{
+    clean_title, valid_id, Browse, FeedItem, FreeOffer, StorePrice, MAX_ITEMS,
+};
 use crate::persistence::metadata_snapshot::validate_artwork_url;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+
+/// How many games a list asks for: 36 fills whole rows of 2, 3, 4, 6 and 12.
+const LIST_COUNT: usize = 36;
 
 /// Steam's own tag numbers: its tag list names 122 "RPG" and 1685 "Co-op".
 pub const TAG_RPG: u32 = 122;
@@ -43,7 +48,7 @@ fn search_results(country: Option<&str>) -> Option<reqwest::Url> {
         query
             .append_pair("query", "")
             .append_pair("start", "0")
-            .append_pair("count", &MAX_ITEMS.to_string())
+            .append_pair("count", &LIST_COUNT.to_string())
             .append_pair("infinite", "1")
             .append_pair("l", "english")
             .append_pair("category1", "998");
@@ -60,6 +65,25 @@ pub fn tag_url(tag: u32, country: Option<&str>) -> Option<reqwest::Url> {
     url.query_pairs_mut()
         .append_pair("filter", "topsellers")
         .append_pair("tags", &tag.to_string());
+    Some(url)
+}
+
+/// The four Steam lists (popular, new, coming soon, on sale) as Steam's own search shows them: games
+/// only (no hardware, soundtracks or add-ons), a whole page of them. The featured page has ten at most.
+pub fn list_url(list: Browse, country: Option<&str>) -> Option<reqwest::Url> {
+    let mut url = search_results(country)?;
+    {
+        let mut query = url.query_pairs_mut();
+        match list {
+            Browse::Popular => query.append_pair("filter", "topsellers"),
+            Browse::New => query.append_pair("filter", "newreleases"),
+            Browse::Soon => query.append_pair("filter", "comingsoon"),
+            Browse::Sale => query
+                .append_pair("specials", "1")
+                .append_pair("filter", "topsellers"),
+            _ => return None,
+        };
+    }
     Some(url)
 }
 
@@ -491,6 +515,15 @@ fn steam_item(row: SearchRow, price: Option<StorePrice>, free: Option<FreeOffer>
 /// The games of a tag's search page, with the prices Steam shares for them. A free game is a price of
 /// nothing (the page says "Free to play"); a game whose price could not be had has none.
 pub fn tag_items(rows: Vec<SearchRow>, prices: &HashMap<String, StorePrice>) -> Vec<FeedItem> {
+    search_items(rows, prices, false)
+}
+
+/// The games of a list's search page. `coming_soon` games are not for sale yet: no price, never "free".
+pub fn search_items(
+    rows: Vec<SearchRow>,
+    prices: &HashMap<String, StorePrice>,
+    coming_soon: bool,
+) -> Vec<FeedItem> {
     let currency = prices
         .values()
         .next()
@@ -498,7 +531,9 @@ pub fn tag_items(rows: Vec<SearchRow>, prices: &HashMap<String, StorePrice>) -> 
     rows.into_iter()
         .take(MAX_ITEMS)
         .map(|row| {
-            let price = if row.costs_nothing() {
+            let price = if coming_soon {
+                None
+            } else if row.costs_nothing() {
                 Some(StorePrice {
                     currency: currency.clone(),
                     initial: 0,
@@ -510,7 +545,9 @@ pub fn tag_items(rows: Vec<SearchRow>, prices: &HashMap<String, StorePrice>) -> 
             } else {
                 None
             };
-            steam_item(row, price, None)
+            let mut item = steam_item(row, price, None);
+            item.coming_soon = coming_soon;
+            item
         })
         .collect()
 }

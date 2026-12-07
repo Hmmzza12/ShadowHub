@@ -9,8 +9,9 @@
 //! D64) live in `store_lists`; they go through the same cache, gate and offline rules.
 
 use super::store_lists::{
-    current_free, epic_free_url, giveaway_items, giveaway_url, order_free, page_slug,
-    parse_epic_free, parse_search_rows, tag_items, tag_url, SearchRow, TAG_COOP, TAG_RPG,
+    current_free, epic_free_url, giveaway_items, giveaway_url, list_url, order_free, page_slug,
+    parse_epic_free, parse_search_rows, search_items, tag_items, tag_url, SearchRow, TAG_COOP,
+    TAG_RPG,
 };
 use crate::providers::http::ProviderHttp;
 use async_trait::async_trait;
@@ -258,6 +259,22 @@ impl HttpStoreFeed {
         Ok(tag_items(rows, &prices))
     }
 
+    /// One of the four main lists from Steam's search page: games only, a whole page of them.
+    async fn listed(&self, list: Browse) -> Result<Vec<FeedItem>, String> {
+        let url = list_url(list, self.country.as_deref()).ok_or(UNREACHABLE)?;
+        let rows = parse_search_rows(&self.get(url).await?).ok_or(UNREACHABLE)?;
+        if rows.is_empty() {
+            return Err(UNREACHABLE.to_owned());
+        }
+        let soon = list == Browse::Soon;
+        let prices = if soon {
+            HashMap::new()
+        } else {
+            self.row_prices(&rows).await
+        };
+        Ok(search_items(rows, &prices, soon))
+    }
+
     /// Steam's free-to-keep giveaways: games at 100% off, as its own search page lists them.
     async fn giveaways(&self) -> Result<Vec<FeedItem>, String> {
         let url = giveaway_url(self.country.as_deref()).ok_or(UNREACHABLE)?;
@@ -315,6 +332,11 @@ impl StoreFeed for HttpStoreFeed {
                 _ => self.tagged(TAG_RPG).await,
             };
         };
+        // Steam's search page has whole pages of games only; the featured page (ten games, hardware
+        // among them) is what is left when the search page does not answer.
+        if let Ok(items) = self.listed(list).await {
+            return Ok(items);
+        }
         let url = featured_url(self.country.as_deref());
         let value: serde_json::Value = self
             .http

@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use serde_json::json;
 use shadow_hub_lib::{
     application::store_lists::{
-        epic_free_url, giveaway_items, giveaway_url, page_slug, parse_epic_free, parse_search_rows,
-        parse_utc_ms, tag_items, tag_url, SearchRow,
+        epic_free_url, giveaway_items, giveaway_url, list_url, page_slug, parse_epic_free,
+        parse_search_rows, parse_utc_ms, search_items, tag_items, tag_url, SearchRow,
     },
     application::store_service::{
         assets_country, featured_url, parse_assets, parse_featured, parse_prices, parse_search,
@@ -631,7 +631,7 @@ fn the_two_lists_sources_are_built_here_with_the_one_country_and_nothing_else() 
     assert_eq!(query["category1"], "998");
     assert_eq!(query["filter"], "topsellers");
     assert_eq!(query["infinite"], "1");
-    assert_eq!(query["count"], "40");
+    assert_eq!(query["count"], "36");
     // No country readable: none is sent, and Steam decides by the connection, as for the lists.
     let query: HashMap<_, _> = tag_url(1685, None)
         .unwrap()
@@ -800,6 +800,46 @@ fn steams_giveaways_are_only_games_that_are_free_now_at_a_hundred_percent() {
             ends_at: None
         })
     );
+}
+
+#[test]
+fn the_four_main_lists_are_whole_pages_of_games_from_steams_search() {
+    let pairs = [
+        (Browse::Popular, ("filter", "topsellers"), None),
+        (Browse::New, ("filter", "newreleases"), None),
+        (Browse::Soon, ("filter", "comingsoon"), None),
+        (
+            Browse::Sale,
+            ("filter", "topsellers"),
+            Some(("specials", "1")),
+        ),
+    ];
+    for (list, (key, value), extra) in pairs {
+        let url = list_url(list, Some("MA")).unwrap();
+        assert_eq!(url.path(), "/search/results/");
+        let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(query[key], value, "{list:?}");
+        // Games only (no hardware, soundtracks or add-ons), a page of 36, the one country.
+        assert_eq!(query["category1"], "998");
+        assert_eq!(query["count"], "36");
+        assert_eq!(query["cc"], "MA");
+        if let Some((k, v)) = extra {
+            assert_eq!(query[k], v);
+        }
+    }
+    assert!(list_url(Browse::Free, None).is_none());
+}
+
+#[test]
+fn a_coming_soon_row_has_no_price_and_is_never_free_to_play() {
+    let rows = parse_search_rows(&search_page(SEARCH_PAGE)).unwrap();
+    let soon = search_items(rows.clone(), &HashMap::new(), true);
+    assert_eq!(soon.len(), 5);
+    assert!(soon
+        .iter()
+        .all(|item| item.coming_soon && item.price.is_none()));
+    let released = search_items(rows, &HashMap::new(), false);
+    assert!(released.iter().all(|item| !item.coming_soon));
 }
 
 #[test]
