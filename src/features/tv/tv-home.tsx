@@ -11,6 +11,7 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
 import {
   FAVORITE_HINT,
+  PAGES_HINT,
   SEARCH_HINT,
   openQuickMenu,
   useArt,
@@ -29,6 +30,7 @@ const HINTS: TvHint[] = [
   { action: 'options', label: 'Play' },
   FAVORITE_HINT,
   SEARCH_HINT,
+  PAGES_HINT,
   { action: 'menu', label: 'Menu' },
 ]
 

@@ -18,6 +18,12 @@ import { whileBusy } from '@/lib/poll'
 /** Y on a focused game is Favorite on every TV screen; View / Create opens search. */
 export const FAVORITE_HINT: TvHint = { action: 'favorite', label: 'Favorite' }
 export const SEARCH_HINT: TvHint = { action: 'search', label: 'Search' }
+/** LT and RT switch the top tabs on every TV screen (C3). */
+export const PAGES_HINT: TvHint = {
+  action: 'pageUp',
+  label: 'Tabs',
+  buttons: ['leftTrigger', 'rightTrigger'],
+}
 
 /** The five Home layouts, in the order the quick menu steps through them. */
 export const TV_LAYOUTS: readonly (readonly [TvLayout, string])[] = [

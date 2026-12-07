@@ -67,8 +67,8 @@ const glyphs = models.flatMap((model) =>
 )
 
 describe('controller glyphs', () => {
-  it('bundles 12 glyphs for each of DualSense, DualShock 4 and Xbox, credited to Kenney', () => {
-    expect(glyphs).toHaveLength(36)
+  it('bundles 13 glyphs for each of DualSense, DualShock 4 and Xbox, credited to Kenney', () => {
+    expect(glyphs).toHaveLength(39)
     for (const glyph of glyphs)
       expect(glyph.svg).toContain('Kenney Input Prompts')
     // No console logos: the PS button and the Xbox Guide button are never bundled.

@@ -27,7 +27,7 @@ export interface TvHint {
   action: Action | 'move'
   label: string
   /** Shown on its own (for example "LB RB") instead of one bound button. */
-  buttons?: PadButton[]
+  buttons?: (PadButton | 'rightStick')[]
 }
 
 function KeysFor({

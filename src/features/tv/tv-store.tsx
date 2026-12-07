@@ -13,7 +13,12 @@ import {
 import { openOnStore } from '@/features/store/store-open'
 import { Price } from '@/features/store/store-page'
 import { formatPrice, formatWas, type WishlistEntry } from '@/lib/store-ipc'
-import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
+import {
+  FAVORITE_HINT,
+  PAGES_HINT,
+  SEARCH_HINT,
+  useFocusWithin,
+} from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
 import { StoreTile } from './tv-store-tile'
 import { TvStoreSearch } from './tv-store-search'
@@ -82,6 +87,7 @@ const STORE_HINTS: TvHint[] = [
     label: 'Lists',
     buttons: ['leftBumper', 'rightBumper'],
   },
+  PAGES_HINT,
   { action: 'back', label: 'Back' },
 ]
 
@@ -323,6 +329,7 @@ const WISHLIST_HINTS: TvHint[] = [
   { action: 'confirm', label: 'View in store' },
   { action: 'options', label: 'Sort' },
   { ...FAVORITE_HINT, label: 'Remove' },
+  PAGES_HINT,
   { action: 'back', label: 'Back' },
 ]
 

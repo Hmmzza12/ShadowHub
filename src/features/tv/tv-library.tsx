@@ -17,6 +17,7 @@ import { useLibraryCounts } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import {
   FAVORITE_HINT,
+  PAGES_HINT,
   SEARCH_HINT,
   jumpIndex,
   playedFor,
@@ -53,10 +54,11 @@ const HINTS: TvHint[] = [
     buttons: ['leftBumper', 'rightBumper'],
   },
   {
-    action: 'pageUp',
+    action: 'jumpUp',
     label: 'Jump A–Z',
-    buttons: ['leftTrigger', 'rightTrigger'],
+    buttons: ['rightStick'],
   },
+  PAGES_HINT,
   SEARCH_HINT,
   { action: 'back', label: 'Back' },
 ]

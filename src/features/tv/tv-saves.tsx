@@ -9,7 +9,13 @@ import { ago, useProfileState } from '@/features/shell/shell-data'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
 import { CachedArtwork } from '@/features/library/cached-artwork'
-import { FAVORITE_HINT, SEARCH_HINT, useArt, useFocusWithin } from './tv-data'
+import {
+  FAVORITE_HINT,
+  PAGES_HINT,
+  SEARCH_HINT,
+  useArt,
+  useFocusWithin,
+} from './tv-data'
 import { TvHints } from './tv-hints'
 import './tv.css'
 
@@ -176,7 +182,9 @@ export function TvSaves() {
             here once they exist.
           </p>
         </div>
-        <TvHints hints={[SEARCH_HINT, { action: 'back', label: 'Back' }]} />
+        <TvHints
+          hints={[SEARCH_HINT, PAGES_HINT, { action: 'back', label: 'Back' }]}
+        />
       </section>
     )
 
@@ -348,6 +356,7 @@ export function TvSaves() {
                 { action: 'favorite', label: 'Keep' },
                 { action: 'options', label: 'Back up now' },
                 SEARCH_HINT,
+                PAGES_HINT,
                 { action: 'back', label: 'Back' },
               ]
             : [
@@ -355,6 +364,7 @@ export function TvSaves() {
                 FAVORITE_HINT,
                 { action: 'options', label: 'Back up now' },
                 SEARCH_HINT,
+                PAGES_HINT,
                 { action: 'back', label: 'Back' },
               ]
         }

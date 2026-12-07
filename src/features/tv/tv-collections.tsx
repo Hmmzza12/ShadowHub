@@ -13,7 +13,12 @@ import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import { ArtFallback } from '@/components/library/game-art'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { tvFocus } from './tv-focus'
-import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
+import {
+  FAVORITE_HINT,
+  PAGES_HINT,
+  SEARCH_HINT,
+  useFocusWithin,
+} from './tv-data'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
 import { TvCover } from './tv-tiles'
@@ -404,6 +409,7 @@ export function TvCollections() {
                 { action: 'confirm', label: 'Details' },
                 FAVORITE_HINT,
                 SEARCH_HINT,
+                PAGES_HINT,
                 { action: 'back', label: 'Back' },
               ]
             : [

@@ -208,6 +208,31 @@ describe('TV shell', () => {
     expect(screen.getAllByText('Saves safe')).toHaveLength(1)
   })
 
+  it('LT and RT switch the top tabs on every TV screen; LB and RB leave the tabs alone (C3)', async () => {
+    configure()
+    open('/tv/library')
+    await screen.findByRole('navigation', { name: 'TV' })
+    const current = () =>
+      screen
+        .getByRole('navigation', { name: 'TV' })
+        .querySelector('[aria-current="page"]')?.textContent
+    expect(current()).toBe('Library')
+    // pageDown is RT, pageUp is LT: Library, Store, Wishlist, and back.
+    act(() => emitAction('pageDown'))
+    await waitFor(() => expect(current()).toBe('Store'))
+    act(() => emitAction('pageDown'))
+    await waitFor(() => expect(current()).toBe('Wishlist'))
+    act(() => emitAction('pageUp'))
+    await waitFor(() => expect(current()).toBe('Store'))
+    // A screen with nothing to switch with LB/RB stays where it is.
+    act(() => emitAction('pageDown'))
+    await waitFor(() => expect(current()).toBe('Wishlist'))
+    act(() => emitAction('next'))
+    act(() => emitAction('previous'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(current()).toBe('Wishlist')
+  })
+
   it('LB and RB switch the details tabs', async () => {
     configure()
     open('/tv/game/game-1')

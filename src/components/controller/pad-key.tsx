@@ -16,14 +16,16 @@ export function PadKey({
   button,
 }: {
   model: PadModel
-  button: PadButton | 'dpad' | 'leftStick'
+  button: PadButton | 'dpad' | 'leftStick' | 'rightStick'
 }) {
   const name =
     button === 'dpad'
       ? 'D-pad'
       : button === 'leftStick'
         ? 'Left stick'
-        : buttonName(model, button)
+        : button === 'rightStick'
+          ? 'Right stick'
+          : buttonName(model, button)
   return (
     <span className="sh-pad-key" data-model={model} data-button={button}>
       <img

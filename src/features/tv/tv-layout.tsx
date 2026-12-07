@@ -239,15 +239,22 @@ export function TvLayout() {
         return
       }
       if (scope.tagName === 'DIALOG') return
+      // LB and RB change the filters or the list of the screen you are on (C3).
       if (action === 'previous' || action === 'next') {
-        const step = action === 'next' ? 1 : -1
-        if (send('tv-tab', step)) return
+        send('tv-tab', action === 'next' ? 1 : -1)
+        return
+      }
+      // LT and RT switch the top tabs (Home, Library, Store, Wishlist, Collections, Saves) on every
+      // TV screen.
+      if (action === 'pageUp' || action === 'pageDown') {
+        const step = action === 'pageDown' ? 1 : -1
         const next = (tabOf(path) + step + TABS.length) % TABS.length
         void navigate({ to: TABS[next]![0] })
         return
       }
-      if (action === 'pageUp' || action === 'pageDown') {
-        send('tv-page', action === 'pageDown' ? 1 : -1)
+      // A flick of the right stick up or down jumps A–Z in the Library.
+      if (action === 'jumpUp' || action === 'jumpDown') {
+        send('tv-page', action === 'jumpDown' ? 1 : -1)
         return
       }
       if (action === 'search') {

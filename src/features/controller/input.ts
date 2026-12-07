@@ -13,7 +13,9 @@ export const buttonActions = [
   'search',
 ] as const
 export type Direction = 'up' | 'down' | 'left' | 'right'
-export type Action = (typeof buttonActions)[number] | Direction
+/** A flick of the right stick up or down (the Library's A–Z jump). It has no button of its own. */
+export type Flick = 'jumpUp' | 'jumpDown'
+export type Action = (typeof buttonActions)[number] | Direction | Flick
 export interface Pad {
   index: number
   id: string
@@ -43,6 +45,10 @@ export function actionsFor(pad: Pad, settings: CouchSettings): Set<Action> {
   else if (pressed(15)) actions.add('right')
   else if (Math.abs(x) > Math.abs(y) && Math.abs(x) > settings.deadzone)
     actions.add(x < 0 ? 'left' : 'right')
+  // The right stick: a flick up or down, once per push (it repeats only after it returns to rest).
+  const flick = pad.axes[3] ?? 0
+  if (flick <= -0.6) actions.add('jumpUp')
+  else if (flick >= 0.6) actions.add('jumpDown')
   return actions
 }
 export function isDirection(action: Action): action is Direction {

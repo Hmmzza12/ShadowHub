@@ -36,6 +36,22 @@ describe('controller normalization and release gating', () => {
     expect([...actionsFor(pad([], [0.9, 0.5]), settings)]).toEqual(['right'])
     expect([...actionsFor(pad([12]), settings)]).toEqual(['up'])
   })
+  it('a flick of the right stick up or down is the A–Z jump, once per push, and drift is nothing (C3)', () => {
+    expect([...actionsFor(pad([], [0, 0, 0, -0.9]), settings)]).toEqual([
+      'jumpUp',
+    ])
+    expect([...actionsFor(pad([], [0, 0, 0, 0.9]), settings)]).toEqual([
+      'jumpDown',
+    ])
+    expect(actionsFor(pad([], [0, 0, 0, 0.4]), settings).size).toBe(0)
+    // It does not repeat while held: one push is one jump.
+    const gate = new InputGate()
+    expect(gate.sample(new Set(), 0)).toEqual([])
+    const flick = new Set(['jumpDown' as const])
+    expect(gate.sample(flick, 100)).toEqual(['jumpDown'])
+    expect(gate.sample(flick, 700)).toEqual([])
+    expect(gate.sample(flick, 2200)).toEqual([])
+  })
   it('does not guess unmapped controllers; explicit opt-in enables configured buttons', () => {
     const device = pad([0], [0, 0], { mapping: '' })
     expect(actionsFor(device, settings).size).toBe(0)
