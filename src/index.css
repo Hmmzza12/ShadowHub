@@ -60,6 +60,8 @@
   --sh-problems-surface: #201210;
   --sh-problems-border: #6a3024;
   --sh-art-scrim: rgb(7 8 10 / 88%);
+  /* The top of an art screen on the TV: the tabs, the saves badge and the clock read over any picture. */
+  --sh-top-fade: rgb(0 0 0 / 82%);
   --sh-radius-chip: 6px;
   --sh-radius-card: 12px;
   --sh-radius-dialog: 16px;

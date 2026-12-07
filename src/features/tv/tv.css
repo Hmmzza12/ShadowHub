@@ -147,6 +147,17 @@
   height: 100%;
   object-fit: cover;
 }
+/* A dark fade behind the top bar on every art screen (A3): the tabs, the saves badge and the clock
+   stay readable over a bright picture. The art stays under it. */
+.tv-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 160px;
+  background: linear-gradient(180deg, var(--sh-top-fade), transparent);
+  pointer-events: none;
+}
 .tv-backdrop::after {
   content: '';
   position: absolute;

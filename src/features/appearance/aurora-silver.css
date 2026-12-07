@@ -134,16 +134,6 @@
   mask-image: none;
 }
 
-/* The top of a dark art screen has a scrim so the clock and the saves badge read on bright art. */
-:root[data-theme='aurora'][data-palette='silver'] .tv-backdrop::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 1;
-  height: 150px;
-  background: linear-gradient(180deg, rgb(29 29 31 / 80%), transparent);
-}
-
 /* A dialog or a menu that opens from inside a dark island (the Properties dialog is opened from the
    hero) is still a Silver one: the light tokens come back inside it. */
 :root[data-theme='aurora'][data-palette='silver']
