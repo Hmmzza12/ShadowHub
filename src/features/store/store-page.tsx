@@ -136,6 +136,7 @@ export function StoreArt({
         alt=""
         className={`sh-store-art__fit ${className}`}
         fallback={tile}
+        skeleton
       />
     </span>
   ) : (
@@ -147,6 +148,7 @@ export function StoreArt({
       alt=""
       className={`sh-store-art__cover ${className}`}
       fallback={fromHeader}
+      skeleton
     />
   ) : (
     fromHeader

@@ -1,30 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { limiter } from '@/lib/limit'
 import { animateTo, motionAllowed } from '@/features/motion/motion'
-import { metadataIpc } from '@/lib/metadata-ipc'
-
-const limitImages = limiter(4)
-
-/** A picture that takes longer than this gives its place to the next one instead of holding it for good. */
-function withinSeconds<T>(work: Promise<T>, seconds: number) {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('Artwork took too long')),
-      seconds * 1000,
-    )
-    work.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        clearTimeout(timer)
-        reject(error)
-      },
-    )
-  })
-}
+import { artworkQuery } from './artwork-query'
 
 // Only local, validated raster bytes reach the WebView. No remote image URLs.
 export function CachedArtwork({
@@ -34,6 +11,7 @@ export function CachedArtwork({
   className = '',
   fallback,
   fade = false,
+  skeleton = false,
 }: {
   id?: string | null
   preview?: string | null
@@ -43,6 +21,8 @@ export function CachedArtwork({
   fallback?: ReactNode
   /** D54: the image crossfades in over 250 ms when it arrives (backgrounds). */
   fade?: boolean
+  /** A calm block shows while the picture loads (no shimmer); the fallback only when there is none. */
+  skeleton?: boolean
 }) {
   const container = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(
@@ -64,31 +44,18 @@ export function CachedArtwork({
     return () => observer.disconnect()
   }, [])
   const bytes = useQuery({
-    queryKey: ['artwork', id ?? preview],
-    // Four at a time, and a tile that scrolled away before its turn asks for nothing.
-    queryFn: ({ signal }) =>
-      limitImages(() => {
-        // The query was cancelled (the tile left before its turn): skip the work, and fail rather
-        // than answer. An empty answer would be kept for good and the tile would stay blank when it
-        // came back; a failed query is asked again when the tile returns.
-        if (signal.aborted)
-          return Promise.reject(new DOMException('Cancelled', 'AbortError'))
-        return withinSeconds(
-          id ? metadataIpc.image(id) : metadataIpc.preview(preview!),
-          30,
-        )
-      }),
+    ...artworkQuery(id, preview),
     enabled: visible && Boolean(id || preview),
-    staleTime: Infinity,
-    gcTime: 30_000,
-    // A picture that is not ready yet (a download still running) is asked for again shortly.
-    retry: 2,
-    retryDelay: 1500,
   })
+  // While the picture is on its way (or its tile has not scrolled into view) a calm block stands in,
+  // not the letter tile; the letter tile is for a picture that does not exist (A6).
+  const waiting = skeleton && (id || preview) && !bytes.data && !bytes.isError
   return (
     <span ref={container} className={`cached-artwork ${className}`}>
       {bytes.data && bytes.data.byteLength > 0 ? (
         <Raster data={bytes.data} alt={alt} fade={fade} />
+      ) : waiting ? (
+        <span className="artwork-skeleton" aria-hidden="true" />
       ) : fallback !== undefined ? (
         fallback
       ) : (

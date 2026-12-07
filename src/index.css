@@ -676,6 +676,14 @@ summary {
   display: block;
   overflow: hidden;
 }
+/* A picture on its way: a calm block, no shimmer loop (A6). */
+.artwork-skeleton {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background: var(--sh-raise-2, var(--sh-raise));
+}
 .cached-artwork > img,
 .cached-artwork > .artwork-fallback {
   width: 100%;

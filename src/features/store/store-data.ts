@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
+import { artworkQuery } from '@/features/library/artwork-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import {
   storeIpc,
@@ -25,12 +26,38 @@ export const STORE_LISTS: [StoreList, string][] = [
 ]
 
 export function useStoreList(list: StoreList) {
-  return useQuery({
+  const client = useQueryClient()
+  const query = useQuery({
     queryKey: ['store', 'browse', list],
     queryFn: () => storeIpc.browse(list),
     staleTime: 5 * 60_000,
     retry: false,
   })
+  // A6: once this list is here, the next one's first rows (and their pictures) are fetched quietly, so
+  // switching lists shows pictures at once.
+  const loaded = query.isSuccess
+  useEffect(() => {
+    if (!loaded) return
+    const index = STORE_LISTS.findIndex(([id]) => id === list)
+    const next = STORE_LISTS[(index + 1) % STORE_LISTS.length]![0]
+    const timer = setTimeout(() => {
+      void client
+        .fetchQuery({
+          queryKey: ['store', 'browse', next],
+          queryFn: () => storeIpc.browse(next),
+          staleTime: 5 * 60_000,
+        })
+        .then((page) => {
+          for (const item of page.items.slice(0, 12)) {
+            const url = item.coverUrl || item.headerUrl
+            if (url) void client.prefetchQuery(artworkQuery(null, url))
+          }
+        })
+        .catch(() => undefined)
+    }, 1500)
+    return () => clearTimeout(timer)
+  }, [client, list, loaded])
+  return query
 }
 
 /** The search term settles for 350 ms before Steam is asked. */

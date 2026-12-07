@@ -348,6 +348,51 @@ describe('Store (OB4)', () => {
     ).toBeVisible()
   })
 
+  it('shows a calm block while a picture loads and the letter tile only when there is no picture (A6)', async () => {
+    configure()
+    // The picture never arrives within the test: it is still on its way.
+    vi.spyOn(metadataIpc, 'preview').mockImplementation(
+      () => new Promise<ArrayBuffer>(() => undefined),
+    )
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [
+        item('1', 'First'),
+        item('2', 'Pictured'),
+        item('3', 'Bare', { headerUrl: '', coverUrl: null }),
+      ],
+    })
+    show('/discover/store')
+    await screen.findByRole('heading', { name: 'Bare' })
+    const cards = document.querySelectorAll('.sh-store-card')
+    expect(cards[0]!.querySelector('.artwork-skeleton')).not.toBeNull()
+    expect(cards[0]!.querySelector('.artwork-fallback')).toBeNull()
+    // No picture at all: the generated tile with its name.
+    expect(cards[1]!.querySelector('.artwork-skeleton')).toBeNull()
+    expect(cards[1]!.textContent).toContain('B')
+  })
+
+  it('fetches the next list quietly once this one is shown, so a switch has pictures ready (A6)', async () => {
+    configure()
+    const browse = vi
+      .spyOn(storeIpc, 'browse')
+      .mockResolvedValue({ offline: false, items: [item('9', 'Some game')] })
+    show('/discover/store')
+    await screen.findByRole('heading', { name: 'Some game' })
+    expect(browse).toHaveBeenCalledWith('popular')
+    await waitFor(() => expect(browse).toHaveBeenCalledWith('new'), {
+      timeout: 4000,
+    })
+    // Its first pictures are asked for as well.
+    await waitFor(
+      () =>
+        expect(metadataIpc.preview).toHaveBeenCalledWith(
+          expect.stringContaining('/9/header.jpg'),
+        ),
+      { timeout: 4000 },
+    )
+  })
+
   it('shows portrait pictures on every theme: the cover, else the header over a blurred copy, never the wide picture alone', async () => {
     configure('aurora')
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({
