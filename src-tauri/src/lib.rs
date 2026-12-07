@@ -34,6 +34,7 @@ mod save_commands;
 pub mod saves;
 pub mod sources;
 mod window_commands;
+pub mod window_size;
 
 #[derive(Debug, Error)]
 pub enum StartupError {
@@ -179,6 +180,7 @@ pub fn run() -> Result<(), StartupError> {
     let restore =
         application::LibraryRestoreService::new(&database, storage.paths().clone(), scans.clone());
     let webview_data = storage.paths().webview.clone();
+    let window_size_root = storage.paths().root.clone();
     let display_preferences = tauri::async_runtime::block_on(
         application::couch_settings::CouchSettings::load(database.pool()),
     )
@@ -695,6 +697,29 @@ pub fn run() -> Result<(), StartupError> {
         })?;
 
     app.run(move |app, event| match event {
+        // D1: the size the window had when it was closed is kept for the next start.
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { .. },
+            ..
+        } if label == "main" => {
+            if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                let plain = !window.is_maximized().unwrap_or(false)
+                    && !window.is_fullscreen().unwrap_or(false)
+                    && !window.is_minimized().unwrap_or(false);
+                if let (true, Ok(inner), Ok(scale)) =
+                    (plain, window.inner_size(), window.scale_factor())
+                {
+                    window_size::save(
+                        &window_size_root,
+                        window_size::Size {
+                            width: f64::from(inner.width) / scale,
+                            height: f64::from(inner.height) / scale,
+                        },
+                    );
+                }
+            }
+        }
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::Destroyed,
@@ -724,14 +749,39 @@ fn create_main_window(
     webview_data: PathBuf,
     fullscreen: bool,
 ) -> tauri::Result<()> {
+    // D1: the first launch opens at about 75% of the work area, centred; later ones keep the last size.
+    let data_root = webview_data
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| webview_data.clone());
+    let size = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|monitor| {
+            let scale = monitor.scale_factor().max(0.5);
+            let work = monitor.work_area();
+            window_size::initial(
+                &data_root,
+                window_size::Size {
+                    width: f64::from(work.size.width) / scale,
+                    height: f64::from(work.size.height) / scale,
+                },
+            )
+        })
+        .unwrap_or(window_size::Size {
+            width: 1280.0,
+            height: 800.0,
+        });
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title(edition::Edition::current().window_title())
         // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
         // borders, shadow and Windows snapping. Minimum 960 x 600 (D33).
         .decorations(false)
         .shadow(true)
-        .inner_size(1280.0, 800.0)
-        .min_inner_size(960.0, 600.0)
+        .inner_size(size.width, size.height)
+        .min_inner_size(window_size::MIN_WIDTH, window_size::MIN_HEIGHT)
+        .center()
         .data_directory(webview_data)
         .build()?;
     #[cfg(windows)]
