@@ -13,6 +13,7 @@ import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
 import { libraryIpc, playIpc } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import {
+  formatFreeDay,
   storeIpc,
   type StoreItem,
   type StorePage,
@@ -44,6 +45,7 @@ function item(
     coverUrl: null,
     headerUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`,
     heroUrl: `https://cdn.akamai.steamstatic.com/steam/apps/${id}/library_hero.jpg`,
+    free: null,
     ...extra,
   }
 }
@@ -222,7 +224,7 @@ describe('Store (OB4)', () => {
     expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull()
   })
 
-  it('says Steam can’t be reached and keeps the last list when offline', async () => {
+  it('says the list isn’t available and keeps the last list when offline', async () => {
     configure()
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({
       offline: true,
@@ -230,10 +232,120 @@ describe('Store (OB4)', () => {
     })
     show('/discover/store')
     expect(
-      await screen.findByText('Steam can’t be reached right now.'),
+      await screen.findByText('This list isn’t available right now.'),
     ).toBeVisible()
     expect(screen.getByRole('heading', { name: 'Cached game' })).toBeVisible()
-    expect(screen.getByText(/never sells or downloads/)).toBeVisible()
+    expect(screen.getByText(/never buys, claims or downloads/)).toBeVisible()
+  })
+
+  it('has the Free right now, Co-op and RPG lists, each asking for its own list', async () => {
+    configure()
+    const browse = vi
+      .spyOn(storeIpc, 'browse')
+      .mockResolvedValue({ offline: false, items: [item('9', 'Some game')] })
+    show('/discover/store')
+    await screen.findByRole('heading', { name: 'Some game' })
+    for (const [label, list] of [
+      ['Free right now', 'free'],
+      ['Co-op', 'coop'],
+      ['RPG', 'rpg'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      await waitFor(() => expect(browse).toHaveBeenCalledWith(list))
+    }
+  })
+
+  it('lists free games with their end time, dims the next one, and Claim opens the official page only', async () => {
+    const { open } = configure()
+    const ends = Date.UTC(2026, 11, 10, 16)
+    const starts = Date.UTC(2026, 11, 17, 16)
+    const epic = (slug: string, title: string, free: StoreItem['free']) =>
+      item(slug, title, {
+        storeId: 'epic',
+        coverUrl: `https://cdn1.epicgames.com/offer/x/${slug}-tall`,
+        headerUrl: '',
+        heroUrl: '',
+        free,
+      })
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [
+        epic('strange-antiquities-e37660', 'Strange Antiquities', {
+          upcoming: false,
+          startsAt: ends - 7 * 86_400_000,
+          endsAt: ends,
+        }),
+        item('20', 'Free Gift', {
+          price: price(0, 1999, 100),
+          free: { upcoming: false, startsAt: null, endsAt: null },
+        }),
+        epic('quiet-atlas', 'Quiet Atlas', {
+          upcoming: true,
+          startsAt: starts,
+          endsAt: starts + 7 * 86_400_000,
+        }),
+      ],
+    })
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-x')
+    show('/discover/store')
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Free right now' }),
+    )
+    const grid = await screen.findByRole('list', { name: 'Free right now' })
+    expect(within(grid).getAllByText('Free to keep')).toHaveLength(2)
+    expect(within(grid).getByText(`until ${formatFreeDay(ends)}`)).toBeVisible()
+    expect(
+      within(grid).getByText(`From ${formatFreeDay(starts)}`),
+    ).toBeVisible()
+    // Steam gives no end time, so none is shown for its giveaway.
+    expect(within(grid).queryAllByText(/^until /)).toHaveLength(1)
+    expect(
+      within(grid)
+        .getAllByRole('button', { name: /Claim on|View on/ })
+        .map((button) => button.textContent),
+    ).toEqual(['Claim on Epic ↗', 'Claim on Steam ↗', 'View on Epic ↗'])
+    // The wishlist keeps Steam games: an Epic game has no heart.
+    expect(
+      within(grid).queryByRole('button', {
+        name: /Strange Antiquities to wishlist/,
+      }),
+    ).toBeNull()
+    expect(
+      within(grid).getByRole('button', { name: 'Add Free Gift to wishlist' }),
+    ).toBeVisible()
+    fireEvent.click(
+      within(grid).getAllByRole('button', { name: 'Claim on Epic ↗' })[0]!,
+    )
+    expect(open).toHaveBeenCalledWith(
+      'epic',
+      'strange-antiquities-e37660',
+      'Strange Antiquities',
+    )
+    fireEvent.click(
+      within(grid).getByRole('button', { name: 'Claim on Steam ↗' }),
+    )
+    expect(open).toHaveBeenCalledWith('steam', '20', 'Free Gift')
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('says "Free to play" for a game that costs nothing, and says when nothing is free to keep', async () => {
+    configure()
+    const browse = vi
+      .spyOn(storeIpc, 'browse')
+      .mockImplementation(async (list) => ({
+        offline: false,
+        items:
+          list === 'free'
+            ? []
+            : [item('9', 'Warframe', { price: price(0, 0, 0) })],
+      }))
+    show('/discover/store')
+    expect(await screen.findByText('Free to play')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Free right now' }))
+    await waitFor(() => expect(browse).toHaveBeenCalledWith('free'))
+    expect(
+      await screen.findByText('No games are free to keep right now.'),
+    ).toBeVisible()
   })
 
   it('shows portrait pictures on every theme: the cover, else the header over a blurred copy, never the wide picture alone', async () => {

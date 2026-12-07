@@ -11,9 +11,10 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import {
   formatPrice,
   formatWas,
-  storeIpc,
+  freeWords,
   type StoreItem,
 } from '@/lib/store-ipc'
+import { claimLabel, openStore } from './store-open'
 import {
   STORE_LISTS,
   useStoreList,
@@ -40,7 +41,26 @@ export function StoreStatus({ item }: { item: StoreItem }) {
         On your wishlist
       </span>
     )
+  if (item.free) return <FreeStatus item={item} />
   return <Price item={item} />
+}
+
+/** "Free to keep until Thu 10 Dec", or the dimmed "From Thu 10 Dec" of a promotion still to come. */
+export function FreeStatus({ item }: { item: Pick<StoreItem, 'free'> }) {
+  if (!item.free) return null
+  const { headline, until } = freeWords(item.free)
+  return (
+    <span
+      className={
+        item.free.upcoming
+          ? 'sh-store-status sh-store-status--next'
+          : 'sh-store-status sh-store-status--free'
+      }
+    >
+      <b>{headline}</b>
+      {until ? <span className="sh-store-status__until">{until}</span> : null}
+    </span>
+  )
 }
 
 export function Price({
@@ -59,6 +79,13 @@ export function Price({
     return (
       <span className="sh-store-price sh-store-price--none">
         See price in store
+      </span>
+    )
+  // "Free to play" is a price, not a promotion.
+  if (price.current === 0 && price.initial === 0)
+    return (
+      <span className="sh-store-price">
+        <strong>Free to play</strong>
       </span>
     )
   if (price.discountPercent > 0)
@@ -126,10 +153,6 @@ export function StoreArt({
   )
 }
 
-function openStore(item: Pick<StoreItem, 'externalId' | 'title'>) {
-  void storeIpc.open('steam', item.externalId, item.title)
-}
-
 function Heart({
   item,
   onAdd,
@@ -139,7 +162,8 @@ function Heart({
   onAdd: () => void
   onRemove: () => void
 }) {
-  if (item.libraryGameId) return null
+  // The wishlist keeps Steam games; an Epic game has no heart.
+  if (item.libraryGameId || item.storeId !== 'steam') return null
   const on = !!item.wishlistId
   return (
     <button
@@ -168,7 +192,10 @@ function Card({
   onRemove: () => void
 }) {
   return (
-    <li className="sh-store-card">
+    <li
+      className="sh-store-card"
+      data-upcoming={item.free?.upcoming || undefined}
+    >
       <div className="sh-store-card__art">
         <button
           type="button"
@@ -189,6 +216,15 @@ function Card({
       <p className="sh-store-card__meta">
         <StoreStatus item={item} />
       </p>
+      {item.free ? (
+        <button
+          type="button"
+          className="sh-store-claim"
+          onClick={() => openStore(item)}
+        >
+          {claimLabel(item)}
+        </button>
+      ) : null}
     </li>
   )
 }
@@ -198,12 +234,18 @@ const EYEBROW: Record<string, string> = {
   new: 'New release',
   soon: 'Coming soon',
   sale: 'On sale',
+  free: 'Free right now',
+  coop: 'Co-op',
+  rpg: 'RPG',
 }
 const HEADING: Record<string, string> = {
   popular: 'Popular now',
   new: 'New releases',
   soon: 'Coming soon',
   sale: 'On sale now',
+  free: 'Free right now',
+  coop: 'Co-op games',
+  rpg: 'RPG games',
 }
 
 function Featured({
@@ -320,7 +362,9 @@ export function StorePage() {
             Ctrl K
           </kbd>
         </div>
-        <p className="sh-store__credit">Game info and prices from Steam</p>
+        <p className="sh-store__credit">
+          Game info and prices from Steam · free games from Epic and Steam
+        </p>
       </header>
 
       <div className="sh-store__filters" role="group" aria-label="Lists">
@@ -353,7 +397,11 @@ export function StorePage() {
       {page?.offline ? (
         <div className="sh-alert sh-alert--warning" role="status">
           <span>
-            <b>Steam can’t be reached right now.</b>{' '}
+            {searching ? (
+              <b>Steam can’t be reached right now.</b>
+            ) : (
+              <b>This list isn’t available right now.</b>
+            )}{' '}
             {items.length
               ? 'Showing the last list SHADOW HUB saw.'
               : 'Check your connection and try again.'}
@@ -382,7 +430,9 @@ export function StorePage() {
         <p className="sh-store__empty">
           {searching
             ? `No games match “${term.trim()}”. Try another name.`
-            : 'Nothing to show in this list right now.'}
+            : list === 'free'
+              ? 'No games are free to keep right now.'
+              : 'Nothing to show in this list right now.'}
         </p>
       ) : null}
 
@@ -399,9 +449,9 @@ export function StorePage() {
         </>
       ) : null}
       <p className="sh-store__note">
-        Buying always happens in the store. “View in store” opens the game’s
-        official page in your browser; SHADOW HUB never sells or downloads
-        games. Prices come from Steam when it shares them.
+        Buying always happens in the store. “View in store” and “Claim” open the
+        game’s official page in your browser; SHADOW HUB never buys, claims or
+        downloads games. Prices come from Steam when it shares them.
       </p>
     </section>
   )

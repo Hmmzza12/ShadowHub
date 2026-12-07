@@ -164,3 +164,9 @@
 .tv-store-search .tv-search__summary {
   margin-top: 0;
 }
+
+/* A free game that has not started yet is dimmed, as in the desktop Store. */
+.tv-store-tile[data-upcoming] .tv-store-tile__art,
+.tv-store-tile[data-upcoming] .tv-store-tile__title {
+  opacity: 0.6;
+}

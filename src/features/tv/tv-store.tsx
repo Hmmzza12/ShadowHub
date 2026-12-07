@@ -146,7 +146,14 @@ export function TvStore() {
         return true
       }
       const item = items.find((entry) => entry.externalId === key)
-      if (!item || action !== 'favorite' || item.libraryGameId) return false
+      // The wishlist keeps Steam games only: Y does nothing on an Epic game.
+      if (
+        !item ||
+        action !== 'favorite' ||
+        item.libraryGameId ||
+        item.storeId !== 'steam'
+      )
+        return false
       if (item.wishlistId) removeItem.mutate(item)
       else add.mutate(item)
       return true
@@ -199,7 +206,7 @@ export function TvStore() {
       </div>
       {store.data?.offline ? (
         <p className="tv-store__note" role="status">
-          Steam can’t be reached right now.
+          This list isn’t available right now.
           {items.length ? ' Showing the last list.' : ''}
         </p>
       ) : null}
@@ -210,7 +217,9 @@ export function TvStore() {
       ) : null}
       {store.isSuccess && !items.length && !store.data.offline ? (
         <p className="tv-store__note">
-          Nothing to show in this list right now.
+          {list === 'free'
+            ? 'No games are free to keep right now.'
+            : 'Nothing to show in this list right now.'}
         </p>
       ) : null}
       <div

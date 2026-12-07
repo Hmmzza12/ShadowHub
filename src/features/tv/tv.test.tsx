@@ -1675,6 +1675,7 @@ describe('TV Store search (Part 2)', () => {
     coverUrl: null,
     headerUrl: 'https://cdn.akamai.steamstatic.com/y.jpg',
     heroUrl: 'https://cdn.akamai.steamstatic.com/z.jpg',
+    free: null,
     ...extra,
   })
 
@@ -1703,6 +1704,42 @@ describe('TV Store search (Part 2)', () => {
         }),
       )
   }
+
+  it('the Free right now list: A claims on the store’s own page, Y does nothing on an Epic game, an upcoming one is dimmed', async () => {
+    const search = await openStore()
+    expect(search).not.toHaveBeenCalled()
+    const epic = (slug: string, title: string, upcoming: boolean) =>
+      found(slug, title, {
+        storeId: 'epic',
+        free: {
+          upcoming,
+          startsAt: Date.UTC(2026, 11, 10, 16),
+          endsAt: Date.UTC(2026, 11, 17, 16),
+        },
+      })
+    vi.spyOn(storeIpc, 'browse').mockResolvedValue({
+      offline: false,
+      items: [
+        epic('lumen-fall', 'Lumen Fall', false),
+        epic('quiet-atlas', 'Quiet Atlas', true),
+      ],
+    })
+    const add = vi.spyOn(storeIpc, 'add').mockResolvedValue('wl-1')
+    const opened = vi.spyOn(storeIpc, 'open').mockResolvedValue()
+    fireEvent.click(screen.getByRole('tab', { name: 'Free right now' }))
+    const claim = await screen.findByRole('button', {
+      name: 'Lumen Fall. Claim in store',
+    })
+    const next = screen.getByRole('button', {
+      name: 'Quiet Atlas. View in store',
+    })
+    expect(next).toHaveAttribute('data-upcoming', 'true')
+    act(() => claim.focus())
+    act(() => emitAction('favorite'))
+    expect(add).not.toHaveBeenCalled()
+    fireEvent.click(claim)
+    expect(opened).toHaveBeenCalledWith('epic', 'lumen-fall', 'Lumen Fall')
+  })
 
   it('the top Search button opens the Store keyboard, and two letters search Steam, not the library', async () => {
     const search = await openStore()
@@ -1970,6 +2007,7 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     coverUrl: 'https://cdn.akamai.steamstatic.com/x.jpg',
     headerUrl: 'https://cdn.akamai.steamstatic.com/y.jpg',
     heroUrl: 'https://cdn.akamai.steamstatic.com/z.jpg',
+    free: null,
     ...extra,
   })
 

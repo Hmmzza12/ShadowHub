@@ -19,6 +19,9 @@ export const STORE_LISTS: [StoreList, string][] = [
   ['new', 'New releases'],
   ['soon', 'Coming soon'],
   ['sale', 'On sale'],
+  ['free', 'Free right now'],
+  ['coop', 'Co-op'],
+  ['rpg', 'RPG'],
 ]
 
 export function useStoreList(list: StoreList) {

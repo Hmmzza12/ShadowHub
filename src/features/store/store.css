@@ -468,3 +468,40 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* Free right now (D64): a promotion's words, the button that opens the store's own page, and the
+   dimmed look of one that has not started. */
+.sh-store-status--free b {
+  color: var(--sh-saves-text);
+  font-weight: var(--sh-weight-strong, 600);
+}
+.sh-store-status--next {
+  color: var(--sh-text-3);
+}
+.sh-store-status__until {
+  color: var(--sh-text-2);
+}
+.sh-store-status--free,
+.sh-store-status--next {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.sh-store-card[data-upcoming] .sh-store-card__art,
+.sh-store-card[data-upcoming] .sh-store-card__title {
+  opacity: 0.6;
+}
+.sh-store-claim {
+  justify-self: start;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--sh-border);
+  border-radius: var(--sh-radius-chip, 8px);
+  background: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-small);
+  cursor: pointer;
+}
+.sh-store-claim:hover {
+  background: var(--sh-raise-2);
+}

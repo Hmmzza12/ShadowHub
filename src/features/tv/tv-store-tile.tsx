@@ -1,5 +1,6 @@
+import { openStore } from '@/features/store/store-open'
 import { StoreArt, StoreStatus } from '@/features/store/store-page'
-import { storeIpc, type StoreItem } from '@/lib/store-ipc'
+import { type StoreItem } from '@/lib/store-ipc'
 import './tv.css'
 import './tv-store.css'
 
@@ -17,8 +18,9 @@ export function StoreTile({
       className="tv-store-tile"
       data-store-key={item.externalId}
       data-focus-default={first || undefined}
-      aria-label={`${item.title}. View in store`}
-      onClick={() => void storeIpc.open('steam', item.externalId, item.title)}
+      data-upcoming={item.free?.upcoming || undefined}
+      aria-label={`${item.title}. ${item.free && !item.free.upcoming ? 'Claim in store' : 'View in store'}`}
+      onClick={() => openStore(item)}
     >
       <span className="tv-store-tile__art">
         <StoreArt
