@@ -13,6 +13,7 @@ const LIBRARY_FOLDERS_LIMIT: u64 = 4 * 1024 * 1024;
 const APP_MANIFEST_LIMIT: u64 = 2 * 1024 * 1024;
 const LOGIN_USERS_LIMIT: u64 = 1024 * 1024;
 const LOCAL_CONFIG_LIMIT: u64 = 64 * 1024 * 1024;
+const ACHIEVEMENT_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 /// A SteamID64 is this number plus the account number the `userdata` folders are named by.
 const STEAM_ID64_BASE: u64 = 76_561_197_960_265_728;
 
@@ -111,6 +112,31 @@ impl LocalSteamScanner {
             .unwrap_or_default()
     }
 
+    /// Steam's own achievement files for a game, read only: the schema (what the achievements are) and
+    /// the most recent account's stats (which are unlocked). Either may be missing: Steam writes them
+    /// when it has looked at the game.
+    pub fn achievement_files(&self, app_id: u32) -> Result<AchievementFiles, SteamRootError> {
+        let root = self.resolve_root()?;
+        let stats = root.join("appcache").join("stats");
+        let schema = read_bytes_bounded(
+            &stats.join(format!("UserGameStatsSchema_{app_id}.bin")),
+            ACHIEVEMENT_FILE_LIMIT,
+        );
+        let account = read_bounded(
+            &root.join("config").join("loginusers.vdf"),
+            LOGIN_USERS_LIMIT,
+        )
+        .ok()
+        .and_then(|users| most_recent_account(&users));
+        let user = account.and_then(|account| {
+            read_bytes_bounded(
+                &stats.join(format!("UserGameStats_{account}_{app_id}.bin")),
+                ACHIEVEMENT_FILE_LIMIT,
+            )
+        });
+        Ok(AchievementFiles { schema, user })
+    }
+
     pub fn resolve_root(&self) -> Result<PathBuf, SteamRootError> {
         if let Some(root) = &self.configured_root {
             if !safe_absolute_path(root) {
@@ -126,6 +152,23 @@ impl Default for LocalSteamScanner {
     fn default() -> Self {
         Self::new(None)
     }
+}
+
+/// The bytes of a game's two achievement files in Steam's `appcache\stats` folder.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AchievementFiles {
+    pub schema: Option<Vec<u8>>,
+    pub user: Option<Vec<u8>>,
+}
+
+fn read_bytes_bounded(path: &Path, maximum: u64) -> Option<Vec<u8>> {
+    let file = fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > maximum {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(maximum + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= maximum).then_some(bytes)
 }
 
 /// A game's play as Steam's own files record it.

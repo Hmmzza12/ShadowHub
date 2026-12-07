@@ -2,12 +2,13 @@ mod api;
 mod local;
 pub mod save_locations;
 mod source;
+pub mod stats;
 mod vdf;
 
 pub use api::{SteamApiError, SteamOwnedGamesClient, SteamOwnershipProvider};
 pub use local::{
-    manifest_size_on_disk, LocalInstallState, LocalPlay, LocalSteamGame, LocalSteamIssue,
-    LocalSteamIssueKind, LocalSteamScan, LocalSteamScanner, SteamRootError,
+    manifest_size_on_disk, AchievementFiles, LocalInstallState, LocalPlay, LocalSteamGame,
+    LocalSteamIssue, LocalSteamIssueKind, LocalSteamScan, LocalSteamScanner, SteamRootError,
 };
 pub use source::{
     SteamCredentialProvider, SteamCredentialProviderError, SteamSource, SteamSourceCredentials,

@@ -354,6 +354,20 @@ struct GlobalAchievement {
     percent: f64,
 }
 
+/// The one Steam app a game is (the default Steam source, exactly one), for the other Steam provider.
+pub(super) fn steam_app_id(game: &GameIdentity) -> Option<u32> {
+    SteamAchievementProvider::app_id(game)
+}
+
+/// Steam's public unlock percentages by achievement name, from the given page.
+pub(super) async fn global_percentages_at(
+    http: &ProviderHttp,
+    url: reqwest::Url,
+) -> Result<BTreeMap<String, f64>, ProviderError> {
+    let envelope: GlobalEnvelope = http.json(http.client.get(url)).await?;
+    global_percentages(envelope)
+}
+
 fn valid_id(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 512 && !value.contains('\0')
 }

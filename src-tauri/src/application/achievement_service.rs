@@ -435,11 +435,51 @@ impl AchievementService {
         self.cache.read(relative_path)
     }
 
+    /// Reads Steam's own achievement files for the next Steam game in the library that has not been
+    /// looked at within `max_age_ms` (so the library shows progress without every game's page being
+    /// opened). One game per call; true when one was done, false when none is due. The provider reads
+    /// local files only, and asks for public figures only when no game runs.
+    pub async fn refresh_next_steam_game(
+        &self,
+        pool: &sqlx::SqlitePool,
+        provider_id: &str,
+        max_age_ms: i64,
+    ) -> bool {
+        let now = now_ms().unwrap_or(0);
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT gs.game_id FROM game_sources gs \
+             JOIN source_instances si ON si.id=gs.source_instance_id \
+             WHERE si.source_type_id='steam' ORDER BY gs.game_id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+        for game_id in ids {
+            let due = match self.store.sync_view(&game_id, provider_id).await {
+                Ok(Some(sync)) => sync
+                    .last_attempt_at
+                    .is_none_or(|at| now.saturating_sub(at) > max_age_ms),
+                Ok(None) => true,
+                Err(_) => false,
+            };
+            if due {
+                let _ = self.refresh(&game_id, Some(provider_id)).await;
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn schedule_refresh(&self, game_id: String) {
         let service = self.clone();
         tokio::spawn(async move {
-            if let Err(error) = service.refresh(&game_id, None).await {
-                tracing::info!(event="achievement_exit_refresh_skipped",game_id=%game_id,message=%error,"Post-session achievement refresh did not complete");
+            // Steam saves its own record of a session a little after the game closes, so the check is
+            // made again once it has had time to.
+            for wait in [0, 45] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                if let Err(error) = service.refresh(&game_id, None).await {
+                    tracing::info!(event="achievement_exit_refresh_skipped",game_id=%game_id,message=%error,"Post-session achievement refresh did not complete");
+                }
             }
         });
     }
@@ -501,7 +541,8 @@ fn choose_provider<'a>(
     states
         .iter()
         .filter(|state| state.available)
-        .min_by_key(|state| kind_priority(state.provider.kind()))
+        // Among equals, one that already has achievements to show comes first.
+        .min_by_key(|state| (kind_priority(state.provider.kind()), !state.option.cached))
         .or_else(|| {
             states
                 .iter()

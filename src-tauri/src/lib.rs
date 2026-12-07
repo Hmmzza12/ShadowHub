@@ -312,7 +312,29 @@ pub fn run() -> Result<(), StartupError> {
         ))
         .map_err(StartupError::Metadata)?;
     let local_engine = local_achievements::service::LocalEngine::new(database.pool().clone());
+    // Steam's achievements from this PC's own Steam files need no key: first, so it is the automatic
+    // choice for Steam games; the key-based provider stays as the other choice.
+    let achievement_launches = launches.clone();
     let mut achievement_providers: Vec<Arc<dyn plugins::AchievementProvider>> = vec![
+        Arc::new(
+            providers::steam_local_achievements::SteamLocalAchievementProvider::new(
+                database.pool().clone(),
+                sources::steam::LocalSteamScanner::default(),
+                infrastructure::region::user_steam_language(),
+                Arc::new(move || {
+                    let launches = achievement_launches.clone();
+                    Box::pin(async move {
+                        launches
+                            .statuses()
+                            .await
+                            .iter()
+                            .any(|status| status.state == "running")
+                    })
+                }),
+                Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+            )
+            .map_err(|error| StartupError::Metadata(error.to_string()))?,
+        ),
         Arc::new(
             providers::steam_achievements::SteamAchievementProvider::new(steam_settings.clone())
                 .map_err(|error| StartupError::Metadata(error.to_string()))?,
@@ -349,6 +371,30 @@ pub fn run() -> Result<(), StartupError> {
             achievement_registry,
         ))
         .map_err(StartupError::Metadata)?;
+    // Steam's achievements for every Steam game, from this PC's own Steam files, slowly and never while
+    // a game runs: a few seconds after start, one game at a time, each looked at again after six hours.
+    let background_achievements = achievements.clone();
+    let background_launches = launches.clone();
+    let background_pool = database.pool().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        loop {
+            let running = background_launches
+                .statuses()
+                .await
+                .iter()
+                .any(|status| status.state == "running");
+            let worked = !running
+                && background_achievements
+                    .refresh_next_steam_game(
+                        &background_pool,
+                        providers::steam_local_achievements::PROVIDER_ID,
+                        6 * 3_600_000,
+                    )
+                    .await;
+            tokio::time::sleep(std::time::Duration::from_secs(if worked { 2 } else { 600 })).await;
+        }
+    });
     let mut completed_sessions = launches.subscribe_completed_sessions();
     let saves = saves::service::SaveEngine::new(database.pool().clone(), &storage.paths().root)
         .with_runtime(launches.clone(), scans.clone())
