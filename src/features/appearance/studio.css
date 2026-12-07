@@ -489,3 +489,38 @@
   order: 3;
   margin-left: auto;
 }
+
+/* No results (ST14): a centred card that offers the Store's search. */
+:root[data-theme='studio'] .sh-filter-empty {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 230px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  text-align: center;
+}
+:root[data-theme='studio'] .sh-filter-empty__text {
+  flex: 1 1 100%;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+:root[data-theme='studio'] .sh-filter-empty__text strong {
+  font-family: var(--sh-font-display);
+  font-size: 26px;
+  font-weight: var(--sh-weight-heading);
+}
+
+/* Welcome: the mark above the step (ST13). */
+.sh-wel__mark {
+  display: none;
+}
+:root[data-theme='studio'] .sh-wel__mark {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 24px;
+}

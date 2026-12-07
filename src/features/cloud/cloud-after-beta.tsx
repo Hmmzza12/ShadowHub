@@ -13,14 +13,15 @@ export function CloudAfterBeta({ what }: { what: string }) {
   )
 }
 
-/** The plans as they will be, shown in the beta with Cloud marked "after the beta" (board ST9). */
+/** The plans, shown in the beta with Cloud marked "after the beta". Prices come only from Paddle: until then every card says "Price at launch", never a number. */
+const PRICE_LATER = 'Price at launch'
+
 const BETA_PLANS = [
   {
     id: 'free',
     name: 'Free',
     line: 'Everything on your PC',
-    price: '€0',
-    per: 'forever',
+    price: PRICE_LATER,
     features: [
       'Every store in one library',
       'TV mode and all themes',
@@ -30,9 +31,8 @@ const BETA_PLANS = [
   {
     id: 'cloud',
     name: 'Cloud',
-    line: 'or €2.99 monthly',
-    price: '€29.40',
-    per: 'a year',
+    line: 'Saves on every PC',
+    price: PRICE_LATER,
     features: [
       '10 GB encrypted save storage',
       'Saves synced on every PC',
@@ -42,9 +42,8 @@ const BETA_PLANS = [
   {
     id: 'plus',
     name: 'Cloud Plus',
-    line: 'or €4.99 monthly',
-    price: '€47.88',
-    per: 'a year',
+    line: 'More room and history',
+    price: PRICE_LATER,
     features: [
       '25 GB encrypted save storage',
       'Restore points: any date',
@@ -66,9 +65,7 @@ export function BetaPlans() {
             {plan.name}
             <span className="sh-pc__sub">{plan.line}</span>
           </span>
-          <span className="sh-pc__p">
-            {plan.price} <small>{plan.per}</small>
-          </span>
+          <span className="sh-pc__p">{plan.price}</span>
           <span className="sh-pc__a">
             {plan.id === 'free' ? (
               <span className="sh-pc__current">Current plan</span>

@@ -727,3 +727,8 @@
 .sh-plans--beta {
   margin-top: 16px;
 }
+
+/* "Price at launch" is words, not a number: smaller than a price (ST9). */
+.sh-plans--beta .sh-pc__p {
+  font-size: 20px;
+}

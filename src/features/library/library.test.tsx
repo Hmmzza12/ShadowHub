@@ -968,6 +968,26 @@ describe('Aurora soft orbit (D45 AU1)', () => {
     expect(document.querySelector('.sh-columns')).toHaveTextContent('TITLE')
   })
 
+  it('Studio’s no-results card says Nothing matches and offers the Store’s search (ST14)', async () => {
+    configure({
+      appearance: {
+        activeThemeId: 'studio',
+        resolvedThemeId: 'studio',
+        libraryLayout: 'detailed_list',
+      },
+      page: () => ({ items: [], total: 0, unfilteredTotal: 12 }),
+    })
+    await renderLibrary('/library?q=zelda')
+    expect(await screen.findByText('Nothing matches “zelda”')).toBeVisible()
+    expect(
+      screen.getByText('Check the spelling, or search the Store instead.'),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Search the Store' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible()
+  })
+
   it('keeps the grid a grid in Studio', async () => {
     configure({
       appearance: {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { useIsStudio } from '@/features/appearance/appearance-context'
 import { Button } from '@/components/feedback/button'
 import {
   sourceIpc,
@@ -133,18 +134,24 @@ export function FilterEmpty({
   onClearSearch: () => void
 }) {
   const term = search.trim()
+  const navigate = useNavigate()
+  const studio = useIsStudio()
   const hiddenByToggle = installedOnly && unfilteredTotal > 0
+  // Studio's card (ST14) says "Nothing matches" and offers the Store's search.
+  const toStore = studio && !!term && !hiddenByToggle
   const heading = hiddenByToggle
     ? term
       ? `No installed games match “${term}”`
       : `No installed games in ${title}`
     : term
-      ? `No games match “${term}”`
+      ? `${toStore ? 'Nothing matches' : 'No games match'} “${term}”`
       : `Nothing in ${title} yet`
   const why = hiddenByToggle
     ? `${unfilteredTotal.toLocaleString()} ${unfilteredTotal === 1 ? 'game matches' : 'games match'} in ${title}.`
     : term
-      ? 'Check the spelling, or try part of the name.'
+      ? toStore
+        ? 'Check the spelling, or search the Store instead.'
+        : 'Check the spelling, or try part of the name.'
       : 'Games you add to this list show here.'
   return (
     <div className="sh-state-pane sh-filter-empty" role="status">
@@ -157,8 +164,21 @@ export function FilterEmpty({
           Show all games
         </Button>
       ) : null}
+      {toStore ? (
+        <Button
+          variant="secondary"
+          onClick={() =>
+            void navigate({ to: '/discover/$page', params: { page: 'store' } })
+          }
+        >
+          Search the Store
+        </Button>
+      ) : null}
       {term ? (
-        <Button variant="secondary" onClick={onClearSearch}>
+        <Button
+          variant={toStore ? 'ghost' : 'secondary'}
+          onClick={onClearSearch}
+        >
           Clear search
         </Button>
       ) : null}

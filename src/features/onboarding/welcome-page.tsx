@@ -292,6 +292,8 @@ function FindGames({
   const count = ticked.length
   return (
     <section className="sh-wel__page" aria-labelledby="find-title">
+      {/* Studio draws the mark above the step (ST13); the other themes do not show it. */}
+      <img className="sh-wel__mark" src={logo} alt="" />
       <Steps at={1} />
       <h1 id="find-title" className="sh-wel__h">
         Find your games

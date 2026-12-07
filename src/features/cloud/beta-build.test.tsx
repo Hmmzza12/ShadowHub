@@ -110,6 +110,23 @@ describe('the friends’ beta has no Cloud', () => {
     expect(spies.action).not.toHaveBeenCalled()
   })
 
+  it('never shows a price on the plan cards: every card says Price at launch (prices come only from Paddle)', async () => {
+    configure()
+    render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=plans'],
+        })}
+      />,
+    )
+    const plans = await screen.findByRole('list', { name: 'Plans' })
+    expect(within(plans).getAllByText('Price at launch')).toHaveLength(3)
+    // No currency sign, no amount, no "monthly" or "a year" anywhere on the cards.
+    expect(plans.textContent).not.toMatch(
+      /[€$£¥]|\d+\s*[.,]\s*\d{2}|\bEUR\b|\bUSD\b|monthly|a year|per month|per year|forever/i,
+    )
+  })
+
   it('says BETA beside the brand in the title bar', async () => {
     configure()
     render(
