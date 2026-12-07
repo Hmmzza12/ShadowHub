@@ -196,7 +196,7 @@ impl AchievementProvider for SteamAchievementProvider {
     }
 
     fn display_name(&self) -> &str {
-        "Steam"
+        "Steam (with your key)"
     }
 
     fn kind(&self) -> AchievementProviderKind {

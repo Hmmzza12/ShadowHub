@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AchievementIcon } from './achievement-icon'
-import { useAchievementReread } from './achievement-reread'
+import { useAchievementReread, useIconsArriving } from './achievement-reread'
 import {
   achievementIpc,
   type AchievementDetails,
@@ -100,6 +100,7 @@ export function AchievementPanel({
 
   const data = details.data
   useAchievementReread(gameId, data, refresh.mutate)
+  useIconsArriving(data, details.refetch)
 
   // The menu closes on Escape and on a click anywhere else.
   const menuRef = useRef<HTMLDivElement>(null)
@@ -215,7 +216,12 @@ export function AchievementPanel({
                 provider.availability === 'degraded' ? (
                   ''
                 ) : (
-                  <small> · {provider.message}</small>
+                  <small>
+                    {' · '}
+                    {provider.availability === 'requires_configuration'
+                      ? 'needs your Steam key (Settings)'
+                      : provider.message}
+                  </small>
                 )}
               </span>
               {data.selectionMode === 'explicit' &&
@@ -269,7 +275,8 @@ export function AchievementPanel({
     </>
   )
 
-  if (!data.items.length)
+  if (!data.items.length) {
+    const reason = emptyReason(data, store)
     return (
       <section className="ach" aria-label="Achievements">
         <div className="ach-empty" role="status">
@@ -279,16 +286,20 @@ export function AchievementPanel({
           <div className="ach-empty__text">
             <strong>No achievements to show</strong>
             <span>
-              {reading
-                ? 'Reading this game’s achievements…'
-                : emptyReason(data, store)}
+              {reading ? 'Reading this game’s achievements…' : reason}
             </span>
           </div>
           {options}
         </div>
-        {warnings}
+        {/* The reason is in the card: a failed read says the same thing, so it is not said twice. */}
+        {mutationError && errorMessage(mutationError) !== reason ? (
+          <p role="alert" className="ach-warning ach-warning--error">
+            {errorMessage(mutationError)}
+          </p>
+        ) : null}
       </section>
     )
+  }
 
   const percent = Math.round(summary.ratio * 100)
   const circumference = 2 * Math.PI * 40

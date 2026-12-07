@@ -364,13 +364,25 @@ pub fn run() -> Result<(), StartupError> {
     let achievement_registry = Arc::new(plugins::AchievementProviderRegistry::new(
         achievement_providers,
     )?);
+    let icon_launches = launches.clone();
     let achievements =
         tauri::async_runtime::block_on(application::achievement_service::AchievementService::new(
             persistence::achievements::AchievementStore::new(database.pool().clone()),
             metadata.cache.clone(),
             achievement_registry,
         ))
-        .map_err(StartupError::Metadata)?;
+        .map_err(StartupError::Metadata)?
+        // Achievement icons wait while a game runs.
+        .with_game_running(Arc::new(move || {
+            let launches = icon_launches.clone();
+            Box::pin(async move {
+                launches
+                    .statuses()
+                    .await
+                    .iter()
+                    .any(|status| status.state == "running")
+            })
+        }));
     // Steam's achievements for every Steam game, from this PC's own Steam files, slowly and never while
     // a game runs: a few seconds after start, one game at a time, each looked at again after six hours.
     let background_achievements = achievements.clone();

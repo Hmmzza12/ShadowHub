@@ -359,6 +359,40 @@ it('a Steam game Steam has not listed says to start it once, and Options stays f
   expect(document.body).not.toHaveTextContent('0 / 0')
 })
 
+it('the reason is said once when the read that just failed gives the same reason', async () => {
+  const reason =
+    "Steam has not listed this game's achievements on this PC yet. Start the game once from Steam, then refresh."
+  vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+    ...official,
+    providerId: 'steam-local-achievements',
+    providers: [
+      {
+        id: 'steam-local-achievements',
+        name: 'Steam (on this PC)',
+        kind: 'official',
+        availability: 'available',
+        message: 'Available',
+        cached: false,
+      },
+    ],
+    sync: {
+      state: 'unavailable',
+      completeness: 'unknown',
+      errorCode: 'provider_unavailable',
+      errorMessage: reason,
+      // An hour ago: the page reads again, and the read fails with the same reason.
+      lastAttemptAt: Date.now() - 3_600_000,
+      lastSuccessAt: null,
+    },
+    items: [],
+  })
+  const refresh = vi.spyOn(achievementIpc, 'refresh').mockRejectedValue(reason)
+  show('Steam')
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  await screen.findByText('No achievements to show')
+  await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(1))
+})
+
 it('a page on a Steam game reads Steam’s files again when the last read is old, once', async () => {
   const stale = {
     ...official,

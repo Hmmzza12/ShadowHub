@@ -30,3 +30,45 @@ export function useAchievementReread(
     reread()
   }, [data, gameId, reread])
 }
+
+/** Looks again this often, and at most this many times, while the pictures are still arriving. */
+const ICON_POLL_MS = 4000
+const ICON_POLL_TRIES = 45
+
+/** Whether an achievement of a Steam game still has no picture for the state it is in. */
+export function iconsMissing(data: AchievementDetails | undefined) {
+  if (!data?.items.length) return false
+  if (
+    data.providerId !== LOCAL_STEAM_PROVIDER &&
+    data.providerId !== 'steam-achievements'
+  )
+    return false
+  return data.items.some(
+    (item) =>
+      !(item.state === 'unlocked'
+        ? item.iconPath
+        : (item.iconLockedPath ?? item.iconPath)),
+  )
+}
+
+/**
+ * The list of a Steam game is stored at once and its pictures are fetched in the background, a few a
+ * second (a game can have hundreds): until each shown achievement has its picture the page looks again
+ * every few seconds, for about three minutes.
+ */
+export function useIconsArriving(
+  data: AchievementDetails | undefined,
+  refetch: () => unknown,
+) {
+  const missing = iconsMissing(data)
+  useEffect(() => {
+    if (!missing) return
+    let tries = 0
+    const timer = window.setInterval(() => {
+      tries += 1
+      if (tries > ICON_POLL_TRIES) window.clearInterval(timer)
+      else void refetch()
+    }, ICON_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [missing, refetch])
+}

@@ -58,6 +58,8 @@ pub struct AchievementService {
     registry: Arc<AchievementProviderRegistry>,
     jobs: Arc<Mutex<RefreshJobs>>,
     slots: Arc<Semaphore>,
+    /// Asked before each icon is fetched: icons wait while a game runs.
+    playing: Option<crate::providers::steam_local_achievements::GameRunning>,
 }
 
 struct ProviderState {
@@ -89,7 +91,17 @@ impl AchievementService {
             registry,
             jobs: Arc::new(Mutex::new(BTreeMap::new())),
             slots: Arc::new(Semaphore::new(2)),
+            playing: None,
         })
+    }
+
+    /// Icons are only fetched while no game runs.
+    pub fn with_game_running(
+        mut self,
+        playing: crate::providers::steam_local_achievements::GameRunning,
+    ) -> Self {
+        self.playing = Some(playing);
+        self
     }
 
     pub async fn details(&self, game_id: &str) -> Result<AchievementDetails, String> {
@@ -307,8 +319,7 @@ impl AchievementService {
                 self.store
                     .apply(game_id, provider_id, provider.kind(), &snapshot, true, None)
                     .await?;
-                self.cache_icons(game_id, provider_id, &snapshot, &cancellation)
-                    .await;
+                self.cache_icons_later(game_id, provider_id, &snapshot, &cancellation);
                 Ok(())
             }
             Ok(AchievementRefreshResult::Incomplete { snapshot, reason }) => {
@@ -322,8 +333,7 @@ impl AchievementService {
                         Some(&reason),
                     )
                     .await?;
-                self.cache_icons(game_id, provider_id, &snapshot, &cancellation)
-                    .await;
+                self.cache_icons_later(game_id, provider_id, &snapshot, &cancellation);
                 Ok(())
             }
             Ok(AchievementRefreshResult::Unavailable { reason }) => {
@@ -369,6 +379,25 @@ impl AchievementService {
         }
     }
 
+    fn cache_icons_later(
+        &self,
+        game_id: &str,
+        provider_id: &str,
+        snapshot: &crate::domain::AchievementSnapshot,
+        cancellation: &Arc<AtomicBool>,
+    ) {
+        let service = self.clone();
+        let (game_id, provider_id) = (game_id.to_owned(), provider_id.to_owned());
+        let (snapshot, cancellation) = (snapshot.clone(), cancellation.clone());
+        tokio::spawn(async move {
+            service
+                .cache_icons(&game_id, &provider_id, &snapshot, &cancellation)
+                .await;
+        });
+    }
+
+    /// The picture each achievement shows now (the colour icon when unlocked, the grey one when locked),
+    /// when it has none stored yet; never while a game runs.
     async fn cache_icons(
         &self,
         game_id: &str,
@@ -376,21 +405,58 @@ impl AchievementService {
         snapshot: &crate::domain::AchievementSnapshot,
         cancellation: &AtomicBool,
     ) {
+        let stored = self
+            .store
+            .items(game_id, provider_id)
+            .await
+            .unwrap_or_default();
+        let have: BTreeMap<&str, (bool, bool)> = stored
+            .iter()
+            .map(|item| {
+                (
+                    item.id.as_str(),
+                    (item.icon_path.is_some(), item.icon_locked_path.is_some()),
+                )
+            })
+            .collect();
+        let unlocked: std::collections::BTreeSet<&str> = snapshot
+            .observations
+            .iter()
+            .filter(|o| o.state == crate::domain::AchievementUnlockState::Unlocked)
+            .map(|o| o.id.as_str())
+            .collect();
         for definition in &snapshot.definitions {
-            for (locked, url) in [
-                (false, definition.icon_url.as_deref()),
-                (true, definition.icon_locked_url.as_deref()),
-            ] {
-                let Some(url) = url else { continue };
+            let (has_colour, has_grey) = have
+                .get(definition.id.as_str())
+                .copied()
+                .unwrap_or_default();
+            let wanted = if unlocked.contains(definition.id.as_str()) {
+                (!has_colour).then_some((false, definition.icon_url.as_deref()))
+            } else if definition.icon_locked_url.is_some() {
+                (!has_grey).then_some((true, definition.icon_locked_url.as_deref()))
+            } else {
+                (!has_colour).then_some((false, definition.icon_url.as_deref()))
+            };
+            let Some((locked, Some(url))) = wanted else {
+                continue;
+            };
+            while let Some(playing) = &self.playing {
                 if cancellation.load(Ordering::Acquire) {
                     return;
                 }
-                if let Ok(path) = self.cache.download(url).await {
-                    let _ = self
-                        .store
-                        .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
-                        .await;
+                if !playing().await {
+                    break;
                 }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+            if cancellation.load(Ordering::Acquire) {
+                return;
+            }
+            if let Ok(path) = self.cache.download(url).await {
+                let _ = self
+                    .store
+                    .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
+                    .await;
             }
         }
     }
