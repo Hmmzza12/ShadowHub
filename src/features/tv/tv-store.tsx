@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons'
 import { useEffect, useRef, useState } from 'react'
 import {
   useIsAurora,
@@ -408,10 +409,13 @@ export function TvWishlist() {
         </p>
       ) : null}
       {wishlist.isSuccess && !entries.length ? (
-        <p className="tv-store__note">
-          Your wishlist is empty. Press Y on a game in the Store to keep it
-          here.
-        </p>
+        <div className="tv-empty" data-focus-default tabIndex={0}>
+          <span className="tv-empty__icon" aria-hidden="true">
+            <Icon name="heart" size={48} />
+          </span>
+          <h1>Your wishlist is empty</h1>
+          <p>Press Y on a game in the Store to keep it here.</p>
+        </div>
       ) : null}
       {studio ? (
         <div className="tv-sstore">

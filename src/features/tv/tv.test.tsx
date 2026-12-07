@@ -2191,6 +2191,23 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     expect(opened).toHaveBeenCalledWith('gog', null, 'Neon Harbor', true)
   })
 
+  it('an empty Wishlist is a centred card that says how to fill it (D2)', async () => {
+    configure()
+    vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
+      offline: false,
+      notice: null,
+      entries: [],
+    })
+    open('/tv/wishlist')
+    const card = await screen.findByRole('heading', {
+      name: 'Your wishlist is empty',
+    })
+    expect(card.closest('.tv-empty')).not.toBeNull()
+    expect(
+      screen.getByText('Press Y on a game in the Store to keep it here.'),
+    ).toBeVisible()
+  })
+
   it('lists the Wishlist as big rows: Y removes, X changes the sort', async () => {
     configure()
     const entry = (id: string, title: string, current: number | null) => ({
