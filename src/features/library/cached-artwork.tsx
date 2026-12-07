@@ -6,6 +6,26 @@ import { metadataIpc } from '@/lib/metadata-ipc'
 
 const limitImages = limiter(4)
 
+/** A picture that takes longer than this gives its place to the next one instead of holding it for good. */
+function withinSeconds<T>(work: Promise<T>, seconds: number) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('Artwork took too long')),
+      seconds * 1000,
+    )
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
 // Only local, validated raster bytes reach the WebView. No remote image URLs.
 export function CachedArtwork({
   id,
@@ -48,18 +68,26 @@ export function CachedArtwork({
     // Four at a time, and a tile that scrolled away before its turn asks for nothing.
     queryFn: ({ signal }) =>
       limitImages(() => {
-        // The query was cancelled: nobody reads this result, so skip the work quietly.
-        if (signal.aborted) return Promise.resolve(new ArrayBuffer(0))
-        return id ? metadataIpc.image(id) : metadataIpc.preview(preview!)
+        // The query was cancelled (the tile left before its turn): skip the work, and fail rather
+        // than answer. An empty answer would be kept for good and the tile would stay blank when it
+        // came back; a failed query is asked again when the tile returns.
+        if (signal.aborted)
+          return Promise.reject(new DOMException('Cancelled', 'AbortError'))
+        return withinSeconds(
+          id ? metadataIpc.image(id) : metadataIpc.preview(preview!),
+          30,
+        )
       }),
     enabled: visible && Boolean(id || preview),
     staleTime: Infinity,
     gcTime: 30_000,
-    retry: false,
+    // A picture that is not ready yet (a download still running) is asked for again shortly.
+    retry: 2,
+    retryDelay: 1500,
   })
   return (
     <span ref={container} className={`cached-artwork ${className}`}>
-      {bytes.data ? (
+      {bytes.data && bytes.data.byteLength > 0 ? (
         <Raster data={bytes.data} alt={alt} fade={fade} />
       ) : fallback !== undefined ? (
         fallback
