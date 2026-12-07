@@ -82,7 +82,8 @@ export const storeIpc = {
     store: 'steam' | 'epic' | 'gog',
     externalId: string | null,
     title: string,
-  ) => invoke<void>('store_open', { store, externalId, title }),
+    tv = false,
+  ) => invoke<void>('store_open', { store, externalId, title, tv }),
   wishlist: () => invoke<WishlistPage>('wishlist_page'),
   add: (externalId: string, title: string) =>
     invoke<string>('wishlist_add', { externalId, title }),

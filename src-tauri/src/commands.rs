@@ -151,15 +151,29 @@ pub async fn store_search(
 ) -> Result<crate::application::store_service::StorePage, String> {
     store.search(&term, store_network(&launches).await).await
 }
-/// "View in store": the store's own page or search, in the browser. Nothing is bought here.
+/// "View in store": the store's own page or search, in the browser (in TV mode a Steam game opens in
+/// the Steam client). Nothing is bought here.
 #[tauri::command]
 pub async fn store_open(
     store: String,
     external_id: Option<String>,
     title: String,
+    tv: Option<bool>,
 ) -> Result<(), String> {
     let url =
         crate::application::store_service::store_address(&store, external_id.as_deref(), &title)?;
+    // TV mode (A5): a browser over the fullscreen screen cannot be used with a controller, so a Steam
+    // game opens in the Steam client, which lands in Big Picture when it is running. When Steam cannot
+    // be started the game's page opens in the browser as it does on the desktop.
+    if tv.unwrap_or(false) && store == "steam" {
+        if let Some(client) =
+            crate::application::store_service::steam_client_address(external_id.as_deref())
+        {
+            if crate::infrastructure::billing_browser::open(&client).is_ok() {
+                return Ok(());
+            }
+        }
+    }
     crate::infrastructure::billing_browser::open(&url)
 }
 #[tauri::command]

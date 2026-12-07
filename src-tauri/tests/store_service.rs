@@ -7,8 +7,8 @@ use shadow_hub_lib::{
     },
     application::store_service::{
         assets_country, featured_url, parse_assets, parse_featured, parse_prices, parse_search,
-        prices_url, search_url, store_address, Assets, Browse, FeedItem, FreeOffer, StoreFeed,
-        StorePrice, StoreService,
+        prices_url, search_url, steam_client_address, store_address, Assets, Browse, FeedItem,
+        FreeOffer, StoreFeed, StorePrice, StoreService,
     },
     infrastructure::{region::country_code, storage::StoragePaths},
     persistence::Database,
@@ -349,6 +349,24 @@ fn addresses_are_built_here_and_only_for_known_stores() {
     assert!(store_address("steam", Some("4 4"), "x").unwrap().path() == "/search/");
     assert!(store_address("evil", None, "x").is_err());
     assert!(store_address("steam", Some("440"), "   ").is_err());
+}
+
+#[test]
+fn tv_mode_opens_a_steam_game_in_the_steam_client_and_only_for_a_real_app_id() {
+    assert_eq!(
+        steam_client_address(Some("440")).unwrap().as_str(),
+        "steam://store/440"
+    );
+    for bad in [
+        None,
+        Some(""),
+        Some("4 4"),
+        Some("../x"),
+        Some("abc"),
+        Some("12345678901234567"),
+    ] {
+        assert!(steam_client_address(bad).is_none(), "{bad:?}");
+    }
 }
 
 #[test]

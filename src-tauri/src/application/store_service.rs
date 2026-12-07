@@ -1071,6 +1071,12 @@ impl StoreService {
     }
 }
 
+/// A Steam game's store page in the Steam client (`steam://store/<id>`), for TV mode. Only a real app id.
+pub fn steam_client_address(external_id: Option<&str>) -> Option<reqwest::Url> {
+    let id = external_id.filter(|id| valid_id(id))?;
+    reqwest::Url::parse(&format!("steam://store/{id}")).ok()
+}
+
 /// The address "View in store" opens, built here: a Steam game's own page, otherwise the store's
 /// own search for the title. Only Steam, Epic and GOG addresses are ever produced.
 pub fn store_address(

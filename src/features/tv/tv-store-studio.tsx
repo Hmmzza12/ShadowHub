@@ -1,12 +1,11 @@
 import { StoreArt, Price } from '@/features/store/store-page'
-import { claimLabel, openStore } from '@/features/store/store-open'
+import { claimLabel, openOnStore, openStore } from '@/features/store/store-open'
 import {
   formatFreeDay,
   formatFreeHour,
   formatPrice,
   formatWas,
   freeWords,
-  storeIpc,
   type StoreItem,
   type WishlistEntry,
 } from '@/lib/store-ipc'
@@ -68,7 +67,7 @@ export function StudioStoreRow({
       data-focus-default={first || undefined}
       data-upcoming={item.free?.upcoming || undefined}
       aria-label={`${item.title}. ${claim ? 'Claim in store' : 'View in store'}`}
-      onClick={() => openStore(item)}
+      onClick={() => openStore(item, true)}
     >
       <span className="tv-srow__rank" aria-hidden="true">
         {rank(index)}
@@ -150,7 +149,7 @@ export function StudioStoreDetail({
           type="button"
           tabIndex={-1}
           className="tv-sbtn tv-sbtn--main"
-          onClick={() => openStore(item)}
+          onClick={() => openStore(item, true)}
         >
           {free ? claimLabel(item) : 'Store page ↗'}
         </button>
@@ -207,7 +206,7 @@ export function StudioWishRow({
       data-store-key={entry.id}
       data-focus-default={index === 0 || undefined}
       aria-label={`${entry.title}. View in store`}
-      onClick={() => void storeIpc.open('steam', entry.externalId, entry.title)}
+      onClick={() => openOnStore('steam', entry.externalId, entry.title, true)}
     >
       <span className="tv-srow__rank" aria-hidden="true">
         {rank(index)}
@@ -265,7 +264,7 @@ export function StudioWishDetail({
           tabIndex={-1}
           className="tv-sbtn tv-sbtn--main"
           onClick={() =>
-            void storeIpc.open('steam', entry.externalId, entry.title)
+            openOnStore('steam', entry.externalId, entry.title, true)
           }
         >
           Store page ↗
@@ -274,7 +273,7 @@ export function StudioWishDetail({
           type="button"
           tabIndex={-1}
           className="tv-sbtn"
-          onClick={() => void storeIpc.open('epic', null, entry.title)}
+          onClick={() => openOnStore('epic', null, entry.title, true)}
         >
           Epic
         </button>
@@ -282,7 +281,7 @@ export function StudioWishDetail({
           type="button"
           tabIndex={-1}
           className="tv-sbtn"
-          onClick={() => void storeIpc.open('gog', null, entry.title)}
+          onClick={() => openOnStore('gog', null, entry.title, true)}
         >
           GOG
         </button>

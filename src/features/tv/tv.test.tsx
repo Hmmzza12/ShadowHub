@@ -1752,7 +1752,14 @@ describe('TV Store search (Part 2)', () => {
     act(() => emitAction('favorite'))
     expect(add).not.toHaveBeenCalled()
     fireEvent.click(claim)
-    expect(opened).toHaveBeenCalledWith('epic', 'lumen-fall', 'Lumen Fall')
+    expect(opened).toHaveBeenCalledWith(
+      'epic',
+      'lumen-fall',
+      'Lumen Fall',
+      true,
+    )
+    // A page that opens in the desktop browser says so on the TV (A5).
+    expect(await screen.findByText('Opened on the desktop')).toBeVisible()
   })
 
   it('the top Search button opens the Store keyboard, and two letters search Steam, not the library', async () => {
@@ -1804,7 +1811,7 @@ describe('TV Store search (Part 2)', () => {
     act(() => emitAction('favorite'))
     await waitFor(() => expect(add).toHaveBeenCalledWith('7', 'Starfall'))
     fireEvent.click(first)
-    expect(opened).toHaveBeenCalledWith('steam', '7', 'Starfall')
+    expect(opened).toHaveBeenCalledWith('steam', '7', 'Starfall', true)
     act(() => emitAction('back'))
     await waitFor(() =>
       expect(
@@ -2042,7 +2049,7 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     act(() => emitAction('favorite'))
     await waitFor(() => expect(add).toHaveBeenCalledWith('1', 'Big Game'))
     fireEvent.click(first)
-    expect(opened).toHaveBeenCalledWith('steam', '1', 'Big Game')
+    expect(opened).toHaveBeenCalledWith('steam', '1', 'Big Game', true)
     act(() => emitAction('next'))
     await waitFor(() => expect(storeIpc.browse).toHaveBeenCalledWith('new'))
   })
@@ -2111,7 +2118,12 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
         screen.getByRole('complementary', { name: 'Selected game' }),
       ).getByRole('button', { name: 'Claim on Epic ↗' }),
     )
-    expect(opened).toHaveBeenCalledWith('epic', 'lumen-fall', 'Lumen Fall')
+    expect(opened).toHaveBeenCalledWith(
+      'epic',
+      'lumen-fall',
+      'Lumen Fall',
+      true,
+    )
   })
 
   it('Studio shows the Wishlist as ranked rows with the focused game on the right and Epic and GOG buttons', async () => {
@@ -2149,9 +2161,9 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     expect(screen.getByText('Steam · added 3 days ago')).toBeVisible()
     expect(within(pane).getByText('On sale now: −35% on Steam.')).toBeVisible()
     fireEvent.click(within(pane).getByRole('button', { name: 'Epic' }))
-    expect(opened).toHaveBeenCalledWith('epic', null, 'Neon Harbor')
+    expect(opened).toHaveBeenCalledWith('epic', null, 'Neon Harbor', true)
     fireEvent.click(within(pane).getByRole('button', { name: 'GOG' }))
-    expect(opened).toHaveBeenCalledWith('gog', null, 'Neon Harbor')
+    expect(opened).toHaveBeenCalledWith('gog', null, 'Neon Harbor', true)
   })
 
   it('lists the Wishlist as big rows: Y removes, X changes the sort', async () => {

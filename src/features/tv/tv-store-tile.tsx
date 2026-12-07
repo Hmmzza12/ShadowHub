@@ -20,7 +20,7 @@ export function StoreTile({
       data-focus-default={first || undefined}
       data-upcoming={item.free?.upcoming || undefined}
       aria-label={`${item.title}. ${item.free && !item.free.upcoming ? 'Claim in store' : 'View in store'}`}
-      onClick={() => openStore(item)}
+      onClick={() => openStore(item, true)}
     >
       <span className="tv-store-tile__art">
         <StoreArt

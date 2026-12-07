@@ -10,13 +10,9 @@ import {
   useWishlist,
   useWishlistActions,
 } from '@/features/store/store-data'
+import { openOnStore } from '@/features/store/store-open'
 import { Price } from '@/features/store/store-page'
-import {
-  formatPrice,
-  formatWas,
-  storeIpc,
-  type WishlistEntry,
-} from '@/lib/store-ipc'
+import { formatPrice, formatWas, type WishlistEntry } from '@/lib/store-ipc'
 import { FAVORITE_HINT, SEARCH_HINT, useFocusWithin } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
 import { StoreTile } from './tv-store-tile'
@@ -436,7 +432,7 @@ export function TvWishlist() {
               data-focus-default={index === 0 || undefined}
               aria-label={`${entry.title}. View in store`}
               onClick={() =>
-                void storeIpc.open('steam', entry.externalId, entry.title)
+                openOnStore('steam', entry.externalId, entry.title, true)
               }
             >
               <span className="tv-wishlist__title">{entry.title}</span>
