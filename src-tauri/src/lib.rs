@@ -947,6 +947,9 @@ fn create_main_window(
         // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
         // borders, shadow and Windows snapping. Minimum 960 x 600 (D33).
         .decorations(false)
+        // D65: transparent so that Glass's "My desktop" can show Windows 11's Mica through it. Every theme
+        // paints its own solid background on the page, so nothing else looks different.
+        .transparent(true)
         .shadow(true)
         .inner_size(size.width, size.height)
         .min_inner_size(window_size::MIN_WIDTH, window_size::MIN_HEIGHT)
