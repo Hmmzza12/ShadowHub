@@ -82,7 +82,7 @@ export function ProfilePage() {
         <div className="sh-profile-page__who">
           <ProfileAvatar profile={view} />
           <div>
-            <h1 className="sh-profile-page__name">{view.name ?? 'This PC'}</h1>
+            <h2 className="sh-profile-page__name">{view.name ?? 'This PC'}</h2>
             <span className="sh-profile-page__sub">
               Only on this PC. Never uploaded, never public.
             </span>

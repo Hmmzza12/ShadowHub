@@ -109,7 +109,7 @@ export function ProfileBanner({
   const kind = profile?.banner.kind ?? 'none'
   return (
     <div
-      className={cn('sh-banner', className)}
+      className={cn('sh-pbanner', className)}
       data-kind={kind}
       aria-hidden="true"
     >
@@ -117,18 +117,18 @@ export function ProfileBanner({
         <ProfileImage
           target="banner"
           version={profile.banner.version}
-          className="sh-banner__img"
+          className="sh-pbanner__img"
         />
       ) : null}
       {profile && kind === 'game' && profile.banner.artId ? (
         <CachedArtwork
           id={profile.banner.artId}
           alt=""
-          className="sh-banner__art"
+          className="sh-pbanner__art"
           fallback={null}
         />
       ) : null}
-      <span className="sh-banner__scrim" />
+      <span className="sh-pbanner__scrim" />
     </div>
   )
 }

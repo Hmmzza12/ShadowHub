@@ -51,7 +51,7 @@
 }
 
 /* The banner: the picture, then a scrim so the name on it can always be read. */
-.sh-banner {
+.sh-pbanner {
   position: relative;
   overflow: hidden;
   min-height: 160px;
@@ -62,8 +62,8 @@
     var(--sh-raise) 70%
   );
 }
-.sh-banner__img,
-.sh-banner__art {
+.sh-pbanner__img,
+.sh-pbanner__art {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -71,10 +71,10 @@
   object-fit: cover;
   object-position: center 30%;
 }
-.sh-banner__art {
+.sh-pbanner__art {
   display: block;
 }
-.sh-banner__scrim {
+.sh-pbanner__scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(
@@ -93,7 +93,7 @@
 .sh-profile-page__hero {
   position: relative;
 }
-.sh-profile-page__hero .sh-banner {
+.sh-profile-page__hero .sh-pbanner {
   height: 190px;
 }
 .sh-profile-page__who {
@@ -186,13 +186,15 @@
 .sh-showcase {
   display: flex;
   flex-wrap: wrap;
+  align-items: stretch;
   gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .sh-showcase__card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   width: 150px;
 }
@@ -234,6 +236,7 @@
 .sh-showcase__actions {
   display: flex;
   gap: 6px;
+  margin-top: auto;
 }
 
 /* The numbers: real figures only. */
