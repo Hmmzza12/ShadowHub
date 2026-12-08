@@ -26,3 +26,10 @@
   gap: 10px;
   margin-top: 10px;
 }
+
+/* D66 (19): the line drawing that draws itself above the words. */
+.sh-empty-card__icon {
+  flex: none;
+  color: var(--sh-text-2);
+  opacity: 0.9;
+}

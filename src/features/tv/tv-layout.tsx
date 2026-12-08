@@ -1,6 +1,7 @@
 import './tv-studio.css'
 import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
+import { HoldRing, type HoldRingState } from './tv-hold-ring'
 import {
   glidePill,
   glideRing,
@@ -94,6 +95,7 @@ export function TvLayout() {
     tvFocus.set(null)
   }, [path])
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
+  const [holdRing, setHoldRing] = useState<HoldRingState>('idle')
   const hold = useRef<{ timer: number; frame: number } | null>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
   // Settings (5.7): A on a game opens details or plays; holding ≡ opens the power menu or not.
@@ -167,6 +169,7 @@ export function TvLayout() {
       window.clearTimeout(hold.current.timer)
       cancelAnimationFrame(hold.current.frame)
       hold.current = null
+      setHoldRing(open === 'power' ? 'done' : 'cancel')
       if (open === 'power') pulse('tick')
       setMenu(open)
     }
@@ -186,6 +189,7 @@ export function TvLayout() {
         else hold.current.frame = requestAnimationFrame(watch)
       }
       hold.current = { timer, frame: 0 }
+      if (preferences.current.holdPowerMenu) setHoldRing('fill')
       if (!keyboard) hold.current.frame = requestAnimationFrame(watch)
     }
 
@@ -509,6 +513,11 @@ export function TvLayout() {
           <main className="tv-main" inert={menu !== null}>
             <Outlet />
           </main>
+          <HoldRing
+            state={holdRing}
+            ms={HOLD_MS}
+            onIdle={() => setHoldRing('idle')}
+          />
           {menu === 'quick' ? (
             <QuickMenu
               game={tvFocus.get()}

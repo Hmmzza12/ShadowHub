@@ -1,5 +1,6 @@
 import { HeroFallback } from '@/components/library/game-art'
-import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { flyCoverHome, flyCoverIn } from '@/features/motion/pack-2'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
@@ -188,9 +189,21 @@ function Hero({
     .filter((part): part is string => !!part)
     .map((part) => part.toUpperCase())
   const art = facts.heroId ?? facts.coverId ?? game.coverId
+  // D66 (14): the cover pressed on the library flies into the page; Back flies it home again.
+  const heroArt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (heroArt.current) void flyCoverIn(game.id, heroArt.current)
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <section className="sh-hero">
-      <div className="sh-hero__art" aria-hidden="true" data-play-art>
+      <div
+        className="sh-hero__art"
+        aria-hidden="true"
+        data-play-art
+        ref={heroArt}
+      >
         {art ? (
           <CachedArtwork
             id={art}
@@ -203,7 +216,14 @@ function Hero({
           <HeroFallback title={game.title} />
         )}
       </div>
-      <button type="button" className="sh-hero__back" onClick={onBack}>
+      <button
+        type="button"
+        className="sh-hero__back"
+        onClick={() => {
+          if (heroArt.current) void flyCoverHome(game.id, heroArt.current)
+          onBack()
+        }}
+      >
         <svg
           aria-hidden="true"
           width="16"

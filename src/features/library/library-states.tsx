@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useIsStudio } from '@/features/appearance/appearance-context'
@@ -9,6 +9,7 @@ import {
   type SourceDescriptor,
   type SourceScanStatus,
 } from '@/lib/ipc'
+import { scanFinished } from '@/features/motion/pack-2'
 import { ago } from '@/features/shell/shell-data'
 import { useSourceDescriptors } from './library-data'
 import '@/components/library/library.css'
@@ -323,5 +324,38 @@ export function ScanProgress({
           : `${found.toLocaleString()} ${found === 1 ? 'game' : 'games'} found so far. You can browse them while the scan finishes.`}
       </p>
     </section>
+  )
+}
+
+/**
+ * D66 (24): when a scan has finished and found something, the busy state ends in a check and
+ * "+N games" for a few seconds. (While it scans, the rows' spinners turn; nothing turns at rest.)
+ */
+export function ScanDone({ added }: { added: number }) {
+  const check = useRef<SVGPathElement>(null)
+  const label = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    scanFinished({ arrow: null, check: check.current, added: label.current })
+  }, [])
+  return (
+    <p className="sh-scan-done" role="status">
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path ref={check} d="M6 12.5l4 4 8-9" />
+      </svg>
+      Scan finished
+      <span className="sh-scan-done__added" ref={label}>
+        {`+${added.toLocaleString()} ${added === 1 ? 'game' : 'games'}`}
+      </span>
+    </p>
   )
 }

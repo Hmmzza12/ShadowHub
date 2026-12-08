@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { popHints } from '@/features/motion/pack-2'
 import { useController } from '@/features/controller/controller-context'
 import type { Action } from '@/features/controller/input'
 import { PadKey } from '@/components/controller/pad-key'
@@ -71,8 +72,16 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
   const { showPad, model } = hintGlyphs(detected, style)
   const pad = showPad ? detected : undefined
   const bindings = JSON.parse(settings.bindingsJson) as number[]
+  // D66 (21): when the pad's own buttons replace the keyboard keys, the hints pop in one by one.
+  const bar = useRef<HTMLDivElement>(null)
+  const wasPad = useRef(!!pad)
+  useEffect(() => {
+    if (pad && !wasPad.current && bar.current)
+      popHints(bar.current.querySelectorAll<HTMLElement>('.tv-hint'))
+    wasPad.current = !!pad
+  }, [pad])
   return (
-    <div className="tv-hints" aria-label="Controls">
+    <div className="tv-hints" aria-label="Controls" ref={bar}>
       {pad
         ? hints.map((hint) => (
             <span key={hint.label} className="tv-hint">

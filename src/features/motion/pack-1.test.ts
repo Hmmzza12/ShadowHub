@@ -76,6 +76,7 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
       await pack.glideRing(a, b)
       pack.reflowTiles(c, {
         tiles: new Map([['x', { x: 0, y: 0, width: 1, height: 1 }]]),
+        elements: new Map(),
         scrollTop: 0,
         scrollLeft: 0,
       })
@@ -174,6 +175,7 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
     box.append(stay, fresher)
     pack.reflowTiles(box, {
       tiles: new Map([['stay', { x: 100, y: 0, width: 10, height: 10 }]]),
+      elements: new Map(),
       scrollTop: 0,
       scrollLeft: 0,
     })

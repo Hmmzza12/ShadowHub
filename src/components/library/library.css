@@ -759,3 +759,17 @@
   max-height: 44px;
   object-fit: contain;
 }
+
+/* D66 (24): the end of a scan: a check and how many games it added. */
+.sh-scan-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  color: var(--sh-saves);
+  font-size: var(--sh-size-body);
+}
+.sh-scan-done__added {
+  margin-left: auto;
+  font-family: var(--sh-font-mono, monospace);
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { cascadeSheet } from '@/features/motion/pack-1'
+import { openPowerMenu } from '@/features/motion/pack-2'
 import { useRunningGame, useCollections } from '@/features/shell/shell-data'
 import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
@@ -56,6 +57,9 @@ export function Sheet({
         sheet: element,
         items: element.querySelectorAll<HTMLElement>('button'),
       })
+    // D66 (15): the power sheet that the hold opens scales up and its rows follow.
+    else if (className.includes('tv-sheet--power'))
+      openPowerMenu(element, element.querySelectorAll<HTMLElement>('button'))
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()

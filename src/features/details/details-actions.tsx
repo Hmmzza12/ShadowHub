@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { fanCovers } from '@/features/motion/pack-2'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -182,6 +183,18 @@ function NewCollectionDialog({
     },
     onSuccess: (collection) => {
       toasts.done({ title: 'Added to collection', detail: collection.name })
+      // D66 (23): the cover flies to the new collection in the sidebar and fans into its stack.
+      const cover = document.querySelector<HTMLElement>(
+        `[data-flip="${game.id}"] .sh-art, [data-play-art]`,
+      )
+      window.setTimeout(() => {
+        const target = [
+          ...document.querySelectorAll<HTMLElement>('.sh-nav-item'),
+        ].find((item) =>
+          item.getAttribute('aria-label')?.startsWith(`${collection.name},`),
+        )
+        if (cover && target) void fanCovers([cover], target)
+      }, 350)
       onDone()
     },
     onError: (cause) =>

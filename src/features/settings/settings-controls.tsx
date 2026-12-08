@@ -1,10 +1,12 @@
 import {
   useId,
+  useLayoutEffect,
   useRef,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { glidePill, rectOfElement } from '@/features/motion/pack-1'
 import { cn } from '@/lib/utils'
 import './settings.css'
 
@@ -114,6 +116,19 @@ export function Segmented<T extends string>({
   disabled?: boolean
 }) {
   const group = useRef<HTMLDivElement>(null)
+  // D66 (16): the chosen option's highlight glides from the old choice to the new one (260 ms).
+  const chosen = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const box = group.current
+    const now = box?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null
+    const was = chosen.current
+    if (box && now && was && was !== now && was.isConnected)
+      void glidePill(box, rectOfElement(was), rectOfElement(now), {
+        background: getComputedStyle(now).backgroundColor,
+        over: true,
+      })
+    chosen.current = now
+  }, [value])
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step =
       event.key === 'ArrowRight' || event.key === 'ArrowDown'

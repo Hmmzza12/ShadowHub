@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SaleBadge } from '@/features/store/sale-badge'
 import { flyHeart } from '@/features/motion/pack-1'
 import { useNavigate } from '@tanstack/react-router'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
@@ -92,7 +93,9 @@ export function Price({
   if (price.discountPercent > 0)
     return (
       <span className="sh-store-price">
-        <b className="sh-store-sale">−{price.discountPercent}%</b>
+        <b className="sh-store-sale">
+          <SaleBadge percent={price.discountPercent} />
+        </b>
         <s>{formatWas(price)}</s>
         <strong>{formatPrice(price)}</strong>
         <span className="sh-store-price__where"> on Steam</span>

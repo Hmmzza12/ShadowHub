@@ -1,6 +1,7 @@
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { staggerFade } from '@/features/motion/moments'
 import { tiltCover, untiltCover } from '@/features/motion/pack-1'
+import { rememberCover } from '@/features/motion/pack-2'
 import { useTileReflow } from '@/features/motion/use-tile-reflow'
 import {
   useEffect,
@@ -327,11 +328,16 @@ function GameCard({
       ? `${store ? `${store}, ` : ''}installed`
       : 'Not installed'
 
+  // D66 (14): the cover that was pressed is remembered, to fly into the game page and back.
+  const open = (card: HTMLElement) => {
+    rememberCover(item.id, card.querySelector<HTMLElement>('.sh-art'))
+    onOpen?.(item)
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'Enter') {
       event.preventDefault()
-      onOpen?.(item)
+      open(event.currentTarget)
       return
     }
     if (event.key === ' ') {
@@ -402,7 +408,7 @@ function GameCard({
       data-checked={checked || undefined}
       onFocus={() => onSelect?.(item)}
       onClick={onClick}
-      onDoubleClick={() => onOpen?.(item)}
+      onDoubleClick={(event) => open(event.currentTarget)}
       onKeyDown={onKeyDown}
       onPointerMove={grid ? tiltOnHover : undefined}
       onPointerLeave={grid ? untiltOnLeave : undefined}

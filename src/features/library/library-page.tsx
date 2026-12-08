@@ -26,6 +26,7 @@ import {
   FilterEmpty,
   FirstRunEmpty,
   LibrarySkeleton,
+  ScanDone,
   ScanProgress,
   StoreProblems,
 } from './library-states'
@@ -175,6 +176,28 @@ export function LibraryPage({
   const scanning = scanStatuses.some(
     (status) => status.state === 'queued' || status.state === 'running',
   )
+  // D66 (24): a finished scan that found games ends in a check and "+N games" for a few seconds.
+  const [scanAdded, setScanAdded] = useState<number | null>(null)
+  const scanBase = useRef<number | null>(null)
+  const wasScanning = useRef(false)
+  const known = counts.data?.all
+  useEffect(() => {
+    if (scanning && !wasScanning.current) scanBase.current = known ?? null
+    if (!scanning && wasScanning.current) {
+      const added =
+        scanBase.current === null || known === undefined
+          ? 0
+          : known - scanBase.current
+      scanBase.current = null
+      if (added > 0) setScanAdded(added)
+    }
+    wasScanning.current = scanning
+  }, [scanning, known])
+  useEffect(() => {
+    if (scanAdded === null) return
+    const timer = setTimeout(() => setScanAdded(null), 4000)
+    return () => clearTimeout(timer)
+  }, [scanAdded])
   // A store that read everything but can't confirm its list is complete (EA) is not a problem.
   const problems = scanStatuses.filter(
     (status) =>
@@ -260,6 +283,7 @@ export function LibraryPage({
           counts={counts.data}
         />
       ) : null}
+      {scanAdded !== null && !scanning ? <ScanDone added={scanAdded} /> : null}
       {problems.length > 0 ? (
         <StoreProblems statuses={problems} names={names} counts={counts.data} />
       ) : null}

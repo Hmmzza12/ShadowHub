@@ -1,0 +1,344 @@
+import {
+  after,
+  animateFromTo,
+  animateTo,
+  animateValue,
+  applyFinalState,
+  motionAllowed,
+} from './motion'
+
+/**
+ * Motion pack 2 (D66, moments 14 to 24 of dec6-pack/motion-pack-2.html). The same rules as pack 1:
+ * every function goes through the guard in `motion.ts` (final state at once, Anime.js never loaded,
+ * with reduced motion, performance mode or a running game), only transform and opacity move (and
+ * `stroke-dashoffset` for line drawings), and nothing keeps running once it has played.
+ */
+
+type Rect = { x: number; y: number; width: number; height: number }
+
+const rectOf = (element: Element): Rect => {
+  const box = element.getBoundingClientRect()
+  return { x: box.left, y: box.top, width: box.width, height: box.height }
+}
+
+/** Where the cover on the library grid was when it was pressed, so it can be flown home again. */
+let lastCover: {
+  gameId: string
+  rect: Rect
+  node: HTMLElement
+  at: number
+} | null = null
+
+/** The grid keeps a copy of the pressed cover: the grid is gone by the time the page opens. */
+export function rememberCover(gameId: string, element: HTMLElement | null) {
+  lastCover = element
+    ? {
+        gameId,
+        rect: rectOf(element),
+        node: element.cloneNode(true) as HTMLElement,
+        at: Date.now(),
+      }
+    : null
+}
+
+/**
+ * 14 · Cover → game page: a copy of the cover grows from its place on the grid up to the height of
+ * the page's art (480 ms, 420 ms back) while the page fades in around it, and melts into it. The
+ * art is a wide banner, so the cover ends beside its left edge and the page's own art takes over.
+ */
+function coverPose(page: Element, start: Rect) {
+  const to = rectOf(page)
+  const scale = Math.max(1, to.height / start.height)
+  return {
+    translateX: to.x + 24 - start.x,
+    translateY: to.y - start.y,
+    scale,
+  }
+}
+
+function coverCopy(start: Rect, node: HTMLElement) {
+  const copy = node.cloneNode(true) as HTMLElement
+  copy.setAttribute('aria-hidden', 'true')
+  copy.style.cssText = `position:fixed;left:${start.x}px;top:${start.y}px;width:${start.width}px;height:${start.height}px;margin:0;pointer-events:none;z-index:70;transform-origin:top left;box-shadow:0 14px 34px rgb(0 0 0 / 50%)`
+  document.body.appendChild(copy)
+  return copy
+}
+
+export async function flyCoverIn(gameId: string, page: Element) {
+  // Only for a page opened from the cover just pressed, not one reached some other way later.
+  if (!motionAllowed() || lastCover?.gameId !== gameId) return
+  if (Date.now() - lastCover.at > 3000) return
+  const { rect, node } = lastCover
+  const copy = coverCopy(rect, node)
+  try {
+    await animateFromTo(
+      copy,
+      { translateX: 0, translateY: 0, scale: 1, opacity: 1 },
+      { ...coverPose(page, rect), opacity: 1 },
+      { duration: 480, ease: 'inOutCubic' },
+    )
+    await animateTo(copy, { opacity: 0 }, { duration: 200 })
+  } finally {
+    copy.remove()
+  }
+}
+
+export async function flyCoverHome(gameId: string, page: Element) {
+  if (!motionAllowed() || lastCover?.gameId !== gameId) return
+  const { rect, node } = lastCover
+  const copy = coverCopy(rect, node)
+  try {
+    await animateFromTo(
+      copy,
+      { ...coverPose(page, rect), opacity: 1 },
+      { translateX: 0, translateY: 0, scale: 1, opacity: 1 },
+      { duration: 420, ease: 'inOutCubic' },
+    )
+  } finally {
+    copy.remove()
+  }
+}
+
+/** 15 · Hold ≡: the ring fills in `ms` (linear) and, if let go early, runs back in 260 ms. */
+export function fillHoldRing(circle: SVGElement, ms: number, length = 226) {
+  if (!motionAllowed()) return
+  circle.style.strokeDasharray = String(length)
+  void animateFromTo(
+    circle,
+    { strokeDashoffset: length },
+    { strokeDashoffset: 0 },
+    { duration: ms, ease: 'linear' },
+  )
+}
+
+export async function releaseHoldRing(circle: SVGElement, length = 226) {
+  if (!motionAllowed()) {
+    circle.style.strokeDashoffset = String(length)
+    return
+  }
+  await animateTo(
+    circle,
+    { strokeDashoffset: length },
+    { duration: 260, ease: 'outQuad' },
+  )
+}
+
+/** 15 · The power menu that the full ring opens: it scales up (240 ms) and its rows follow. */
+export function openPowerMenu(menu: HTMLElement, items: Iterable<HTMLElement>) {
+  if (!motionAllowed()) return
+  void animateFromTo(
+    menu,
+    { opacity: 0, scale: 0.94 },
+    { opacity: 1, scale: 1 },
+    { duration: 240, ease: 'outBack' },
+  ).then(() => {
+    menu.style.opacity = ''
+    menu.style.transform = ''
+  })
+  ;[...items].forEach((item, index) => {
+    void animateFromTo(
+      item,
+      { opacity: 0, translateY: 6 },
+      { opacity: 1, translateY: 0 },
+      { duration: 220, delay: index * 40 },
+    ).then(() => {
+      item.style.opacity = ''
+      item.style.transform = ''
+    })
+  })
+}
+
+/** 17 · Search results slide in one after another, 240 ms with a 30 ms step. */
+export function staggerResults(results: Iterable<HTMLElement>, cap = 8) {
+  if (!motionAllowed()) return
+  ;[...results].slice(0, cap).forEach((result, index) => {
+    void animateFromTo(
+      result,
+      { opacity: 0, translateY: 8 },
+      { opacity: 1, translateY: 0 },
+      { duration: 240, delay: index * 30, ease: 'outQuad' },
+    ).then(() => {
+      result.style.opacity = ''
+      result.style.transform = ''
+    })
+  })
+}
+
+/** 18 · A sale badge counts from 0 to the real discount, 600 ms; the old price strikes through. */
+export async function countDiscount(
+  badge: HTMLElement,
+  percent: number,
+  { index = 0 } = {},
+) {
+  const text = badge.firstChild
+  if (!text || percent <= 0) return
+  await animateValue(
+    0,
+    percent,
+    (value) => {
+      if (text.isConnected) text.nodeValue = `−${Math.round(value)}%`
+    },
+    { duration: 600, delay: index * 120, ease: 'outExpo' },
+  )
+}
+
+/** 19 · An empty state: its line drawing draws itself (700 ms), then the text and button fade up. */
+export function drawEmptyIcon(
+  strokes: Iterable<SVGGeometryElement>,
+  texts: Iterable<HTMLElement>,
+) {
+  if (!motionAllowed()) return
+  for (const stroke of strokes) {
+    const length =
+      typeof stroke.getTotalLength === 'function' ? stroke.getTotalLength() : 0
+    if (!length) continue
+    stroke.style.strokeDasharray = String(length)
+    void animateFromTo(
+      stroke,
+      { strokeDashoffset: length },
+      { strokeDashoffset: 0 },
+      { duration: 700, ease: 'inOutQuad' },
+    )
+  }
+  ;[...texts].forEach((text, index) => {
+    void animateFromTo(
+      text,
+      { opacity: 0, translateY: 6 },
+      { opacity: 1, translateY: 0 },
+      { duration: 300, delay: 450 + index * 80 },
+    ).then(() => {
+      text.style.opacity = ''
+      text.style.transform = ''
+    })
+  })
+}
+
+/** 21 · A controller was connected: the hint bar's buttons pop in one by one (320 ms, 70 ms apart). */
+export function popHints(hints: Iterable<HTMLElement>) {
+  if (!motionAllowed()) return
+  ;[...hints].forEach((hint, index) => {
+    void animateFromTo(
+      hint,
+      { opacity: 0, scale: 0.6 },
+      { opacity: 1, scale: 1 },
+      { duration: 320, delay: index * 70, ease: 'outBack(1.8)' },
+    ).then(() => {
+      hint.style.opacity = ''
+      hint.style.transform = ''
+    })
+  })
+}
+
+/**
+ * 22 · A tile that leaves (hidden, removed, filtered out) folds away: it shrinks to 0.6 and fades in
+ * 200 ms. `element` is the tile as it was; it is put back where it was only to be folded, and removed.
+ */
+export async function foldAway(
+  element: HTMLElement,
+  container: HTMLElement,
+  at: Rect,
+) {
+  if (!motionAllowed()) return
+  const origin = rectOf(container)
+  element.style.cssText += `;position:absolute;left:${at.x - origin.x + container.scrollLeft}px;top:${at.y - origin.y + container.scrollTop}px;width:${at.width}px;height:${at.height}px;margin:0;pointer-events:none;transform:none`
+  element.setAttribute('aria-hidden', 'true')
+  element.removeAttribute('data-flip')
+  container.appendChild(element)
+  try {
+    await animateFromTo(
+      element,
+      { scale: 1, opacity: 1 },
+      { scale: 0.6, opacity: 0 },
+      { duration: 200, ease: 'inQuad' },
+    )
+  } finally {
+    element.remove()
+  }
+}
+
+/**
+ * 23 · A new collection: the chosen covers fly together to its place and fan out into a stack, 420 ms
+ * each 70 ms apart, then fan (rotate −9° to 9°) in 300 ms.
+ */
+export async function fanCovers(sources: HTMLElement[], target: HTMLElement) {
+  if (!motionAllowed() || sources.length === 0) return
+  const to = rectOf(target)
+  const copies = sources.slice(0, 3).map((source) => {
+    const from = rectOf(source)
+    const copy = source.cloneNode(true) as HTMLElement
+    copy.setAttribute('aria-hidden', 'true')
+    copy.style.cssText = `position:fixed;left:${to.x}px;top:${to.y}px;width:${to.width}px;height:${to.height}px;margin:0;pointer-events:none;z-index:70;transform-origin:50% 100%`
+    document.body.appendChild(copy)
+    return { copy, from }
+  })
+  try {
+    await Promise.all(
+      copies.map(async ({ copy, from }, index) => {
+        await animateFromTo(
+          copy,
+          {
+            translateX: from.x - to.x,
+            translateY: from.y - to.y,
+            scaleX: 1,
+            scale: from.width / to.width,
+          },
+          { translateX: 0, translateY: 0, scale: 1 },
+          { duration: 420, delay: index * 70, ease: 'inOutCubic' },
+        )
+        await animateTo(
+          copy,
+          { rotate: (index - 1) * 9, translateX: (index - 1) * 18 },
+          { duration: 300, ease: 'outBack' },
+        )
+      }),
+    )
+    await animateTo(
+      copies[0]!.copy,
+      { opacity: 0 },
+      { duration: 200, delay: 200 },
+    )
+  } finally {
+    copies.forEach(({ copy }) => copy.remove())
+  }
+}
+
+/**
+ * 24 · Scan this PC finished: the turning arrow gives way to a check that draws (300 ms) and
+ * "+N games" slides in (260 ms). While it scans the arrow turns through CSS `data-scanning`.
+ */
+export function scanFinished(parts: {
+  arrow: SVGElement | null
+  check: SVGElement | null
+  added: HTMLElement | null
+}) {
+  const { arrow, check, added } = parts
+  if (!motionAllowed()) {
+    if (arrow) arrow.style.opacity = '0'
+    if (check) applyFinalState(check, { opacity: 1, strokeDashoffset: 0 })
+    if (added) added.style.opacity = '1'
+    return
+  }
+  if (arrow) void animateTo(arrow, { opacity: 0 }, { duration: 120 })
+  if (check) {
+    check.style.strokeDasharray = '20'
+    void animateFromTo(
+      check,
+      { opacity: 1, strokeDashoffset: 20 },
+      { opacity: 1, strokeDashoffset: 0 },
+      { duration: 300, ease: 'outQuad' },
+    )
+  }
+  if (added)
+    void animateFromTo(
+      added,
+      { opacity: 0, translateX: -8 },
+      { opacity: 1, translateX: 0 },
+      { duration: 260, delay: 120 },
+    )
+}
+
+/** Runs `work` once, `ms` after now, and not at all when motion is off (for the end of a moment). */
+export function afterMotion(ms: number, work: () => void) {
+  if (!motionAllowed()) return
+  after(ms, work)
+}

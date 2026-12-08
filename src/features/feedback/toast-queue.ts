@@ -36,6 +36,8 @@ export interface Toast {
   tone: ToastTone
   action?: ToastAction
   variant?: ToastVariant
+  /** How long it stays, in milliseconds (the timer line under a toast with an action shows it). */
+  duration?: number
 }
 
 export interface ToastQueueOptions {

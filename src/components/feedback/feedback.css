@@ -522,3 +522,34 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* D66 (20): the timer line of a toast with an action. It runs once (never repeats) and pauses with the toast. */
+.sh-toast {
+  position: relative;
+  overflow: hidden;
+}
+.sh-toast__timer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--sh-accent);
+  transform-origin: left;
+  animation: sh-toast-timer linear 1 forwards;
+}
+.sh-toast:hover .sh-toast__timer,
+.sh-toast:focus-within .sh-toast__timer {
+  animation-play-state: paused;
+}
+:root[data-motion='off'] .sh-toast__timer {
+  display: none;
+}
+@keyframes sh-toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}

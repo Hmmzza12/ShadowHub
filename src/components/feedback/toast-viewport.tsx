@@ -99,6 +99,14 @@ function ToastItem({
           <div className="sh-toast__detail">{toast.detail}</div>
         ) : null}
       </div>
+      {toast.action && toast.duration ? (
+        // D66 (20): a thin line shrinks to show how long Undo stays; hovering or focusing pauses it.
+        <span
+          className="sh-toast__timer"
+          aria-hidden="true"
+          style={{ animationDuration: `${toast.duration}ms` }}
+        />
+      ) : null}
       <div className="sh-toast__actions">
         {toast.action ? (
           <button

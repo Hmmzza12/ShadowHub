@@ -2,12 +2,14 @@ import { Icon, type IconName } from '@/components/icons'
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { staggerResults } from '@/features/motion/pack-2'
 import { useNavigate } from '@tanstack/react-router'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -130,6 +132,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [term, setTerm] = useState('')
   const [active, setActive] = useState(0)
   const collections = useCollections()
+  // D66 (17): the results slide in one after another as the search changes.
+  const list = useRef<HTMLUListElement>(null)
 
   useEffect(() => {
     const element = dialog.current
@@ -224,6 +228,13 @@ function Palette({ onClose }: { onClose: () => void }) {
   const optionId = (index: number) => `${listId}-${index}`
   const empty = term.length > 0 && !games.isFetching && options.length === 0
   const indexed = options.map((option, index) => ({ option, index }))
+  const resultKey = options.map((option) => option.id).join('|')
+  useLayoutEffect(() => {
+    if (term.length > 0 && list.current)
+      staggerResults(
+        list.current.querySelectorAll<HTMLElement>('[role="option"]'),
+      )
+  }, [term, resultKey])
 
   return (
     <dialog
@@ -292,6 +303,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           role="listbox"
           aria-label="Results"
           className="sh-palette__list"
+          ref={list}
         >
           {groups.flatMap(([title, kind]) => {
             const items = indexed.filter(({ option }) => option.kind === kind)

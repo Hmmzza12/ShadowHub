@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom'
+import { foldAway } from './pack-2'
 import {
   after,
   animateFromTo,
@@ -116,6 +117,8 @@ export async function glideRing(from: HTMLElement, to: HTMLElement) {
  */
 export interface TileSnapshot {
   tiles: Map<string, Rect>
+  /** The tiles themselves, so one that leaves can be folded away after it has been removed. */
+  elements: Map<string, HTMLElement>
   scrollTop: number
   scrollLeft: number
 }
@@ -134,13 +137,14 @@ function contentRect(container: HTMLElement, tile: Element): Rect {
 
 export function snapshotTiles(container: HTMLElement): TileSnapshot {
   const tiles = new Map<string, Rect>()
-  container
-    .querySelectorAll<HTMLElement>('[data-flip]')
-    .forEach((tile) =>
-      tiles.set(tile.dataset.flip!, contentRect(container, tile)),
-    )
+  const elements = new Map<string, HTMLElement>()
+  container.querySelectorAll<HTMLElement>('[data-flip]').forEach((tile) => {
+    tiles.set(tile.dataset.flip!, contentRect(container, tile))
+    elements.set(tile.dataset.flip!, tile)
+  })
   return {
     tiles,
+    elements,
     scrollTop: container.scrollTop,
     scrollLeft: container.scrollLeft,
   }
@@ -154,6 +158,27 @@ export function reflowTiles(
   if (!motionAllowed() || before.tiles.size === 0) return
   let moved = 0
   let entered = 0
+  let left = 0
+  const present = new Set<string>()
+  container
+    .querySelectorAll<HTMLElement>('[data-flip]')
+    .forEach((tile) => present.add(tile.dataset.flip!))
+  // Tiles that were on screen and are gone (hidden, removed, filtered out) fold away (D66 22).
+  before.tiles.forEach((rect, key) => {
+    const gone = before.elements.get(key)
+    const seen =
+      rect.y - before.scrollTop + rect.height > 0 &&
+      rect.y - before.scrollTop < container.clientHeight + 1
+    if (present.has(key) || !gone || gone.isConnected || !seen || left >= 24)
+      return
+    left += 1
+    void foldAway(gone, container, {
+      x: rect.x - before.scrollLeft + rectOf(container).x,
+      y: rect.y - before.scrollTop + rectOf(container).y,
+      width: rect.width,
+      height: rect.height,
+    })
+  })
   container.querySelectorAll<HTMLElement>('[data-flip]').forEach((tile) => {
     const earlier = before.tiles.get(tile.dataset.flip!)
     if (!earlier) {
@@ -420,13 +445,22 @@ export function slideTab(
  * The pill under the active tab glides from the old tab to the new one, 300 ms. A short-lived copy
  * does the gliding under the real tab, so every theme's own active-tab style stays as it is.
  */
-export async function glidePill(nav: HTMLElement, from: Rect, to: Rect) {
+export async function glidePill(
+  nav: HTMLElement,
+  from: Rect,
+  to: Rect,
+  { background, over = false }: { background?: string; over?: boolean } = {},
+) {
   if (!motionAllowed()) return
   const origin = rectOf(nav)
   const pill = document.createElement('span')
   pill.setAttribute('aria-hidden', 'true')
   pill.className = 'sh-tab-ghost'
-  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none`
+  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none${over ? ';z-index:2' : ''}`
+  if (background) {
+    pill.style.background = background
+    pill.style.borderRadius = 'inherit'
+  }
   nav.appendChild(pill)
   try {
     await animateFromTo(
