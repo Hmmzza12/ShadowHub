@@ -136,3 +136,21 @@ describe('the strip (D68, I9)', () => {
     expect(container.textContent).not.toMatch(/\//)
   })
 })
+
+describe('the strip keeps one height (D68)', () => {
+  it.each([
+    ['components/library/library.css', '.sh-strip', 'min-height: 42px'],
+    ['features/tv/tv.css', '.tv-strip', 'min-height: 58px'],
+  ])(
+    'so the tiles of a row line up, with or without the bar: %s',
+    async (file, selector, rule) => {
+      const { readFileSync } = await import('node:fs')
+      const { join } = await import('node:path')
+      const css = readFileSync(join(__dirname, '..', '..', file), 'utf8')
+      const start = css.indexOf(`${selector} {`)
+      expect(start).toBeGreaterThan(-1)
+      const block = css.slice(start, css.indexOf('}', start))
+      expect(block).toContain(rule)
+    },
+  )
+})

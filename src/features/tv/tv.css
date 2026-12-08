@@ -2163,6 +2163,8 @@
 /* D68 (I9): the Detailed library's strip under a Shadow Mode cover, larger for the couch. */
 .tv-strip {
   box-sizing: border-box;
+  /* The same height with or without the bar, so the covers of a row line up. */
+  min-height: 58px;
   padding: 10px 14px;
   border-radius: 0 0 var(--sh-radius-tile, 12px) var(--sh-radius-tile, 12px);
   background: var(--sh-raise);

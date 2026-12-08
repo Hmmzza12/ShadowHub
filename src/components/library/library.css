@@ -778,6 +778,8 @@
    played and, once something is unlocked, the achievements and one thin bar. */
 .sh-strip {
   box-sizing: border-box;
+  /* The same height with or without the bar, so the tiles of a row line up (the grid reserves 44 px). */
+  min-height: 42px;
   padding: 8px 10px;
   border-radius: 0 0 var(--sh-radius-tile, 10px) var(--sh-radius-tile, 10px);
   background: var(--sh-raise);
