@@ -475,7 +475,11 @@ function SidebarPanel({
             noun="collections"
             items={collections.data ?? []}
             render={(collection) => (
-              <div className="sh-nav-row" key={collection.id}>
+              <div
+                className="sh-nav-row"
+                key={collection.id}
+                data-collection-id={collection.id}
+              >
                 <NavItem
                   filter={`collection:${collection.id}`}
                   label={collection.name}

@@ -15,6 +15,7 @@ import {
   useNow,
 } from '@/features/library/library-data'
 import { playLaunch, runningLabelIn } from '@/features/motion/pack-1'
+import { splashThen } from '@/features/motion/play-splash'
 import { useRunningGame } from '@/features/shell/shell-data'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
@@ -68,7 +69,9 @@ export function PlayAction({
         (choice) => choice.available,
       )
       if (usable.length === 1) {
-        await playIpc.launch(game.id, usable[0]!.associationId)
+        await splashThen(game.title, () =>
+          playIpc.launch(game.id, usable[0]!.associationId),
+        )
         return 'started' as const
       }
       return usable.length === 0 ? ('none' as const) : ('choose' as const)

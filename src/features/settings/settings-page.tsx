@@ -1,4 +1,12 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { glidePill, rectOfElement } from '@/features/motion/pack-1'
+import { slideSettingsPage } from '@/features/motion/pack-3'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Icon, type IconName } from '@/components/icons'
 import { BetaPlans, CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
@@ -365,6 +373,31 @@ export function SettingsPage() {
   const page = settingsPage(search.page)
   const [term, setTerm] = useState('')
   const main = useRef<HTMLDivElement>(null)
+  // D66 (32): the page slides in from the direction of the item picked (further down the list is up
+  // from below) and the highlight glides to the new row.
+  const nav = useRef<HTMLElement>(null)
+  const shown = useRef<{ id: string; item: HTMLElement | null } | null>(null)
+  const topId = page.parent ?? page.id
+  useLayoutEffect(() => {
+    const item =
+      nav.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? null
+    const before = shown.current
+    if (before && before.id !== topId) {
+      const order = (id: string) =>
+        SETTINGS_PAGES.findIndex((entry) => entry.id === id)
+      const direction = order(topId) > order(before.id) ? 1 : -1
+      const inner = main.current?.querySelector<HTMLElement>('.sh-settings__in')
+      if (inner) slideSettingsPage(inner, direction)
+      if (nav.current && item && before.item?.isConnected)
+        void glidePill(
+          nav.current,
+          rectOfElement(before.item),
+          rectOfElement(item),
+          { background: getComputedStyle(item).backgroundColor, over: true },
+        )
+    }
+    shown.current = { id: topId, item }
+  }, [topId])
   const matches = useMemo(() => {
     const words = term.trim().toLowerCase()
     if (!words) return SETTINGS_PAGES
@@ -380,7 +413,7 @@ export function SettingsPage() {
   }
   return (
     <div className="sh-settings">
-      <nav className="sh-settings__nav" aria-label="Settings">
+      <nav className="sh-settings__nav" aria-label="Settings" ref={nav}>
         <button
           type="button"
           className="sh-settings__back"

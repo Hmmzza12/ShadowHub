@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { cascadeSheet } from '@/features/motion/pack-1'
 import { openPowerMenu } from '@/features/motion/pack-2'
+import { clearFade, fadeToBlack } from '@/features/motion/pack-3'
 import { useRunningGame, useCollections } from '@/features/shell/shell-data'
 import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
@@ -266,13 +267,18 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
   const busy = useSavesBusy()
   const [confirm, setConfirm] = useState<PowerConfirm | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // D66 (35): Sleep and Restart dim the screen to black first (600 ms), with a small line.
   const power = (action: 'sleep' | 'restart' | 'shutdown') =>
-    windowIpc
-      .power(action)
+    (action === 'shutdown'
+      ? Promise.resolve()
+      : fadeToBlack(action === 'sleep' ? 'Going to sleep…' : 'Restarting…')
+    )
+      .then(() => windowIpc.power(action))
       .then(onClose)
-      .catch((cause: unknown) =>
-        setError(typeof cause === 'string' ? cause : 'That didn’t work.'),
-      )
+      .catch((cause: unknown) => {
+        clearFade()
+        setError(typeof cause === 'string' ? cause : 'That didn’t work.')
+      })
   const closeApp = () => {
     if (running || busy) setConfirm('close')
     else void windowIpc.close()

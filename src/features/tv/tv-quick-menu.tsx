@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { splashThen } from '@/features/motion/play-splash'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Icon, type IconName } from '@/components/icons'
@@ -138,7 +139,9 @@ function PlayRow({
         (choice) => choice.available,
       )
       if (choices.length === 1)
-        await playIpc.launch(game.id, choices[0]!.associationId)
+        await splashThen(game.title, () =>
+          playIpc.launch(game.id, choices[0]!.associationId),
+        )
       else
         await navigate({ to: '/tv/game/$gameId', params: { gameId: game.id } })
     },

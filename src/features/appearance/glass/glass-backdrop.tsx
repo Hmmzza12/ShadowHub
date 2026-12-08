@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
+import { parallax } from '@/features/motion/pack-3'
 import { glassArt, type GlassArt } from './glass-art'
 import { useGlass } from './use-glass'
 import { veilFor } from './glass-model'
@@ -22,6 +23,30 @@ export function GlassBackdrop({ tv = false }: { tv?: boolean }) {
   const artId = useSyncExternalStore(glassFocus.subscribe, glassFocus.get)
   const [layers, setLayers] = useState<Shown[]>([])
   const counter = useRef(0)
+  // D66 (31): on the desktop the art moves a few pixels against the mouse; nothing moves while the
+  // mouse is still, and nothing is listened to outside Glass's art.
+  const shift = useRef<HTMLDivElement>(null)
+  const art = mode === 'art' && !tv
+  useEffect(() => {
+    if (!art) return
+    let last = 0
+    const move = (event: MouseEvent) => {
+      const now = performance.now()
+      if (now - last < 80 || !shift.current) return
+      last = now
+      parallax(shift.current, {
+        x: event.clientX / window.innerWidth - 0.5,
+        y: event.clientY / window.innerHeight - 0.5,
+      })
+    }
+    const leave = () => shift.current && parallax(shift.current, null)
+    window.addEventListener('mousemove', move, { passive: true })
+    document.documentElement.addEventListener('mouseleave', leave)
+    return () => {
+      window.removeEventListener('mousemove', move)
+      document.documentElement.removeEventListener('mouseleave', leave)
+    }
+  }, [art])
   useEffect(() => {
     if (mode !== 'art' || !artId) return
     let current = true
@@ -52,8 +77,9 @@ export function GlassBackdrop({ tv = false }: { tv?: boolean }) {
       aria-hidden="true"
       style={{ ['--glass-veil' as string]: String(veil) }}
     >
-      {mode === 'art'
-        ? layers.map((layer, index) => (
+      {mode === 'art' ? (
+        <div className="sh-glass__shift" ref={shift}>
+          {layers.map((layer, index) => (
             <span
               key={layer.key}
               className="sh-glass__layer"
@@ -64,8 +90,9 @@ export function GlassBackdrop({ tv = false }: { tv?: boolean }) {
               }
               style={{ backgroundImage: `url(${layer.url})` }}
             />
-          ))
-        : null}
+          ))}
+        </div>
+      ) : null}
       {mode === 'art' ? <span className="sh-glass__veil" /> : null}
     </div>
   )

@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { staggerResults } from '@/features/motion/pack-2'
+import { shakeIcon } from '@/features/motion/pack-3'
 import { useNavigate } from '@tanstack/react-router'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -134,6 +135,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   const collections = useCollections()
   // D66 (17): the results slide in one after another as the search changes.
   const list = useRef<HTMLUListElement>(null)
+  // D66 (28): nothing found: the magnifier gives one gentle shake.
+  const magnifier = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
     const element = dialog.current
@@ -229,6 +232,9 @@ function Palette({ onClose }: { onClose: () => void }) {
   const empty = term.length > 0 && !games.isFetching && options.length === 0
   const indexed = options.map((option, index) => ({ option, index }))
   const resultKey = options.map((option) => option.id).join('|')
+  useEffect(() => {
+    if (empty && magnifier.current) void shakeIcon(magnifier.current)
+  }, [empty, term])
   useLayoutEffect(() => {
     if (term.length > 0 && list.current)
       staggerResults(
@@ -294,6 +300,13 @@ function Palette({ onClose }: { onClose: () => void }) {
       </div>
       {empty ? (
         <div className="sh-palette__empty" role="status">
+          <span
+            className="sh-palette__magnifier"
+            ref={magnifier}
+            aria-hidden="true"
+          >
+            <Icon name="search" />
+          </span>
           <strong>Nothing matches “{term}”</strong>
           <p>Check the spelling, or try part of the name.</p>
         </div>

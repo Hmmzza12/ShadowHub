@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { LibraryWallHost } from '@/features/onboarding/library-wall'
+import { SessionSummary } from '@/features/shell/session-summary'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { couchIpc } from '@/lib/couch-ipc'
@@ -107,6 +109,8 @@ export function ModeRoot() {
       )}
       <Outlet />
       <ToastViewport tv={couch} />
+      <SessionSummary tv={couch} />
+      <LibraryWallHost />
     </>
   )
 }

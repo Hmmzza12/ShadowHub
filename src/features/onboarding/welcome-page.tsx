@@ -14,6 +14,7 @@ import { ACTION_EVENT, type Action } from '@/features/controller/input'
 import { finishMotion } from '@/features/motion/motion'
 import { logoReveal } from '@/features/motion/moments'
 import { replaceWithReveal, revealFound } from '@/features/motion/pack-1'
+import { showLibraryWall } from './library-wall-store'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { ThemeCard } from '@/features/settings/appearance-page'
 import {
@@ -85,6 +86,11 @@ export function WelcomePage() {
     mutationFn: () => uiIpc.setOnboarding('done'),
     onSettled: async () => {
       queryClient.setQueryData(ONBOARDING_KEY, 'done')
+      // D66 (30): the covers found form a wall that the library opens behind and zooms into.
+      await showLibraryWall(
+        (queryClient.getQueryData(['library', 'counts']) as { all?: number })
+          ?.all ?? 0,
+      )
       await navigate({ to: '/library' })
       // "Yes, open in TV mode" (G4b): TV mode opens once the welcome is done.
       if (tvAtStart) requestCouchMode(true)

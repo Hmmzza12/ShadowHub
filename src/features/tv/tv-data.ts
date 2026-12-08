@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { splashThen } from '@/features/motion/play-splash'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
@@ -262,7 +263,9 @@ export async function quickPlay(
 ): Promise<void> {
   const usable = (await playIpc.choices(game.id)).filter((c) => c.available)
   if (usable.length === 1) {
-    await playIpc.launch(game.id, usable[0]!.associationId)
+    await splashThen(game.title, () =>
+      playIpc.launch(game.id, usable[0]!.associationId),
+    )
     pulse('confirm')
   } else openDetails()
 }

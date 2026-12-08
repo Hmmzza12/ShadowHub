@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { fanIntoGrid, rememberStack } from '@/features/motion/pack-3'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { isInstalled, storeLabel } from '@/components/library/game-text'
@@ -96,6 +97,21 @@ export function TvCollections() {
   })
   const userList = current.id !== FAVORITES
   const hasCollections = (collections.data?.length ?? 0) > 0
+
+  // D66 (34): a collection that opens fans its stack out into the grid of its games, in order.
+  const shownGames = games.data?.items.length ?? 0
+  const fanned = useRef<string | null>(null)
+  useEffect(() => {
+    if (shownGames === 0 || fanned.current === current.id) return
+    const first = fanned.current === null
+    fanned.current = current.id
+    if (first) return
+    fanIntoGrid(
+      document.querySelectorAll<HTMLElement>(
+        '.tv-collections__games .tv-collections__game, .tv-collections__games [data-game-id]',
+      ),
+    )
+  }, [current.id, shownGames])
 
   // Y renames the open collection (the hint bar says so).
   useEffect(() => {
@@ -269,7 +285,10 @@ export function TvCollections() {
             aria-current={list.id === current.id ? 'true' : undefined}
             data-focus-default={index === 0 || undefined}
             data-collection-id={list.id}
-            onFocus={() => setOpen(list.id)}
+            onFocus={(event) => {
+              rememberStack(event.currentTarget)
+              setOpen(list.id)
+            }}
             onClick={() =>
               document
                 .querySelector<HTMLElement>(

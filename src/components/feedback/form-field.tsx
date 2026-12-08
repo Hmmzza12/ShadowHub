@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+import { shakeField } from '@/features/motion/pack-3'
 import { cn } from '@/lib/utils'
 import type { FieldState } from '@/features/feedback/fields'
 import './feedback.css'
@@ -21,8 +23,20 @@ export function FormField({
   autoComplete?: string
 }) {
   const { ref, ...inputProps } = field.inputProps
+  // D66 (28): a wrong value shakes the field once, when the error first shows.
+  const box = useRef<HTMLDivElement>(null)
+  const hadError = useRef(false)
+  const input = box
+  useEffect(() => {
+    const shown = !!field.error
+    if (shown && !hadError.current) {
+      const target = input.current?.querySelector<HTMLElement>('input')
+      if (target) void shakeField(target)
+    }
+    hadError.current = shown
+  }, [field.error, input])
   return (
-    <div className="sh-field">
+    <div className="sh-field" ref={box}>
       <label htmlFor={inputProps.id}>{label}</label>
       <input
         {...inputProps}

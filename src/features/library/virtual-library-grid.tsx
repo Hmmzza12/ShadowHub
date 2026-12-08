@@ -1,7 +1,9 @@
 import { useIsStudio } from '@/features/appearance/appearance-context'
+import { useQueryClient } from '@tanstack/react-query'
 import { staggerFade } from '@/features/motion/moments'
 import { tiltCover, untiltCover } from '@/features/motion/pack-1'
 import { rememberCover } from '@/features/motion/pack-2'
+import { startCoverDrag } from './cover-drag'
 import { useTileReflow } from '@/features/motion/use-tile-reflow'
 import {
   useEffect,
@@ -379,6 +381,14 @@ function GameCard({
   )
 
   // D66 (12): on the desktop the cover tilts towards the mouse while it moves over it (not by touch).
+  const client = useQueryClient()
+  // D66 (27): a cover can be dragged onto a collection in the sidebar (a mouse only).
+  const pressed = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    const art = event.currentTarget.querySelector<HTMLElement>('.sh-art')
+    if (art)
+      startCoverDrag(event, { id: item.id, title: item.title }, art, client)
+  }
   const tiltOnHover = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType !== 'mouse') return
     const art = event.currentTarget.querySelector<HTMLElement>('.sh-art')
@@ -410,6 +420,7 @@ function GameCard({
       onClick={onClick}
       onDoubleClick={(event) => open(event.currentTarget)}
       onKeyDown={onKeyDown}
+      onPointerDown={grid ? pressed : undefined}
       onPointerMove={grid ? tiltOnHover : undefined}
       onPointerLeave={grid ? untiltOnLeave : undefined}
     >

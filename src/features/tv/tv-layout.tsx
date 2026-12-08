@@ -2,6 +2,8 @@ import './tv-studio.css'
 import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
 import { HoldRing, type HoldRingState } from './tv-hold-ring'
+import { PadGoneCard } from './tv-pad-gone'
+import { openShadowMode } from '@/features/motion/pack-3'
 import {
   glidePill,
   glideRing,
@@ -136,6 +138,24 @@ export function TvLayout() {
       document.removeEventListener('focusin', enter)
       document.removeEventListener('focusout', leave)
     }
+  }, [])
+
+  // D66 (33): Shadow Mode opens with a cascade: the art fades up, the tabs drop in, the title rises
+  // and the first row of games comes in from the left. Once, when the mode opens.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const main = document.querySelector('.tv-main')
+      openShadowMode({
+        art: main?.querySelector<HTMLElement>('.tv-backdrop') ?? null,
+        tabs: document.querySelector<HTMLElement>('.tv-tabs'),
+        title: main?.querySelector<HTMLElement>('.tv-hero-title') ?? null,
+        tiles:
+          main?.querySelectorAll<HTMLElement>(
+            '.tv-row .tv-cover, .tv-row .tv-landscape',
+          ) ?? [],
+      })
+    }, 200)
+    return () => window.clearTimeout(timer)
   }, [])
 
   // First focus (D44: the same in both themes) lands once the screen's content has loaded.
@@ -513,6 +533,7 @@ export function TvLayout() {
           <main className="tv-main" inert={menu !== null}>
             <Outlet />
           </main>
+          <PadGoneCard />
           <HoldRing
             state={holdRing}
             ms={HOLD_MS}

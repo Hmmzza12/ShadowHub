@@ -73,6 +73,11 @@
   background: var(--sh-background);
   pointer-events: none;
 }
+/* D66 (31): a little more than the window, so the art can move against the mouse without an edge. */
+.sh-glass__shift {
+  position: absolute;
+  inset: -30px;
+}
 .sh-glass__layer {
   position: absolute;
   inset: 0;

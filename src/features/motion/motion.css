@@ -98,3 +98,229 @@
 .sh-seg {
   position: relative;
 }
+
+/* D66 (25): the launch splash, one full-screen layer that lives for about a second and a half. */
+.sh-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  overflow: hidden;
+  background: var(--sh-background);
+  pointer-events: none;
+}
+.sh-splash__art {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.sh-splash__art > * {
+  width: 100%;
+  height: 100%;
+}
+.sh-splash__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-splash__words {
+  position: absolute;
+  right: 0;
+  left: 0;
+  top: 42%;
+  text-align: center;
+  color: #fff;
+  opacity: 0;
+}
+.sh-splash__title {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-shadow: 0 4px 24px rgb(0 0 0 / 55%);
+}
+.sh-splash__line {
+  margin-top: 8px;
+  font-size: 14px;
+  color: rgb(255 255 255 / 82%);
+}
+.sh-splash__dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+.sh-splash__cover {
+  z-index: 2;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 55%);
+}
+
+/* D66 (35): the screen dims to black after Sleep or Restart was confirmed. */
+.sh-fade-black {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  display: grid;
+  place-items: center;
+  background: #000;
+  color: rgb(255 255 255 / 70%);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* D66 (36): the card that says the controller went away. */
+.tv-padgone {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 460px;
+  margin-left: -230px;
+  padding: 14px 20px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line-2);
+  color: var(--sh-foreground);
+}
+.tv-padgone b {
+  display: block;
+  font-size: var(--sh-tv-size-body, 20px);
+}
+.tv-padgone span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-small, 16px);
+}
+
+/* D66 (27): a collection that a cover is being carried over lights up. */
+[data-drop='over'] {
+  background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
+}
+.sh-carry {
+  position: fixed;
+  z-index: 96;
+  margin: 0;
+  pointer-events: none;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 60%);
+}
+
+/* D66 (30): the wall of covers at the end of the welcome. */
+.sh-wall {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: var(--sh-background);
+}
+.sh-wall__grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+  width: min(760px, 80vw);
+}
+.sh-wall__grid > span {
+  display: block;
+  aspect-ratio: 2 / 3;
+  border-radius: 6px;
+  background: var(--sh-raise-2);
+  overflow: hidden;
+}
+.sh-wall__title {
+  position: absolute;
+  top: 8%;
+  right: 0;
+  left: 0;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.sh-palette__magnifier {
+  display: inline-flex;
+  margin-bottom: 6px;
+  color: var(--sh-text-2);
+}
+
+/* D66 (26): the card after a game closes. */
+.sh-session {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  z-index: 80;
+  width: 380px;
+  margin-left: -190px;
+  padding: 16px 18px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  box-shadow:
+    inset 0 0 0 1px var(--sh-line-2),
+    var(--sh-shadow-overlay);
+  color: var(--sh-foreground);
+  cursor: default;
+}
+.sh-session--tv {
+  width: 520px;
+  margin-left: -260px;
+  padding: 22px 26px 20px;
+}
+.sh-session__title {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+}
+.sh-session__row {
+  display: flex;
+  gap: 28px;
+}
+.sh-session__label {
+  font-family: var(--sh-font-mono, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--sh-text-2);
+}
+.sh-session__label--gap {
+  margin: 12px 0 6px;
+}
+.sh-session__big {
+  font-size: 24px;
+  font-weight: 800;
+}
+.sh-session__saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--sh-saves);
+  font-weight: 700;
+}
+.sh-session__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-session__list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-weight: 600;
+}
+.sh-session__percent {
+  margin-left: auto;
+  color: var(--sh-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* D66 (32): the highlight that glides down the settings list. */
+.sh-settings__nav {
+  position: relative;
+}
+
+.sh-tile img {
+  -webkit-user-drag: none;
+  user-select: none;
+}

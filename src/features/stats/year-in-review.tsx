@@ -5,6 +5,7 @@ import { useProfile } from '@/features/profile/use-profile'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { motionAllowed } from '@/features/motion/motion'
 import { countUp, swipeStory } from '@/features/motion/pack-1'
+import { confetti } from '@/features/motion/pack-3'
 import { useStats } from './stats-data'
 import { drawCard, makeCards, type Card } from './year-cards'
 import './stats.css'
@@ -65,6 +66,30 @@ export function YearInReview() {
   }
   const next = () => go(1)
   const previous = () => go(-1)
+  // D66 (29): one burst of confetti on the last card, in the theme's colours, once per open.
+  const burst = useRef(false)
+  useEffect(() => {
+    if (burst.current || cards.length === 0 || index < cards.length - 1) return
+    const face = stage.current?.querySelector<HTMLElement>('.sh-yir__card')
+    if (!face) return
+    burst.current = true
+    const box = face.getBoundingClientRect()
+    const styles = getComputedStyle(document.documentElement)
+    const colours = [
+      '--sh-accent',
+      '--sh-saves',
+      '--sh-warning',
+      '--sh-foreground',
+      '--sh-problems',
+    ]
+      .map((name) => styles.getPropertyValue(name).trim())
+      .filter(Boolean)
+    if (colours.length === 0) return
+    void confetti(
+      { x: box.left + box.width / 2, y: box.top + box.height * 0.45 },
+      colours,
+    )
+  }, [index, cards.length])
   useLayoutEffect(() => {
     const swipe = leaving.current
     leaving.current = null
