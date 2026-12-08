@@ -324,3 +324,40 @@
   -webkit-user-drag: none;
   user-select: none;
 }
+
+/* D66 (part 4): the short logo at every start. It sits over the app, ignores the pointer (never
+   blocks) and is gone by itself within 700 ms. */
+.sh-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--sh-background);
+  pointer-events: none;
+}
+.sh-startup__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.sh-startup__icon {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
+}
+.sh-startup__glow {
+  position: absolute;
+  inset: -32px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--sh-accent) 38%, transparent),
+    transparent
+  );
+  opacity: 0.35;
+}

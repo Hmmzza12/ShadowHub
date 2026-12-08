@@ -7,6 +7,7 @@ export type SoundWhere = 'tv' | 'everywhere'
 export type AuroraPalette = 'graphite' | 'silver'
 /** D65: what Glass shows behind its panels on the desktop, and how much of it shows through. */
 export type GlassBackground = 'art' | 'desktop'
+export type LibraryTiles = 'clean' | 'detailed'
 export type GlassStrength = 'calm' | 'strong'
 
 /** This PC's interface preferences (Settings, 5.7). Not synced to Cloud. */
@@ -21,7 +22,7 @@ export interface UiPreferences {
   /** What the window does when a game starts (D39). */
   launchWindowDesktop: LaunchWindow
   launchWindowTv: LaunchWindow
-  /** Stored now; played once interface sounds exist (D2). */
+  /** D67: interface sounds, synthesised in code (Settings › Sound). */
   soundEnabled: boolean
   soundVolume: number
   soundWhere: SoundWhere
@@ -34,6 +35,10 @@ export interface UiPreferences {
   /** D65: Glass's background on the desktop (TV mode always uses the game's art). */
   glassBackground: GlassBackground
   glassStrength: GlassStrength
+  /** D66: the short logo plays every time the app starts. */
+  startupAnimation: boolean
+  /** D68: library tiles are cover art only (clean) or have a slim strip under the art (detailed). */
+  libraryTiles: LibraryTiles
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -52,6 +57,8 @@ export const defaultUiPreferences: UiPreferences = {
   auroraPalette: 'graphite',
   glassBackground: 'art',
   glassStrength: 'calm',
+  startupAnimation: true,
+  libraryTiles: 'clean',
 }
 
 export const uiIpc = {

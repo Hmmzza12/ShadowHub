@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
 import { setHintStyle } from '@/features/controller/hint-style'
 import { setMotionConditions } from '@/features/motion/motion'
+import { rememberStartup } from '@/features/motion/startup-store'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import {
   APPEARANCE_QUERY_KEY,
@@ -28,6 +29,17 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   const ignoreSystem = ui?.motionIgnoreSystem ?? false
   const performanceMode = ui?.performanceMode ?? false
   const hintStyle = ui?.hintStyle ?? 'auto'
+  // D66 (part 4): the start-up logo is decided before the first paint, from what was last stored.
+  const startupOn = ui?.startupAnimation
+  useLayoutEffect(() => {
+    if (startupOn === undefined) return
+    rememberStartup({
+      on: startupOn,
+      performance: performanceMode,
+      reduceMotion: appearance.reduceMotion,
+      ignoreSystem,
+    })
+  }, [startupOn, performanceMode, appearance.reduceMotion, ignoreSystem])
   useLayoutEffect(() => setHintStyle(hintStyle), [hintStyle])
   useLayoutEffect(() => {
     setMotionConditions({ ignoreSystem, performanceMode })

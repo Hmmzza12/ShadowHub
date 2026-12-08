@@ -42,6 +42,9 @@ async fn a_new_library_starts_with_the_boards_defaults() {
         ),
         ("art", "calm")
     );
+    // The short start-up logo is on and tiles are clean until the person chooses otherwise (D66, D68).
+    assert!(preferences.startup_animation);
+    assert_eq!(preferences.library_tiles, "clean");
     // Everyone who already uses Aurora gets Graphite (D61).
     assert_eq!(preferences.aurora_palette, "graphite");
     assert_eq!(
@@ -76,6 +79,8 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         aurora_palette: "silver".into(),
         glass_background: "desktop".into(),
         glass_strength: "strong".into(),
+        startup_animation: false,
+        library_tiles: "detailed".into(),
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
@@ -103,6 +108,10 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         },
         UiPreferences {
             glass_strength: "extreme".into(),
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            library_tiles: "dense".into(),
             ..UiPreferences::default()
         },
         UiPreferences {

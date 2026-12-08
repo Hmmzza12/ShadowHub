@@ -61,6 +61,8 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "aurora_palette",
             "glass_background",
             "glass_strength",
+            "startup_animation",
+            "library_tiles",
             "onboarding",
         ],
     ),
