@@ -1,4 +1,6 @@
 import { ArtFallback } from '@/components/library/game-art'
+import { DetailStrip } from '@/components/library/detail-strip'
+import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { formatPlaytime } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import type { LibraryItem } from '@/lib/ipc'
@@ -24,6 +26,9 @@ export function TvCover({
   first?: boolean
   caption?: boolean
 }) {
+  // D68 (I9): the Detailed library's strip under the art; Shadow Mode follows the same setting.
+  const detailed =
+    useUiPreferencesQuery().data?.libraryTiles === 'detailed' && caption
   return (
     <button
       type="button"
@@ -51,15 +56,18 @@ export function TvCover({
           }
         />
       </span>
+      {detailed ? <DetailStrip item={game} className="tv-strip" /> : null}
       {caption ? (
         <span className="tv-cover__text">
           <span className="tv-cover__title">{game.title}</span>
-          <span className="tv-cover__meta">
-            {playedFor(game)}
-            {(game.achievementTotal ?? 0) > 0
-              ? ` · ${game.achievementUnlocked ?? 0}/${game.achievementTotal}`
-              : ''}
-          </span>
+          {detailed ? null : (
+            <span className="tv-cover__meta">
+              {playedFor(game)}
+              {(game.achievementTotal ?? 0) > 0
+                ? ` · ${game.achievementUnlocked ?? 0}/${game.achievementTotal}`
+                : ''}
+            </span>
+          )}
         </span>
       ) : null}
     </button>

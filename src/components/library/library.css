@@ -773,3 +773,44 @@
   margin-left: auto;
   font-family: var(--sh-font-mono, monospace);
 }
+
+/* D68 (I9): the Detailed library. A slim strip sits under the art, never over the logo, with the time
+   played and, once something is unlocked, the achievements and one thin bar. */
+.sh-strip {
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 0 0 var(--sh-radius-tile, 10px) var(--sh-radius-tile, 10px);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font-size: 12px;
+}
+.sh-strip__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+.sh-strip__ach {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.sh-strip__bar {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--sh-line-2);
+  overflow: hidden;
+}
+.sh-strip__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--sh-accent);
+}
+.sh-tile:has(> [data-detail-strip]) > .sh-art,
+.sh-tile:has(> [data-detail-strip]) > .sh-art-fallback {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}

@@ -4,6 +4,8 @@ import { staggerFade } from '@/features/motion/moments'
 import { tiltCover, untiltCover } from '@/features/motion/pack-1'
 import { rememberCover } from '@/features/motion/pack-2'
 import { startCoverDrag } from './cover-drag'
+import { DetailStrip } from '@/components/library/detail-strip'
+import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { useTileReflow } from '@/features/motion/use-tile-reflow'
 import {
   useEffect,
@@ -59,6 +61,8 @@ const GRID_GAP_COLUMN = 18
 const GRID_GAP_ROW = 22
 /** Title (20) + 2 + caption (17) under the 8 px gap below the art. */
 const TILE_TEXT = 8 + 20 + 2 + 17
+/** D68: the strip under a Detailed cover: one line of 12 px text, a thin bar and its padding. */
+const STRIP = 44
 /** Landscape cards are this much wider than the cover size setting. */
 const LANDSCAPE_SCALE = 1.4
 const LIST_GAP = 4
@@ -100,10 +104,13 @@ export function LibraryGrid({
     ? (availableWidth - (columns - 1) * GRID_GAP_COLUMN) / columns
     : availableWidth
   const gap = grid ? GRID_GAP_ROW : LIST_GAP
+  // D68 (I9): Settings › Appearance › Library: Clean (default) or Detailed.
+  const tiles = useUiPreferencesQuery().data?.libraryTiles
+  const detailed = grid && tiles === 'detailed'
   const rowHeight = wide
-    ? Math.round((tileWidth * 9) / 16) + gap
+    ? Math.round((tileWidth * 9) / 16) + (detailed ? STRIP : 0) + gap
     : grid
-      ? Math.round(tileWidth * 1.5) + TILE_TEXT + gap
+      ? Math.round(tileWidth * 1.5) + TILE_TEXT + (detailed ? STRIP : 0) + gap
       : LIST_ROW[layout] + gap
 
   useEffect(() => {
@@ -225,6 +232,7 @@ export function LibraryGrid({
                 key={item.id}
                 layout={layout}
                 landscape={wide}
+                detailed={detailed}
                 columns={columns}
                 ordinal={row.index * columns + row.items.indexOf(item) + 1}
                 selected={item.id === selectedId}
@@ -254,11 +262,14 @@ function Caption({
   launches,
   now,
   inList,
+  hideNotInstalled = false,
 }: {
   item: LibraryItem
   launches?: LaunchStatus[]
   now: number
   inList: boolean
+  /** D68: the Detailed library says "Not installed" on the art instead. */
+  hideNotInstalled?: boolean
 }) {
   const launch = launchStateFor(item.id, launches)
   if (launch?.kind === 'running') {
@@ -272,6 +283,7 @@ function Caption({
   if (launch?.kind === 'starting')
     return <span className="sh-caption sh-caption--now">Starting…</span>
   if (!isInstalled(item)) {
+    if (hideNotInstalled) return null
     const store = storeLabel(item)
     return (
       <span className="sh-caption">
@@ -294,6 +306,7 @@ function GameCard({
   item,
   layout,
   landscape,
+  detailed,
   columns,
   ordinal,
   selected,
@@ -307,6 +320,8 @@ function GameCard({
   item: LibraryItem
   layout: LibraryLayout
   landscape: boolean
+  /** D68: the Detailed library's strip under the art. */
+  detailed: boolean
   columns: number
   /** Position in the list (Studio's track number). */
   ordinal: number
@@ -371,6 +386,9 @@ function GameCard({
           <span className="sh-art__badge-dot" aria-hidden="true" />
           Playing
         </span>
+      ) : detailed && !installed ? (
+        // D68: a label on the art only for what is unusual; "Ready" is never one.
+        <span className="sh-art__badge">Not installed</span>
       ) : null}
       {checked ? (
         <span className="sh-art__check" aria-hidden="true">
@@ -425,18 +443,27 @@ function GameCard({
       onPointerLeave={grid ? untiltOnLeave : undefined}
     >
       {landscape ? (
-        <LandscapeArt
-          gameId={item.id}
-          coverId={item.coverId}
-          title={item.title}
-          greyed={!installed}
-          badge={badge}
-        >
-          <div className="sh-tile__title" title={item.title}>
-            {item.title}
-          </div>
-          <Caption item={item} launches={launches} now={now} inList={false} />
-        </LandscapeArt>
+        <>
+          <LandscapeArt
+            gameId={item.id}
+            coverId={item.coverId}
+            title={item.title}
+            greyed={!installed}
+            badge={badge}
+          >
+            <div className="sh-tile__title" title={item.title}>
+              {item.title}
+            </div>
+            <Caption
+              item={item}
+              launches={launches}
+              now={now}
+              inList={false}
+              hideNotInstalled={detailed}
+            />
+          </LandscapeArt>
+          {detailed ? <DetailStrip item={item} /> : null}
+        </>
       ) : grid ? (
         <>
           <GameArt
@@ -447,10 +474,17 @@ function GameCard({
             greyed={!installed}
             badge={badge}
           />
+          {detailed ? <DetailStrip item={item} /> : null}
           <div className="sh-tile__title" title={item.title}>
             {item.title}
           </div>
-          <Caption item={item} launches={launches} now={now} inList={false} />
+          <Caption
+            item={item}
+            launches={launches}
+            now={now}
+            inList={false}
+            hideNotInstalled={detailed}
+          />
         </>
       ) : studio ? (
         <>
