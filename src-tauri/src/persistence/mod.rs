@@ -12,6 +12,7 @@ mod metadata_identity;
 pub mod metadata_snapshot;
 mod migrations;
 pub mod playtime;
+mod profile;
 mod scan_runs;
 mod snapshot;
 

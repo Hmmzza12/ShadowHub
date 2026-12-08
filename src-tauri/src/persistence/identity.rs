@@ -516,6 +516,7 @@ pub(crate) async fn merge_records(
         }
         super::metadata_identity::merge(tx, winner, loser, now).await?;
         super::collections::merge(tx, winner, loser).await?;
+        super::profile::merge(tx, winner, loser).await?;
         super::achievement_identity::merge(tx, winner, loser).await?;
         sqlx::query("UPDATE save_profiles SET game_id=?,active=0 WHERE game_id=?")
             .bind(winner)

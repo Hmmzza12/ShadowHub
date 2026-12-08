@@ -29,6 +29,7 @@ mod manual_commands;
 mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
+mod profile_commands;
 pub mod providers;
 mod save_commands;
 pub mod saves;
@@ -342,6 +343,13 @@ pub fn run() -> Result<(), StartupError> {
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         ),
     );
+    // The person's own profile: local to this PC, never uploaded.
+    let profile_service = application::profile_service::ProfileService::new(
+        database.pool().clone(),
+        cache.clone(),
+        stats_service.clone(),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
     let media_editor =
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
     // Art for Epic and GOG games from what each launcher itself keeps (D55): paused while a game runs.
@@ -646,6 +654,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_art)
         .manage(media_editor)
         .manage(picture_cache)
+        .manage(profile_service)
         .manage(manual_games)
         .invoke_handler(tauri::generate_handler![
             cloud_commands::auth_state,
@@ -786,6 +795,14 @@ pub fn run() -> Result<(), StartupError> {
             commands::stats_view,
             commands::disk_usage,
             commands::picture_cache_usage,
+            profile_commands::profile_get,
+            profile_commands::profile_set_name,
+            profile_commands::profile_set_avatar,
+            profile_commands::profile_set_banner,
+            profile_commands::profile_choose_image,
+            profile_commands::profile_set_showcase,
+            profile_commands::profile_reset,
+            profile_commands::profile_image,
             commands::clear_picture_cache,
             commands::store_search,
             commands::store_open,

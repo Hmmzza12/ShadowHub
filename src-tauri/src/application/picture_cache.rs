@@ -241,6 +241,16 @@ impl PictureCache {
         for text in audits {
             kept.extend(image_references(&text));
         }
+        // The picture and the banner the person chose from a file are theirs: never cleared.
+        let own: Vec<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT avatar_image, banner_image FROM user_profile")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db)?;
+        for (avatar, banner) in own {
+            kept.extend(avatar);
+            kept.extend(banner);
+        }
         Ok(kept)
     }
 

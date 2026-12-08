@@ -6,7 +6,7 @@ use crate::application::manual_games::{
 };
 use tauri::{AppHandle, Manager, State};
 
-async fn pick(
+pub(crate) async fn pick(
     app: AppHandle,
     title: &str,
     filter: Option<(&str, &[&str])>,
