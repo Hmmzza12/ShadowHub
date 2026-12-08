@@ -182,6 +182,70 @@ impl ArtworkCache {
         }
         Ok(())
     }
+    /// Every stored picture as (its reference, its size in bytes). Half-written files and anything that
+    /// is not a picture the cache made are not listed.
+    pub fn stored(&self) -> Result<Vec<(String, u64)>, String> {
+        self.check_root()?;
+        let mut files = Vec::new();
+        for entry in fs::read_dir(&self.root)
+            .map_err(|_| "Artwork directory unavailable.")?
+            .flatten()
+        {
+            let relative = format!("images/{}", entry.file_name().to_string_lossy());
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_file() && valid_image_path(&relative) {
+                files.push((relative, metadata.len()));
+            }
+        }
+        Ok(files)
+    }
+
+    /// A stored picture's size in pixels, from its header alone (nothing is decoded).
+    pub fn dimensions(&self, relative: &str) -> Option<(u32, u32)> {
+        if !valid_image_path(relative) {
+            return None;
+        }
+        image::ImageReader::open(self.root.join(relative.strip_prefix("images/")?))
+            .ok()?
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()
+    }
+
+    /// Whether this reference names a picture that is stored (its content is not read).
+    pub fn exists(&self, relative: &str) -> bool {
+        valid_image_path(relative)
+            && relative
+                .strip_prefix("images/")
+                .is_some_and(|name| self.root.join(name).is_file())
+    }
+
+    /// Deletes stored pictures while holding the write lock, so no download stores one at the same
+    /// moment. Returns how many were removed and how many bytes they took.
+    pub fn remove(&self, relatives: &[String]) -> (u64, u64) {
+        let Ok(_guard) = self.write.lock() else {
+            return (0, 0);
+        };
+        if self.check_root().is_err() {
+            return (0, 0);
+        }
+        let (mut files, mut bytes) = (0, 0);
+        for relative in relatives.iter().filter(|r| valid_image_path(r)) {
+            let Some(name) = relative.strip_prefix("images/") else {
+                continue;
+            };
+            let file = self.root.join(name);
+            let size = fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+            if fs::remove_file(&file).is_ok() {
+                files += 1;
+                bytes += size;
+            }
+        }
+        (files, bytes)
+    }
     pub fn read(&self, relative: &str) -> Result<Vec<u8>, String> {
         if !valid_image_path(relative) {
             return Err("Invalid artwork reference.".into());

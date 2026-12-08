@@ -256,6 +256,54 @@ pub fn run() -> Result<(), StartupError> {
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
+    // The picture cache: its size for Settings › Disk space, the one-time tidy of pictures the old cache
+    // enlarged, and putting back any picture whose file went missing. Rests while a game runs.
+    let achievements_wake = Arc::new(tokio::sync::Notify::new());
+    let picture_cache = application::picture_cache::PictureCache::new(
+        database.pool().clone(),
+        cache.clone(),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    )
+    .with_steam_art(steam_art.clone())
+    .with_achievements(achievements_wake.clone());
+    let upkeep = picture_cache.clone();
+    let upkeep_launches = launches.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        loop {
+            let running = upkeep_launches
+                .statuses()
+                .await
+                .iter()
+                .any(|status| status.state == "running");
+            if !running {
+                match upkeep.tidy_enlarged().await {
+                    Ok(Some(dropped)) => tracing::info!(
+                        event = "pictures_tidied",
+                        pictures = dropped.pictures,
+                        bytes = dropped.bytes,
+                        "Enlarged pictures were let go to be fetched again at their own size"
+                    ),
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(event = "pictures_tidy_failed", message = %error, "Picture tidy skipped")
+                    }
+                }
+                match upkeep.repair().await {
+                    Ok(restored) if restored > 0 => tracing::info!(
+                        event = "pictures_restored",
+                        pictures = restored,
+                        "Missing pictures were downloaded again"
+                    ),
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(event = "pictures_repair_failed", message = %error, "Picture repair skipped")
+                    }
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+        }
+    });
     // Steam's own play figures for the Steam games already in the library: a few seconds after start,
     // every ten minutes, and again after a game closes. A refresh of the library is not needed.
     tauri::async_runtime::spawn(
@@ -388,6 +436,7 @@ pub fn run() -> Result<(), StartupError> {
     let background_achievements = achievements.clone();
     let background_launches = launches.clone();
     let background_pool = database.pool().clone();
+    let background_wake = achievements_wake.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         loop {
@@ -404,7 +453,9 @@ pub fn run() -> Result<(), StartupError> {
                         6 * 3_600_000,
                     )
                     .await;
-            tokio::time::sleep(std::time::Duration::from_secs(if worked { 2 } else { 600 })).await;
+            // Idle: wakes at once when pictures were let go, else looks again in ten minutes.
+            let wait = std::time::Duration::from_secs(if worked { 2 } else { 600 });
+            let _ = tokio::time::timeout(wait, background_wake.notified()).await;
         }
     });
     let mut completed_sessions = launches.subscribe_completed_sessions();
@@ -568,6 +619,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(cloud)
         .manage(steam_art)
         .manage(media_editor)
+        .manage(picture_cache)
         .manage(manual_games)
         .invoke_handler(tauri::generate_handler![
             cloud_commands::auth_state,
@@ -707,6 +759,8 @@ pub fn run() -> Result<(), StartupError> {
             commands::store_browse,
             commands::stats_view,
             commands::disk_usage,
+            commands::picture_cache_usage,
+            commands::clear_picture_cache,
             commands::store_search,
             commands::store_open,
             commands::wishlist_page,

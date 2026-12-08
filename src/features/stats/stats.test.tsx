@@ -287,4 +287,43 @@ describe('Disk space (C5)', () => {
       within(rows[1]!).getByText('Uninstall from its own store'),
     ).toBeVisible()
   })
+
+  it('shows the picture cache and clears it only after asking, naming what stays', async () => {
+    configure()
+    vi.spyOn(statsIpc, 'disk').mockResolvedValue(disk)
+    vi.spyOn(playIpc, 'handoffChoices').mockResolvedValue([])
+    const pictures = vi.spyOn(statsIpc, 'pictures').mockResolvedValue({
+      pictures: 640,
+      bytes: 812e6,
+      keptPictures: 3,
+      keptBytes: 4e6,
+    })
+    const clear = vi
+      .spyOn(statsIpc, 'clearPictures')
+      .mockResolvedValue({ pictures: 637, bytes: 808e6 })
+    show('/settings?page=disk')
+    expect(
+      await screen.findByText(/812 MB · 640 pictures: covers, backgrounds/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        /3 of them are your own \(4 MB\) and stay when you clear/,
+      ),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear picture cache' }))
+    // It asks first, and nothing is cleared yet.
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/Your own images stay/)).toBeVisible()
+    expect(clear).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Clear pictures' }),
+    )
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByText(
+        /Cleared 637 pictures \(808 MB\)\. Covers and artwork are coming back\./,
+      ),
+    ).toBeVisible()
+    expect(pictures).toHaveBeenCalled()
+  })
 })

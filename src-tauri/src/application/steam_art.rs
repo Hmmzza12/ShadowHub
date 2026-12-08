@@ -187,6 +187,15 @@ impl SteamArtService {
         *self.shared.progress.lock().expect("art progress")
     }
 
+    /// These games' art was let go (cleaned, cleared or lost): Steam's own cache is read for them again
+    /// on the next pass instead of only once per session.
+    pub fn forget_local(&self, game_ids: &[String]) {
+        let mut read = self.shared.local_read.lock().expect("art local");
+        for id in game_ids {
+            read.remove(id);
+        }
+    }
+
     /// Games now on screen: fetched first on the next pass.
     pub fn prioritize(&self, game_ids: Vec<String>) {
         let mut priority = self.shared.priority.lock().expect("art priority");

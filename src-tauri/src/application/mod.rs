@@ -19,6 +19,7 @@ pub mod launcher_art;
 pub mod manual_games;
 pub mod media_editor;
 pub mod metadata_service;
+pub mod picture_cache;
 pub mod play_watcher;
 pub mod stats_service;
 pub mod steam_art;

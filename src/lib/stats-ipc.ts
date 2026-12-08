@@ -69,10 +69,26 @@ export interface DiskView {
   ownBytes: number | null
 }
 
+/** The picture cache (covers, backgrounds, achievement icons). */
+export interface PictureUsage {
+  pictures: number
+  bytes: number
+  /** The person's own images, which clearing never removes. */
+  keptPictures: number
+  keptBytes: number
+}
+
+export interface PicturesCleared {
+  pictures: number
+  bytes: number
+}
+
 export const statsIpc = {
   view: (period: StatsView['period'], year: number | null) =>
     invoke<StatsView>('stats_view', { period, year }),
   disk: (fresh: boolean) => invoke<DiskView>('disk_usage', { fresh }),
+  pictures: () => invoke<PictureUsage>('picture_cache_usage'),
+  clearPictures: () => invoke<PicturesCleared>('clear_picture_cache'),
 }
 
 /** "412 h", "3.5 h", "42 min": whole hours from ten up, one decimal under, minutes under an hour. */

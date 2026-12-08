@@ -148,6 +148,25 @@ pub async fn disk_usage(
 ) -> Result<crate::application::stats_service::DiskView, String> {
     stats.disk(&*launches, fresh).await
 }
+/// How big the picture cache is, and how much of it clearing would leave (the person's own images).
+#[tauri::command]
+pub async fn picture_cache_usage(
+    pictures: State<'_, crate::application::picture_cache::PictureCache>,
+) -> Result<crate::application::picture_cache::Usage, String> {
+    pictures.usage().await
+}
+/// "Clear picture cache": covers and artwork are let go and come back by themselves; the person's own
+/// images stay. Not while a game runs (the art workers rest then, so nothing would come back).
+#[tauri::command]
+pub async fn clear_picture_cache(
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    pictures: State<'_, crate::application::picture_cache::PictureCache>,
+) -> Result<crate::application::picture_cache::Dropped, String> {
+    if !store_network(&launches).await {
+        return Err("Pictures can't be cleared while a game is running.".to_owned());
+    }
+    pictures.clear().await
+}
 #[tauri::command]
 pub async fn store_browse(
     list: String,

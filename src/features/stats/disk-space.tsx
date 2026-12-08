@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
+import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { ago } from '@/features/shell/shell-data'
 import { playIpc } from '@/lib/ipc'
@@ -119,6 +120,81 @@ function Row({ game, now }: { game: DiskGame; now: number }) {
   )
 }
 
+/** The picture cache: its size, and "Clear picture cache" (asks first; covers come back by themselves). */
+function PictureCache() {
+  const client = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  const usage = useQuery({
+    queryKey: ['pictures', 'usage'],
+    queryFn: statsIpc.pictures,
+    retry: false,
+    staleTime: 30_000,
+  })
+  const view = usage.data
+  if (!view) return null
+  const clear = () => {
+    setBusy(true)
+    statsIpc
+      .clearPictures()
+      .then((cleared) => {
+        setResult(
+          cleared.pictures === 0
+            ? 'There was nothing to clear.'
+            : `Cleared ${cleared.pictures.toLocaleString()} ${cleared.pictures === 1 ? 'picture' : 'pictures'} (${bytesText(cleared.bytes)}). Covers and artwork are coming back.`,
+        )
+        void client.invalidateQueries({ queryKey: ['pictures'] })
+        void client.invalidateQueries({ queryKey: ['artwork'] })
+        void client.invalidateQueries({ queryKey: ['library'] })
+      })
+      .catch((cause: unknown) =>
+        setResult(
+          typeof cause === 'string'
+            ? cause
+            : 'The picture cache could not be cleared.',
+        ),
+      )
+      .finally(() => {
+        setBusy(false)
+        setAsking(false)
+      })
+  }
+  return (
+    <div className="sh-disk__own sh-disk__pictures">
+      <b>Pictures</b>
+      <span>
+        {bytesText(view.bytes)} · {view.pictures.toLocaleString()}{' '}
+        {view.pictures === 1 ? 'picture' : 'pictures'}: covers, backgrounds and
+        achievement icons
+      </span>
+      {view.keptPictures > 0 ? (
+        <span>
+          {view.keptPictures.toLocaleString()} of them{' '}
+          {view.keptPictures === 1 ? 'is' : 'are'} your own (
+          {bytesText(view.keptBytes)}) and stay when you clear.
+        </span>
+      ) : null}
+      <span className="sh-disk__action">
+        <Button variant="secondary" onClick={() => setAsking(true)}>
+          Clear picture cache
+        </Button>
+      </span>
+      {result ? <span role="status">{result}</span> : null}
+      <ConfirmDialog
+        open={asking}
+        title="Clear the picture cache?"
+        description="Covers, backgrounds and achievement icons are removed from this PC and downloaded again by themselves. Your own images stay. Nothing is lost."
+        confirmLabel="Clear pictures"
+        busy={busy}
+        busyLabel="Clearing…"
+        onConfirm={clear}
+        onCancel={() => setAsking(false)}
+      />
+    </div>
+  )
+}
+
 /** Settings › Disk space (C5): what installed games take, per drive, and SHADOW HUB's own files. */
 export function DiskSpace() {
   const [all, setAll] = useState(false)
@@ -199,6 +275,7 @@ export function DiskSpace() {
               · your library, save backups and logs
             </span>
           </div>
+          <PictureCache />
           <p className="sh-disk__note">
             Uninstalling opens the game’s own store to do it. SHADOW HUB never
             deletes a game itself.
