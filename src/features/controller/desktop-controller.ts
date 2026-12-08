@@ -1,4 +1,5 @@
 import { toasts } from '@/features/feedback/toast-queue'
+import { playSound } from '@/features/sound/engine'
 
 /**
  * The controller on the desktop does three things only: B acts like Esc, ≡ (Menu / Options)
@@ -11,6 +12,7 @@ let announced = false
 export function announceController() {
   if (announced) return
   announced = true
+  playSound('connected')
   toasts.done({
     title: 'Controller connected',
     detail: 'Press ≡ to switch to Shadow Mode',

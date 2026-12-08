@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { useQuery } from '@tanstack/react-query'
 import { PadKey } from '@/components/controller/pad-key'
 import {
@@ -480,7 +481,8 @@ function useCategories(
         {
           id: 'sound-on',
           title: 'Interface sounds',
-          description: 'Sounds arrive in a later update; your choice is kept.',
+          description:
+            'SHADOW HUB’s own short sounds, made in code. Never over a game.',
           control: {
             kind: 'switch',
             on: soundEnabled,
@@ -509,6 +511,16 @@ function useCategories(
             ],
             value: soundWhere,
             set: (id) => ui.update({ soundWhere: id as SoundWhere }),
+          },
+        },
+        {
+          id: 'sound-sample',
+          title: 'Play a sample',
+          description: 'Shadow Mode’s own sound.',
+          control: {
+            kind: 'action',
+            value: 'Play',
+            run: () => playSound('shadowEnter', { sample: true }),
           },
         },
         {

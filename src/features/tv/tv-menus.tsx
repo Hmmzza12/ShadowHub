@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { playSound } from '@/features/sound/engine'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { requestCouchMode } from '@/features/couch/navigation'
@@ -268,10 +269,12 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
   const [confirm, setConfirm] = useState<PowerConfirm | null>(null)
   const [error, setError] = useState<string | null>(null)
   // D66 (35): Sleep and Restart dim the screen to black first (600 ms), with a small line.
-  const power = (action: 'sleep' | 'restart' | 'shutdown') =>
-    (action === 'shutdown'
-      ? Promise.resolve()
-      : fadeToBlack(action === 'sleep' ? 'Going to sleep…' : 'Restarting…')
+  const power = (action: 'sleep' | 'restart' | 'shutdown') => {
+    playSound('sleep')
+    return (
+      action === 'shutdown'
+        ? Promise.resolve()
+        : fadeToBlack(action === 'sleep' ? 'Going to sleep…' : 'Restarting…')
     )
       .then(() => windowIpc.power(action))
       .then(onClose)
@@ -279,6 +282,7 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
         clearFade()
         setError(typeof cause === 'string' ? cause : 'That didn’t work.')
       })
+  }
   const closeApp = () => {
     if (running || busy) setConfirm('close')
     else void windowIpc.close()

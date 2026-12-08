@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { Icon } from '@/components/icons'
 import { useController } from '@/features/controller/controller-context'
 import { padBack, padGone } from '@/features/motion/pack-3'
@@ -28,6 +29,7 @@ export function PadGoneCard() {
   }, [active])
   useEffect(() => {
     if (!gone || !card.current) return
+    playSound('disconnected')
     padGone(document.querySelectorAll<HTMLElement>('.tv-hint'), card.current)
     // It leaves after about two seconds, the pad back or not.
     const timer = window.setTimeout(() => {

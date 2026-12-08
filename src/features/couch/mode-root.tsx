@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
+import { useSoundSync } from '@/features/sound/use-sound-sync'
 import { markShadowModeSeen } from './shadow-mode-seen'
 import { LibraryWallHost } from '@/features/onboarding/library-wall'
 import { SessionSummary } from '@/features/shell/session-summary'
@@ -32,9 +34,17 @@ export function ModeRoot() {
   })
   // D39: the window minimizes when a game starts, if Settings says so for this mode.
   useMinimizeOnLaunch(couch)
+  // D67: the sound engine and the motion guard learn about Shadow Mode and a running game.
+  useSoundSync(couch)
   // D69: once Shadow Mode has been used, its tooltip stops explaining what it is.
   useEffect(() => {
     if (couch) markShadowModeSeen()
+  }, [couch])
+  // D67: Shadow Mode's own sound as it opens (and with the start-up logo when the app starts in it).
+  const wasCouch = useRef(couch)
+  useEffect(() => {
+    if (couch && !wasCouch.current) playSound('shadowEnter')
+    wasCouch.current = couch
   }, [couch])
   const initialized = useRef(false)
   const changing = useRef(false)

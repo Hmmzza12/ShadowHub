@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { SaleBadge } from '@/features/store/sale-badge'
 import { flyHeart } from '@/features/motion/pack-1'
 import { useNavigate } from '@tanstack/react-router'
@@ -193,6 +194,7 @@ function Heart({
           '[aria-label^="Wishlist"] .sh-nav-item__count, [aria-label^="Wishlist"] .sh-nav-item__icon',
         )
         if (heart) void flyHeart(heart, target, () => {})
+        playSound('wishlist')
         onAdd()
       }}
     >

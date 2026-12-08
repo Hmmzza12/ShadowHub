@@ -1,4 +1,5 @@
 import './tv-studio.css'
+import { playSound } from '@/features/sound/engine'
 import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
 import { HoldRing, type HoldRingState } from './tv-hold-ring'
@@ -98,6 +99,15 @@ export function TvLayout() {
   }, [path])
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
   const [holdRing, setHoldRing] = useState<HoldRingState>('idle')
+  const holdSound = useRef(0)
+  // D67: the quick menu's sheet slides in and out with a sound of its own.
+  const wasMenu = useRef(menu)
+  useEffect(() => {
+    if (menu === 'quick' && wasMenu.current !== 'quick') playSound('quickOpen')
+    else if (menu === null && wasMenu.current === 'quick')
+      playSound('quickClose')
+    wasMenu.current = menu
+  }, [menu])
   const hold = useRef<{ timer: number; frame: number } | null>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
   // Settings (5.7): A on a game opens details or plays; holding ≡ opens the power menu or not.
@@ -117,6 +127,7 @@ export function TvLayout() {
       null
     // D66 (2): a copy of the ring slides from the tile that had focus to the one that has it now.
     let previous: HTMLElement | null = null
+    let before: HTMLElement | null = null
     const tile = (target: EventTarget | null) =>
       (target as HTMLElement | null)?.closest?.<HTMLElement>(
         '.tv-cover, .tv-landscape',
@@ -125,6 +136,31 @@ export function TvLayout() {
       const element = art(event.target)
       const next = tile(event.target)
       if (previous && next && previous !== next) void glideRing(previous, next)
+      // D67: along a row the tock's pitch follows the game; to another row it is lower and rounder;
+      // anywhere else focus gives the tiniest tick. The first focus of a screen is silent.
+      const target = event.target as HTMLElement
+      if (before && before !== target) {
+        if (next && previous && previous !== next) {
+          const along =
+            Math.abs(
+              previous.getBoundingClientRect().top -
+                next.getBoundingClientRect().top,
+            ) <
+            next.getBoundingClientRect().height / 2
+          if (along)
+            playSound('move', {
+              position: next.parentElement
+                ? [...next.parentElement.children].indexOf(next)
+                : 0,
+            })
+          else playSound('row')
+        } else if (
+          !next &&
+          (!target.closest('dialog') || before.closest('dialog'))
+        )
+          playSound('focus')
+      }
+      before = target
       previous = next
       if (element) void focusSpring(element)
     }
@@ -189,6 +225,7 @@ export function TvLayout() {
       window.clearTimeout(hold.current.timer)
       cancelAnimationFrame(hold.current.frame)
       hold.current = null
+      window.clearTimeout(holdSound.current)
       setHoldRing(open === 'power' ? 'done' : 'cancel')
       if (open === 'power') pulse('tick')
       setMenu(open)
@@ -209,7 +246,11 @@ export function TvLayout() {
         else hold.current.frame = requestAnimationFrame(watch)
       }
       hold.current = { timer, frame: 0 }
-      if (preferences.current.holdPowerMenu) setHoldRing('fill')
+      if (preferences.current.holdPowerMenu) {
+        setHoldRing('fill')
+        // D67: the rising sound starts only if the hold lasts (a tap for the quick menu stays quiet).
+        holdSound.current = window.setTimeout(() => playSound('hold'), 180)
+      }
       if (!keyboard) hold.current.frame = requestAnimationFrame(watch)
     }
 
@@ -244,10 +285,21 @@ export function TvLayout() {
             : pressed
       if (action === 'menu') return startHold(false)
       if (isDirection(action)) {
-        if (!send('tv-direction', action)) moveFocus(action)
+        const from = document.activeElement
+        if (!send('tv-direction', action)) {
+          moveFocus(action)
+          // D67: a game with nowhere further to go in that direction gives a soft thud.
+          if (
+            document.activeElement === from &&
+            from instanceof HTMLElement &&
+            from.closest('.tv-cover, .tv-landscape')
+          )
+            playSound('edge')
+        }
         return
       }
       if (action === 'confirm') {
+        playSound('select')
         const focused = document.activeElement
         if (focused instanceof HTMLElement && scope.contains(focused))
           focused.click()
@@ -255,6 +307,7 @@ export function TvLayout() {
         return
       }
       if (action === 'back') {
+        playSound('back')
         // Back goes back one step; on the TV home it does nothing. Leaving TV mode is the power
         // menu's "Exit TV mode", the quick menu's "Back to desktop mode", or F11.
         if (scope.tagName === 'DIALOG') {
@@ -290,6 +343,7 @@ export function TvLayout() {
       // LT and RT switch the top tabs (Home, Library, Store, Wishlist, Collections, Saves) on every
       // TV screen.
       if (action === 'pageUp' || action === 'pageDown') {
+        playSound('tab')
         const step = action === 'pageDown' ? 1 : -1
         const next = (tabOf(path) + step + TABS.length) % TABS.length
         void navigate({ to: TABS[next]![0] })

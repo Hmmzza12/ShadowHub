@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react'
+import { playSound } from '@/features/sound/engine'
 import {
   animateTo,
   getMotionConditions,
@@ -143,6 +144,7 @@ function overlayFor(art: Rect, picture: HTMLCanvasElement | null) {
  */
 export function openGame(card: HTMLElement, gameId: string, go: () => void) {
   if (openLocked()) return
+  playSound('openGame')
   const how = mode()
   if (how !== 'full') {
     record = {

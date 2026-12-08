@@ -1,4 +1,5 @@
 import { Icon, type IconName } from '@/components/icons'
+import { playSound } from '@/features/sound/engine'
 import {
   useEffect,
   useId,
@@ -239,7 +240,10 @@ function Palette({ onClose }: { onClose: () => void }) {
   const indexed = options.map((option, index) => ({ option, index }))
   const resultKey = options.map((option) => option.id).join('|')
   useEffect(() => {
-    if (empty && magnifier.current) void shakeIcon(magnifier.current)
+    if (empty && magnifier.current) {
+      void shakeIcon(magnifier.current)
+      playSound('error')
+    }
   }, [empty, term])
   useLayoutEffect(() => {
     if (term.length > 0 && list.current)

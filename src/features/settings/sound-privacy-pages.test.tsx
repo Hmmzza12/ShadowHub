@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { diagnosticIpc } from '@/lib/ipc'
 import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
+import * as engine from '@/features/sound/engine'
 import { PrivacyPage, SoundPage } from './sound-privacy-pages'
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -27,7 +28,7 @@ function wrapper({ children }: { children: ReactNode }) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('Sound (Batch E6)', () => {
-  it('keeps the choices and says plainly that sounds come later', async () => {
+  it('stores the choices and plays a sample of Shadow Mode’s own sound', async () => {
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
     const save = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
     render(<SoundPage />, { wrapper })
@@ -46,15 +47,20 @@ describe('Sound (Batch E6)', () => {
     )
     expect(screen.getByText('Always muted')).toBeVisible()
     const sample = screen.getByRole('button', { name: /Play a sample/ })
-    expect(sample).toBeDisabled()
+    expect(sample).toBeEnabled()
     expect(sample).toHaveAccessibleDescription(
-      'Sounds arrive in a later update. Your choices here are kept for then.',
+      'Plays Shadow Mode’s own sound at the volume above.',
     )
+    // The sample is Shadow Mode's own sting and ignores "Where", but not the on/off switch.
+    const play = vi.spyOn(engine, 'playSound').mockReturnValue(true)
+    fireEvent.click(sample)
+    expect(play).toHaveBeenCalledWith('shadowEnter', { sample: true })
     // Turning sounds off greys out volume and where.
     fireEvent.click(
       screen.getByRole('switch', { name: 'Play interface sounds' }),
     )
     await waitFor(() => expect(volume).toBeDisabled())
+    expect(sample).toBeDisabled()
   })
 })
 

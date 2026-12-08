@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { playSound } from '@/features/sound/engine'
 import { fanCovers } from '@/features/motion/pack-2'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -67,7 +68,10 @@ export function FavoriteButton({
   const was = useRef(favorite)
   useEffect(() => {
     // D54: a pop and a six-dot burst, only when it becomes a favorite (never on the first draw).
-    if (favorite && !was.current && star.current) void popStar(star.current)
+    if (favorite && !was.current && star.current) {
+      void popStar(star.current)
+      playSound('favorite')
+    }
     was.current = favorite
   }, [favorite])
   return (

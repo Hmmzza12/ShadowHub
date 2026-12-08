@@ -5,6 +5,7 @@ import {
   animateValue,
   motionAllowed,
 } from './motion'
+import { playSound } from '@/features/sound/engine'
 
 /**
  * Motion pack 3 (D66, moments 25 to 36 of dec6-pack/motion-pack-3.html). The same rules as packs 1
@@ -59,6 +60,8 @@ export async function launchSplash(
   parts: { title: string; art: HTMLElement | null; cover: HTMLElement | null },
   launch: () => void,
 ) {
+  // D67: the build-up before a game starts (silent while one runs, like every sound).
+  playSound('launch')
   if (!motionAllowed()) {
     launch()
     return

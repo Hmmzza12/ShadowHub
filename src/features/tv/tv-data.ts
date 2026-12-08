@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { splashThen } from '@/features/motion/play-splash'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
@@ -235,6 +236,7 @@ export function useToggleFavorite() {
       void client.invalidateQueries({ queryKey: ['metadata'] })
       void client.invalidateQueries({ queryKey: ['library'] })
       void client.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
+      if (favorite) playSound('favorite')
       toasts.done({
         title: favorite ? 'Added to Favorites' : 'Removed from Favorites',
         detail: details.title,

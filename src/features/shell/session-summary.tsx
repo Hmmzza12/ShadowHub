@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { useQueryClient } from '@tanstack/react-query'
 import { Icon } from '@/components/icons'
 import { playSessionSummary } from '@/features/motion/pack-3'
@@ -127,6 +128,7 @@ function Card({
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => {
     if (!card.current) return
+    playSound('sessionSummary')
     void playSessionSummary({
       card: card.current,
       hours: hours.current,

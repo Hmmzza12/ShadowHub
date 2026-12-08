@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
+import { playSound } from '@/features/sound/engine'
 import { diagnosticIpc } from '@/lib/ipc'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { ExportDiagnostics } from './export-diagnostics'
@@ -14,8 +15,9 @@ import {
 import { useUiPreferences } from './ui-preferences'
 
 /**
- * Sound (Batch E6, D2): choices are stored now; the sounds themselves come with the pre-launch
- * features (D36), so nothing plays yet and the sample says so.
+ * Sound (D2, D67): the sounds are SHADOW HUB's own, made in code. On or Off, Volume (60% to begin
+ * with) and Where: Shadow Mode only (to begin with) or Everywhere. Never while a game runs and never
+ * while the app is in the background. "Play a sample" plays Shadow Mode's own sting.
  */
 export function SoundPage() {
   const ui = useUiPreferences()
@@ -26,7 +28,7 @@ export function SoundPage() {
         <SettingRow
           id="sound-enabled"
           title="Play interface sounds"
-          description="Focus moves, confirm, back and achievement unlocks."
+          description="Moving between games, confirm, back, favorites, backups and achievement unlocks. Short, soft and made in code, so they add almost nothing to the app's size."
         >
           <Toggle
             label="Play interface sounds"
@@ -64,7 +66,7 @@ export function SoundPage() {
         </SettingRow>
         <SettingRow
           title="While a game runs"
-          description="SHADOW HUB never makes a sound over your game."
+          description="SHADOW HUB never makes a sound over your game, or while it is in the background."
         >
           <span className="sh-later__now">Always muted</span>
         </SettingRow>
@@ -77,13 +79,14 @@ export function SoundPage() {
       <div className="sh-set-actions">
         <Button
           variant="secondary"
-          disabled
+          disabled={!soundEnabled || soundVolume === 0}
           aria-describedby="sound-sample-why"
+          onClick={() => playSound('shadowEnter', { sample: true })}
         >
           <span aria-hidden="true">▶</span> Play a sample
         </Button>
         <span className="sh-set-note" id="sound-sample-why">
-          Sounds arrive in a later update. Your choices here are kept for then.
+          Plays Shadow Mode’s own sound at the volume above.
         </span>
       </div>
     </>

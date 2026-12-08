@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { useQuery } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
 import { achievementIpc } from '@/lib/achievement-ipc'
@@ -193,6 +194,13 @@ export function useAchievements(gameId: string) {
     const unlocked = items.filter((item) => item.state === 'unlocked')
     if (seen.current) {
       const fresh = unlocked.filter((item) => !seen.current!.has(item.id))
+      // D67: a chime for an unlock, a golden one when a tenth of players or fewer have it.
+      if (fresh.length > 0)
+        playSound(
+          fresh.some((item) => (item.globalPercent ?? 100) <= 10)
+            ? 'rare'
+            : 'achievement',
+        )
       if (fresh.length > 3)
         toasts.done({
           title: `${fresh.length} achievements unlocked`,

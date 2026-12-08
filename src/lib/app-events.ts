@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event'
+import { playSound } from '@/features/sound/engine'
 import type { QueryClient } from '@tanstack/react-query'
 import { backupDone } from '@/features/motion/pack-1'
 
@@ -54,6 +55,7 @@ export function subscribeAppEvents(client: QueryClient) {
   listen<string>('shadow:changed', (event) => {
     void refreshFor(client, event.payload)
     // D66 (8): a save backup finished: the shield fills, its check draws and the copies count pops.
+    if (event.payload === 'saves') playSound('backup')
     if (event.payload === 'saves')
       document.querySelectorAll<HTMLElement>('[data-saves-pulse]').forEach(
         (element) =>

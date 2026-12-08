@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { popHints } from '@/features/motion/pack-2'
 import { useController } from '@/features/controller/controller-context'
 import type { Action } from '@/features/controller/input'
@@ -76,6 +77,7 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
   const bar = useRef<HTMLDivElement>(null)
   const wasPad = useRef(!!pad)
   useEffect(() => {
+    if (pad && !wasPad.current && bar.current) playSound('connected')
     if (pad && !wasPad.current && bar.current)
       popHints(bar.current.querySelectorAll<HTMLElement>('.tv-hint'))
     wasPad.current = !!pad

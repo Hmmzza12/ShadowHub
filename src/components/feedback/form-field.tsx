@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { shakeField } from '@/features/motion/pack-3'
 import { cn } from '@/lib/utils'
 import type { FieldState } from '@/features/feedback/fields'
@@ -32,6 +33,7 @@ export function FormField({
     if (shown && !hadError.current) {
       const target = input.current?.querySelector<HTMLElement>('input')
       if (target) void shakeField(target)
+      playSound('error')
     }
     hadError.current = shown
   }, [field.error, input])

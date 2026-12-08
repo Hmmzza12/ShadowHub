@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { playSound } from '@/features/sound/engine'
 import { riseIn, unlockCard } from '@/features/motion/moments'
 import { cn } from '@/lib/utils'
 import {
@@ -60,8 +61,12 @@ function ToastItem({
     // (board 36).
     if (!card.current) return
     if (achievement) void unlockCard(card.current, star.current, shine.current)
-    else void riseIn(card.current)
-  }, [achievement])
+    else {
+      void riseIn(card.current)
+      // D67: a tiny blip (a finished backup has its own two notes).
+      if (toast.tone !== 'saves') playSound('toast')
+    }
+  }, [achievement, toast.tone])
   return (
     <li
       ref={card}
