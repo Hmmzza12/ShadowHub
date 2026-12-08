@@ -261,42 +261,6 @@ export function SaveGuardDiscord() {
   )
 }
 
-/** D · Profile page: banner, avatar, bio, favourites, rarest achievements and stats (sample). */
-export function ProfilePreview() {
-  return (
-    <section className="sh-preview" aria-label="Profile">
-      <PreviewNote>
-        A sample profile. It will be private: yours, synced with Cloud, never
-        public.
-      </PreviewNote>
-      <div className="sh-preview__banner" aria-hidden="true" />
-      <div className="sh-preview__who">
-        <span className="sh-preview__avatar" aria-hidden="true">
-          S
-        </span>
-        <span>
-          <b>Shadow</b>
-          <span>Plays slowly, finishes rarely. Backlog of 211 games.</span>
-        </span>
-      </div>
-      <div className="sh-preview__grid">
-        <div className="sh-preview__card">
-          <h3 className="sh-preview__label">Favourite games</h3>
-          <p>Ashen Gate · Neon Harbor · Star Drift</p>
-        </div>
-        <div className="sh-preview__card">
-          <h3 className="sh-preview__label">Rarest achievements</h3>
-          <p>Ashbearer · 1.8% of players</p>
-        </div>
-        <div className="sh-preview__card">
-          <h3 className="sh-preview__label">This year</h3>
-          <p>412 h across 38 games</p>
-        </div>
-      </div>
-    </section>
-  )
-}
-
 /** I + J · Will it run, and More from this series: two cards for a game's Overview (sample). */
 export function GameInsightsPreview() {
   return (

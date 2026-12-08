@@ -32,6 +32,7 @@ import { collectionsIpc } from '@/lib/collections-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { saveIpc, type SaveSnapshot, type SaveView } from '@/lib/save-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
+import { profileIpc, type ProfileView } from '@/lib/profile-ipc'
 import { storeIpc } from '@/lib/store-ipc'
 import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
@@ -2240,5 +2241,87 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
     await waitFor(() => expect(screen.getByText('Sort · A to Z')).toBeVisible())
     act(() => emitAction('favorite'))
     await waitFor(() => expect(remove).toHaveBeenCalled())
+  })
+})
+
+describe('the profile on the TV', () => {
+  const profile: ProfileView = {
+    name: 'Shadow',
+    avatar: {
+      kind: 'initials',
+      color: 'saves',
+      gameId: null,
+      artId: null,
+      version: 1,
+    },
+    banner: { kind: 'none', gameId: null, artId: null, version: 1 },
+    showcase: [
+      {
+        gameId: 'game-1',
+        title: 'Ashen Gate',
+        coverId: null,
+        playedMs: 86 * 3_600_000,
+        achievementUnlocked: 12,
+        achievementTotal: 40,
+      },
+    ],
+    stats: {
+      hoursMs: 1240 * 3_600_000,
+      games: 211,
+      completed: 57,
+      achievementsUnlocked: 530,
+    },
+  }
+
+  it('the header avatar is the way in: the profile’s round picture, a link to the profile', async () => {
+    configure()
+    vi.spyOn(profileIpc, 'get').mockResolvedValue(profile)
+    open('/tv/library')
+    const link = await screen.findByRole('link', {
+      name: 'Shadow, your profile',
+    })
+    expect(link).toHaveAttribute('href', '/tv/profile')
+    expect(link).toHaveClass('tv-avatar')
+    const picture = link.querySelector('.sh-avatar')!
+    expect(picture).toHaveClass('sh-avatar--saves')
+    expect(picture).toHaveTextContent('S')
+    expect(document.querySelectorAll('.tv-avatar')).toHaveLength(1)
+    // It takes the pad's focus like any other header control.
+    act(() => link.focus())
+    expect(link).toHaveFocus()
+  })
+
+  it('shows the banner, name, numbers and pinned games, each pinned game a focusable link', async () => {
+    configure()
+    vi.spyOn(profileIpc, 'get').mockResolvedValue(profile)
+    open('/tv/profile')
+    expect(await screen.findByRole('heading', { name: 'Shadow' })).toBeVisible()
+    const numbers = screen.getByRole('list', { name: 'Your numbers' })
+    expect(within(numbers).getByText('1,240 h')).toBeVisible()
+    expect(within(numbers).getByText('530')).toBeVisible()
+    const game = screen.getByRole('link', { name: /Ashen Gate/ })
+    expect(game).toHaveAttribute('href', '/tv/game/game-1')
+    expect(game).toHaveAttribute('data-focus-default')
+    expect(within(game).getByText('12 of 40 achievements')).toBeVisible()
+    // No tab claims to be the current page, and the header avatar says where the person is.
+    const nav = screen.getByRole('navigation', { name: 'TV' })
+    expect(
+      within(nav).queryAllByRole('link', { current: 'page' }),
+    ).toHaveLength(0)
+    expect(
+      screen.getByRole('link', { name: 'Shadow, your profile' }),
+    ).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('with nothing pinned it says so, and still has one thing for the pad to land on', async () => {
+    configure()
+    vi.spyOn(profileIpc, 'get').mockResolvedValue({
+      ...profile,
+      showcase: [],
+    })
+    open('/tv/profile')
+    const note = await screen.findByText(/Pin up to three games on the desktop/)
+    expect(note).toHaveAttribute('data-focus-default')
+    expect(note).toHaveAttribute('tabindex', '0')
   })
 })

@@ -4,11 +4,11 @@ import { pulse } from '@/features/motion/moments'
 
 /** What each backend "changed" topic refreshes (src-tauri/src/events.rs). */
 const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
-  scan: [['sources'], ['library'], ['metadata']],
-  launch: [['launch'], ['library'], ['playtime']],
+  scan: [['sources'], ['library'], ['metadata'], ['profile']],
+  launch: [['launch'], ['library'], ['playtime'], ['profile']],
   saves: [['saves'], ['library']],
-  metadata: [['metadata'], ['library']],
-  artwork: [['artwork'], ['library']],
+  metadata: [['metadata'], ['library'], ['profile']],
+  artwork: [['artwork'], ['library'], ['profile']],
   cloud: [['cloud'], ['library'], ['saves']],
   wishlist: [['store'], ['library']],
 }

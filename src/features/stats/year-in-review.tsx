@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
+import { useProfile } from '@/features/profile/use-profile'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { useStats } from './stats-data'
 import { drawCard, makeCards, type Card } from './year-cards'
@@ -39,6 +40,7 @@ export function YearInReview() {
   const navigate = useNavigate()
   const [year] = useState<number | null>(null)
   const stats = useStats('year', year)
+  const name = useProfile().data?.name
   const cards = useMemo(
     () => (stats.data ? makeCards(stats.data) : []),
     [stats.data],
@@ -115,6 +117,7 @@ export function YearInReview() {
       </div>
       <aside className="sh-yir__side">
         <h1 id="yir-title">Year in review</h1>
+        {name ? <p className="sh-yir__who">{name}’s year in games.</p> : null}
         <p>Six short cards. Click or press → for the next one.</p>
         <Button onClick={() => void save()} disabled={!card}>
           Save as image

@@ -19,6 +19,7 @@ import { TvHome } from '@/features/tv/tv-home'
 import { TvLibrary } from '@/features/tv/tv-library'
 import { TvDetails, type TvTab } from '@/features/tv/tv-details'
 import { TvCollections } from '@/features/tv/tv-collections'
+import { TvProfile } from '@/features/tv/tv-profile'
 import { TvSaves } from '@/features/tv/tv-saves'
 import { TvSearch } from '@/features/tv/tv-search'
 import { TvSettings } from '@/features/tv/tv-settings'
@@ -179,6 +180,11 @@ const tvSettings = createRoute({
   path: '/settings',
   component: TvSettings,
 })
+const tvProfile = createRoute({
+  getParentRoute: () => tvRoute,
+  path: '/profile',
+  component: TvProfile,
+})
 const couchRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/couch',
@@ -214,6 +220,7 @@ const routeTree = rootRoute.addChildren([
     tvSaves,
     tvSearch,
     tvSettings,
+    tvProfile,
   ]),
   couchRedirect,
   couchGameRedirect,

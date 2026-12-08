@@ -1,4 +1,6 @@
 import { Link } from '@tanstack/react-router'
+import { ProfileAvatar } from '@/features/profile/profile-avatar'
+import { useProfile } from '@/features/profile/use-profile'
 import {
   ago,
   useProfileState,
@@ -48,21 +50,33 @@ function describe(state: ProfileState): {
 export function ProfileCard({ state: given }: { state?: ProfileState }) {
   const live = useProfileState()
   const state = given ?? live
-  const { name, status, dot } = describe(state)
+  const mine = useProfile().data
+  const { name: described, status, dot } = describe(state)
+  // The name the person chose; before that, what the account or this PC is called.
+  const name = mine?.name ?? described
   return (
     <div className="sh-profile" title={status ? `${name} · ${status}` : name}>
-      <span className="sh-profile__avatar" aria-hidden="true">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-      <div className="sh-profile__text">
-        <div className="sh-profile__name">{name}</div>
-        <div className="sh-profile__status">
-          {dot ? (
-            <span className={`sh-dot sh-dot--${dot}`} aria-hidden="true" />
-          ) : null}
-          {status}
-        </div>
-      </div>
+      <Link
+        to="/settings"
+        search={{ page: 'profile' }}
+        className="sh-profile__me"
+        aria-label={`${name}, your profile`}
+      >
+        <ProfileAvatar
+          profile={mine}
+          fallbackName={described}
+          className="sh-profile__avatar"
+        />
+        <span className="sh-profile__text">
+          <span className="sh-profile__name">{name}</span>
+          <span className="sh-profile__status">
+            {dot ? (
+              <span className={`sh-dot sh-dot--${dot}`} aria-hidden="true" />
+            ) : null}
+            {status}
+          </span>
+        </span>
+      </Link>
       {state.kind === 'local' ? (
         <Link
           to="/settings"

@@ -27,6 +27,8 @@ import {
 import { useBanner } from '@/features/feedback/banners'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
+import { ProfileAvatar } from '@/features/profile/profile-avatar'
+import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
@@ -74,6 +76,7 @@ export function TvLayout() {
   const badge = useSavesBadge()
   const banner = useBanner()
   const profile = useProfileState()
+  const mine = useProfile().data
   const running = useRunningGame()
   useEffect(() => {
     configureRumble({ enabled: settings.rumble && !running, padIndex: active })
@@ -361,8 +364,8 @@ export function TvLayout() {
   ])
 
   const current = tabOf(path)
-  const initial =
-    profile.kind === 'local' ? 'T' : profile.name.slice(0, 1).toUpperCase()
+  const accountName = profile.kind === 'local' ? 'This PC' : profile.name
+  const myName = mine?.name ?? accountName
   return (
     <TvCanvas>
       <div className="tv-shell" data-couch-scope data-tv-scope>
@@ -387,7 +390,8 @@ export function TvLayout() {
                   aria-current={
                     index === current &&
                     !path.startsWith('/tv/game/') &&
-                    path !== '/tv/search'
+                    path !== '/tv/search' &&
+                    path !== '/tv/profile'
                       ? 'page'
                       : undefined
                   }
@@ -434,9 +438,18 @@ export function TvLayout() {
               <span className="tv-badge__dot" aria-hidden="true" />
               {badge}
             </span>
-            <span className="tv-avatar" aria-hidden="true">
-              {initial}
-            </span>
+            <Link
+              to="/tv/profile"
+              className="tv-avatar"
+              aria-label={`${myName}, your profile`}
+              aria-current={path === '/tv/profile' ? 'page' : undefined}
+            >
+              <ProfileAvatar
+                profile={mine}
+                fallbackName={accountName}
+                className="tv-avatar__picture"
+              />
+            </Link>
             <span className="tv-clock">{clock}</span>
           </div>
         </header>

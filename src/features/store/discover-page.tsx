@@ -1,9 +1,6 @@
 import { useParams } from '@tanstack/react-router'
-import {
-  ProfilePreview,
-  SmartCollections,
-  WhatToPlay,
-} from '@/features/preview/preview-pages'
+import { ProfilePage } from '@/features/profile/profile-page'
+import { SmartCollections, WhatToPlay } from '@/features/preview/preview-pages'
 import { StatsPage } from '@/features/stats/stats-page'
 import { YearInReview } from '@/features/stats/year-in-review'
 import { StorePage } from './store-page'
@@ -24,7 +21,7 @@ export function DiscoverPage() {
     case 'smart':
       return <SmartCollections />
     case 'profile':
-      return <ProfilePreview />
+      return <ProfilePage />
     default:
       return <StorePage />
   }

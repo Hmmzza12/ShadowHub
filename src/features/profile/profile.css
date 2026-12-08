@@ -1,0 +1,320 @@
+/* The profile (round 2, part 3): round avatar, banner with a dark scrim, showcase and numbers. Every colour is a
+   token of the current theme, so it follows Obsidian, Aurora, Studio and the rest. */
+
+.sh-avatar {
+  --avatar-size: 36px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: calc(var(--avatar-size) * 0.42);
+  font-weight: 700;
+  line-height: 1;
+  background: var(--avatar-bg, var(--sh-raise));
+  color: var(--avatar-fg, var(--sh-foreground));
+}
+.sh-avatar--accent {
+  --avatar-bg: var(--sh-accent);
+  --avatar-fg: var(--sh-accent-foreground);
+}
+.sh-avatar--saves {
+  --avatar-bg: var(--sh-saves);
+  --avatar-fg: #07080a;
+}
+.sh-avatar--warning {
+  --avatar-bg: var(--sh-warning);
+  --avatar-fg: #07080a;
+}
+.sh-avatar--problems {
+  --avatar-bg: var(--sh-problems);
+  --avatar-fg: #07080a;
+}
+.sh-avatar--neutral {
+  --avatar-bg: color-mix(in srgb, var(--sh-foreground) 14%, var(--sh-raise));
+  --avatar-fg: var(--sh-foreground);
+}
+.sh-avatar__img,
+.sh-avatar__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.sh-avatar__art {
+  display: block;
+}
+
+/* The banner: the picture, then a scrim so the name on it can always be read. */
+.sh-banner {
+  position: relative;
+  overflow: hidden;
+  min-height: 160px;
+  border-radius: var(--sh-radius-card);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sh-accent) 22%, var(--sh-raise)),
+    var(--sh-raise) 70%
+  );
+}
+.sh-banner__img,
+.sh-banner__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+}
+.sh-banner__art {
+  display: block;
+}
+.sh-banner__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--sh-background) 88%, transparent),
+    color-mix(in srgb, var(--sh-background) 25%, transparent)
+  );
+}
+
+.sh-profile-page {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  padding: 0 0 40px;
+}
+.sh-profile-page__hero {
+  position: relative;
+}
+.sh-profile-page__hero .sh-banner {
+  height: 190px;
+}
+.sh-profile-page__who {
+  position: absolute;
+  inset: auto 24px 18px 24px;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  min-width: 0;
+}
+.sh-profile-page__who .sh-avatar {
+  --avatar-size: 84px;
+  box-shadow: 0 0 0 4px var(--sh-background);
+}
+.sh-profile-page__name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-profile-page__sub {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+}
+.sh-profile-section {
+  display: grid;
+  gap: 10px;
+}
+.sh-profile-section h2,
+.sh-profile-section h3 {
+  margin: 0;
+  color: var(--sh-text-3, var(--sh-text-2));
+  font-size: var(--sh-size-label);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sh-profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.sh-profile-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sh-profile-name input {
+  min-width: 260px;
+}
+.sh-profile-count {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-swatches {
+  display: flex;
+  gap: 8px;
+}
+.sh-swatch {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--avatar-bg);
+  cursor: pointer;
+}
+.sh-swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--sh-background),
+    0 0 0 4px var(--sh-foreground);
+}
+.sh-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sh-choice button[aria-pressed='true'] {
+  border-color: var(--sh-accent);
+  background: color-mix(in srgb, var(--sh-accent) 14%, var(--sh-raise));
+}
+
+/* Showcase: up to three pinned games. */
+.sh-showcase {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-showcase__card {
+  display: grid;
+  gap: 8px;
+  width: 150px;
+}
+.sh-showcase__cover {
+  position: relative;
+  display: block;
+  width: 150px;
+  height: 225px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--sh-raise);
+}
+.sh-showcase__cover .cached-artwork {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-showcase__title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-showcase__meta {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-showcase__empty {
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 225px;
+  border: 1px dashed var(--sh-line-2);
+  border-radius: 8px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  text-align: center;
+}
+.sh-showcase__actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* The numbers: real figures only. */
+.sh-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-numbers li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-numbers b {
+  color: var(--sh-text-3, var(--sh-text-2));
+  font-size: var(--sh-size-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sh-numbers span {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sh-after-beta {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+
+/* The game picker. */
+.sh-gamepick {
+  display: grid;
+  gap: 10px;
+  max-height: min(60vh, 460px);
+}
+.sh-gamepick__list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.sh-gamepick__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-gamepick__item:hover,
+.sh-gamepick__item:focus-visible {
+  background: var(--sh-raise-2, var(--sh-raise));
+}
+.sh-gamepick__thumb {
+  flex: none;
+  width: 34px;
+  height: 50px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--sh-raise);
+}
+.sh-gamepick__thumb .cached-artwork {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

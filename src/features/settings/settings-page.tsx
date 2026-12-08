@@ -5,10 +5,8 @@ import { BetaPlans, CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
 import { LocalAchievements } from '@/features/library/local-achievements'
-import {
-  ProfilePreview,
-  SaveGuardDiscord,
-} from '@/features/preview/preview-pages'
+import { ProfilePage } from '@/features/profile/profile-page'
+import { SaveGuardDiscord } from '@/features/preview/preview-pages'
 import { DiskSpace } from '@/features/stats/disk-space'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { AppearancePage } from './appearance-page'
@@ -87,11 +85,19 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'profile',
     icon: 'user',
-    label: 'Profile (Preview)',
+    label: 'Profile',
     group: 'GENERAL',
-    lead: 'Your page: banner, favourites and rarest achievements. Not finished yet.',
-    keywords: ['profile', 'avatar', 'banner', 'bio', 'preview'],
-    render: () => <ProfilePreview />,
+    lead: 'Your name, picture, banner and the games you want to show. It stays on this PC.',
+    keywords: [
+      'profile',
+      'name',
+      'avatar',
+      'picture',
+      'banner',
+      'showcase',
+      'pinned games',
+    ],
+    render: () => <ProfilePage />,
   },
   {
     id: 'library',

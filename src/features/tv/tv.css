@@ -92,14 +92,11 @@
 }
 .tv-avatar {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--sh-foreground) 14%, var(--sh-raise));
-  font-size: 16px;
-  font-weight: var(--sh-weight-label);
+  line-height: 0;
+}
+.tv-avatar__picture {
+  --avatar-size: 44px;
 }
 .tv-clock {
   font-size: var(--sh-tv-size-nav);

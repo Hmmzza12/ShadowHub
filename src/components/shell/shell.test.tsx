@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory } from '@tanstack/react-router'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import {
   act,
   fireEvent,
@@ -370,16 +376,29 @@ describe('profile card', () => {
       'Cloud Plus · Synced 2 min ago',
     ],
     [{ kind: 'offline', name: 'shadow' } as const, 'Cloud paused · offline'],
-  ])('shows the %o account state', (state, text) => {
+  ])('shows the %o account state', async (state, text) => {
     configure()
+    const root = createRootRoute({
+      component: () => <ProfileCard state={state} />,
+    })
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: '/settings' }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ProfileCard state={state} />
+        <RouterProvider router={router} />
       </QueryClientProvider>,
     )
-    expect(screen.getByText(text)).toBeVisible()
+    expect(await screen.findByText(text)).toBeVisible()
     expect(screen.getByText('shadow')).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    // The card opens the profile page.
+    expect(
+      screen.getByRole('link', { name: 'shadow, your profile' }),
+    ).toHaveAttribute('href', '/settings?page=profile')
   })
 })
 

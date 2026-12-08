@@ -28,6 +28,7 @@ import { saveIpc } from '@/lib/save-ipc'
 import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import { ControllerQuestion } from './controller-question'
+import { useProfile } from '@/features/profile/use-profile'
 import './welcome.css'
 
 export type WelcomeStep = 'welcome' | 'find' | 'scan' | 'yours' | 'ready'
@@ -178,6 +179,8 @@ function Welcome({
   const mark = useRef<HTMLImageElement>(null)
   const glow = useRef<HTMLSpanElement>(null)
   const word = useRef<HTMLSpanElement>(null)
+  // The name the person gave their profile, if they did (it is only ever on this PC).
+  const name = useProfile().data?.name
   // The first-launch logo (board 36) plays once, on the very first launch; any key skips it.
   useEffect(() => {
     const icon = mark.current
@@ -212,7 +215,7 @@ function Welcome({
         <BrandWord />
       </span>
       <h1 id="welcome-title" className="sh-wel__title">
-        Welcome to SHADOW HUB
+        {name ? `Welcome back, ${name}` : 'Welcome to SHADOW HUB'}
       </h1>
       <p className="sh-wel__lead">
         All your games from every store, in one place. Everything stays on this
