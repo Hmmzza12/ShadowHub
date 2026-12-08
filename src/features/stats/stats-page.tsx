@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CountUp } from '@/features/motion/count-up'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -162,7 +163,12 @@ export function StatsPage() {
               <span className="sh-statp__label">
                 Played {label === 'all time' ? 'in all' : label}
               </span>
-              <strong>{hoursText(view.playedMs + view.storeExtraMs)}</strong>
+              <strong>
+                <CountUp
+                  value={view.playedMs + view.storeExtraMs}
+                  format={hoursText}
+                />
+              </strong>
               <span>
                 {view.storeExtraMs > 0
                   ? 'incl. Steam'
@@ -171,12 +177,16 @@ export function StatsPage() {
             </div>
             <div className="sh-statp__card">
               <span className="sh-statp__label">Games played</span>
-              <strong>{view.gamesPlayed}</strong>
+              <strong>
+                <CountUp value={view.gamesPlayed} index={1} />
+              </strong>
               <span>{view.firstTime} for the first time</span>
             </div>
             <div className="sh-statp__card">
               <span className="sh-statp__label">Completed</span>
-              <strong>{view.completed}</strong>
+              <strong>
+                <CountUp value={view.completed} index={2} />
+              </strong>
               <span>Status set to Completed</span>
             </div>
             <div className="sh-statp__card">

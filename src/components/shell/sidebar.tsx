@@ -206,7 +206,7 @@ function SavesMeter() {
     <div className="sh-meter" data-saves-pulse>
       <div className="sh-meter__t">
         <span>Saves protected</span>
-        <b>
+        <b data-copies>
           {safe} of {total}
         </b>
       </div>

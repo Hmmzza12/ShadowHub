@@ -190,7 +190,7 @@ function Hero({
   const art = facts.heroId ?? facts.coverId ?? game.coverId
   return (
     <section className="sh-hero">
-      <div className="sh-hero__art" aria-hidden="true">
+      <div className="sh-hero__art" aria-hidden="true" data-play-art>
         {art ? (
           <CachedArtwork
             id={art}

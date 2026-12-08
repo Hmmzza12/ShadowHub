@@ -13,6 +13,7 @@ import { requestCouchMode } from '@/features/couch/navigation'
 import { ACTION_EVENT, type Action } from '@/features/controller/input'
 import { finishMotion } from '@/features/motion/motion'
 import { logoReveal } from '@/features/motion/moments'
+import { replaceWithReveal, revealFound } from '@/features/motion/pack-1'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { ThemeCard } from '@/features/settings/appearance-page'
 import {
@@ -487,6 +488,14 @@ function Scanning({
     return { id, text, n, busy: status?.state === 'running' }
   })
   const total = lines.reduce((sum, line) => sum + line.n, 0)
+  // D66 (6): the stores being scanned drop in one after another, once.
+  const list = useRef<HTMLUListElement>(null)
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (revealed.current || !list.current) return
+    revealed.current = true
+    revealFound(list.current.querySelectorAll<HTMLElement>('li'), () => {})
+  }, [chosen.length])
   return (
     <section className="sh-wel__page" aria-labelledby="scan-title">
       <Steps at={2} />
@@ -498,7 +507,7 @@ function Scanning({
         arrives as it’s found.
       </p>
       {lines.length ? (
-        <ul className="sh-wel__grp" aria-label="Scans">
+        <ul className="sh-wel__grp" aria-label="Scans" ref={list}>
           {lines.map((line) => (
             <li key={line.id} className="sh-wel__scan">
               <span className="sh-wel__store-t">{name(line.id)}</span>
@@ -547,7 +556,7 @@ function MakeItYours({
         tileSize: appearance.tileSize,
         reduceMotion: appearance.reduceMotion,
       }),
-    onSuccess: replace,
+    onSuccess: (next) => replaceWithReveal(replace, next),
   })
   const saves = useQuery({
     queryKey: ['saves', null],

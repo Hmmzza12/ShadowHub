@@ -1,0 +1,57 @@
+/*
+ * Motion pack (D66). The theme switch is a circle that opens from the card that was pressed: the
+ * browser keeps the old picture and the new theme is cut out with a circle whose radius is driven
+ * from pack-1.ts through these three variables. Everything else here is a small helper shape.
+ */
+:root[data-reveal='on']::view-transition-old(root),
+:root[data-reveal='on']::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-reveal='on']::view-transition-new(root) {
+  clip-path: circle(
+    var(--sh-reveal-r, 0px) at var(--sh-reveal-x, 50%) var(--sh-reveal-y, 50%)
+  );
+  z-index: 2;
+}
+:root[data-reveal='on']::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* The ring that slides from the tile that lost focus to the one that has it (TV). */
+.sh-glide-ring {
+  box-sizing: border-box;
+  box-shadow:
+    0 0 0 3px var(--sh-background),
+    0 0 0 6px var(--sh-accent);
+}
+/* Something that was just counted: its colour lights up for a moment. */
+[data-lit='on'] {
+  color: var(--sh-saves);
+  transition: color 900ms ease;
+}
+:root[data-motion='off'] .sh-glide-ring {
+  display: none;
+}
+
+/* D66 (9): the pill that glides between the TV tabs; the real active tab keeps its own style. */
+.tv-tabs {
+  position: relative;
+}
+.sh-tab-ghost {
+  z-index: 0;
+  border-radius: var(--sh-radius-pill);
+  background: color-mix(in srgb, var(--sh-foreground) 22%, transparent);
+}
+:root[data-theme='aurora'] .sh-tab-ghost {
+  background: var(--sh-foreground);
+}
+.tv-tab {
+  position: relative;
+  z-index: 1;
+}
+
+/* D66 (12): the cover tilt needs a little depth to look like a tilt. */
+.sh-tile {
+  perspective: 700px;
+}

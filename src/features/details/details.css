@@ -210,7 +210,18 @@
   min-width: 0;
 }
 .sh-play-action__row {
+  position: relative;
   display: flex;
+}
+/* D66 (4): the fill that runs across the button when Play is pressed (scaleX, then it fades). */
+.sh-play-action__fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--sh-radius-chip);
+  background: color-mix(in srgb, var(--sh-saves) 34%, transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 .sh-play-action .sh-why {
   margin: 0;
@@ -737,4 +748,10 @@
 .sh-news__text {
   color: var(--sh-text-2);
   font-size: var(--sh-size-body);
+}
+
+/* D66 (8): the steady shield on the Saves card; it moves only when a backup has just finished. */
+.sh-shield {
+  margin-left: auto;
+  color: var(--sh-saves);
 }

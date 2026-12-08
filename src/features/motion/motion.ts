@@ -22,7 +22,12 @@ export interface MotionFinalState {
   translateX?: number | string
   translateY?: number | string
   scale?: number
+  scaleX?: number
   rotate?: number | string
+  rotateX?: number
+  rotateY?: number
+  /** An SVG line drawing itself: the dash offset runs to 0. */
+  strokeDashoffset?: number
   /** A reveal: `inset(...)` of the same shape at both ends, so it can be animated. */
   clipPath?: string
 }
@@ -95,9 +100,14 @@ function length(value: number | string, unit: string) {
 }
 
 /** Writes the final state as inline styles, the same way whichever path got there. */
-export function applyFinalState(element: HTMLElement, final: MotionFinalState) {
+export function applyFinalState(
+  element: HTMLElement | SVGElement,
+  final: MotionFinalState,
+) {
   if (final.opacity !== undefined) element.style.opacity = String(final.opacity)
   if (final.clipPath !== undefined) element.style.clipPath = final.clipPath
+  if (final.strokeDashoffset !== undefined)
+    element.style.strokeDashoffset = String(final.strokeDashoffset)
   const transforms = [
     final.translateX === undefined
       ? null
@@ -106,9 +116,12 @@ export function applyFinalState(element: HTMLElement, final: MotionFinalState) {
       ? null
       : `translateY(${length(final.translateY, 'px')})`,
     final.scale === undefined ? null : `scale(${final.scale})`,
+    final.scaleX === undefined ? null : `scaleX(${final.scaleX})`,
     final.rotate === undefined
       ? null
       : `rotate(${length(final.rotate, 'deg')})`,
+    final.rotateX === undefined ? null : `rotateX(${final.rotateX}deg)`,
+    final.rotateY === undefined ? null : `rotateY(${final.rotateY}deg)`,
   ].filter(Boolean)
   if (transforms.length > 0) element.style.transform = transforms.join(' ')
 }
@@ -118,7 +131,7 @@ export function applyFinalState(element: HTMLElement, final: MotionFinalState) {
  * Resolves when the element shows its final state.
  */
 export async function animateTo(
-  element: HTMLElement,
+  element: HTMLElement | SVGElement,
   final: MotionFinalState,
   options: MotionOptions = {},
 ): Promise<void> {
@@ -148,4 +161,73 @@ export async function animateTo(
     if (!finished) running.add(animation)
   })
   applyFinalState(element, final)
+}
+
+/** Starts from `from` and animates to `to`; with motion off, `to` is applied at once. */
+export async function animateFromTo(
+  element: HTMLElement | SVGElement,
+  from: MotionFinalState,
+  to: MotionFinalState,
+  options: MotionOptions = {},
+): Promise<void> {
+  if (!motionAllowed()) {
+    applyFinalState(element, to)
+    return
+  }
+  applyFinalState(element, from)
+  await animateTo(element, to, options)
+}
+
+/**
+ * Runs `onUpdate` with a number moving from `from` to `to` (a counter, a circle's radius).
+ * With motion off it is called once with `to`. Nothing keeps running after it ends.
+ */
+export async function animateValue(
+  from: number,
+  to: number,
+  onUpdate: (value: number) => void,
+  options: MotionOptions = {},
+): Promise<void> {
+  if (!motionAllowed()) {
+    onUpdate(to)
+    return
+  }
+  const { animate } = await (anime ??= import('animejs'))
+  if (!motionAllowed()) {
+    onUpdate(to)
+    return
+  }
+  const state = { value: from }
+  onUpdate(from)
+  await new Promise<void>((resolve) => {
+    let finished = false
+    const animation: Running = animate(state, {
+      value: to,
+      duration: options.duration ?? 180,
+      delay: options.delay ?? 0,
+      ease: options.ease ?? 'out(3)',
+      onUpdate: () => onUpdate(state.value),
+      onComplete: () => {
+        finished = true
+        running.delete(animation)
+        resolve()
+      },
+    })
+    if (!finished) running.add(animation)
+  })
+  onUpdate(to)
+}
+
+/**
+ * Runs `work` after `ms`, or at once when motion is off. A single timeout that ends by itself,
+ * the way the packs' own scripts sequence a moment's steps.
+ */
+export function after(ms: number, work: () => void) {
+  if (!motionAllowed() || ms <= 0) {
+    work()
+    return
+  }
+  setTimeout(() => {
+    work()
+  }, ms)
 }

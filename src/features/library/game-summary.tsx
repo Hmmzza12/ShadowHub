@@ -51,7 +51,7 @@ export function GameSummary({ game }: { game: LibraryItem }) {
 
   return (
     <div className="sh-summary">
-      <div className="sh-summary__hero" aria-hidden="true">
+      <div className="sh-summary__hero" aria-hidden="true" data-play-art>
         {art ? (
           <CachedArtwork
             id={art}

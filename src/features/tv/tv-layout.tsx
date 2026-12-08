@@ -1,6 +1,12 @@
 import './tv-studio.css'
 import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
+import {
+  glidePill,
+  glideRing,
+  rectOfElement,
+  slideTab,
+} from '@/features/motion/pack-1'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
@@ -105,8 +111,17 @@ export function TvLayout() {
         ?.closest?.('.tv-cover, .tv-landscape')
         ?.querySelector<HTMLElement>('.tv-cover__art, .tv-landscape__art') ??
       null
+    // D66 (2): a copy of the ring slides from the tile that had focus to the one that has it now.
+    let previous: HTMLElement | null = null
+    const tile = (target: EventTarget | null) =>
+      (target as HTMLElement | null)?.closest?.<HTMLElement>(
+        '.tv-cover, .tv-landscape',
+      ) ?? null
     const enter = (event: FocusEvent) => {
       const element = art(event.target)
+      const next = tile(event.target)
+      if (previous && next && previous !== next) void glideRing(previous, next)
+      previous = next
       if (element) void focusSpring(element)
     }
     const leave = (event: FocusEvent) => {
@@ -365,6 +380,29 @@ export function TvLayout() {
   ])
 
   const current = tabOf(path)
+  // D66 (9): changing top tab (LT / RT or a press) slides the new page in from the side you moved
+  // towards and glides the pill; the direction follows the order of the tabs.
+  const tabs = useRef<HTMLElement | null>(null)
+  const lastTab = useRef<{ index: number; tab: HTMLElement | null } | null>(
+    null,
+  )
+  useLayoutEffect(() => {
+    const onTab =
+      !path.startsWith('/tv/game/') &&
+      path !== '/tv/search' &&
+      path !== '/tv/profile'
+    const nav = tabs.current
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]') ?? null
+    const before = lastTab.current
+    if (onTab && before && before.index !== current && nav && tab) {
+      const direction = current > before.index ? 1 : -1
+      slideTab(null, document.querySelector<HTMLElement>('.tv-main'), direction)
+      if (before.tab?.isConnected)
+        void glidePill(nav, rectOfElement(before.tab), rectOfElement(tab))
+    }
+    // The previous tab's rectangle is read now, before the next change moves things.
+    lastTab.current = onTab ? { index: current, tab } : null
+  }, [current, path])
   const accountName = profile.kind === 'local' ? 'This PC' : profile.name
   const myName = mine?.name ?? accountName
   return (
@@ -383,7 +421,7 @@ export function TvLayout() {
                 Back
               </span>
             ) : (
-              <nav className="tv-tabs" aria-label="TV">
+              <nav className="tv-tabs" aria-label="TV" ref={tabs}>
                 {TABS.map(([to, label], index) => (
                   <Link
                     key={to}

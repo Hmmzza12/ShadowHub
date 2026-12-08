@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons'
-import { useEffect, useState } from 'react'
+import { useArtDrift } from '@/features/motion/use-art-drift'
+import { useEffect, useRef, useState } from 'react'
 import { tvFocus } from './tv-focus'
 import { useNavigate } from '@tanstack/react-router'
 import { formatPlaytime } from '@/components/library/game-text'
@@ -127,8 +128,10 @@ export function TvHome() {
 
 function Backdrop({ game }: { game: LibraryItem | null }) {
   const hero = useArt(game?.id, 'hero')
+  const box = useRef<HTMLDivElement>(null)
+  useArtDrift(box, hero)
   return (
-    <div className="tv-backdrop" aria-hidden="true">
+    <div className="tv-backdrop" aria-hidden="true" ref={box}>
       {hero ? (
         <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
       ) : null}

@@ -1,0 +1,610 @@
+import { flushSync } from 'react-dom'
+import {
+  after,
+  animateFromTo,
+  animateTo,
+  animateValue,
+  applyFinalState,
+  motionAllowed,
+} from './motion'
+
+/**
+ * Motion pack 1 (D66, moments 1 to 13 of dec6-pack/motion-pack.html). Every function goes through
+ * the guard in `motion.ts`: with reduce motion, performance mode or a running game it applies the
+ * end state at once and Anime.js is never loaded. Only transform and opacity move; `clip-path` is
+ * used by the theme reveal alone and `stroke-dashoffset` by SVG drawings. Nothing here loops or
+ * keeps a timer running once it has played.
+ */
+
+type Rect = { x: number; y: number; width: number; height: number }
+
+const rectOf = (element: Element): Rect => {
+  const box = element.getBoundingClientRect()
+  return { x: box.left, y: box.top, width: box.width, height: box.height }
+}
+
+/** 1 · Theme switch: the new theme opens as a circle from the card that was clicked, 650 ms. */
+export async function revealTheme(
+  origin: { x: number; y: number },
+  change: () => void,
+) {
+  const root = document.documentElement
+  const start = (
+    document as Document & {
+      startViewTransition?: (update: () => void) => {
+        ready: Promise<void>
+        finished: Promise<void>
+      }
+    }
+  ).startViewTransition?.bind(document)
+  if (!motionAllowed() || !start) {
+    change()
+    return
+  }
+  const radius = Math.hypot(
+    Math.max(origin.x, window.innerWidth - origin.x),
+    Math.max(origin.y, window.innerHeight - origin.y),
+  )
+  root.style.setProperty('--sh-reveal-x', `${origin.x}px`)
+  root.style.setProperty('--sh-reveal-y', `${origin.y}px`)
+  root.style.setProperty('--sh-reveal-r', '0px')
+  root.dataset.reveal = 'on'
+  const transition = start(change)
+  try {
+    await transition.ready
+    await animateValue(
+      0,
+      radius,
+      (value) => root.style.setProperty('--sh-reveal-r', `${value}px`),
+      { duration: 650, ease: 'inOutCubic' },
+    )
+    await transition.finished
+  } catch {
+    // A skipped transition leaves the new theme in place already.
+  } finally {
+    delete root.dataset.reveal
+    root.style.removeProperty('--sh-reveal-x')
+    root.style.removeProperty('--sh-reveal-y')
+    root.style.removeProperty('--sh-reveal-r')
+  }
+}
+
+/**
+ * 2 · TV focus ring: a copy of the ring slides from the tile that lost focus to the one that has it,
+ * 260 ms with a small overshoot, then goes. The tile's own ring stays the real one.
+ */
+export async function glideRing(from: HTMLElement, to: HTMLElement) {
+  if (!motionAllowed() || !from.isConnected || !to.isConnected) return
+  // The ring sits around the art alone, at the steady 1.06 scale (D54).
+  const artOf = (tile: HTMLElement) =>
+    tile.querySelector<HTMLElement>('.tv-cover__art, .tv-landscape__art') ??
+    tile
+  const scaled = (box: Rect): Rect => ({
+    x: box.x - (box.width * 0.06) / 2,
+    y: box.y - (box.height * 0.06) / 2,
+    width: box.width * 1.06,
+    height: box.height * 1.06,
+  })
+  const a = scaled(rectOf(artOf(from)))
+  const b = scaled(rectOf(artOf(to)))
+  const ghost = document.createElement('span')
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.className = 'sh-glide-ring'
+  ghost.style.cssText = `position:fixed;left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px;pointer-events:none;z-index:60`
+  ghost.style.borderRadius = getComputedStyle(artOf(to)).borderRadius
+  document.body.appendChild(ghost)
+  try {
+    await animateFromTo(
+      ghost,
+      {
+        translateX: a.x + a.width / 2 - (b.x + b.width / 2),
+        translateY: a.y + a.height / 2 - (b.y + b.height / 2),
+        opacity: 1,
+      },
+      { translateX: 0, translateY: 0, opacity: 0.0 },
+      { duration: 260, ease: 'outBack(1.4)' },
+    )
+  } finally {
+    ghost.remove()
+  }
+}
+
+/**
+ * 3 · The grid closes up or opens (FLIP): tiles that stay slide from where they were (420 ms, a 15 ms
+ * stagger), tiles that arrive fade and grow in. `before` is the tiles' rectangles taken before the
+ * change, by key; `after` is read here.
+ */
+export interface TileSnapshot {
+  tiles: Map<string, Rect>
+  scrollTop: number
+  scrollLeft: number
+}
+
+/** Rectangles are kept relative to the container's content, so scrolling does not spoil them. */
+function contentRect(container: HTMLElement, tile: Element): Rect {
+  const box = rectOf(tile)
+  const origin = rectOf(container)
+  return {
+    x: box.x - origin.x + container.scrollLeft,
+    y: box.y - origin.y + container.scrollTop,
+    width: box.width,
+    height: box.height,
+  }
+}
+
+export function snapshotTiles(container: HTMLElement): TileSnapshot {
+  const tiles = new Map<string, Rect>()
+  container
+    .querySelectorAll<HTMLElement>('[data-flip]')
+    .forEach((tile) =>
+      tiles.set(tile.dataset.flip!, contentRect(container, tile)),
+    )
+  return {
+    tiles,
+    scrollTop: container.scrollTop,
+    scrollLeft: container.scrollLeft,
+  }
+}
+
+export function reflowTiles(
+  container: HTMLElement,
+  before: TileSnapshot,
+  { cap = 60 } = {},
+) {
+  if (!motionAllowed() || before.tiles.size === 0) return
+  let moved = 0
+  let entered = 0
+  container.querySelectorAll<HTMLElement>('[data-flip]').forEach((tile) => {
+    const earlier = before.tiles.get(tile.dataset.flip!)
+    if (!earlier) {
+      if (entered >= cap) return
+      void animateFromTo(
+        tile,
+        { opacity: 0, scale: 0.85 },
+        { opacity: 1, scale: 1 },
+        { duration: 300, delay: 120 + entered * 20, ease: 'outBack' },
+      ).then(() => {
+        tile.style.opacity = ''
+        tile.style.transform = ''
+      })
+      entered += 1
+      return
+    }
+    const now = contentRect(container, tile)
+    // What was on screen at (earlier - old scroll) is now at (now - current scroll).
+    const dx = earlier.x - before.scrollLeft - (now.x - container.scrollLeft)
+    const dy = earlier.y - before.scrollTop - (now.y - container.scrollTop)
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
+    if (moved >= cap) return
+    void animateFromTo(
+      tile,
+      { translateX: dx, translateY: dy },
+      { translateX: 0, translateY: 0 },
+      { duration: 420, delay: moved * 15, ease: 'outExpo' },
+    ).then(() => {
+      tile.style.transform = ''
+    })
+    moved += 1
+  })
+}
+
+/**
+ * 4 · Play: the button dips, a fill runs across it, the cover pushes up a little and the label becomes
+ * "Running" (the label itself is the caller's, set when `running` is called, 620 ms in).
+ */
+export async function playLaunch(parts: {
+  button: HTMLElement
+  fill: HTMLElement | null
+  cover: HTMLElement | null
+  running: () => void
+}) {
+  const { button, fill, cover, running } = parts
+  if (!motionAllowed()) {
+    running()
+    return
+  }
+  void animateTo(button, { scale: 0.96 }, { duration: 110, ease: 'out(2)' })
+    .then(() => animateTo(button, { scale: 1 }, { duration: 110 }))
+    .then(() => {
+      button.style.transform = ''
+    })
+  if (fill) {
+    fill.style.transformOrigin = 'left'
+    void animateFromTo(
+      fill,
+      { scaleX: 0, opacity: 1 },
+      { scaleX: 1, opacity: 1 },
+      { duration: 520, delay: 80, ease: 'inOutQuad' },
+    ).then(() => animateTo(fill, { opacity: 0 }, { duration: 200 }))
+  }
+  if (cover) {
+    void animateTo(
+      cover,
+      { scale: 1.05, translateY: -6 },
+      { duration: 420, delay: 200, ease: 'outBack' },
+    ).then(() =>
+      animateTo(
+        cover,
+        { scale: 1, translateY: 0 },
+        { duration: 380, delay: 80 },
+      ).then(() => {
+        cover.style.transform = ''
+      }),
+    )
+  }
+  await new Promise<void>((resolve) =>
+    after(620, () => {
+      running()
+      resolve()
+    }),
+  )
+}
+
+/** The label of 4 arriving: rises 6 px and fades in, 260 ms. */
+export function runningLabelIn(label: HTMLElement) {
+  void animateFromTo(
+    label,
+    { opacity: 0, translateY: 6 },
+    { opacity: 1, translateY: 0 },
+    { duration: 260 },
+  ).then(() => {
+    label.style.transform = ''
+    label.style.opacity = ''
+  })
+}
+
+/**
+ * 5 · Wishlist heart: it pops, a copy flies along a curve to the sidebar count (600 ms, shrinking),
+ * and the count pops +1 and lights up for a moment. `landed` runs as the copy arrives.
+ */
+export async function flyHeart(
+  heart: HTMLElement,
+  target: HTMLElement | null,
+  landed: () => void,
+) {
+  if (!motionAllowed() || !target) {
+    landed()
+    return
+  }
+  void animateTo(heart, { scale: 1.5 }, { duration: 160, ease: 'outBack' })
+    .then(() => animateTo(heart, { scale: 1 }, { duration: 260 }))
+    .then(() => {
+      heart.style.transform = ''
+    })
+  const a = rectOf(heart)
+  const b = rectOf(target)
+  const dx = b.x + b.width / 2 - (a.x + a.width / 2)
+  const dy = b.y + b.height / 2 - (a.y + a.height / 2)
+  const copy = heart.cloneNode(true) as HTMLElement
+  copy.setAttribute('aria-hidden', 'true')
+  copy.style.cssText = `position:fixed;left:${a.x}px;top:${a.y}px;width:${a.width}px;height:${a.height}px;margin:0;pointer-events:none;z-index:80`
+  document.body.appendChild(copy)
+  const bend = Math.min(80, Math.abs(dx) / 3 + 24)
+  // A quadratic curve: the path bows away from the straight line by `bend`.
+  await animateValue(
+    0,
+    1,
+    (t) => {
+      const x = dx * t
+      const y = dy * t - Math.sin(Math.PI * t) * bend
+      applyFinalState(copy, {
+        translateX: x,
+        translateY: y,
+        scale: 1 - 0.5 * t,
+      })
+    },
+    { duration: 600, delay: 120, ease: 'inOutQuad' },
+  )
+  copy.remove()
+  landed()
+  await animateTo(target, { scale: 1.35 }, { duration: 140, ease: 'outBack' })
+  await animateTo(target, { scale: 1 }, { duration: 220 })
+  target.style.transform = ''
+  target.dataset.lit = 'on'
+  after(900, () => {
+    delete target.dataset.lit
+  })
+}
+
+/** 6 · Onboarding: found games appear one after another and the counter ticks along. */
+export function revealFound(
+  tiles: Iterable<HTMLElement>,
+  counter: (shown: number) => void,
+) {
+  const list = [...tiles]
+  if (!motionAllowed()) {
+    counter(list.length)
+    return
+  }
+  list.forEach((tile, index) => {
+    void animateFromTo(
+      tile,
+      { opacity: 0, translateY: -24, scale: 0.9 },
+      { opacity: 1, translateY: 0, scale: 1 },
+      { duration: 420, delay: index * 110, ease: 'outBack(1.3)' },
+    ).then(() => {
+      tile.style.transform = ''
+      tile.style.opacity = ''
+    })
+    after(index * 110, () => counter(index + 1))
+  })
+}
+
+/** 7 · A number counts up to its value, 700 ms, once; `index` staggers a row of them by 90 ms. */
+export async function countUp(
+  to: number,
+  write: (value: number) => void,
+  { index = 0, duration = 700, delay = 0 } = {},
+) {
+  await animateValue(0, to, (value) => write(Math.round(value)), {
+    duration,
+    delay: delay + index * 90,
+    ease: 'outExpo',
+  })
+}
+
+/**
+ * 8 · Backup done: the shield fills from the bottom (520 ms), the check draws (260 ms, from 420 ms), and
+ * the copies count goes +1 and pops (at 520 ms). It replaces the pulse of D54.
+ */
+export async function backupDone(parts: {
+  level: SVGElement | HTMLElement | null
+  check: SVGElement | null
+  copies: HTMLElement | null
+  bump: () => void
+}) {
+  const { level, check, copies, bump } = parts
+  if (!motionAllowed()) {
+    bump()
+    return
+  }
+  if (level)
+    void animateFromTo(
+      level,
+      { translateY: 28 },
+      { translateY: 0 },
+      { duration: 520, ease: 'outCubic' },
+    )
+  if (check) {
+    const length = 14
+    check.style.strokeDasharray = String(length)
+    void animateFromTo(
+      check,
+      { strokeDashoffset: length },
+      { strokeDashoffset: 0 },
+      { duration: 260, delay: 420, ease: 'outQuad' },
+    )
+  }
+  await new Promise<void>((resolve) =>
+    after(520, () => {
+      bump()
+      resolve()
+    }),
+  )
+  if (copies) {
+    await animateTo(copies, { scale: 1.4 }, { duration: 140, ease: 'outBack' })
+    await animateTo(copies, { scale: 1 }, { duration: 200 })
+    copies.style.transform = ''
+  }
+}
+
+/**
+ * 9 · A tab changes (LT / RT): the old page slides 60 px out the way you came from and fades (220 ms),
+ * the new one slides in from the other side (320 ms, 80 ms later); the pill glides to the new tab.
+ */
+export function slideTab(
+  oldPage: HTMLElement | null,
+  newPage: HTMLElement | null,
+  direction: 1 | -1,
+) {
+  if (!motionAllowed()) return
+  if (oldPage)
+    void animateTo(
+      oldPage,
+      { translateX: -direction * 60, opacity: 0 },
+      { duration: 220, ease: 'inQuad' },
+    )
+  if (newPage)
+    void animateFromTo(
+      newPage,
+      { translateX: direction * 60, opacity: 0 },
+      { translateX: 0, opacity: 1 },
+      { duration: 320, delay: 80, ease: 'outExpo' },
+    ).then(() => {
+      newPage.style.transform = ''
+      newPage.style.opacity = ''
+    })
+}
+
+/**
+ * The pill under the active tab glides from the old tab to the new one, 300 ms. A short-lived copy
+ * does the gliding under the real tab, so every theme's own active-tab style stays as it is.
+ */
+export async function glidePill(nav: HTMLElement, from: Rect, to: Rect) {
+  if (!motionAllowed()) return
+  const origin = rectOf(nav)
+  const pill = document.createElement('span')
+  pill.setAttribute('aria-hidden', 'true')
+  pill.className = 'sh-tab-ghost'
+  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none`
+  nav.appendChild(pill)
+  try {
+    await animateFromTo(
+      pill,
+      { translateX: from.x - to.x, scaleX: from.width / to.width, opacity: 1 },
+      { translateX: 0, scaleX: 1, opacity: 0 },
+      { duration: 300, ease: 'outExpo' },
+    )
+  } finally {
+    pill.remove()
+  }
+}
+
+/** The rectangle of an element, for `glidePill`. */
+export const rectOfElement = rectOf
+
+/** 10 · The art drifts in for 600 ms (1.08 → 1, 18 px) and then stays still; the title rises. */
+export function driftArt(art: HTMLElement, title: HTMLElement | null) {
+  if (!motionAllowed()) return
+  void animateFromTo(
+    art,
+    { opacity: 0, scale: 1.08, translateX: -18 },
+    { opacity: 1, scale: 1, translateX: 0 },
+    { duration: 600, ease: 'outCubic' },
+  ).then(() => {
+    art.style.transform = ''
+    art.style.opacity = ''
+  })
+  if (title)
+    void animateFromTo(
+      title,
+      { opacity: 0, translateY: 10 },
+      { opacity: 1, translateY: 0 },
+      { duration: 380, ease: 'outQuad' },
+    ).then(() => {
+      title.style.transform = ''
+      title.style.opacity = ''
+    })
+}
+
+/**
+ * 11 · Year in review: the old card swipes away to the left turning a little, the next one swipes in
+ * from the right; the big number counts up. Backwards runs the other way.
+ */
+export function swipeStory(
+  oldCard: HTMLElement | null,
+  newCard: HTMLElement | null,
+  direction: 1 | -1,
+) {
+  if (!motionAllowed()) return
+  if (oldCard)
+    void animateTo(
+      oldCard,
+      { translateX: -direction * 260, rotate: -direction * 8, opacity: 0 },
+      { duration: 380, ease: 'inQuad' },
+    )
+  if (newCard)
+    void animateFromTo(
+      newCard,
+      { translateX: direction * 260, rotate: direction * 8, opacity: 0 },
+      { translateX: 0, rotate: 0, opacity: 1 },
+      { duration: 480, delay: 60, ease: 'outExpo' },
+    ).then(() => {
+      newCard.style.transform = ''
+      newCard.style.opacity = ''
+    })
+}
+
+/**
+ * 12 · Cover tilt (desktop hover): follows the pointer up to 8° and 7°, grows to 1.04, 220 ms; it
+ * settles back in 420 ms. Only while the pointer moves; nothing runs at rest.
+ */
+const lastTilt = new WeakMap<HTMLElement, number>()
+
+export function tiltCover(
+  cover: HTMLElement,
+  pointer: { x: number; y: number },
+) {
+  if (!motionAllowed()) return
+  // A pointer reports far more often than a 220 ms move needs.
+  const now = performance.now()
+  if (now - (lastTilt.get(cover) ?? 0) < 50) return
+  lastTilt.set(cover, now)
+  const box = cover.getBoundingClientRect()
+  const px = (pointer.x - box.left) / Math.max(1, box.width)
+  const py = (pointer.y - box.top) / Math.max(1, box.height)
+  cover.style.transformOrigin = 'center'
+  void animateTo(
+    cover,
+    { rotateY: (px - 0.5) * 16, rotateX: (0.5 - py) * 14, scale: 1.04 },
+    { duration: 220, ease: 'outQuad' },
+  )
+}
+
+export function untiltCover(cover: HTMLElement) {
+  lastTilt.delete(cover)
+  if (!motionAllowed()) {
+    cover.style.transform = ''
+    return
+  }
+  void animateTo(
+    cover,
+    { rotateX: 0, rotateY: 0, scale: 1 },
+    { duration: 420, ease: 'outBack' },
+  ).then(() => {
+    cover.style.transform = ''
+  })
+}
+
+/**
+ * 13 · The quick menu: the dim fades in (200 ms), the sheet slides in 240 px (220 ms) and the items
+ * follow one by one (260 ms, 35 ms apart, from 120 ms).
+ */
+export function cascadeSheet(parts: {
+  dim: HTMLElement | null
+  sheet: HTMLElement
+  items: Iterable<HTMLElement>
+}) {
+  if (!motionAllowed()) return
+  const { dim, sheet, items } = parts
+  if (dim)
+    void animateFromTo(
+      dim,
+      { opacity: 0 },
+      { opacity: 1 },
+      { duration: 200 },
+    ).then(() => {
+      dim.style.opacity = ''
+    })
+  void animateFromTo(
+    sheet,
+    { translateX: 240 },
+    { translateX: 0 },
+    { duration: 220, ease: 'outExpo' },
+  ).then(() => {
+    sheet.style.transform = ''
+  })
+  ;[...items].forEach((item, index) => {
+    void animateFromTo(
+      item,
+      { opacity: 0, translateX: 16 },
+      { opacity: 1, translateX: 0 },
+      { duration: 260, delay: 120 + index * 35, ease: 'outQuad' },
+    ).then(() => {
+      item.style.opacity = ''
+      item.style.transform = ''
+    })
+  })
+}
+
+let pendingOrigin: { x: number; y: number } | null = null
+
+/** A theme card was pressed: the reveal grows from its middle (or from the pointer). */
+export function rememberThemeOrigin(event: {
+  clientX: number
+  clientY: number
+  currentTarget: Element
+}) {
+  const box = event.currentTarget.getBoundingClientRect()
+  pendingOrigin =
+    event.clientX === 0 && event.clientY === 0
+      ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      : { x: event.clientX, y: event.clientY }
+}
+
+/** Where the reveal starts, once; null when the change did not come from a theme card. */
+export function takeThemeOrigin() {
+  const origin = pendingOrigin
+  pendingOrigin = null
+  return origin
+}
+
+/** Shows a saved appearance: as the circle reveal when a theme card asked for it, at once otherwise. */
+export function replaceWithReveal<T>(replace: (next: T) => void, next: T) {
+  const origin = takeThemeOrigin()
+  if (!origin) {
+    replace(next)
+    return
+  }
+  void revealTheme(origin, () => flushSync(() => replace(next)))
+}

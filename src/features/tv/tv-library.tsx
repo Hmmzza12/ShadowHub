@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { useArtDrift } from '@/features/motion/use-art-drift'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -514,13 +515,19 @@ function OrbitHero({
   total: number
 }) {
   const hero = useArt(game.id, 'hero')
+  const backdrop = useRef<HTMLDivElement>(null)
+  useArtDrift(backdrop, game.id)
   const achievements = game.achievementTotal
     ? `${Math.round(((game.achievementUnlocked ?? 0) / game.achievementTotal) * 100)}% achievements`
     : null
   const meta = [storeLabel(game), playedFor(game), achievements].filter(Boolean)
   return (
     <>
-      <div className="tv-backdrop tv-orbit__backdrop" aria-hidden="true">
+      <div
+        className="tv-backdrop tv-orbit__backdrop"
+        aria-hidden="true"
+        ref={backdrop}
+      >
         {hero ? (
           <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
         ) : game.coverId ? (

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { BackupShield } from '@/components/feedback/backup-shield'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
@@ -104,6 +105,7 @@ export function SavesCard({
     >
       <div className="sh-card__head">
         <span className="sh-card__label">SAVES</span>
+        {saves.lastBackupAt !== null ? <BackupShield /> : null}
       </div>
       <div className="sh-card__value" id={`saves-${game.id}`}>
         <span
@@ -112,7 +114,9 @@ export function SavesCard({
         />
         {title}
       </div>
-      <p className="sh-card__text">{line}</p>
+      <p className="sh-card__text" data-copies>
+        {line}
+      </p>
       <div className="sh-card__actions">
         {saves.conflict ? (
           <Button variant="secondary" onClick={() => openTab('saves')}>

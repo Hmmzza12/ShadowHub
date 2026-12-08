@@ -12,6 +12,10 @@ import {
   orderedThemes,
   useAppearance,
 } from '@/features/appearance/appearance-context'
+import {
+  rememberThemeOrigin,
+  replaceWithReveal,
+} from '@/features/motion/pack-1'
 import { TV_LAYOUTS, useTvSettings } from '@/features/tv/tv-data'
 import {
   appearanceIpc,
@@ -76,7 +80,8 @@ export function AppearancePage() {
   const [tvError, setTvError] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: appearanceIpc.update,
-    onSuccess: replace,
+    // D66 (1): a theme chosen on a card opens as a circle from that card.
+    onSuccess: (next) => replaceWithReveal(replace, next),
   })
   const restore = useMutation({
     mutationFn: appearanceIpc.restoreDefaults,
@@ -465,7 +470,10 @@ export function ThemeCard({
       aria-checked={selected}
       disabled={disabled}
       className={cn('sh-set-card', selected && 'sh-set-card--on')}
-      onClick={onSelect}
+      onClick={(event) => {
+        rememberThemeOrigin(event)
+        onSelect()
+      }}
     >
       <span
         className="sh-set-preview"

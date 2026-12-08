@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Button, UnavailableButton } from '@/components/feedback/button'
@@ -14,6 +14,7 @@ import {
   useLaunchStatuses,
   useNow,
 } from '@/features/library/library-data'
+import { playLaunch, runningLabelIn } from '@/features/motion/pack-1'
 import { useRunningGame } from '@/features/shell/shell-data'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
@@ -47,6 +48,17 @@ export function PlayAction({
   const [notice, setNotice] = useState<string | null>(null)
   const installed = isInstalled(game)
   const store = storeLabel(game)
+  const row = useRef<HTMLDivElement>(null)
+  const fill = useRef<HTMLSpanElement>(null)
+  const runningLabel = useRef<HTMLElement>(null)
+  // D66 (4): the label becomes "Running" with a small rise once the game has really started.
+  const running = launch?.kind === 'running'
+  const wasRunning = useRef(running)
+  useEffect(() => {
+    if (running && !wasRunning.current && runningLabel.current)
+      runningLabelIn(runningLabel.current)
+    wasRunning.current = running
+  }, [running])
   const openDetails = () =>
     void navigate({ to: '/game/$gameId', params: { gameId: game.id } })
 
@@ -78,6 +90,17 @@ export function PlayAction({
   const start = () => {
     setDismissed(launch?.statusId ?? null)
     setNotice(null)
+    // D66 (4): the button dips, a fill runs across it and the art pushes up a little.
+    if (row.current)
+      void playLaunch({
+        button: row.current,
+        fill: fill.current,
+        cover:
+          row.current
+            .closest<HTMLElement>('.sh-hero, .sh-summary, .sh-pane')
+            ?.querySelector<HTMLElement>('[data-play-art]') ?? null,
+        running: () => {},
+      })
     // Another game is running: its Play asks first (Batch C game running).
     if (runningGame && runningGame.gameId !== game.id) setConfirmAlongside(true)
     else play.mutate()
@@ -90,14 +113,17 @@ export function PlayAction({
 
   return (
     <div className={cn('sh-play-action', `sh-play-action--${size}`)}>
-      <div className="sh-play-action__row">
+      <div className="sh-play-action__row" ref={row}>
+        <span className="sh-play-action__fill" ref={fill} aria-hidden="true" />
         {launch?.kind === 'running' ? (
           <UnavailableButton
             className="sh-play-action__running"
             reason="Saves back up when you close the game."
           >
             <span className="sh-play-action__dot" aria-hidden="true" />
-            Running{minutes === null ? '' : ` · ${minutes} min`}
+            <span ref={runningLabel}>
+              Running{minutes === null ? '' : ` · ${minutes} min`}
+            </span>
           </UnavailableButton>
         ) : installed ? (
           <Button

@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const anime = vi.hoisted(() => ({ loads: 0, targets: 0 }))
+
+vi.mock('animejs', () => {
+  anime.loads += 1
+  return {
+    animate: (
+      target: Record<string, unknown>,
+      params: Record<string, unknown>,
+    ) => {
+      anime.targets += 1
+      if ('value' in params && target && typeof target === 'object')
+        target.value = params.value
+      ;(params.onUpdate as (() => void) | undefined)?.()
+      const onComplete = params.onComplete as () => void
+      const animation = { complete: () => animation }
+      queueMicrotask(onComplete)
+      return animation
+    },
+  }
+})
+
+type Motion = typeof import('./motion')
+type Pack = typeof import('./pack-1')
+
+async function fresh(): Promise<{ motion: Motion; pack: Pack }> {
+  vi.resetModules()
+  const motion = await import('./motion')
+  const pack = await import('./pack-1')
+  return { motion, pack }
+}
+
+function windowsPrefers(reduced: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: reduced && query === '(prefers-reduced-motion: reduce)',
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+}
+
+const div = () => document.body.appendChild(document.createElement('div'))
+
+/** The three conditions of D66 that turn every moment into its final state, Anime.js never loaded. */
+const OFF = [
+  ['reduced motion', { reduceMotion: true }],
+  ['performance mode', { performanceMode: true }],
+  ['a running game', { gameRunning: true }],
+] as const
+
+describe('motion pack 1 (D66, moments 1 to 13)', () => {
+  beforeEach(() => {
+    anime.loads = 0
+    anime.targets = 0
+    windowsPrefers(false)
+    document.body.innerHTML = ''
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  describe.each(OFF)('with %s', (_name, conditions) => {
+    it('applies every moment at once and never loads Anime.js', async () => {
+      const { motion, pack } = await fresh()
+      motion.setMotionConditions(conditions)
+      const changed = vi.fn()
+      const landed = vi.fn()
+      const counter = vi.fn()
+      const wrote = vi.fn()
+      const bumped = vi.fn()
+      const running = vi.fn()
+      const a = div()
+      const b = div()
+      const c = div()
+
+      await pack.revealTheme({ x: 10, y: 10 }, changed)
+      await pack.glideRing(a, b)
+      pack.reflowTiles(c, {
+        tiles: new Map([['x', { x: 0, y: 0, width: 1, height: 1 }]]),
+        scrollTop: 0,
+        scrollLeft: 0,
+      })
+      await pack.playLaunch({ button: a, fill: b, cover: c, running })
+      await pack.flyHeart(a, b, landed)
+      pack.revealFound([a, b], counter)
+      await pack.countUp(42, wrote)
+      await pack.backupDone({ level: a, check: null, copies: b, bump: bumped })
+      pack.slideTab(a, b, 1)
+      await pack.glidePill(
+        c,
+        { x: 0, y: 0, width: 1, height: 1 },
+        { x: 5, y: 0, width: 2, height: 1 },
+      )
+      pack.driftArt(a, b)
+      pack.swipeStory(a, b, 1)
+      pack.tiltCover(a, { x: 1, y: 1 })
+      pack.untiltCover(a)
+      pack.cascadeSheet({ dim: a, sheet: b, items: [c] })
+
+      expect(changed).toHaveBeenCalledTimes(1)
+      expect(landed).toHaveBeenCalledTimes(1)
+      expect(running).toHaveBeenCalledTimes(1)
+      expect(counter).toHaveBeenLastCalledWith(2)
+      expect(wrote).toHaveBeenLastCalledWith(42)
+      expect(bumped).toHaveBeenCalledTimes(1)
+      // Nothing was left in the page and nothing was moved.
+      expect(document.querySelector('.sh-glide-ring, .sh-tab-ghost')).toBeNull()
+      expect(a.style.transform).toBe('')
+      expect(b.style.opacity).toBe('')
+      expect(anime.targets).toBe(0)
+    })
+  })
+
+  it('opens the new theme as a circle from the card when motion is on, and clears its variables after', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const finished = Promise.resolve()
+    let update: (() => void) | undefined
+    ;(document as unknown as Record<string, unknown>).startViewTransition = (
+      callback: () => void,
+    ) => {
+      update = callback
+      callback()
+      return { ready: Promise.resolve(), finished }
+    }
+    const changed = vi.fn()
+    await pack.revealTheme({ x: 20, y: 30 }, changed)
+    expect(update).toBeDefined()
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(anime.targets).toBe(1)
+    const root = document.documentElement
+    expect(root.dataset.reveal).toBeUndefined()
+    expect(root.style.getPropertyValue('--sh-reveal-r')).toBe('')
+    delete (document as unknown as Record<string, unknown>).startViewTransition
+  })
+
+  it('changes the theme at once when the browser has no view transitions', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const changed = vi.fn()
+    await pack.revealTheme({ x: 1, y: 1 }, changed)
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(anime.targets).toBe(0)
+  })
+
+  it('counts up to the real value and ends on it', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const wrote = vi.fn()
+    await pack.countUp(312, wrote)
+    expect(anime.targets).toBe(1)
+    expect(wrote).toHaveBeenCalledWith(0)
+    expect(wrote).toHaveBeenLastCalledWith(312)
+  })
+
+  it('a theme card remembers where it was pressed, once', async () => {
+    const { pack } = await fresh()
+    const card = div()
+    pack.rememberThemeOrigin({ clientX: 40, clientY: 60, currentTarget: card })
+    expect(pack.takeThemeOrigin()).toEqual({ x: 40, y: 60 })
+    expect(pack.takeThemeOrigin()).toBeNull()
+    const replace = vi.fn()
+    pack.replaceWithReveal(replace, 'next')
+    expect(replace).toHaveBeenCalledWith('next')
+  })
+
+  it('moves the tiles that stay and fades in the ones that arrive', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const box = div()
+    const stay = document.createElement('div')
+    stay.dataset.flip = 'stay'
+    const fresher = document.createElement('div')
+    fresher.dataset.flip = 'new'
+    box.append(stay, fresher)
+    pack.reflowTiles(box, {
+      tiles: new Map([['stay', { x: 100, y: 0, width: 10, height: 10 }]]),
+      scrollTop: 0,
+      scrollLeft: 0,
+    })
+    // The tile that stays starts where it was (100 px away) and the new one starts hidden.
+    expect(stay.style.transform).toContain('translateX(100px)')
+    expect(fresher.style.opacity).toBe('0')
+    await vi.waitFor(() => expect(anime.targets).toBeGreaterThan(0))
+  })
+})

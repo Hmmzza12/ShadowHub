@@ -2,7 +2,7 @@ import { Icon } from '@/components/icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { requestCouchMode } from '@/features/couch/navigation'
-import { slideInFromRight } from '@/features/motion/moments'
+import { cascadeSheet } from '@/features/motion/pack-1'
 import { useRunningGame, useCollections } from '@/features/shell/shell-data'
 import { collectionsIpc, COLLECTIONS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
@@ -49,7 +49,13 @@ export function Sheet({
     // with its own scrim, and the screen under it is made inert by the layout.
     if (!element.open) element.show()
     element.querySelector<HTMLElement>('[data-focus-default]')?.focus()
-    if (slide) void slideInFromRight(element)
+    // D66 (13): the dim fades in, the sheet slides in and its items follow one by one.
+    if (slide)
+      cascadeSheet({
+        dim: element.previousElementSibling as HTMLElement | null,
+        sheet: element,
+        items: element.querySelectorAll<HTMLElement>('button'),
+      })
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()

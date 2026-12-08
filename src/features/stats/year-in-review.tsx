@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { useProfile } from '@/features/profile/use-profile'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { motionAllowed } from '@/features/motion/motion'
+import { countUp, swipeStory } from '@/features/motion/pack-1'
 import { useStats } from './stats-data'
 import { drawCard, makeCards, type Card } from './year-cards'
 import './stats.css'
@@ -48,9 +50,44 @@ export function YearInReview() {
   const [index, setIndex] = useState(0)
   const [status, setStatus] = useState<string | null>(null)
   const card = cards[Math.min(index, cards.length - 1)]
-  const next = () =>
-    setIndex((current) => Math.min(cards.length - 1, current + 1))
-  const previous = () => setIndex((current) => Math.max(0, current - 1))
+  // D66 (11): the old card swipes away turning a little, the next swipes in, the big number counts up.
+  const stage = useRef<HTMLButtonElement>(null)
+  const leaving = useRef<{ node: HTMLElement; direction: 1 | -1 } | null>(null)
+  const go = (step: 1 | -1) => {
+    const face = stage.current?.querySelector<HTMLElement>('.sh-yir__card')
+    const target = Math.min(cards.length - 1, Math.max(0, index + step))
+    if (face && target !== index)
+      leaving.current = {
+        node: face.cloneNode(true) as HTMLElement,
+        direction: step,
+      }
+    setIndex(target)
+  }
+  const next = () => go(1)
+  const previous = () => go(-1)
+  useLayoutEffect(() => {
+    const swipe = leaving.current
+    leaving.current = null
+    const face = stage.current?.querySelector<HTMLElement>('.sh-yir__card')
+    if (!swipe || !face || !stage.current || !motionAllowed()) return
+    const ghost = swipe.node
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.style.cssText = 'position:absolute;inset:0;pointer-events:none'
+    face.parentElement?.appendChild(ghost)
+    swipeStory(ghost, face, swipe.direction)
+    window.setTimeout(() => ghost.remove(), 500)
+    const big = face.querySelector<HTMLElement>('.sh-yir__big')
+    const match = /^(d+)(.*)$/.exec(big?.textContent ?? '')
+    const text = big?.firstChild
+    if (match && text)
+      void countUp(
+        Number(match[1]),
+        (shown) => {
+          if (text.isConnected) text.nodeValue = `${shown}${match[2]}`
+        },
+        { delay: 120 },
+      )
+  }, [index])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'ArrowRight') next()
@@ -94,6 +131,7 @@ export function YearInReview() {
           <button
             type="button"
             className="sh-yir__stagebtn"
+            ref={stage}
             aria-label="Next card"
             onClick={next}
           >

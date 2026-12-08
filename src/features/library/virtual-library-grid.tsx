@@ -1,5 +1,7 @@
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { staggerFade } from '@/features/motion/moments'
+import { tiltCover, untiltCover } from '@/features/motion/pack-1'
+import { useTileReflow } from '@/features/motion/use-tile-reflow'
 import {
   useEffect,
   useMemo,
@@ -7,6 +9,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { LaunchStatus, LibraryItem } from '@/lib/ipc'
@@ -186,6 +189,8 @@ export function LibraryGrid({
   )
 
   usePrioritizeArt(rows.flatMap((row) => row.items.map((item) => item.id)))
+  // D66 (3): a filter or sort that changes the games shown moves the tiles that stay and fades in the new ones.
+  useTileReflow(scroller, items)
 
   return (
     <div
@@ -367,6 +372,17 @@ function GameCard({
     </>
   )
 
+  // D66 (12): on the desktop the cover tilts towards the mouse while it moves over it (not by touch).
+  const tiltOnHover = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return
+    const art = event.currentTarget.querySelector<HTMLElement>('.sh-art')
+    if (art) tiltCover(art, { x: event.clientX, y: event.clientY })
+  }
+  const untiltOnLeave = (event: PointerEvent<HTMLElement>) => {
+    const art = event.currentTarget.querySelector<HTMLElement>('.sh-art')
+    if (art) untiltCover(art)
+  }
+
   return (
     <article
       className={
@@ -379,6 +395,7 @@ function GameCard({
               : 'sh-row'
       }
       data-game-card
+      data-flip={item.id}
       tabIndex={0}
       aria-label={`${item.title}. ${status}.${checked ? ' Picked for merging.' : ''}`}
       aria-current={selected ? 'true' : undefined}
@@ -387,6 +404,8 @@ function GameCard({
       onClick={onClick}
       onDoubleClick={() => onOpen?.(item)}
       onKeyDown={onKeyDown}
+      onPointerMove={grid ? tiltOnHover : undefined}
+      onPointerLeave={grid ? untiltOnLeave : undefined}
     >
       {landscape ? (
         <LandscapeArt

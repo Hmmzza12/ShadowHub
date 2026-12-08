@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flyHeart } from '@/features/motion/pack-1'
 import { useNavigate } from '@tanstack/react-router'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { Button } from '@/components/feedback/button'
@@ -177,7 +178,20 @@ function Heart({
           ? `Remove ${item.title} from wishlist`
           : `Add ${item.title} to wishlist`
       }
-      onClick={on ? onRemove : onAdd}
+      onClick={(event) => {
+        if (on) {
+          onRemove()
+          return
+        }
+        // D66 (5): the heart pops and a copy flies to the sidebar's wishlist count.
+        const heart = event.currentTarget
+          .firstElementChild as HTMLElement | null
+        const target = document.querySelector<HTMLElement>(
+          '[aria-label^="Wishlist"] .sh-nav-item__count, [aria-label^="Wishlist"] .sh-nav-item__icon',
+        )
+        if (heart) void flyHeart(heart, target, () => {})
+        onAdd()
+      }}
     >
       <span aria-hidden="true">{on ? '♥' : '♡'}</span>
     </button>
