@@ -108,9 +108,20 @@ pub fn run() -> Result<(), StartupError> {
     let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
         application::SteamSettingsService::new(Arc::new(NativeCredentialStore), &dataset_id);
-    let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(sources::steam::SteamSource::new(
-        Arc::new(steam_settings.clone()),
-    ));
+    // What Steam's public store says about the apps a person played, so games played but not installed
+    // are listed as "Not installed".
+    let steam_catalog = Arc::new(
+        application::steam_catalog::HttpSteamCatalog::new(
+            database.pool().clone(),
+            Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+        )
+        .map_err(StartupError::Metadata)?,
+    );
+    let steam_source: Arc<dyn plugins::LibrarySource> = Arc::new(
+        sources::steam::SteamSource::new(Arc::new(steam_settings.clone()))
+            .with_catalog(steam_catalog.clone()),
+    );
+    let steam_instance = steam_source.instance_id().clone();
     let emulation_source = Arc::new(
         tauri::async_runtime::block_on(sources::emulation::EmulationSource::load(
             database.pool().clone(),
@@ -309,6 +320,21 @@ pub fn run() -> Result<(), StartupError> {
     tauri::async_runtime::spawn(
         application::steam_play::SteamPlayRefresh::new(
             database.pool().clone(),
+            Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+        )
+        .run(
+            launches.clone(),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ),
+    );
+    // Games played on Steam but not installed: found a few seconds after start (no refresh needed), then
+    // every ten minutes, through the scan coordinator. Nothing is asked while a game runs.
+    tauri::async_runtime::spawn(
+        application::steam_played::SteamPlayedGames::new(
+            database.pool().clone(),
+            steam_catalog.clone(),
+            scans.clone(),
+            steam_instance,
             Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
         )
         .run(

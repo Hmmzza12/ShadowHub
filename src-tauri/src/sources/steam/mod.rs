@@ -1,4 +1,5 @@
 mod api;
+pub mod catalog;
 mod local;
 pub mod save_locations;
 mod source;

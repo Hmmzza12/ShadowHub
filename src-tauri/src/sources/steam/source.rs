@@ -16,8 +16,8 @@ use crate::{
 };
 
 use super::{
-    local::LocalPlay, LocalInstallState, LocalSteamGame, LocalSteamScanner, SteamOwnedGamesClient,
-    SteamOwnershipProvider,
+    catalog::SteamCatalog, local::LocalPlay, LocalInstallState, LocalSteamGame, LocalSteamScanner,
+    SteamOwnedGamesClient, SteamOwnershipProvider,
 };
 
 const SOURCE_TYPE_ID: &str = "steam";
@@ -59,6 +59,8 @@ pub struct SteamSource {
     local: LocalSteamScanner,
     credentials: Arc<dyn SteamCredentialProvider>,
     ownership: Arc<dyn SteamOwnershipProvider>,
+    /// What Steam's store already said about the apps a person played; None lists installed games only.
+    catalog: Option<Arc<dyn SteamCatalog>>,
 }
 
 impl SteamSource {
@@ -102,7 +104,16 @@ impl SteamSource {
             local,
             credentials,
             ownership,
+            catalog: None,
         }
+    }
+
+    /// Lists the games played on this account but not installed, as "Not installed": the ones the
+    /// catalog already knows to be games, with the name the store gave them. The scan only reads what
+    /// the catalog holds; it never waits for the network.
+    pub fn with_catalog(mut self, catalog: Arc<dyn SteamCatalog>) -> Self {
+        self.catalog = Some(catalog);
+        self
     }
 }
 
@@ -198,8 +209,10 @@ impl LibrarySource for SteamSource {
         let local_worker = tokio::task::spawn_blocking(move || {
             scanner.scan(&mut |game| sender.blocking_send(game).is_ok())
         });
+        let mut installed = std::collections::HashSet::new();
         while let Some(game) = receiver.recv().await {
             let play = plays.get(&game.app_id).copied();
+            installed.insert(game.app_id);
             pending.push(local_observation(self.instance_id(), game, play));
             if pending.len() == context.max_batch_size().get() {
                 send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
@@ -210,6 +223,36 @@ impl LibrarySource for SteamSource {
             Ok(Err(_)) | Err(_) => incomplete = true,
         }
         send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
+
+        // Games played on this account and not installed: Steam's own files hold their play, the store's
+        // answer (already kept) says which are games and what they are called. Never removed by a scan.
+        if let Some(catalog) = &self.catalog {
+            let mut candidates: Vec<u32> = plays
+                .iter()
+                .filter(|(app, play)| play.minutes > 0 && !installed.contains(*app))
+                .map(|(app, _)| *app)
+                .collect();
+            candidates.sort_unstable();
+            if !candidates.is_empty() {
+                let games = catalog.games(&candidates).await;
+                for app in candidates {
+                    let Some(name) = games.get(&app) else {
+                        continue;
+                    };
+                    pending.push(played_observation(
+                        self.instance_id(),
+                        app,
+                        name.clone(),
+                        plays.get(&app).copied(),
+                    ));
+                    if pending.len() == context.max_batch_size().get() {
+                        send_pending(context, sink, &mut pending, &mut observations, &mut batches)
+                            .await?;
+                    }
+                }
+                send_pending(context, sink, &mut pending, &mut observations, &mut batches).await?;
+            }
+        }
 
         match self.credentials.load() {
             Ok(Some(credentials)) => match self
@@ -308,6 +351,37 @@ fn local_observation(
             },
             install_path: Some(game.install_path),
         }],
+    }
+}
+
+/// A game played on this account but not installed: no installation, and ownership is not claimed (a
+/// free weekend or a shared library also leaves play in Steam's files). It is the same game as the
+/// installed one will be, so installing it later joins it instead of adding another.
+fn played_observation(
+    source_instance_id: &SourceInstanceId,
+    app_id: u32,
+    title: String,
+    play: Option<LocalPlay>,
+) -> ScanObservation {
+    ScanObservation {
+        reported_playtime_ms: play
+            .and_then(|p| i64::try_from(p.minutes).ok())
+            .and_then(|minutes| minutes.checked_mul(60_000)),
+        reported_last_played_at: play
+            .and_then(|p| p.last_played)
+            .and_then(|secs| i64::try_from(secs).ok())
+            .and_then(|secs| secs.checked_mul(1000)),
+        identifiers: vec![crate::domain::ExternalIdentifier {
+            namespace: "steam:appid".into(),
+            value: app_id.to_string(),
+        }],
+        game: SourceGameRef {
+            source_instance_id: source_instance_id.clone(),
+            source_game_id: app_id.to_string(),
+        },
+        title: Some(title),
+        ownership: OwnershipState::Unknown,
+        installations: Vec::new(),
     }
 }
 
