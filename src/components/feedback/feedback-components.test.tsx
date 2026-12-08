@@ -304,7 +304,7 @@ describe('confirm dialog', () => {
     expect(opener).toHaveFocus()
   })
 
-  it("cancels with the controller's Back outside TV mode", () => {
+  it("cancels with the controller's Back outside Shadow Mode", () => {
     const onCancel = vi.fn()
     render(<Harness onCancel={onCancel} />)
     open()
@@ -313,7 +313,7 @@ describe('confirm dialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it("leaves Back to the TV layout's hidden cancel inside TV mode", () => {
+  it("leaves Back to the TV layout's hidden cancel inside Shadow Mode", () => {
     const onCancel = vi.fn()
     const scope = document.createElement('div')
     scope.dataset.couchScope = ''
@@ -345,7 +345,7 @@ describe('confirm dialog', () => {
     expect(restore).toHaveFocus()
   })
 
-  it('is couch sized in TV mode with key hints', () => {
+  it('is couch sized in Shadow Mode with key hints', () => {
     render(<Harness tv />)
     open()
     const dialog = screen.getByRole('dialog')

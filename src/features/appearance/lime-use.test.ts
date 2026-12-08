@@ -59,12 +59,12 @@ describe('D25: where lime text is allowed', () => {
       // Settings: the chosen option of a segmented choice (active state) and the "IN USE" chip.
       "features/settings/settings.css: .sh-seg__option[aria-checked='true']",
       'features/settings/settings.css: .sh-set-chip--accent',
-      // TV settings in Aurora: the category card's icon, as drawn on T3 (not text, not a link).
+      // Shadow Mode settings in Aurora: the category card's icon, as drawn on T3 (not text, not a link).
       // Year in review (C3 board): the recap card's eyebrow and its big figure; not links.
       'features/stats/stats.css: .sh-yir__big',
       'features/stats/stats.css: .sh-yir__eyebrow',
       // D60 (board 53): the quick menu's Favorite star while the game is a favourite, the icon of the
-      // focused row, and the TV mode icon in its header (icons, not text; active and on states).
+      // focused row, and the Shadow Mode icon in its header (icons, not text; active and on states).
       'features/tv/tv-quick-menu.css: .tv-quick__mode-icon',
       'features/tv/tv-quick-menu.css: .tv-quick__row:focus-visible svg',
       'features/tv/tv-quick-menu.css: .tv-quick__tile[data-on] svg',

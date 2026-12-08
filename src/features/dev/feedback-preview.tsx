@@ -244,7 +244,7 @@ export function FeedbackPreview() {
           <ConflictDemo size={size} />
         </Block>
 
-        <Block title="TV mode · same system, couch sized">
+        <Block title="Shadow Mode · same system, couch sized">
           <ToastViewport queue={staticTvToasts} inline tv />
           <Note>
             Switch Size to TV for couch-sized buttons and dialogs with key hints

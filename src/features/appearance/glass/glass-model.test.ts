@@ -35,7 +35,7 @@ describe('what Glass draws (D65 fallback rules)', () => {
     expect(glassMode({ ...desktop, micaApplied: false })).toBe('solid')
   })
 
-  it('TV mode always uses the game’s art, whatever "My desktop" says', () => {
+  it('Shadow Mode always uses the game’s art, whatever "My desktop" says', () => {
     expect(glassMode({ ...calm, background: 'desktop', tv: true })).toBe('art')
     expect(wantsMica({ ...calm, background: 'desktop', tv: true })).toBe(false)
   })
@@ -44,7 +44,7 @@ describe('what Glass draws (D65 fallback rules)', () => {
     ['performance mode', { performance: true }],
     ['a running game', { gameRunning: true }],
     ['software rendering', { softwareRendering: true }],
-  ])('turns into solid panels for %s, even in TV mode', (_name, patch) => {
+  ])('turns into solid panels for %s, even in Shadow Mode', (_name, patch) => {
     expect(glassMode({ ...calm, ...patch })).toBe('solid')
     expect(glassMode({ ...calm, ...patch, tv: true })).toBe('solid')
     expect(

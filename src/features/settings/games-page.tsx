@@ -29,11 +29,11 @@ export function GamesPage() {
           />
         </SettingRow>
         <SettingRow
-          title="In TV mode"
-          description="TV mode minimizes by default so the game has the screen."
+          title="In Shadow Mode"
+          description="Shadow Mode minimizes by default so the game has the screen."
         >
           <Segmented
-            label="In TV mode when a game starts"
+            label="In Shadow Mode when a game starts"
             value={ui.preferences.launchWindowTv}
             options={WINDOW}
             onChange={(value) => ui.update({ launchWindowTv: value })}
@@ -60,13 +60,13 @@ export function GamesPage() {
           <LaterUpdate />
         </SettingRow>
         <SettingRow
-          title="Open in TV mode when a controller connects"
+          title="Open in Shadow Mode when a controller connects"
           description="Only when SHADOW HUB is already running."
         >
           <LaterUpdate />
         </SettingRow>
         <SettingRow
-          title="Switch between desktop and TV mode"
+          title="Switch between desktop and Shadow Mode"
           description="Keyboard shortcut."
         >
           <kbd className="sh-set-key">F11</kbd>

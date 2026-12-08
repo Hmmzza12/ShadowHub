@@ -55,7 +55,7 @@ export function SoundPage() {
             label="Where sounds play"
             value={soundWhere}
             options={[
-              ['tv', 'TV mode only'],
+              ['tv', 'Shadow Mode only'],
               ['everywhere', 'Everywhere'],
             ]}
             disabled={!soundEnabled}

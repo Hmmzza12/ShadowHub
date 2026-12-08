@@ -24,7 +24,7 @@ const BETA_PLANS = [
     price: PRICE_LATER,
     features: [
       'Every store in one library',
-      'TV mode and all themes',
+      'Shadow Mode and all themes',
       'Local save backups',
     ],
   },

@@ -352,7 +352,7 @@ export function CloudBilling() {
             {[
               'Everything local, forever',
               'Backups on this PC',
-              'Collections, statuses, TV mode',
+              'Collections, statuses, Shadow Mode',
             ].map((feature) => (
               <li key={feature}>
                 <b aria-hidden="true">✓</b>

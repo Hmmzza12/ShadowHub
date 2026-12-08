@@ -13,7 +13,7 @@ export function announceController() {
   announced = true
   toasts.done({
     title: 'Controller connected',
-    detail: 'Press ≡ to switch to TV mode',
+    detail: 'Press ≡ to switch to Shadow Mode',
   })
 }
 

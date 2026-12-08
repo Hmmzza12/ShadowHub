@@ -290,8 +290,8 @@ export function AppearancePage() {
             />
           </SettingRow>
           <SettingRow
-            title="In TV mode"
-            description="TV mode is full screen, so it always uses the game’s art."
+            title="In Shadow Mode"
+            description="Shadow Mode is full screen, so it always uses the game’s art."
           >
             <span className="sh-set-note">Game art</span>
           </SettingRow>
@@ -309,7 +309,7 @@ export function AppearancePage() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title="TV mode">
+      <SettingsSection title="Shadow Mode">
         <SettingRow
           stacked
           title="Home layout"
@@ -378,6 +378,23 @@ export function AppearancePage() {
           />
         </SettingRow>
         <SettingRow
+          id="startup-animation"
+          title="Start-up animation"
+          description="A short SHADOW HUB logo (under a second) every time the app starts. It never holds anything up, and any key skips it. Not shown with Reduce motion or Performance mode."
+        >
+          <Segmented
+            label="Start-up animation"
+            value={ui.preferences.startupAnimation ? 'on' : 'off'}
+            options={[
+              ['on', 'On'],
+              ['off', 'Off'],
+            ]}
+            onChange={(value) =>
+              ui.update({ startupAnimation: value === 'on' })
+            }
+          />
+        </SettingRow>
+        <SettingRow
           id="performance-mode"
           title="Performance mode"
           description="No animations, lighter artwork. Suggested on PCs with 4 GB of RAM or less."
@@ -398,6 +415,20 @@ export function AppearancePage() {
 
       {/* Kept from the earlier Appearance settings: not on the board, still used. */}
       <SettingsSection title="Desktop library">
+        <SettingRow
+          title="Library"
+          description="Clean shows the cover art alone. Detailed adds a slim strip under each cover with the time played and your achievements. Shadow Mode follows the same choice."
+        >
+          <Segmented
+            label="Library tiles"
+            value={ui.preferences.libraryTiles}
+            options={[
+              ['clean', 'Clean'],
+              ['detailed', 'Detailed'],
+            ]}
+            onChange={(value) => ui.update({ libraryTiles: value })}
+          />
+        </SettingRow>
         <SettingRow
           title="Cover size"
           description="How wide each cover is in the desktop Library's grid."

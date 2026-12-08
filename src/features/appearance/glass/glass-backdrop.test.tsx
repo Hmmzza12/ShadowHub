@@ -108,7 +108,7 @@ describe('the Glass backdrop (D65)', () => {
     await waitFor(() => expect(root().dataset.glass).toBe('solid'))
   })
 
-  it('TV mode uses the game’s art even when "My desktop" is chosen, and never asks for Mica', async () => {
+  it('Shadow Mode uses the game’s art even when "My desktop" is chosen, and never asks for Mica', async () => {
     const backdrop = show({ ui: { glassBackground: 'desktop' }, tv: true })
     await waitFor(() => expect(root().dataset.glass).toBe('art'))
     expect(backdrop).not.toHaveBeenCalled()

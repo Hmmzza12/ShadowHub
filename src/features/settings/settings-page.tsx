@@ -75,7 +75,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'palette',
     label: 'Appearance',
     group: 'GENERAL',
-    lead: 'Themes change colours on the desktop and the whole style in TV mode.',
+    lead: 'Themes change colours on the desktop and the whole style in Shadow Mode.',
     keywords: [
       'theme',
       'obsidian',

@@ -9,7 +9,7 @@ const css = readFileSync(
 )
 
 describe('Obsidian rows (C4)', () => {
-  it('gives every list row and nav item the TV settings look: raised, with a lime left bar', () => {
+  it('gives every list row and nav item the Shadow Mode settings look: raised, with a lime left bar', () => {
     for (const name of [
       '.sh-nav-item',
       '.sh-settings__item',

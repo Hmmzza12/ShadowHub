@@ -158,7 +158,7 @@ describe('the welcome (Batch G)', () => {
     ).toBeVisible()
   })
 
-  it('asks once about a controller; Yes makes TV mode the start-up choice (G4, G4b)', async () => {
+  it('asks once about a controller; Yes makes Shadow Mode the start-up choice (G4, G4b)', async () => {
     const { couch } = configure()
     renderAt('/welcome?step=yours')
     const question = await screen.findByRole('dialog', {
@@ -168,7 +168,9 @@ describe('the welcome (Batch G)', () => {
       'No controller found yet: plug one in or press a button',
     )
     fireEvent.click(
-      within(question).getByRole('button', { name: 'Yes, open in TV mode' }),
+      within(question).getByRole('button', {
+        name: 'Yes, open in Shadow Mode',
+      }),
     )
     await waitFor(() =>
       expect(couch).toHaveBeenCalledWith(

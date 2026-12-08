@@ -598,11 +598,11 @@ function MakeItYours({
       <div className="sh-set-grp sh-wel__rows">
         <SettingRow
           id="welcome-tv"
-          title="Start in TV mode"
+          title="Start in Shadow Mode"
           description="Great if this PC is connected to a TV."
         >
           <Toggle
-            label="Start in TV mode"
+            label="Start in Shadow Mode"
             describedBy="welcome-tv-desc"
             checked={tvAtStart}
             onChange={onTvAtStart}

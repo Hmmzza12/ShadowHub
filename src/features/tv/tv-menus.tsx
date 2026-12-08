@@ -346,7 +346,7 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
         <div className="tv-menu-group__label">SHADOW HUB</div>
         <Item
           icon={<Icon name="swap" size={24} />}
-          label="Exit TV mode"
+          label="Exit Shadow Mode"
           first
           onSelect={() => {
             onClose()

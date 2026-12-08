@@ -298,7 +298,7 @@ describe('appearance management', () => {
     ).toBeNull()
   })
 
-  it('Glass: the background and its strength are chosen and stored; TV mode and performance mode say what they do', async () => {
+  it('Glass: the background and its strength are chosen and stored; Shadow Mode and performance mode say what they do', async () => {
     const { saveUi } = renderSettings(
       state({
         themes: builtInThemes,
@@ -334,7 +334,7 @@ describe('appearance management', () => {
     )
     expect(
       screen.getByText(
-        /TV mode is full screen, so it always uses the game’s art/,
+        /Shadow Mode is full screen, so it always uses the game’s art/,
       ),
     ).toBeVisible()
     expect(screen.getByText('Follows Performance mode')).toBeVisible()

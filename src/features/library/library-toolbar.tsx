@@ -145,7 +145,7 @@ export function LibraryToolbar({
         className="sh-pill"
         onClick={() => requestCouchMode(true)}
       >
-        TV mode
+        Shadow Mode
       </button>
       <LibraryAddMenu onAddManually={onAddManually} />
       <button

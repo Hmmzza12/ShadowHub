@@ -36,12 +36,12 @@ describe('controller on the desktop', () => {
     await desktop()
     act(() => emitActivity())
     expect(await screen.findByText('Controller connected')).toBeVisible()
-    expect(screen.getByText('Press ≡ to switch to TV mode')).toBeVisible()
+    expect(screen.getByText('Press ≡ to switch to Shadow Mode')).toBeVisible()
     act(() => emitActivity())
     expect(screen.getAllByText('Controller connected')).toHaveLength(1)
   })
 
-  it('switches to TV mode with ≡ and does nothing else', async () => {
+  it('switches to Shadow Mode with ≡ and does nothing else', async () => {
     await desktop()
     act(() => emitAction('down'))
     act(() => emitAction('confirm'))

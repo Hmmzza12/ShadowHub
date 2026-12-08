@@ -126,13 +126,13 @@
 .tv-quick__section[aria-label='Game'] {
   margin-top: 20px;
 }
-.tv-quick__section[aria-label='TV mode'] {
+.tv-quick__section[aria-label='Shadow Mode'] {
   margin-top: 22px;
 }
 .tv-quick__section[aria-label='Jump back in'] {
   margin-top: 16px;
 }
-.tv-quick__head--mode + .tv-quick__section[aria-label='TV mode'] {
+.tv-quick__head--mode + .tv-quick__section[aria-label='Shadow Mode'] {
   margin-top: 20px;
 }
 .tv-quick__label {

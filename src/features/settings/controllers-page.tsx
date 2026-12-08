@@ -145,7 +145,7 @@ export function ControllersPage() {
         <SettingRow
           id="hold-power"
           title="Hold ≡ to open the power menu"
-          description="Hold for one second, anywhere in TV mode. When off, the quick menu offers Power… instead."
+          description="Hold for one second, anywhere in Shadow Mode. When off, the quick menu offers Power… instead."
         >
           <Toggle
             label="Hold ≡ to open the power menu"

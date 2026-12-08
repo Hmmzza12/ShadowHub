@@ -35,7 +35,7 @@ describe('Sound (Batch E6)', () => {
     await waitFor(() => expect(volume).toHaveAttribute('aria-valuetext', '60%'))
     const where = screen.getByRole('radiogroup', { name: 'Where sounds play' })
     expect(
-      within(where).getByRole('radio', { name: 'TV mode only' }),
+      within(where).getByRole('radio', { name: 'Shadow Mode only' }),
     ).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(within(where).getByRole('radio', { name: 'Everywhere' }))
     await waitFor(() =>

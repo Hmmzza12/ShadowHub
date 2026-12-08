@@ -141,7 +141,7 @@ beforeEach(() => vi.restoreAllMocks())
 afterEach(() => vi.useRealTimers())
 
 describe('TV shell', () => {
-  it('opens old Couch mode links in TV mode, with tabs, clock and the saves badge', async () => {
+  it('opens old Couch mode links in Shadow Mode, with tabs, clock and the saves badge', async () => {
     configure()
     open('/couch')
     const nav = await screen.findByRole('navigation', { name: 'TV' })
@@ -372,7 +372,7 @@ describe('TV Library', () => {
 })
 
 describe('TV menus', () => {
-  it('≡ opens the quick menu with the game and TV mode items', async () => {
+  it('≡ opens the quick menu with the game and Shadow Mode items', async () => {
     configure()
     open()
     await screen.findByText('Continue playing')
@@ -404,7 +404,7 @@ describe('TV menus', () => {
     )
     fireEvent.keyUp(window, { key: 'm' })
     expect(
-      within(power).getByRole('button', { name: /Exit TV mode/ }),
+      within(power).getByRole('button', { name: /Exit Shadow Mode/ }),
     ).toBeVisible()
     fireEvent.click(within(power).getByRole('button', { name: /Restart PC/ }))
     const confirm = await screen.findByRole('dialog', { name: 'Restart PC' })
@@ -419,7 +419,7 @@ describe('TV menus', () => {
     await waitFor(() => expect(windowIpc.power).toHaveBeenCalledWith('restart'))
   })
 
-  it('Exit TV mode in the power menu returns to the desktop', async () => {
+  it('Exit Shadow Mode in the power menu returns to the desktop', async () => {
     configure()
     open()
     await screen.findByText('Continue playing')
@@ -429,8 +429,10 @@ describe('TV menus', () => {
       { name: 'Power' },
       { timeout: 2000 },
     )
-    fireEvent.click(within(power).getByRole('button', { name: /Exit TV mode/ }))
-    // Exit TV mode never asks.
+    fireEvent.click(
+      within(power).getByRole('button', { name: /Exit Shadow Mode/ }),
+    )
+    // Exit Shadow Mode never asks.
     expect(screen.queryByRole('dialog', { name: /Close|Sleep/ })).toBeNull()
     await waitFor(() => expect(couchIpc.fullscreen).toHaveBeenCalledWith(false))
   })
@@ -807,7 +809,7 @@ describe('TV search (D3)', () => {
   })
 })
 
-describe('TV mode follows Settings (5.7)', () => {
+describe('Shadow Mode follows Settings (5.7)', () => {
   it('with Open details first off, A on a game plays it and X opens its details', async () => {
     configure()
     vi.spyOn(uiIpc, 'get').mockResolvedValue({
@@ -878,7 +880,7 @@ describe('TV quick menu (D60)', () => {
     'Details',
     /Home layout/,
     'Search',
-    'TV settings',
+    'Shadow Mode settings',
     'Back to desktop',
   ]
 
@@ -954,7 +956,7 @@ describe('TV quick menu (D60)', () => {
       const order = NAMES.map(index)
       expect(order.every((at) => at >= 0)).toBe(true)
       expect([...order].sort((a, b) => a - b)).toEqual(order)
-      // Recent games and "Library" come after the TV mode rows; Power is last.
+      // Recent games and "Library" come after the Shadow Mode rows; Power is last.
       expect(index('Library')).toBeGreaterThan(index('Back to desktop'))
       expect(index('Power')).toBe(names.length - 1)
       expect(menu).toHaveClass('tv-quick')
@@ -1024,14 +1026,14 @@ describe('TV quick menu (D60)', () => {
     )
   })
 
-  it('without a game it is headed TV mode with Saves safe, and focus is on Home layout', async () => {
+  it('without a game it is headed Shadow Mode with Saves safe, and focus is on Home layout', async () => {
     configure()
     open('/tv/settings')
     await screen.findByRole('navigation', { name: 'TV' })
     tvFocus.set(null)
     act(() => emitAction('menu'))
     const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
-    expect(within(menu).getByText('TV mode')).toBeVisible()
+    expect(within(menu).getByText('Shadow Mode')).toBeVisible()
     expect(within(menu).getByText('Saves safe')).toBeVisible()
     expect(within(menu).queryByRole('button', { name: 'Play' })).toBeNull()
     expect(within(menu).queryByRole('button', { name: /^Favorite/ })).toBeNull()
@@ -1045,7 +1047,7 @@ describe('TV quick menu (D60)', () => {
     tvFocus.set(null)
     act(() => emitAction('menu'))
     const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
-    expect(within(menu).queryByText('TV mode')).toBeNull()
+    expect(within(menu).queryByText('Shadow Mode')).toBeNull()
     expect(within(menu).getByRole('button', { name: 'Play' })).toBeVisible()
     // The sheet stays inside the scaled canvas, and the screen under it is out of reach.
     expect(menu.closest('.tv-canvas')).not.toBeNull()
@@ -1254,8 +1256,8 @@ describe('TV hidden games (owner fix, 2026-11-13)', () => {
   })
 })
 
-describe('TV settings (Batch E-TV)', () => {
-  it('Glass: Glass strength is a row of its own and saves; TV mode keeps the game’s art', async () => {
+describe('Shadow Mode settings (Batch E-TV)', () => {
+  it('Glass: Glass strength is a row of its own and saves; Shadow Mode keeps the game’s art', async () => {
     configure({ theme: 'glass' })
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
     const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
@@ -1265,7 +1267,7 @@ describe('TV settings (Batch E-TV)', () => {
       '[data-tv-setting="glass-strength"]',
     )!
     expect(row).toHaveTextContent('Calm')
-    expect(row).toHaveTextContent(/TV mode always uses the game’s art/)
+    expect(row).toHaveTextContent(/Shadow Mode always uses the game’s art/)
     act(() => row.focus())
     act(() => emitAction('right'))
     await waitFor(() =>
@@ -1311,7 +1313,7 @@ describe('TV settings (Batch E-TV)', () => {
     const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
     open('/tv/settings')
     const categories = await screen.findByRole('navigation', {
-      name: 'TV settings categories',
+      name: 'Shadow Mode settings categories',
     })
     expect(
       within(categories)
@@ -1367,7 +1369,9 @@ describe('TV settings (Batch E-TV)', () => {
     configure({ theme: 'aurora' })
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
     open('/tv/settings')
-    const cards = await screen.findByRole('region', { name: 'TV settings' })
+    const cards = await screen.findByRole('region', {
+      name: 'Shadow Mode settings',
+    })
     expect(within(cards).getByText('Choose a card to change it.')).toBeVisible()
     const appearance = within(cards).getByRole('button', {
       name: /Appearance/,
@@ -1397,13 +1401,15 @@ describe('TV settings (Batch E-TV)', () => {
   })
 })
 
-describe('TV settings: the Aurora palette (D61)', () => {
+describe('Shadow Mode settings: the Aurora palette (D61)', () => {
   it('Aurora has a Palette option (Graphite or Silver) that ‹ › changes; the other themes do not', async () => {
     configure({ theme: 'aurora' })
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
     const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
     const view = open('/tv/settings')
-    const cards = await screen.findByRole('region', { name: 'TV settings' })
+    const cards = await screen.findByRole('region', {
+      name: 'Shadow Mode settings',
+    })
     const appearance = within(cards).getByRole('button', {
       name: /Appearance/,
     })
@@ -1431,7 +1437,9 @@ describe('TV settings: the Aurora palette (D61)', () => {
     configure()
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
     open('/tv/settings')
-    await screen.findByRole('navigation', { name: 'TV settings categories' })
+    await screen.findByRole('navigation', {
+      name: 'Shadow Mode settings categories',
+    })
     expect(document.querySelector('[data-tv-setting="palette"]')).toBeNull()
   })
 })
@@ -2078,7 +2086,7 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
 })
 
 describe('the stored TV layout (C3)', () => {
-  it('is never written by changing theme, opening TV mode or visiting its pages', async () => {
+  it('is never written by changing theme, opening Shadow Mode or visiting its pages', async () => {
     configure({ theme: 'studio' })
     open('/tv')
     await screen.findByRole('navigation', { name: 'TV' })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { markShadowModeSeen } from './shadow-mode-seen'
 import { LibraryWallHost } from '@/features/onboarding/library-wall'
 import { SessionSummary } from '@/features/shell/session-summary'
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
@@ -31,6 +32,10 @@ export function ModeRoot() {
   })
   // D39: the window minimizes when a game starts, if Settings says so for this mode.
   useMinimizeOnLaunch(couch)
+  // D69: once Shadow Mode has been used, its tooltip stops explaining what it is.
+  useEffect(() => {
+    if (couch) markShadowModeSeen()
+  }, [couch])
   const initialized = useRef(false)
   const changing = useRef(false)
   const [error, setError] = useState('')

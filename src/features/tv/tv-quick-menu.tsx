@@ -354,7 +354,7 @@ function ModeRows({
     </button>
   )
   return (
-    <section className="tv-quick__section" aria-label="TV mode">
+    <section className="tv-quick__section" aria-label="Shadow Mode">
       <div className="tv-quick__label">TV MODE</div>
       <button
         type="button"
@@ -380,7 +380,7 @@ function ModeRows({
         },
         searchButton,
       )}
-      {row('gear', 'TV settings', () => {
+      {row('gear', 'Shadow Mode settings', () => {
         onClose()
         void navigate({ to: '/tv/settings' })
       })}
@@ -555,7 +555,7 @@ export function QuickMenu({
               <Icon name="tv" size={28} />
             </div>
             <div className="tv-quick__who">
-              <div className="tv-quick__title">TV mode</div>
+              <div className="tv-quick__title">Shadow Mode</div>
               <div className="tv-quick__meta">
                 <span className="tv-quick__clock">{clock}</span>
                 <span aria-hidden="true"> · </span>

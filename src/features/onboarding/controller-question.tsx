@@ -117,8 +117,8 @@ export function ControllerQuestion({
           Do you play with a controller?
         </h2>
         <p id="cq-desc" className="sh-cq__d">
-          SHADOW HUB has a TV mode made for controllers: big art, simple menus,
-          and everything works from the couch.
+          Shadow Mode is the big-screen mode for your TV and controller: big
+          art, simple menus, and everything works from the couch.
         </p>
         <p className="sh-cq__found" role="status">
           {pad
@@ -127,7 +127,7 @@ export function ControllerQuestion({
         </p>
         <span className="sh-cq__actions">
           <Button ref={yes} variant="primary" onClick={onYes}>
-            Yes, open in TV mode
+            Yes, open in Shadow Mode
           </Button>
           <Button variant="ghost" onClick={onNotNow}>
             Not now, stay on desktop

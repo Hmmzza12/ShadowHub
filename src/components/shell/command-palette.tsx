@@ -115,7 +115,13 @@ const ACTIONS: {
     icon: 'star',
     to: { filter: 'favorites' },
   },
-  { id: 'tv', label: 'Switch to TV mode', meta: 'F11', icon: 'tv', tv: true },
+  {
+    id: 'tv',
+    label: 'Switch to Shadow Mode',
+    meta: 'F11',
+    icon: 'tv',
+    tv: true,
+  },
   {
     id: 'settings',
     label: 'Open settings',

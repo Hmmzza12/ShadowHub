@@ -216,7 +216,7 @@ function useCategories(
             id: 'glass-strength',
             title: 'Glass strength',
             description:
-              'How much of the game’s art shows through. TV mode always uses the game’s art.',
+              'How much of the game’s art shows through. Shadow Mode always uses the game’s art.',
             control: {
               kind: 'choice' as const,
               values: [
@@ -288,7 +288,7 @@ function useCategories(
     {
       id: 'launch-tv',
       title: 'When a game starts',
-      description: 'TV mode minimizes so the game has the screen.',
+      description: 'Shadow Mode minimizes so the game has the screen.',
       control: {
         kind: 'choice',
         values: WINDOW,
@@ -309,8 +309,8 @@ function useCategories(
     },
     {
       id: 'start-tv',
-      title: 'Start in TV mode',
-      description: 'SHADOW HUB opens fullscreen in TV mode.',
+      title: 'Start in Shadow Mode',
+      description: 'SHADOW HUB opens fullscreen in Shadow Mode.',
       control: {
         kind: 'switch',
         on: settings.startupFullscreen,
@@ -417,7 +417,7 @@ function useCategories(
         {
           id: 'hold',
           title: 'Hold ≡ for the power menu',
-          description: 'One second, anywhere in TV mode.',
+          description: 'One second, anywhere in Shadow Mode.',
           control: {
             kind: 'switch',
             on: ui.preferences.holdPowerMenu,
@@ -471,7 +471,7 @@ function useCategories(
         ? 'Off'
         : label(
             [
-              ['tv', 'TV mode only'],
+              ['tv', 'Shadow Mode only'],
               ['everywhere', 'Everywhere'],
             ],
             soundWhere,
@@ -504,7 +504,7 @@ function useCategories(
           control: {
             kind: 'choice',
             values: [
-              ['tv', 'TV mode only'],
+              ['tv', 'Shadow Mode only'],
               ['everywhere', 'Everywhere'],
             ],
             value: soundWhere,
@@ -824,9 +824,9 @@ export function TvSettings() {
       <section
         ref={screen}
         className="tv-screen tv-set tv-set--aurora"
-        aria-label="TV settings"
+        aria-label="Shadow Mode settings"
       >
-        <h1 className="tv-set__heading">TV settings</h1>
+        <h1 className="tv-set__heading">Shadow Mode settings</h1>
         <p className="tv-set__lead">Choose a card to change it.</p>
         <div className="tv-set__cards">
           {categories.map((category, index) => (
@@ -882,8 +882,15 @@ export function TvSettings() {
 
   const category = categories.find((c) => c.id === current) ?? categories[0]!
   return (
-    <section ref={screen} className="tv-screen tv-set" aria-label="TV settings">
-      <nav className="tv-set__cats" aria-label="TV settings categories">
+    <section
+      ref={screen}
+      className="tv-screen tv-set"
+      aria-label="Shadow Mode settings"
+    >
+      <nav
+        className="tv-set__cats"
+        aria-label="Shadow Mode settings categories"
+      >
         <div className="tv-set__label">TV SETTINGS</div>
         {categories.map((item, index) => (
           <button

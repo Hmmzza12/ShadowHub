@@ -786,7 +786,7 @@
 }
 
 /* Sheets: quick and power menus (Obsidian: right edge). They sit inside the scaled canvas (not in the
-   browser's top layer), so they scale with the rest of TV mode; the scrim is their own. */
+   browser's top layer), so they scale with the rest of Shadow Mode; the scrim is their own. */
 .tv-sheet-scrim {
   position: absolute;
   inset: 0;
@@ -2158,4 +2158,38 @@
   to {
     opacity: 1;
   }
+}
+
+/* D68 (I9): the Detailed library's strip under a Shadow Mode cover, larger for the couch. */
+.tv-strip {
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 0 0 var(--sh-radius-tile, 12px) var(--sh-radius-tile, 12px);
+  background: var(--sh-raise);
+  color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-small, 16px);
+  text-align: left;
+}
+.tv-strip__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tv-strip__ach {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.tv-strip__bar {
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--sh-line-2);
+  overflow: hidden;
+}
+.tv-strip__bar > i {
+  display: block;
+  height: 100%;
+  background: var(--sh-accent);
 }

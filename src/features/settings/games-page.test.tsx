@@ -58,7 +58,7 @@ afterEach(() => {
 })
 
 describe('Games & launching (Batch E4)', () => {
-  it('chooses what the window does when a game starts, on the desktop and in TV mode', async () => {
+  it('chooses what the window does when a game starts, on the desktop and in Shadow Mode', async () => {
     const save = preferences()
     render(<GamesPage />, { wrapper })
     const desktop = await screen.findByRole('radiogroup', {
@@ -68,7 +68,7 @@ describe('Games & launching (Batch E4)', () => {
       within(desktop).getByRole('radio', { name: 'Stay open' }),
     ).toHaveAttribute('aria-checked', 'true')
     const tv = screen.getByRole('radiogroup', {
-      name: 'In TV mode when a game starts',
+      name: 'In Shadow Mode when a game starts',
     })
     await waitFor(() =>
       expect(

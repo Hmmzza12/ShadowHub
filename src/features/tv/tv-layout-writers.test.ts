@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 /**
  * C3: the stored TV layout and library style (`tv_layout`, `tv_library_style`) belong to the person.
  * Only their own choice may write them: Settings › Appearance, the TV Settings page, and the TV quick
- * menu's Layout item. A theme change, opening TV mode or visiting a page never does: the theme's
+ * menu's Layout item. A theme change, opening Shadow Mode or visiting a page never does: the theme's
  * own default is used while nothing is stored. This lists every place that sets one, so a new
  * writer has to be noticed and justified here.
  */
@@ -41,7 +41,7 @@ it('only the person’s own choices write the TV layout or library style', () =>
     }
   }
   expect(writers.sort()).toEqual([
-    // Settings › Appearance › TV mode (Home layout, Library style).
+    // Settings › Appearance › Shadow Mode (Home layout, Library style).
     'features/settings/appearance-page.tsx: tvLayout: layout',
     'features/settings/appearance-page.tsx: tvLibraryStyle: style',
     // The TV quick menu's Home layout row (A or the D-pad: the next or previous layout).

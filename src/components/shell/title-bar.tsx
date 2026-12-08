@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react'
+import { shadowModeSeen } from '@/features/couch/shadow-mode-seen'
 import { useNavigate } from '@tanstack/react-router'
 import { BrandMark } from '@/components/brand/brand-mark'
 import { requestCouchMode } from '@/features/couch/navigation'
@@ -80,8 +81,12 @@ export function TitleBar() {
         <button
           type="button"
           className="sh-titlebar__tool"
-          aria-label="TV mode (F11)"
-          title="TV mode (F11)"
+          aria-label="Shadow Mode (F11)"
+          title={
+            shadowModeSeen()
+              ? 'Shadow Mode (F11)'
+              : 'Shadow Mode (F11): the big-screen mode for your TV and controller'
+          }
           onClick={() => requestCouchMode(true)}
         >
           <svg
