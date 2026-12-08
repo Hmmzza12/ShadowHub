@@ -175,6 +175,15 @@
     0 0 0 3px rgb(14 15 18 / 80%),
     0 0 0 6px #fff;
 }
+/* Shadow Mode's covers and landscape cards put the ring around the art alone (tv.css); the white ring above
+   is for everything else. Without this the white ring also boxed the title and the played-time line of
+   the tile (found on the built exe, and it was clipped at the bottom of the landscape library). */
+:root[data-theme='glass'] .tv-shell .tv-cover:focus,
+:root[data-theme='glass'] .tv-shell .tv-cover:focus-visible,
+:root[data-theme='glass'] .tv-shell .tv-landscape:focus,
+:root[data-theme='glass'] .tv-shell .tv-landscape:focus-visible {
+  box-shadow: none;
+}
 
 /* Covers stay solid and sharp: nothing translucent ever sits on art that is a cover. */
 :root[data-theme='glass'] .cached-artwork img {
