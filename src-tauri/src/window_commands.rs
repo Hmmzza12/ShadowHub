@@ -127,3 +127,26 @@ mod tests {
         }
     }
 }
+
+/// D65: Glass's "My desktop" background is Windows 11's own Mica glass through the window (drawn by
+/// Windows, almost free). Turns it on or off and answers whether it is on now: false on Windows 10 or
+/// anywhere Mica is not available, where the page then uses a solid tint. Off for every other case, so
+/// the window is opaque again.
+#[tauri::command]
+pub fn window_set_backdrop(window: tauri::WebviewWindow, on: bool) -> bool {
+    use tauri::window::{Color, Effect, EffectsBuilder};
+    if on {
+        let applied = window
+            .set_effects(EffectsBuilder::new().effect(Effect::Mica).build())
+            .is_ok();
+        if applied {
+            // The page paints its own panels; what is behind it must be clear for Mica to show.
+            let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+        }
+        applied
+    } else {
+        let _ = window.set_effects(None);
+        let _ = window.set_background_color(None);
+        false
+    }
+}

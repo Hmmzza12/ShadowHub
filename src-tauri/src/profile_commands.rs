@@ -23,6 +23,14 @@ pub async fn profile_set_name(
 }
 
 #[tauri::command]
+pub async fn profile_set_bio(
+    bio: Option<String>,
+    profile: State<'_, ProfileService>,
+) -> Result<ProfileView, String> {
+    profile.set_bio(bio).await
+}
+
+#[tauri::command]
 pub async fn profile_set_avatar(
     kind: String,
     game_id: Option<String>,

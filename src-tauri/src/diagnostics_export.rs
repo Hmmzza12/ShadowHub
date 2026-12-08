@@ -59,6 +59,8 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "sidebar_pinned",
             "player_bar",
             "aurora_palette",
+            "glass_background",
+            "glass_strength",
             "onboarding",
         ],
     ),

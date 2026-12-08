@@ -34,6 +34,14 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     assert!(!preferences.sidebar_pinned);
     // Studio's player bar is on until the person turns it off (D56).
     assert!(preferences.player_bar);
+    // Glass: the current game's art behind calm panels, until the person chooses otherwise.
+    assert_eq!(
+        (
+            preferences.glass_background.as_str(),
+            preferences.glass_strength.as_str()
+        ),
+        ("art", "calm")
+    );
     // Everyone who already uses Aurora gets Graphite (D61).
     assert_eq!(preferences.aurora_palette, "graphite");
     assert_eq!(
@@ -66,6 +74,8 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         sidebar_pinned: true,
         player_bar: false,
         aurora_palette: "silver".into(),
+        glass_background: "desktop".into(),
+        glass_strength: "strong".into(),
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
@@ -85,6 +95,14 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         },
         UiPreferences {
             aurora_palette: "purple".into(),
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            glass_background: "wallpaper".into(),
+            ..UiPreferences::default()
+        },
+        UiPreferences {
+            glass_strength: "extreme".into(),
             ..UiPreferences::default()
         },
         UiPreferences {

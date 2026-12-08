@@ -13,6 +13,7 @@ use serde::Serialize;
 use sqlx::{Row, SqlitePool};
 
 pub const NAME_LIMIT: usize = 32;
+pub const BIO_LIMIT: usize = 120;
 const COLORS: [&str; 5] = ["accent", "saves", "warning", "problems", "neutral"];
 const SHOWCASE_LIMIT: usize = 3;
 
@@ -46,6 +47,18 @@ pub struct ShowcaseGame {
     pub achievement_total: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RarestAchievement {
+    pub game_id: String,
+    pub game_title: String,
+    pub name: String,
+    /// The achievement's own picture in the picture cache, when it has one.
+    pub icon_path: Option<String>,
+    /// The share of players that unlocked it, in percent.
+    pub percent: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileStats {
@@ -59,6 +72,10 @@ pub struct ProfileStats {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     pub name: Option<String>,
+    /// One line under the name, up to 120 characters.
+    pub bio: Option<String>,
+    /// The three rarest achievements the person has unlocked (by the share of players that have them).
+    pub rarest: Vec<RarestAchievement>,
     pub avatar: AvatarView,
     pub banner: BannerView,
     pub showcase: Vec<ShowcaseGame>,
@@ -86,37 +103,31 @@ async fn art_of(pool: &SqlitePool, game: &str, kind: &str) -> Option<String> {
     .flatten()
 }
 
+fn selection_cte(games: &str) -> String {
+    format!(
+        "WITH requested_games AS (SELECT games.id FROM games WHERE {games}),          achievement_selection AS (            SELECT rg.id AS game_id, COALESCE(pref.provider_id, (              SELECT d.provider_id FROM achievement_definitions d              JOIN achievement_providers p ON p.id=d.provider_id              WHERE d.game_id=rg.id              GROUP BY d.provider_id,p.provider_kind              ORDER BY CASE p.provider_kind WHEN 'official' THEN 0 ELSE 1 END,d.provider_id LIMIT 1            )) AS provider_id            FROM requested_games rg            LEFT JOIN achievement_provider_preferences pref ON pref.game_id=rg.id          ) "
+    )
+}
+
+/// The state an achievement has now: the person's own correction if there is one, else what the provider saw.
+const STATE: &str = "COALESCE((      SELECT correction.unlock_state FROM achievement_user_corrections correction      WHERE correction.game_id=definition.game_id AND correction.provider_id=definition.provider_id        AND correction.achievement_id=definition.achievement_id        AND NOT EXISTS(SELECT 1 FROM achievement_user_corrections reversal WHERE reversal.reverses_id=correction.id)      ORDER BY correction.created_at DESC,correction.id DESC LIMIT 1    ),observation.unlock_state)";
+
+const JOINS: &str = "FROM achievement_selection selected      JOIN achievement_definitions definition ON definition.game_id=selected.game_id AND definition.provider_id=selected.provider_id      JOIN achievement_providers provider ON provider.id=definition.provider_id      LEFT JOIN achievement_observations observation ON observation.game_id=definition.game_id        AND observation.provider_id=definition.provider_id AND observation.achievement_id=definition.achievement_id        AND observation.evidence_kind=provider.provider_kind";
+
 /// The achievements each game shows: the provider the person chose for it, else the first official one,
 /// else a local one; a correction the person made counts. One row per game with achievements.
 fn achievements_sql(games: &str) -> String {
     format!(
-        "WITH requested_games AS (SELECT games.id FROM games WHERE {games}), \
-         achievement_selection AS ( \
-           SELECT rg.id AS game_id, COALESCE(pref.provider_id, ( \
-             SELECT d.provider_id FROM achievement_definitions d \
-             JOIN achievement_providers p ON p.id=d.provider_id \
-             WHERE d.game_id=rg.id \
-             GROUP BY d.provider_id,p.provider_kind \
-             ORDER BY CASE p.provider_kind WHEN 'official' THEN 0 ELSE 1 END,d.provider_id LIMIT 1 \
-           )) AS provider_id \
-           FROM requested_games rg \
-           LEFT JOIN achievement_provider_preferences pref ON pref.game_id=rg.id \
-         ) \
-         SELECT selected.game_id, COUNT(definition.achievement_id) AS total, \
-           COALESCE(SUM(CASE WHEN COALESCE(( \
-             SELECT correction.unlock_state FROM achievement_user_corrections correction \
-             WHERE correction.game_id=definition.game_id AND correction.provider_id=definition.provider_id \
-               AND correction.achievement_id=definition.achievement_id \
-               AND NOT EXISTS(SELECT 1 FROM achievement_user_corrections reversal WHERE reversal.reverses_id=correction.id) \
-             ORDER BY correction.created_at DESC,correction.id DESC LIMIT 1 \
-           ),observation.unlock_state)='unlocked' THEN 1 ELSE 0 END),0) AS unlocked \
-         FROM achievement_selection selected \
-         JOIN achievement_definitions definition ON definition.game_id=selected.game_id AND definition.provider_id=selected.provider_id \
-         JOIN achievement_providers provider ON provider.id=definition.provider_id \
-         LEFT JOIN achievement_observations observation ON observation.game_id=definition.game_id \
-           AND observation.provider_id=definition.provider_id AND observation.achievement_id=definition.achievement_id \
-           AND observation.evidence_kind=provider.provider_kind \
-         GROUP BY selected.game_id"
+        "{} SELECT selected.game_id, COUNT(definition.achievement_id) AS total,          COALESCE(SUM(CASE WHEN {STATE}='unlocked' THEN 1 ELSE 0 END),0) AS unlocked          {JOINS} GROUP BY selected.game_id",
+        selection_cte(games)
+    )
+}
+
+/// The three rarest unlocked achievements of the games in `games`, each game counted by the provider it uses.
+fn rarest_sql(games: &str) -> String {
+    format!(
+        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND {STATE}='unlocked'          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
+        selection_cte(games)
     )
 }
 
@@ -145,7 +156,7 @@ impl ProfileService {
 
     pub async fn view(&self) -> Result<ProfileView, String> {
         let row = sqlx::query(
-            "SELECT display_name, avatar_kind, avatar_color, avatar_game_id, banner_kind, banner_game_id, version \
+            "SELECT display_name, bio, avatar_kind, avatar_color, avatar_game_id, banner_kind, banner_game_id, version \
              FROM user_profile WHERE singleton=1",
         )
         .fetch_one(&self.pool)
@@ -168,8 +179,11 @@ impl ProfileService {
         };
         let showcase = self.showcase().await?;
         let stats = self.stats().await?;
+        let rarest = self.rarest().await?;
         Ok(ProfileView {
             name: get("display_name"),
+            bio: get("bio"),
+            rarest,
             avatar: AvatarView {
                 kind: avatar_kind,
                 color: get("avatar_color").unwrap_or_else(|| "accent".into()),
@@ -186,6 +200,27 @@ impl ProfileService {
             showcase,
             stats,
         })
+    }
+
+    /// The three rarest achievements the person has unlocked (nothing is made up: none when none has a figure).
+    async fn rarest(&self) -> Result<Vec<RarestAchievement>, String> {
+        let rows: Vec<(String, String, String, Option<String>, f64)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(rarest_sql(VISIBLE)))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|_| "Your rarest achievements could not be read.".to_owned())?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(game_id, game_title, name, icon_path, percent)| RarestAchievement {
+                    game_id,
+                    game_title,
+                    name,
+                    icon_path,
+                    percent,
+                },
+            )
+            .collect())
     }
 
     async fn showcase(&self) -> Result<Vec<ShowcaseGame>, String> {
@@ -278,6 +313,18 @@ impl ProfileService {
             }
         }
         self.touch("display_name=?", vec![name]).await?;
+        self.view().await
+    }
+
+    /// One line of up to 120 characters under the name, or none.
+    pub async fn set_bio(&self, bio: Option<String>) -> Result<ProfileView, String> {
+        let bio = bio.map(|b| b.trim().to_owned()).filter(|b| !b.is_empty());
+        if let Some(bio) = &bio {
+            if bio.chars().count() > BIO_LIMIT || bio.chars().any(char::is_control) {
+                return Err(format!("Write one line of up to {BIO_LIMIT} characters."));
+            }
+        }
+        self.touch("bio=?", vec![bio]).await?;
         self.view().await
     }
 
@@ -478,7 +525,7 @@ impl ProfileService {
             .await
             .map_err(Self::db)?;
         sqlx::query(
-            "UPDATE user_profile SET display_name=NULL, avatar_kind='initials', avatar_color='accent', \
+            "UPDATE user_profile SET display_name=NULL, bio=NULL, avatar_kind='initials', avatar_color='accent', \
              avatar_game_id=NULL, avatar_image=NULL, banner_kind='none', banner_game_id=NULL, banner_image=NULL, \
              version=version+1, updated_at=? WHERE singleton=1",
         )

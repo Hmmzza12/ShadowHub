@@ -718,7 +718,9 @@ fn walk_theme_files(
 }
 
 fn builtin_ids() -> HashSet<&'static str> {
-    ["obsidian", "aurora", "studio"].into_iter().collect()
+    ["obsidian", "aurora", "studio", "glass"]
+        .into_iter()
+        .collect()
 }
 
 /// Built-in ids and the Phase 5 ids that now point at them; custom themes may not use them.
@@ -751,6 +753,11 @@ fn builtin_themes() -> Vec<ThemeDefinition> {
             "studio",
             "Studio",
             "Charcoal and sand with one electric blue. Light headings, monospaced numbers, a track-list library.",
+        ),
+        (
+            "glass",
+            "Glass",
+            "Frosted panels over the game you are on, softly blurred. White text, a white primary button.",
         ),
     ]
     .into_iter()
@@ -992,7 +999,7 @@ mod tests {
                 .iter()
                 .map(|theme| theme.id.as_str())
                 .collect::<Vec<_>>(),
-            ["aurora", "obsidian", "studio"]
+            ["aurora", "glass", "obsidian", "studio"]
         );
         assert_eq!(state.active_theme_id, "obsidian");
     }
@@ -1066,6 +1073,7 @@ mod tests {
             "obsidian",
             "aurora",
             "studio",
+            "glass",
             "shadow-dark",
             "console-blue",
         ] {

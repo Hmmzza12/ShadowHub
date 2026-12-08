@@ -525,3 +525,90 @@ async fn a_reset_leaves_nothing_chosen_and_the_profile_never_leaves_this_pc() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_bio_is_one_line_of_up_to_120_characters_and_a_reset_clears_it() {
+    let f = fixture().await;
+    assert_eq!(f.profile.view().await.unwrap().bio, None);
+    let set = f
+        .profile
+        .set_bio(Some("  Plays slowly, finishes rarely.  ".into()))
+        .await
+        .unwrap();
+    assert_eq!(set.bio.as_deref(), Some("Plays slowly, finishes rarely."));
+    let longest = "é".repeat(120);
+    assert_eq!(
+        f.profile.set_bio(Some(longest.clone())).await.unwrap().bio,
+        Some(longest)
+    );
+    assert!(f.profile.set_bio(Some("x".repeat(121))).await.is_err());
+    assert!(f.profile.set_bio(Some("two\nlines".into())).await.is_err());
+    // Refused changes change nothing; spaces only is no bio.
+    assert_eq!(
+        f.profile.view().await.unwrap().bio.unwrap().chars().count(),
+        120
+    );
+    assert_eq!(
+        f.profile.set_bio(Some("   ".into())).await.unwrap().bio,
+        None
+    );
+    f.profile.set_bio(Some("Back soon".into())).await.unwrap();
+    assert_eq!(f.profile.reset().await.unwrap().bio, None);
+}
+
+#[tokio::test]
+async fn the_rarest_achievements_are_the_three_rarest_the_person_unlocked_from_real_figures() {
+    let f = fixture().await;
+    base(&f).await;
+    game(&f, "a", "Alpha", Some("1")).await;
+    game(&f, "b", "Beta", Some("2")).await;
+    game(&f, "h", "Hidden", Some("3")).await;
+    run(&f, "INSERT INTO achievement_providers(id,display_name,provider_kind,updated_at) VALUES('steam-local','Steam','official',1)").await;
+    let icon = f.cache.store_converted(png(40, 40, 51)).unwrap();
+    // (game, id, percent, unlocked)
+    for (g, id, percent, unlocked) in [
+        ("a", "A1", Some(40.0), true),
+        ("a", "A2", Some(1.8), true),
+        ("a", "A3", Some(0.5), false), // rarer, but not unlocked: not shown
+        ("b", "B1", Some(6.4), true),
+        ("b", "B2", Some(12.0), true),
+        ("b", "B3", None, true),      // no figure: nothing to rank by
+        ("h", "H1", Some(0.1), true), // a hidden game is not in the library
+    ] {
+        let pct = percent.map_or("NULL".to_owned(), |p: f64| p.to_string());
+        let path = if id == "A2" {
+            format!("'{icon}'")
+        } else {
+            "NULL".to_owned()
+        };
+        run(&f, &format!("INSERT INTO achievement_definitions(game_id,provider_id,achievement_id,display_name,hidden,icon_path,global_percent,observed_at) VALUES('{g}','steam-local','{id}','Name {id}',0,{path},{pct},1)")).await;
+        run(&f, &format!("INSERT INTO achievement_observations(game_id,provider_id,achievement_id,evidence_kind,unlock_state,observed_at) VALUES('{g}','steam-local','{id}','official','{}',1)", if unlocked { "unlocked" } else { "locked" })).await;
+    }
+    run(&f, "INSERT INTO collection_entries(game_id,favorite,status,hidden,updated_at) VALUES('h',0,NULL,1,1)").await;
+
+    let rarest = f.profile.view().await.unwrap().rarest;
+    let shown: Vec<(&str, &str, f64)> = rarest
+        .iter()
+        .map(|r| (r.name.as_str(), r.game_title.as_str(), r.percent))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Name A2", "Alpha", 1.8),
+            ("Name B1", "Beta", 6.4),
+            ("Name B2", "Beta", 12.0)
+        ]
+    );
+    assert_eq!(rarest[0].icon_path.as_deref(), Some(icon.as_str()));
+    assert!(rarest[1].icon_path.is_none());
+    // The person corrects one to locked: it leaves the list and the next rarest comes in.
+    run(&f, "INSERT INTO achievement_user_corrections(id,game_id,provider_id,achievement_id,unlock_state,reason,created_at) VALUES('c1','a','steam-local','A2','locked','mine',2)").await;
+    let after = f.profile.view().await.unwrap().rarest;
+    assert_eq!(
+        after.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["Name B1", "Name B2", "Name A1"]
+    );
+    // With nothing unlocked and measured there is nothing to show (the page hides the card).
+    let none = fixture().await;
+    assert!(none.profile.view().await.unwrap().rarest.is_empty());
+}
