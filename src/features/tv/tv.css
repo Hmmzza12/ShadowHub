@@ -2193,3 +2193,8 @@
   height: 100%;
   background: var(--sh-accent);
 }
+
+/* An empty chip (the beta says nothing for "Local only") must not draw as a blank pill. */
+.tv-chip:empty {
+  display: none;
+}

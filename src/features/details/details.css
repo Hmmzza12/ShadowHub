@@ -755,3 +755,8 @@
   margin-left: auto;
   color: var(--sh-saves);
 }
+
+/* An empty chip (the beta says nothing for "Local only") must not draw as a blank pill. */
+.sh-pill-chip:empty {
+  display: none;
+}

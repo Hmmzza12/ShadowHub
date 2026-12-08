@@ -130,6 +130,12 @@
   background: var(--sh-raise);
   box-shadow: var(--glass-edge);
 }
+/* The backdrop is a positioned layer inside the shell; the title bar is not positioned, so without this
+   the backdrop paints over it (found on the built exe: a blank title bar in Glass's art mode). */
+:root[data-theme='glass'] .sh-titlebar {
+  position: relative;
+  z-index: 1;
+}
 :root[data-theme='glass'] .sh-pane {
   border-left-color: var(--sh-line);
 }
