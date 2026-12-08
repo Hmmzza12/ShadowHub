@@ -50,6 +50,17 @@ export function setSoundSettings(next: SoundSettings) {
 
 export function setSoundSituation(next: SoundSituation) {
   situation = next
+  // A game started: whatever is still playing (the launch build-up lasts longer than the splash) stops.
+  if (next.gameRunning) silenceNow()
+}
+
+/** Closes the audio context: every sound that is still playing or scheduled ends at once. */
+export function silenceNow() {
+  const old = context
+  context = null
+  master = null
+  active = 0
+  if (old && old.state !== 'closed') void old.close()
 }
 
 /** Whether a sound may be heard now: the one place that holds every rule. */
@@ -78,15 +89,24 @@ function inBackground() {
  * button unlocks the engine, once.
  */
 export function armSound() {
-  if (armed || typeof window === 'undefined') return () => {}
+  if (typeof window === 'undefined') return () => {}
   const events = ['keydown', 'pointerdown', 'shadow-controller-activity']
   const unlock = () => {
     armed = true
     for (const name of events) window.removeEventListener(name, unlock, true)
   }
-  for (const name of events) window.addEventListener(name, unlock, true)
+  // Leaving the app (another window in front, minimized) silences what is playing, too.
+  const leave = () => {
+    if (inBackground()) silenceNow()
+  }
+  if (!armed)
+    for (const name of events) window.addEventListener(name, unlock, true)
+  window.addEventListener('blur', leave)
+  document.addEventListener('visibilitychange', leave)
   return () => {
     for (const name of events) window.removeEventListener(name, unlock, true)
+    window.removeEventListener('blur', leave)
+    document.removeEventListener('visibilitychange', leave)
   }
 }
 

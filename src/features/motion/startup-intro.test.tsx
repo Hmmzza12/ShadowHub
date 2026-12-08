@@ -93,6 +93,16 @@ describe('the start-up logo (D66, part 4)', () => {
     expect(container.querySelector('.sh-startup')).toBeNull()
   })
 
+  it('gives way to the welcome when the route becomes /welcome a moment after the first paint', () => {
+    anime.hold = true
+    const { container, rerender } = render(<StartupIntro />)
+    expect(container.querySelector('.sh-startup')).not.toBeNull()
+    // On a fresh install the hash is empty at first and only then navigates to the welcome.
+    rerender(<StartupIntro welcome />)
+    expect(container.querySelector('.sh-startup')).toBeNull()
+    anime.hold = false
+  })
+
   it('is removed when it has played', async () => {
     const { container } = render(<StartupIntro />)
     await act(async () => {

@@ -30,7 +30,14 @@ it('never asks Anime.js to loop, alternate or run forever, and never drives a mo
     )
       offenders.push(file)
   }
-  for (const name of ['moments.ts', 'motion.ts']) {
+  for (const name of [
+    'moments.ts',
+    'motion.ts',
+    'pack-1.ts',
+    'pack-2.ts',
+    'pack-3.ts',
+    'intro.ts',
+  ]) {
     const text = readFileSync(join(SRC, 'features/motion', name), 'utf8')
     if (/setInterval|requestAnimationFrame/.test(text)) offenders.push(name)
   }

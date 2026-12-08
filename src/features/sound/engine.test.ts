@@ -19,6 +19,7 @@ const audio = vi.hoisted(() => ({
   gains: [] as Array<{ gain: { value: number } }>,
   suspended: 0,
   resumed: 0,
+  closed: 0,
   state: 'running' as 'running' | 'suspended',
 }))
 
@@ -70,6 +71,10 @@ function fakeContext() {
     resume: () => {
       audio.resumed += 1
       audio.state = 'running'
+      return Promise.resolve()
+    },
+    close: () => {
+      audio.closed += 1
       return Promise.resolve()
     },
     suspend: () => {
@@ -171,6 +176,7 @@ describe('the engine (D67)', () => {
     audio.gains = []
     audio.suspended = 0
     audio.resumed = 0
+    audio.closed = 0
     audio.state = 'running'
     resetSoundEngine()
     vi.stubGlobal('AudioContext', function () {
@@ -204,6 +210,24 @@ describe('the engine (D67)', () => {
     expect(playSound('select')).toBe(false)
     vi.mocked(document.hasFocus).mockReturnValue(true)
     expect(playSound('select')).toBe(true)
+  })
+
+  it('stops what is playing the moment a game starts or the app goes to the background', () => {
+    unlockSoundForTests()
+    playSound('launch')
+    expect(audio.contexts).toBe(1)
+    // The game started while the build-up was still sounding: the context is closed, ending it.
+    setSoundSituation({ shadowMode: true, gameRunning: true })
+    expect(audio.closed).toBe(1)
+    setSoundSituation(quiet)
+    expect(playSound('select')).toBe(true)
+    expect(audio.contexts).toBe(2)
+    // Leaving the window does the same.
+    const disarm = armSound()
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    window.dispatchEvent(new Event('blur'))
+    expect(audio.closed).toBe(2)
+    disarm()
   })
 
   it('keeps the master at the volume setting', () => {

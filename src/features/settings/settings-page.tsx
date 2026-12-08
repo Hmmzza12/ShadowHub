@@ -393,7 +393,7 @@ export function SettingsPage() {
           nav.current,
           rectOfElement(before.item),
           rectOfElement(item),
-          { background: getComputedStyle(item).backgroundColor, over: true },
+          item,
         )
     }
     shown.current = { id: topId, item }

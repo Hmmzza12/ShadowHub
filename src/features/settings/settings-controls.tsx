@@ -123,10 +123,7 @@ export function Segmented<T extends string>({
     const now = box?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null
     const was = chosen.current
     if (box && now && was && was !== now && was.isConnected)
-      void glidePill(box, rectOfElement(was), rectOfElement(now), {
-        background: getComputedStyle(now).backgroundColor,
-        over: true,
-      })
+      void glidePill(box, rectOfElement(was), rectOfElement(now), now)
     chosen.current = now
   }, [value])
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

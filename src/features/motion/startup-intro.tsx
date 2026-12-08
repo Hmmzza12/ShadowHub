@@ -11,7 +11,7 @@ import { claimStartup, decideStartup } from './startup-store'
  * skips the rest. Settings › Appearance › Start-up animation turns it off; reduced motion and
  * performance mode never show it.
  */
-export function StartupIntro() {
+export function StartupIntro({ welcome = false }: { welcome?: boolean }) {
   const [shown, setShown] = useState(decideStartup)
   const layer = useRef<HTMLDivElement>(null)
   const icon = useRef<HTMLImageElement>(null)
@@ -33,7 +33,9 @@ export function StartupIntro() {
       window.removeEventListener('pointerdown', skip)
     }
   }, [shown])
-  if (!shown) return null
+  // The welcome has its own, longer logo: on a fresh install the route becomes /welcome a moment
+  // after the first paint, and the short one gives way to it (it is not finished, only hidden).
+  if (!shown || welcome) return null
   return (
     <div className="sh-startup" ref={layer} aria-hidden="true">
       <span className="sh-startup__mark">

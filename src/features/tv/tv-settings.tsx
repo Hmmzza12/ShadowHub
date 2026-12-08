@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { slideSettingsPage } from '@/features/motion/pack-3'
 import { playSound } from '@/features/sound/engine'
 import { useQuery } from '@tanstack/react-query'
 import { PadKey } from '@/components/controller/pad-key'
@@ -769,6 +777,17 @@ export function TvSettings() {
     latest.current = categories
   })
   const screen = useRef<HTMLElement>(null)
+  // D66 (32): the page slides in from the direction of the category picked.
+  const panel = useRef<HTMLDivElement>(null)
+  const shownCategory = useRef(current)
+  useLayoutEffect(() => {
+    const before = shownCategory.current
+    shownCategory.current = current
+    if (before === current || !panel.current) return
+    const order = (id: string) =>
+      latest.current.findIndex((category) => category.id === id)
+    slideSettingsPage(panel.current, order(current) > order(before) ? 1 : -1)
+  }, [current])
   // Where focus goes once the next screen is on the page (a selector), set by A and B.
   const pendingFocus = useRef<string | null>(null)
   useEffect(() => {
@@ -903,7 +922,7 @@ export function TvSettings() {
         className="tv-set__cats"
         aria-label="Shadow Mode settings categories"
       >
-        <div className="tv-set__label">TV SETTINGS</div>
+        <div className="tv-set__label">SHADOW MODE SETTINGS</div>
         {categories.map((item, index) => (
           <button
             key={item.id}
@@ -927,7 +946,7 @@ export function TvSettings() {
         ))}
       </nav>
       <div className="tv-set__divider" aria-hidden="true" />
-      <div className="tv-set__panel">
+      <div className="tv-set__panel" ref={panel}>
         <h1 className="tv-set__title">{category.label}</h1>
         {category.extra}
         <div className="tv-set__group">

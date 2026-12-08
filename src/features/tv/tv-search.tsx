@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { playSound } from '@/features/sound/engine'
+import { shakeIcon } from '@/features/motion/pack-3'
+import { staggerResults } from '@/features/motion/pack-2'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { isInstalled, storeLabel } from '@/components/library/game-text'
@@ -39,6 +42,23 @@ export function TvSearch() {
   const nothing =
     term.length > 0 && games.isSuccess && total === 0 && matching.length === 0
 
+  // D66 (17, 28): the results slide in one after another; "Nothing matches" shakes its icon once.
+  const results = useRef<HTMLDivElement>(null)
+  const icon = useRef<HTMLSpanElement>(null)
+  const ids = items.map((game) => game.id).join('|')
+  useLayoutEffect(() => {
+    if (term && results.current)
+      staggerResults(
+        results.current.querySelectorAll<HTMLElement>('.tv-search__game'),
+      )
+  }, [term, ids])
+  useEffect(() => {
+    if (nothing && icon.current) {
+      void shakeIcon(icon.current)
+      playSound('error')
+    }
+  }, [nothing, term])
+
   // RB jumps from the keyboard to the results.
   useEffect(() => {
     const onTab = (event: Event) => {
@@ -76,7 +96,7 @@ export function TvSearch() {
           }
         />
       </div>
-      <div className="tv-search__results" aria-live="polite">
+      <div className="tv-search__results" aria-live="polite" ref={results}>
         {term ? (
           <div className="tv-search__summary">
             {total.toLocaleString()} {total === 1 ? 'game' : 'games'} ·{' '}
@@ -86,7 +106,7 @@ export function TvSearch() {
         ) : null}
         {nothing ? (
           <div className="tv-empty tv-empty--inline">
-            <span className="tv-empty__icon" aria-hidden="true">
+            <span className="tv-empty__icon" aria-hidden="true" ref={icon}>
               ⌕
             </span>
             <h1>Nothing matches “{term}”</h1>

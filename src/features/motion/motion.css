@@ -40,11 +40,6 @@
 }
 .sh-tab-ghost {
   z-index: 0;
-  border-radius: var(--sh-radius-pill);
-  background: color-mix(in srgb, var(--sh-foreground) 22%, transparent);
-}
-:root[data-theme='aurora'] .sh-tab-ghost {
-  background: var(--sh-foreground);
 }
 .tv-tab {
   position: relative;
@@ -360,4 +355,22 @@
     transparent
   );
   opacity: 0.35;
+}
+
+/* While a copy glides to it, the element that becomes active is drawn plainly (so only one highlight
+   or ring shows) and its words stay above the copy. */
+[data-gliding='on'] {
+  background: transparent !important;
+}
+[data-gliding='on']::after {
+  opacity: 0 !important;
+}
+.tv-cover[data-gliding='on'] .tv-cover__art,
+.tv-landscape[data-gliding='on'] .tv-landscape__art {
+  box-shadow: none !important;
+}
+.sh-seg__option,
+.sh-settings__item {
+  position: relative;
+  z-index: 1;
 }

@@ -322,6 +322,7 @@ function PortraitGrid({
                       <TvCover
                         key={game.id}
                         game={game}
+                        detail
                         first={row.index === 0 && index === 0}
                         onOpen={() => open(game)}
                       />

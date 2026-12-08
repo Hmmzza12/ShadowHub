@@ -20,6 +20,7 @@ export function useTileReflow(
     .join('|')
   const last = useRef<string | null>(null)
   const before = useRef<TileSnapshot | null>(null)
+  const took = useRef(0)
   useLayoutEffect(() => {
     const element = container.current
     if (!element || !motionAllowed()) {
@@ -27,9 +28,15 @@ export function useTileReflow(
       before.current = null
       return
     }
-    if (last.current !== null && last.current !== signature && before.current)
-      reflowTiles(element, before.current)
+    const changed = last.current !== null && last.current !== signature
+    if (changed && before.current) reflowTiles(element, before.current)
     last.current = signature
-    before.current = snapshotTiles(element)
+    // Positions are kept relative to the content, so a snapshot a moment old is as good as a new one;
+    // reading every tile's rectangle on each render (scrolling renders a lot) is not needed.
+    const now = performance.now()
+    if (changed || !before.current || now - took.current > 250) {
+      before.current = snapshotTiles(element)
+      took.current = now
+    }
   })
 }

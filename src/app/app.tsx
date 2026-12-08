@@ -7,7 +7,6 @@ import { subscribeAppEvents } from '@/lib/app-events'
 import { AppearanceProvider } from '@/features/appearance/appearance-provider'
 import { ControllerProvider } from '@/features/controller/controller-provider'
 import { LiveRegion } from '@/features/feedback/live-region'
-import { StartupIntro } from '@/features/motion/startup-intro'
 
 export function App({ history }: { history?: RouterHistory }) {
   const [queryClient] = useState(
@@ -30,7 +29,6 @@ export function App({ history }: { history?: RouterHistory }) {
       <AppearanceProvider>
         <ControllerProvider>
           <RouterProvider router={router} />
-          <StartupIntro />
           <LiveRegion />
         </ControllerProvider>
       </AppearanceProvider>

@@ -476,7 +476,7 @@ export function TvLayout() {
       const direction = current > before.index ? 1 : -1
       slideTab(null, document.querySelector<HTMLElement>('.tv-main'), direction)
       if (before.tab?.isConnected)
-        void glidePill(nav, rectOfElement(before.tab), rectOfElement(tab))
+        void glidePill(nav, rectOfElement(before.tab), rectOfElement(tab), tab)
     }
     // The previous tab's rectangle is read now, before the next change moves things.
     lastTab.current = onTab ? { index: current, tab } : null

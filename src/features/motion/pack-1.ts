@@ -71,8 +71,9 @@ export async function revealTheme(
 }
 
 /**
- * 2 · TV focus ring: a copy of the ring slides from the tile that lost focus to the one that has it,
- * 260 ms with a small overshoot, then goes. The tile's own ring stays the real one.
+ * 2 · TV focus ring: the ring slides from the tile that lost focus to the one that has it, 260 ms with
+ * a small overshoot. A copy does the sliding; the new tile's own ring (the real one, the one the ring
+ * check looks at) is hidden while it travels and is there again when it lands, so one ring shows.
  */
 export async function glideRing(from: HTMLElement, to: HTMLElement) {
   if (!motionAllowed() || !from.isConnected || !to.isConnected) return
@@ -94,6 +95,8 @@ export async function glideRing(from: HTMLElement, to: HTMLElement) {
   ghost.style.cssText = `position:fixed;left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px;pointer-events:none;z-index:60`
   ghost.style.borderRadius = getComputedStyle(artOf(to)).borderRadius
   document.body.appendChild(ghost)
+  // One ring on screen: the new tile's own waits until the copy has arrived on it.
+  to.dataset.gliding = 'on'
   try {
     await animateFromTo(
       ghost,
@@ -102,10 +105,11 @@ export async function glideRing(from: HTMLElement, to: HTMLElement) {
         translateY: a.y + a.height / 2 - (b.y + b.height / 2),
         opacity: 1,
       },
-      { translateX: 0, translateY: 0, opacity: 0.0 },
+      { translateX: 0, translateY: 0, opacity: 1 },
       { duration: 260, ease: 'outBack(1.4)' },
     )
   } finally {
+    delete to.dataset.gliding
     ghost.remove()
   }
 }
@@ -449,27 +453,32 @@ export async function glidePill(
   nav: HTMLElement,
   from: Rect,
   to: Rect,
-  { background, over = false }: { background?: string; over?: boolean } = {},
+  /** The element that becomes active: it is drawn plainly while the copy travels, then takes over. */
+  real: HTMLElement,
 ) {
   if (!motionAllowed()) return
   const origin = rectOf(nav)
+  const colour = getComputedStyle(real).backgroundColor
+  const plain = colour === 'rgba(0, 0, 0, 0)' || colour === 'transparent'
   const pill = document.createElement('span')
   pill.setAttribute('aria-hidden', 'true')
   pill.className = 'sh-tab-ghost'
-  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none${over ? ';z-index:2' : ''}`
-  if (background) {
-    pill.style.background = background
-    pill.style.borderRadius = 'inherit'
-  }
+  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none;z-index:0`
+  pill.style.borderRadius = getComputedStyle(real).borderRadius
+  // A theme whose active look is a line (Studio) gets a line; the others get their own fill.
+  if (plain) pill.style.boxShadow = 'inset 0 -2px 0 var(--sh-accent)'
+  else pill.style.background = colour
   nav.appendChild(pill)
+  real.dataset.gliding = 'on'
   try {
     await animateFromTo(
       pill,
       { translateX: from.x - to.x, scaleX: from.width / to.width, opacity: 1 },
-      { translateX: 0, scaleX: 1, opacity: 0 },
+      { translateX: 0, scaleX: 1, opacity: 1 },
       { duration: 300, ease: 'outExpo' },
     )
   } finally {
+    delete real.dataset.gliding
     pill.remove()
   }
 }

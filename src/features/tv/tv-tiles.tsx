@@ -18,6 +18,7 @@ export function TvCover({
   className,
   first = false,
   caption = true,
+  detail = false,
 }: {
   game: LibraryItem
   onOpen: () => void
@@ -25,10 +26,12 @@ export function TvCover({
   className?: string
   first?: boolean
   caption?: boolean
+  /** D68: the Detailed strip under the art (the library's tiles only; Home rows have no room). */
+  detail?: boolean
 }) {
   // D68 (I9): the Detailed library's strip under the art; Shadow Mode follows the same setting.
-  const detailed =
-    useUiPreferencesQuery().data?.libraryTiles === 'detailed' && caption
+  const tiles = useUiPreferencesQuery().data?.libraryTiles
+  const detailed = detail && caption && tiles === 'detailed'
   return (
     <button
       type="button"

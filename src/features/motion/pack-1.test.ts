@@ -90,6 +90,7 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
         c,
         { x: 0, y: 0, width: 1, height: 1 },
         { x: 5, y: 0, width: 2, height: 1 },
+        a,
       )
       pack.driftArt(a, b)
       pack.swipeStory(a, b, 1)
@@ -141,6 +142,39 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
     await pack.revealTheme({ x: 1, y: 1 }, changed)
     expect(changed).toHaveBeenCalledTimes(1)
     expect(anime.targets).toBe(0)
+  })
+
+  it('shows one ring while it glides: the new tile’s own waits, then takes over', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const from = div()
+    const to = div()
+    const glide = pack.glideRing(from, to)
+    expect(to.dataset.gliding).toBe('on')
+    expect(document.querySelectorAll('.sh-glide-ring')).toHaveLength(1)
+    await glide
+    expect(to.dataset.gliding).toBeUndefined()
+    expect(document.querySelectorAll('.sh-glide-ring')).toHaveLength(0)
+  })
+
+  it('glides a highlight under the words and hands over to the real one', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({})
+    const nav = div()
+    const real = nav.appendChild(document.createElement('button'))
+    const glide = pack.glidePill(
+      nav,
+      { x: 0, y: 0, width: 10, height: 4 },
+      { x: 20, y: 0, width: 10, height: 4 },
+      real,
+    )
+    expect(real.dataset.gliding).toBe('on')
+    expect(nav.querySelector<HTMLElement>('.sh-tab-ghost')?.style.zIndex).toBe(
+      '0',
+    )
+    await glide
+    expect(real.dataset.gliding).toBeUndefined()
+    expect(nav.querySelector('.sh-tab-ghost')).toBeNull()
   })
 
   it('counts up to the real value and ends on it', async () => {
