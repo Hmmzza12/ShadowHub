@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { ProfileAvatar, ProfileBanner } from '@/features/profile/profile-avatar'
 import { ProfileNumbers } from '@/features/profile/profile-numbers'
+import { RarestAchievements } from '@/features/profile/rarest-achievements'
 import { useProfile } from '@/features/profile/use-profile'
 import { hoursText } from '@/lib/stats-ipc'
 import { TvHints } from './tv-hints'
@@ -25,8 +26,8 @@ export function TvProfile() {
             <div>
               <h1 className="tv-profile__name">{view?.name ?? 'This PC'}</h1>
               <span className="tv-profile__sub">
-                Only on this PC. Change it on the desktop, in Settings ›
-                Profile.
+                {view?.bio ??
+                  'Only on this PC. Change it on the desktop, in Settings › Profile.'}
               </span>
             </div>
           </div>
@@ -70,6 +71,12 @@ export function TvProfile() {
             they show here.
           </div>
         )}
+        {view && view.rarest.length > 0 ? (
+          <RarestAchievements
+            items={view.rarest}
+            className="tv-profile__rarest"
+          />
+        ) : null}
       </div>
       <TvHints
         hints={[

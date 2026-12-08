@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -91,7 +92,7 @@ describe('appearance management', () => {
       within(themes)
         .getAllByRole('radio')
         .map((radio) => radio.querySelector('.sh-set-card__name')?.textContent),
-    ).toEqual(['Obsidian', 'Aurora', 'Studio'])
+    ).toEqual(['Obsidian', 'Aurora', 'Studio', 'Glass'])
     const obsidian = within(themes).getByRole('radio', { name: /Obsidian/ })
     expect(obsidian).toHaveAttribute('aria-checked', 'true')
     expect(obsidian).toHaveTextContent('IN USE')
@@ -284,7 +285,87 @@ describe('appearance management', () => {
     )
   })
 
-  it('ships the three launch themes, colour and radius only', () => {
+  it('lists Glass as the fourth theme and keeps its options out of the other themes', async () => {
+    renderSettings()
+    const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
+    expect(
+      within(themes)
+        .getAllByRole('radio')
+        .map((card) => card.querySelector('.sh-set-card__name')?.textContent),
+    ).toEqual(['Obsidian', 'Aurora', 'Studio', 'Glass'])
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Glass background' }),
+    ).toBeNull()
+  })
+
+  it('Glass: the background and its strength are chosen and stored; TV mode and performance mode say what they do', async () => {
+    const { saveUi } = renderSettings(
+      state({
+        themes: builtInThemes,
+        activeThemeId: 'glass',
+        resolvedThemeId: 'glass',
+      }),
+    )
+    const background = await screen.findByRole('radiogroup', {
+      name: 'Glass background',
+    })
+    expect(
+      within(background).getByRole('radio', { name: 'Game art' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(
+      within(background).getByRole('radio', { name: 'My desktop' }),
+    )
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ glassBackground: 'desktop' }),
+        expect.anything(),
+      ),
+    )
+    const strength = screen.getByRole('radiogroup', { name: 'Glass strength' })
+    expect(
+      within(strength).getByRole('radio', { name: 'Calm' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(strength).getByRole('radio', { name: 'Strong' }))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ glassStrength: 'strong' }),
+        expect.anything(),
+      ),
+    )
+    expect(
+      screen.getByText(
+        /TV mode is full screen, so it always uses the game’s art/,
+      ),
+    ).toBeVisible()
+    expect(screen.getByText('Follows Performance mode')).toBeVisible()
+    expect(screen.getByText(/Windows 10 has no Mica/)).toBeVisible()
+  })
+
+  it('Reduce motion says what Windows is doing right now, in both states', async () => {
+    // The test setup has Windows asking for less motion: animations are off in Windows.
+    const first = renderSettings()
+    expect(
+      await screen.findByText(/Follow Windows · animations are off in Windows/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/“Off” plays animations even when Windows has them off/),
+    ).toBeVisible()
+    cleanup()
+    vi.restoreAllMocks()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    renderSettings()
+    expect(
+      await screen.findByText(/Follow Windows · animations are on in Windows/),
+    ).toBeVisible()
+    void first
+  })
+
+  it('ships the four built-in themes, colour and radius only', () => {
     expect(builtInThemes.map(({ id, name, tokens }) => ({ id, name, tokens })))
       .toMatchInlineSnapshot(`
       [
@@ -301,6 +382,11 @@ describe('appearance management', () => {
         {
           "id": "studio",
           "name": "Studio",
+          "tokens": {},
+        },
+        {
+          "id": "glass",
+          "name": "Glass",
           "tokens": {},
         },
       ]

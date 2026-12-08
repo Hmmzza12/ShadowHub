@@ -1,0 +1,171 @@
+/*
+ * D65 Glass (board 55, owner approved): the game you are on is the wallpaper, softly blurred, with frosted
+ * panels on top, white text, a white primary button, a white focus ring and mint for saves. Covers stay
+ * solid and sharp. The art is blurred ONCE into a small picture (glass-art.ts), never by a live blur of a
+ * large area; only small floating parts (menus, dialogs, the quick menu) use a live blur, and none of it
+ * runs in performance mode, while a game runs, or on software rendering (data-glass='solid': solid
+ * panels, same layout).
+ *
+ * Contrast (glass-contrast.test.ts): text 4.5:1 and the rest of the interface 3:1 on every panel, over the
+ * veiled art of a white and of a noisy picture, over Mica's tint and over the solid fallback.
+ */
+:root[data-theme='glass'] {
+  /* Deep slate: the backdrop of a game with no art, and the solid fallback underneath everything. */
+  --sh-background: #14161c;
+  --sh-sunk: rgb(0 0 0 / 30%);
+  --sh-raise: rgb(18 18 22 / 38%);
+  --sh-raise-2: rgb(255 255 255 / 10%);
+  --sh-foreground: #fff;
+  --sh-text-2: rgb(255 255 255 / 78%);
+  --sh-text-3: rgb(255 255 255 / 76%);
+  --sh-line: rgb(255 255 255 / 14%);
+  --sh-line-2: rgb(255 255 255 / 26%);
+  --sh-accent: #fff;
+  --sh-accent-hover: #e9ebf1;
+  --sh-accent-foreground: #0f1012;
+  --sh-saves: #86efac;
+  --sh-problems: #ffb9a8;
+  --sh-warning: #ffd08a;
+  --sh-on-problems: #0f1012;
+  --sh-warning-surface: rgb(70 50 10 / 62%);
+  --sh-warning-border: rgb(255 208 138 / 45%);
+  --sh-problems-surface: rgb(80 24 14 / 62%);
+  --sh-problems-border: rgb(255 160 140 / 50%);
+  --sh-art-scrim: rgb(14 15 18 / 82%);
+  --sh-radius-chip: 10px;
+  --sh-radius-card: 16px;
+  --sh-radius-dialog: 18px;
+  --sh-radius-tile: 12px;
+  /* The inset hairline every panel carries, and the live blur of the small floating parts. */
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  --glass-floating: rgb(18 18 22 / 72%);
+  --glass-live-blur: blur(26px) saturate(1.15);
+  --glass-veil: 0.4;
+}
+/* Strong: more of the background shows through. */
+:root[data-theme='glass'][data-glass-strength='strong'] {
+  --sh-raise: rgb(18 18 22 / 24%);
+  --sh-sunk: rgb(0 0 0 / 22%);
+  --glass-floating: rgb(18 18 22 / 62%);
+}
+/* Solid: performance mode, a running game, software rendering, Windows 10 with "My desktop". */
+:root[data-theme='glass'][data-glass='solid'] {
+  --sh-sunk: #101216;
+  --sh-raise: #1b1d24;
+  --sh-raise-2: #292c35;
+  --sh-text-2: #c9ccd6;
+  --sh-text-3: #aeb2bf;
+  --sh-line: #2c2f38;
+  --sh-line-2: #3d414d;
+  --sh-warning-surface: #2f2410;
+  --sh-problems-surface: #3a1d17;
+  --sh-art-scrim: rgb(14 15 18 / 88%);
+  --glass-floating: #1b1d24;
+  --glass-live-blur: none;
+}
+
+/* The backdrop: the cached, blurred art with its veil; nothing here is a live blur. */
+.sh-glass {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--sh-background);
+  pointer-events: none;
+}
+.sh-glass__layer {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+}
+.sh-glass__layer[data-fresh] {
+  animation: sh-glass-in 250ms ease both;
+}
+.sh-glass__veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / calc(var(--glass-veil) * 100%));
+}
+.sh-glass[data-mode='desktop'],
+.sh-glass[data-mode='solid'] {
+  background: transparent;
+}
+.sh-glass[data-mode='solid'] {
+  background: var(--sh-background);
+}
+@keyframes sh-glass-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Over the backdrop the app's own containers let it show; panels are the frosted parts. */
+:root[data-theme='glass'] body,
+:root[data-theme='glass'] .sh-shell,
+:root[data-theme='glass'] .sh-shell__main,
+:root[data-theme='glass'] .sh-pane,
+:root[data-theme='glass'] .tv-shell {
+  background: transparent;
+}
+:root[data-theme='glass'] .sh-shell,
+:root[data-theme='glass'] .tv-shell {
+  position: relative;
+  z-index: 1;
+}
+:root[data-theme='glass'][data-glass='solid'] body {
+  background: var(--sh-background);
+}
+:root[data-theme='glass'] .sh-titlebar,
+:root[data-theme='glass'] .sh-sidebar,
+:root[data-theme='glass'] .sh-profile {
+  background: var(--sh-raise);
+  box-shadow: var(--glass-edge);
+}
+:root[data-theme='glass'] .sh-pane {
+  border-left-color: var(--sh-line);
+}
+
+/* Small floating parts: a live blur on a small area only. */
+:root[data-theme='glass'] .sh-menu,
+:root[data-theme='glass'] .sh-dialog,
+:root[data-theme='glass'] .sh-palette,
+:root[data-theme='glass'] .sh-toast,
+:root[data-theme='glass'] .tv-sheet {
+  background: var(--glass-floating);
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-live-blur);
+  backdrop-filter: var(--glass-live-blur);
+}
+:root[data-theme='glass'] .sh-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+/* The white primary button, the white focus ring. */
+:root[data-theme='glass'] .sh-btn--primary {
+  background: #fff;
+  color: #0f1012;
+}
+:root[data-theme='glass'] .sh-btn--primary:hover:not([aria-disabled='true']) {
+  background: var(--sh-accent-hover);
+}
+:root[data-theme='glass'] .sh-btn--secondary,
+:root[data-theme='glass'] .sh-btn--ghost {
+  color: #fff;
+}
+:root[data-theme='glass'] .tv-shell :focus-visible,
+:root[data-theme='glass'] .tv-sheet :focus-visible,
+:root[data-theme='glass'] .tv-shell button:focus,
+:root[data-theme='glass'] .tv-sheet button:focus {
+  box-shadow:
+    0 0 0 3px rgb(14 15 18 / 80%),
+    0 0 0 6px #fff;
+}
+
+/* Covers stay solid and sharp: nothing translucent ever sits on art that is a cover. */
+:root[data-theme='glass'] .cached-artwork img {
+  opacity: 1;
+}

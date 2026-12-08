@@ -24,6 +24,7 @@ export const AVATAR_COLOR_NAMES: Record<AvatarColor, string> = {
 }
 
 export const NAME_LIMIT = 32
+export const BIO_LIMIT = 120
 
 export interface ProfileShowcaseGame {
   gameId: string
@@ -42,9 +43,22 @@ export interface ProfileStats {
   achievementsUnlocked: number
 }
 
+export interface RarestAchievement {
+  gameId: string
+  gameTitle: string
+  name: string
+  iconPath: string | null
+  /** The share of players that unlocked it, in percent. */
+  percent: number
+}
+
 export interface ProfileView {
   /** The name the person chose; null while none is set. */
   name: string | null
+  /** One line under the name, up to 120 characters. */
+  bio: string | null
+  /** The three rarest achievements the person has unlocked; empty when none has a figure. */
+  rarest: RarestAchievement[]
   avatar: {
     kind: AvatarKind
     color: AvatarColor
@@ -70,6 +84,8 @@ export const profileIpc = {
   get: () => invoke<ProfileView>('profile_get'),
   setName: (name: string | null) =>
     invoke<ProfileView>('profile_set_name', { name }),
+  setBio: (bio: string | null) =>
+    invoke<ProfileView>('profile_set_bio', { bio }),
   setAvatar: (kind: AvatarKind, gameId: string | null, color: AvatarColor) =>
     invoke<ProfileView>('profile_set_avatar', { kind, gameId, color }),
   setBanner: (kind: BannerKind, gameId: string | null) =>

@@ -5,6 +5,9 @@ export type LaunchWindow = 'stay' | 'minimize'
 export type SoundWhere = 'tv' | 'everywhere'
 /** D61: Aurora's two palettes, Graphite (dark) and Silver (light). */
 export type AuroraPalette = 'graphite' | 'silver'
+/** D65: what Glass shows behind its panels on the desktop, and how much of it shows through. */
+export type GlassBackground = 'art' | 'desktop'
+export type GlassStrength = 'calm' | 'strong'
 
 /** This PC's interface preferences (Settings, 5.7). Not synced to Cloud. */
 export interface UiPreferences {
@@ -28,6 +31,9 @@ export interface UiPreferences {
   playerBar: boolean
   /** D61: which Aurora palette this PC uses. */
   auroraPalette: AuroraPalette
+  /** D65: Glass's background on the desktop (TV mode always uses the game's art). */
+  glassBackground: GlassBackground
+  glassStrength: GlassStrength
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -44,6 +50,8 @@ export const defaultUiPreferences: UiPreferences = {
   sidebarPinned: false,
   playerBar: true,
   auroraPalette: 'graphite',
+  glassBackground: 'art',
+  glassStrength: 'calm',
 }
 
 export const uiIpc = {

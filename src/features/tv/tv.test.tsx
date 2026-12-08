@@ -1255,6 +1255,56 @@ describe('TV hidden games (owner fix, 2026-11-13)', () => {
 })
 
 describe('TV settings (Batch E-TV)', () => {
+  it('Glass: Glass strength is a row of its own and saves; TV mode keeps the game’s art', async () => {
+    configure({ theme: 'glass' })
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    const saveUi = vi.spyOn(uiIpc, 'save').mockImplementation(async (n) => n)
+    open('/tv/settings')
+    await screen.findByRole('heading', { name: 'Appearance' })
+    const row = document.querySelector<HTMLElement>(
+      '[data-tv-setting="glass-strength"]',
+    )!
+    expect(row).toHaveTextContent('Calm')
+    expect(row).toHaveTextContent(/TV mode always uses the game’s art/)
+    act(() => row.focus())
+    act(() => emitAction('right'))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenCalledWith(
+        expect.objectContaining({ glassStrength: 'strong' }),
+        expect.anything(),
+      ),
+    )
+  })
+
+  it('Reduce motion says what Windows is doing right now, in both states', async () => {
+    configure()
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    const first = open('/tv/settings')
+    await screen.findByRole('heading', { name: 'Appearance' })
+    const motion = () =>
+      document.querySelector<HTMLElement>('[data-tv-setting="motion"]')!
+    // The test setup has Windows asking for less motion.
+    expect(motion()).toHaveTextContent(
+      'Follow Windows · animations are off in Windows',
+    )
+    expect(motion()).toHaveTextContent(
+      '“Off” plays animations even when Windows has them off.',
+    )
+    first.unmount()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    configure()
+    open('/tv/settings')
+    await screen.findByRole('heading', { name: 'Appearance' })
+    expect(motion()).toHaveTextContent(
+      'Follow Windows · animations are on in Windows',
+    )
+  })
+
   it('Obsidian: categories on the left, rows with their values on the right; ‹ › and L1/R1 change them', async () => {
     configure()
     vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
@@ -2247,6 +2297,8 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
 describe('the profile on the TV', () => {
   const profile: ProfileView = {
     name: 'Shadow',
+    bio: null,
+    rarest: [],
     avatar: {
       kind: 'initials',
       color: 'saves',

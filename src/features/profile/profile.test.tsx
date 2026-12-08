@@ -22,6 +22,8 @@ const HOUR = 3_600_000
 
 const empty: ProfileView = {
   name: null,
+  bio: null,
+  rarest: [],
   avatar: {
     kind: 'initials',
     color: 'accent',
@@ -37,6 +39,23 @@ const empty: ProfileView = {
 const shadow: ProfileView = {
   ...empty,
   name: 'Shadow',
+  bio: 'Plays slowly, finishes rarely.',
+  rarest: [
+    {
+      gameId: 'a',
+      gameTitle: 'Ashen Gate',
+      name: 'Ashbearer',
+      iconPath: null,
+      percent: 1.8,
+    },
+    {
+      gameId: 'b',
+      gameTitle: 'Neon Harbor',
+      name: 'Lighthouse Keeper',
+      iconPath: null,
+      percent: 12.4,
+    },
+  ],
   avatar: { ...empty.avatar, color: 'saves', version: 3 },
   showcase: [
     {
@@ -333,5 +352,57 @@ describe('the round picture', () => {
       'T',
     ])
     expect(circles[2]).toHaveClass('sh-avatar--neutral')
+  })
+})
+
+describe('bio and rarest achievements', () => {
+  it('shows the bio under the name and saves one of up to 120 characters', async () => {
+    configure(shadow)
+    const setBio = vi
+      .spyOn(profileIpc, 'setBio')
+      .mockImplementation(async (bio) => ({ ...shadow, bio }))
+    show('/settings?page=profile')
+    const field = await screen.findByLabelText('Bio')
+    const page = screen.getByRole('region', { name: 'Profile' })
+    expect(
+      within(page).getAllByText('Plays slowly, finishes rarely.')[0],
+    ).toBeVisible()
+    fireEvent.change(field, { target: { value: 'y'.repeat(200) } })
+    expect(field).toHaveValue('y'.repeat(120))
+    expect(screen.getByText(/120 of 120 characters/)).toBeVisible()
+    fireEvent.change(field, { target: { value: '  Back at nine ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save bio' }))
+    await waitFor(() => expect(setBio).toHaveBeenCalledWith('Back at nine'))
+    fireEvent.change(await screen.findByLabelText('Bio'), {
+      target: { value: '' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save bio' }))
+    await waitFor(() => expect(setBio).toHaveBeenLastCalledWith(null))
+  })
+
+  it('lists the rarest unlocked achievements with their game and share of players, and hides the card when there are none', async () => {
+    configure(shadow)
+    const first = show('/settings?page=profile')
+    const list = await screen.findByRole('list', {
+      name: 'Rarest achievements',
+    })
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[0]!).getByText('Ashbearer')).toBeVisible()
+    expect(
+      within(rows[0]!).getByText('Ashen Gate · 1.8% of players'),
+    ).toBeVisible()
+    expect(
+      within(rows[1]!).getByText(/Neon Harbor · 12% of players/),
+    ).toBeVisible()
+    first.unmount()
+    vi.restoreAllMocks()
+    configure(empty)
+    show('/settings?page=profile')
+    await screen.findByRole('heading', { name: 'This PC' })
+    expect(
+      screen.queryByRole('list', { name: 'Rarest achievements' }),
+    ).toBeNull()
+    expect(screen.queryByText('Rarest achievements')).toBeNull()
   })
 })

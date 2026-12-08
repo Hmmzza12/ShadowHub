@@ -5,6 +5,7 @@ import { hoursText } from '@/lib/stats-ipc'
 import {
   AVATAR_COLORS,
   AVATAR_COLOR_NAMES,
+  BIO_LIMIT,
   NAME_LIMIT,
   profileIpc,
   type ProfileView,
@@ -12,6 +13,7 @@ import {
 import { GamePicker } from './game-picker'
 import { ProfileAvatar, ProfileBanner } from './profile-avatar'
 import { ProfileNumbers } from './profile-numbers'
+import { RarestAchievements } from './rarest-achievements'
 import { useKeepProfile, useProfile } from './use-profile'
 import './profile.css'
 
@@ -83,14 +85,19 @@ export function ProfilePage() {
           <ProfileAvatar profile={view} />
           <div>
             <h2 className="sh-profile-page__name">{view.name ?? 'This PC'}</h2>
-            <span className="sh-profile-page__sub">
-              Only on this PC. Never uploaded, never public.
-            </span>
+            {view.bio ? (
+              <span className="sh-profile-page__bio">{view.bio}</span>
+            ) : (
+              <span className="sh-profile-page__sub">
+                Only on this PC. Never uploaded, never public.
+              </span>
+            )}
           </div>
         </div>
       </div>
 
       <NameSection key={view.name ?? ''} view={view} run={run} />
+      <BioSection key={`bio-${view.bio ?? ''}`} view={view} run={run} />
 
       <div className="sh-profile-section">
         <h2>Picture</h2>
@@ -247,6 +254,13 @@ export function ProfilePage() {
         </p>
       </div>
 
+      {view.rarest.length > 0 ? (
+        <div className="sh-profile-section">
+          <h2>Rarest achievements</h2>
+          <RarestAchievements items={view.rarest} />
+        </div>
+      ) : null}
+
       <div className="sh-after-beta" role="note">
         <b>After the beta</b>
         <span>
@@ -327,6 +341,59 @@ function NameSection({
       <span id="profile-name-note" className="sh-profile-count">
         {length} of {NAME_LIMIT} characters. It shows in the sidebar, on the TV
         and in your year in review. Leave it empty to go back to “This PC”.
+      </span>
+    </form>
+  )
+}
+
+function BioSection({
+  view,
+  run,
+}: {
+  view: ProfileView
+  run: (work: Promise<ProfileView | null>) => void
+}) {
+  const [text, setText] = useState(view.bio ?? '')
+  const length = Array.from(text.trim()).length
+  const changed = text.trim() !== (view.bio ?? '')
+  return (
+    <form
+      className="sh-profile-section"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (changed && length <= BIO_LIMIT)
+          run(profileIpc.setBio(length === 0 ? null : text.trim()))
+      }}
+    >
+      <h2>
+        <label htmlFor="profile-bio">Bio</label>
+      </h2>
+      <div className="sh-profile-name">
+        <input
+          id="profile-bio"
+          className="sh-input sh-input--wide"
+          value={text}
+          placeholder="One line about you"
+          autoComplete="off"
+          aria-describedby="profile-bio-note"
+          onChange={(event) =>
+            setText(
+              Array.from(event.target.value.replace(/\s+/g, ' '))
+                .slice(0, BIO_LIMIT)
+                .join(''),
+            )
+          }
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          aria-disabled={!changed || undefined}
+        >
+          Save bio
+        </Button>
+      </div>
+      <span id="profile-bio-note" className="sh-profile-count">
+        {length} of {BIO_LIMIT} characters. One line, shown under your name.
       </span>
     </form>
   )

@@ -17,12 +17,18 @@ import { appearanceIpc } from '@/lib/appearance-ipc'
 import { defaultCouchSettings, type TvLayout } from '@/lib/couch-ipc'
 import type {
   AuroraPalette,
+  GlassStrength,
   HintStyle,
   LaunchWindow,
   SoundWhere,
 } from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import { TV_LAYOUTS, useTvDefaults, useTvSettings } from './tv-data'
+import {
+  OFF_HINT,
+  followWindowsText,
+  useWindowsAnimationsOff,
+} from '@/features/motion/windows-animations'
 import { TvHints, type TvHint } from './tv-hints'
 import './tv-settings.css'
 
@@ -137,6 +143,7 @@ function useCategories(
       .then(replace)
       .catch(fail('The theme could not be changed. Try again.'))
   }
+  const windowsOff = useWindowsAnimationsOff()
   const motion = appearance.reduceMotion
     ? 'on'
     : ui.preferences.motionIgnoreSystem
@@ -203,6 +210,26 @@ function useCategories(
           },
         ]
       : []),
+    ...(appearance.resolvedThemeId === 'glass'
+      ? [
+          {
+            id: 'glass-strength',
+            title: 'Glass strength',
+            description:
+              'How much of the game’s art shows through. TV mode always uses the game’s art.',
+            control: {
+              kind: 'choice' as const,
+              values: [
+                ['calm', 'Calm'],
+                ['strong', 'Strong'],
+              ] as const,
+              value: ui.preferences.glassStrength,
+              set: (id: string) =>
+                ui.update({ glassStrength: id as GlassStrength }),
+            },
+          },
+        ]
+      : []),
     {
       id: 'layout',
       title: 'Home layout',
@@ -238,7 +265,7 @@ function useCategories(
     {
       id: 'motion',
       title: 'Reduce motion',
-      description: 'Instant changes instead of movement.',
+      description: `Instant changes instead of movement. ${followWindowsText(windowsOff)}. ${OFF_HINT}`,
       control: {
         kind: 'choice',
         values: MOTION,

@@ -722,3 +722,8 @@
   max-width: 50%;
   text-align: right;
 }
+.sh-set-motion-status {
+  display: block;
+  margin-top: 4px;
+  color: var(--sh-text-2);
+}

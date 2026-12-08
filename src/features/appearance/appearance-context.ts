@@ -42,6 +42,11 @@ export function useIsStudio() {
   return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'studio'
 }
 
+/** D65: Glass is the fourth theme: the game's art, blurred, behind frosted panels. */
+export function useIsGlass() {
+  return useContext(AppearanceContext)?.appearance.resolvedThemeId === 'glass'
+}
+
 export function applyAppearance(
   appearance: AppearanceState,
   palette: AuroraPalette = 'graphite',
@@ -102,7 +107,9 @@ export function orderedThemes(themes: ThemeDefinition[]): ThemeDefinition[] {
         ? 1
         : theme.id === 'studio'
           ? 2
-          : 3
+          : theme.id === 'glass'
+            ? 3
+            : 4
   return [...themes].sort(
     (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
   )

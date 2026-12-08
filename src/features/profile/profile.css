@@ -321,3 +321,59 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* The bio, one line under the name. */
+.sh-profile-page__bio {
+  display: block;
+  max-width: 60ch;
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The rarest achievements the person has unlocked. */
+.sh-rarest {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-rarest li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-rarest__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.sh-rarest__text {
+  display: grid;
+  min-width: 0;
+}
+.sh-rarest__text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-rarest__text span {
+  overflow: hidden;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-input--wide {
+  min-width: min(520px, 100%);
+}

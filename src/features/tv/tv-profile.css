@@ -17,10 +17,10 @@
 }
 .tv-profile__hero {
   position: relative;
-  height: 150px;
+  height: 120px;
 }
 .tv-profile__hero .sh-pbanner {
-  height: 150px;
+  height: 120px;
   min-height: 0;
 }
 .tv-profile__who {
@@ -32,7 +32,7 @@
   min-width: 0;
 }
 .tv-profile__avatar {
-  --avatar-size: 92px;
+  --avatar-size: 84px;
   box-shadow: 0 0 0 4px var(--sh-background);
 }
 .tv-profile__name {
@@ -95,8 +95,8 @@
 .tv-profile__cover {
   display: block;
   flex: none;
-  width: 96px;
-  height: 144px;
+  width: 80px;
+  height: 120px;
   overflow: hidden;
   border-radius: 8px;
   background: var(--sh-raise);
@@ -127,5 +127,30 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
   color: var(--sh-text-2);
+  font-size: var(--sh-tv-size-body);
+}
+.tv-profile__rarest {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-profile__rarest li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 14px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  font-size: var(--sh-tv-size-meta);
+}
+.tv-profile__rarest .sh-rarest__icon {
+  width: 44px;
+  height: 44px;
+}
+.tv-profile__rarest b {
   font-size: var(--sh-tv-size-body);
 }

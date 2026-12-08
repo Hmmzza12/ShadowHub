@@ -6,6 +6,7 @@ import { DetailPane } from '@/components/shell/detail-pane'
 import { Sidebar } from '@/components/shell/sidebar'
 import { StudioPlayerBar } from '@/components/shell/studio-player'
 import { TitleBar } from '@/components/shell/title-bar'
+import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { riseIn } from '@/features/motion/moments'
 import '@/features/appearance/aurora-orbit.css'
@@ -47,6 +48,7 @@ export function Shell() {
   const player = studio && (library || discover || path.startsWith('/game/'))
   return (
     <div className="sh-shell" data-player={player || undefined}>
+      <GlassBackdrop />
       <TitleBar />
       <BannerArea />
       {library ? (

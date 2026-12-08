@@ -76,6 +76,17 @@ export const builtInThemes: ThemeDefinition[] = [
     builtin: true,
     tokens: {},
   },
+  {
+    id: 'glass',
+    name: 'Glass',
+    version: 'builtin',
+    author: 'SHADOW HUB',
+    description:
+      'Frosted panels over the game you are on, softly blurred. White text, a white primary button.',
+    compatibilityVersion: 1,
+    builtin: true,
+    tokens: {},
+  },
 ]
 
 export const fallbackAppearance: AppearanceState = {

@@ -1,3 +1,4 @@
+import { useGlassGame } from '@/features/appearance/glass/glass-store'
 import { StudioColumns } from './studio-columns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -86,6 +87,7 @@ export function LibraryPage({
   const [checked, setChecked] = useState<LibraryItem[]>([])
   const [checkedRevision, setCheckedRevision] = useState(0)
   const selection = useLibrarySelection()
+  useGlassGame(selection.game)
   const queryClient = useQueryClient()
   const previousRevision = useRef<number | undefined>(undefined)
 

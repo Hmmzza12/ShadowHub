@@ -27,6 +27,7 @@ import {
 import { useBanner } from '@/features/feedback/banners'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
+import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { ProfileAvatar } from '@/features/profile/profile-avatar'
 import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
@@ -367,117 +368,122 @@ export function TvLayout() {
   const accountName = profile.kind === 'local' ? 'This PC' : profile.name
   const myName = mine?.name ?? accountName
   return (
-    <TvCanvas>
-      <div className="tv-shell" data-couch-scope data-tv-scope>
-        <header className="tv-top" inert={menu !== null}>
-          {path.startsWith('/tv/game/') ? (
-            <span className="tv-top__back">
-              {pad ? (
-                <PadKey model={glyphs.model} button="east" />
-              ) : (
-                <span className="tv-key tv-key--keyboard">Esc</span>
-              )}
-              Back
-            </span>
-          ) : (
-            <nav className="tv-tabs" aria-label="TV">
-              {TABS.map(([to, label], index) => (
-                <Link
-                  key={to}
-                  to={to}
-                  activeOptions={{ exact: true }}
-                  className="tv-tab"
-                  aria-current={
-                    index === current &&
-                    !path.startsWith('/tv/game/') &&
-                    path !== '/tv/search' &&
-                    path !== '/tv/profile'
-                      ? 'page'
-                      : undefined
-                  }
-                >
-                  {label}
-                </Link>
-              ))}
-            </nav>
-          )}
-          <div className="tv-top__end">
-            <Link
-              to="/tv/search"
-              className="tv-round tv-top__search"
-              aria-label="Search"
-              aria-current={path === '/tv/search' ? 'page' : undefined}
-              onClick={(event) => {
-                // On the Store, Search is the Store's own (it asks the screen, which opens it).
-                if (path !== '/tv/store') return
-                event.preventDefault()
-                emitAction('search')
-              }}
-            >
-              <svg
-                aria-hidden="true"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
+    <>
+      <GlassBackdrop tv />
+      <TvCanvas>
+        <div className="tv-shell" data-couch-scope data-tv-scope>
+          <header className="tv-top" inert={menu !== null}>
+            {path.startsWith('/tv/game/') ? (
+              <span className="tv-top__back">
+                {pad ? (
+                  <PadKey model={glyphs.model} button="east" />
+                ) : (
+                  <span className="tv-key tv-key--keyboard">Esc</span>
+                )}
+                Back
+              </span>
+            ) : (
+              <nav className="tv-tabs" aria-label="TV">
+                {TABS.map(([to, label], index) => (
+                  <Link
+                    key={to}
+                    to={to}
+                    activeOptions={{ exact: true }}
+                    className="tv-tab"
+                    aria-current={
+                      index === current &&
+                      !path.startsWith('/tv/game/') &&
+                      path !== '/tv/search' &&
+                      path !== '/tv/profile'
+                        ? 'page'
+                        : undefined
+                    }
+                  >
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+            <div className="tv-top__end">
+              <Link
+                to="/tv/search"
+                className="tv-round tv-top__search"
+                aria-label="Search"
+                aria-current={path === '/tv/search' ? 'page' : undefined}
+                onClick={(event) => {
+                  // On the Store, Search is the Store's own (it asks the screen, which opens it).
+                  if (path !== '/tv/store') return
+                  event.preventDefault()
+                  emitAction('search')
+                }}
               >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3.5-3.5" />
-              </svg>
-            </Link>
-            <span
-              className={
-                badge === 'Saves safe'
-                  ? 'tv-badge'
-                  : 'tv-badge tv-badge--problem'
-              }
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+              </Link>
+              <span
+                className={
+                  badge === 'Saves safe'
+                    ? 'tv-badge'
+                    : 'tv-badge tv-badge--problem'
+                }
+              >
+                <span className="tv-badge__dot" aria-hidden="true" />
+                {badge}
+              </span>
+              <Link
+                to="/tv/profile"
+                className="tv-avatar"
+                aria-label={`${myName}, your profile`}
+                aria-current={path === '/tv/profile' ? 'page' : undefined}
+              >
+                <ProfileAvatar
+                  profile={mine}
+                  fallbackName={accountName}
+                  className="tv-avatar__picture"
+                />
+              </Link>
+              <span className="tv-clock">{clock}</span>
+            </div>
+          </header>
+          {banner ? (
+            <div
+              className={`tv-banner tv-banner--${banner.kind}`}
+              role={banner.kind === 'problem' ? 'alert' : 'status'}
             >
-              <span className="tv-badge__dot" aria-hidden="true" />
-              {badge}
-            </span>
-            <Link
-              to="/tv/profile"
-              className="tv-avatar"
-              aria-label={`${myName}, your profile`}
-              aria-current={path === '/tv/profile' ? 'page' : undefined}
-            >
-              <ProfileAvatar
-                profile={mine}
-                fallbackName={accountName}
-                className="tv-avatar__picture"
-              />
-            </Link>
-            <span className="tv-clock">{clock}</span>
-          </div>
-        </header>
-        {banner ? (
-          <div
-            className={`tv-banner tv-banner--${banner.kind}`}
-            role={banner.kind === 'problem' ? 'alert' : 'status'}
-          >
-            <b>{banner.title}</b>
-            {banner.detail ? <span> · {banner.detail}</span> : null}
-            {banner.actions?.length ? (
-              <span className="tv-banner__more">≡ Options</span>
-            ) : null}
-          </div>
-        ) : null}
-        <main className="tv-main" inert={menu !== null}>
-          <Outlet />
-        </main>
-        {menu === 'quick' ? (
-          <QuickMenu
-            game={tvFocus.get()}
-            onClose={() => setMenu(null)}
-            onPower={() => setMenu('power')}
-            holdHint={ui.holdPowerMenu}
-          />
-        ) : null}
-        {menu === 'power' ? <PowerMenu onClose={() => setMenu(null)} /> : null}
-      </div>
-    </TvCanvas>
+              <b>{banner.title}</b>
+              {banner.detail ? <span> · {banner.detail}</span> : null}
+              {banner.actions?.length ? (
+                <span className="tv-banner__more">≡ Options</span>
+              ) : null}
+            </div>
+          ) : null}
+          <main className="tv-main" inert={menu !== null}>
+            <Outlet />
+          </main>
+          {menu === 'quick' ? (
+            <QuickMenu
+              game={tvFocus.get()}
+              onClose={() => setMenu(null)}
+              onPower={() => setMenu('power')}
+              holdHint={ui.holdPowerMenu}
+            />
+          ) : null}
+          {menu === 'power' ? (
+            <PowerMenu onClose={() => setMenu(null)} />
+          ) : null}
+        </div>
+      </TvCanvas>
+    </>
   )
 }

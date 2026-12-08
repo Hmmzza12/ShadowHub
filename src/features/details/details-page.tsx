@@ -3,6 +3,7 @@ import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
+import { useGlassGame } from '@/features/appearance/glass/glass-store'
 import { SaveStatus } from '@/components/library/save-status'
 import {
   addedByYou,
@@ -57,6 +58,7 @@ export function DetailsPage() {
   const navigate = useNavigate()
   const aurora = useIsAurora()
   const game = useGame(gameId)
+  useGlassGame(game.data)
   const metadata = useGameMetadata(gameId)
   // Steam reviews and news are asked for here only, not from the pane or the grid.
   const extras = useGameExtras(gameId)

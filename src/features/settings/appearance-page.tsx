@@ -20,7 +20,11 @@ import {
   type ThemeImportFile,
 } from '@/lib/appearance-ipc'
 import type { TvLayout, TvLibraryStyle } from '@/lib/couch-ipc'
-import type { AuroraPalette } from '@/lib/ui-ipc'
+import type {
+  AuroraPalette,
+  GlassBackground,
+  GlassStrength,
+} from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import {
   Chip,
@@ -30,6 +34,11 @@ import {
   Slider,
   Toggle,
 } from './settings-controls'
+import {
+  OFF_HINT,
+  followWindowsText,
+  useWindowsAnimationsOff,
+} from '@/features/motion/windows-animations'
 import { useUiPreferences } from './ui-preferences'
 
 /** Preview colours per theme (Batch E E1); custom themes use their own tokens. */
@@ -40,6 +49,7 @@ const PREVIEW: Record<
   obsidian: { bg: '#07080a', side: '#040405', acc: '#c6ff3d', t2: '#a9a7a2' },
   aurora: { bg: '#1d1d1f', side: '#161617', acc: '#0071e3', t2: '#aaaaaa' },
   studio: { bg: '#171715', side: '#121210', acc: '#5b8cff', t2: '#b8b09f' },
+  glass: { bg: '#5a2f12', side: '#3b2210', acc: '#ffffff', t2: '#d8d4cf' },
 }
 /** Aurora's light palette (D61): the preview of the Aurora card when Silver is chosen. */
 const SILVER_PREVIEW = {
@@ -52,6 +62,7 @@ const BLURB: Record<string, string> = {
   obsidian: 'Near-black, lime and ice · default',
   aurora: 'Soft orbit · Graphite (dark) or Silver (light)',
   studio: 'Charcoal, sand and one electric blue',
+  glass: 'Frosted panels over the game you are on',
 }
 
 type Motion = 'system' | 'on' | 'off'
@@ -88,6 +99,7 @@ export function AppearancePage() {
       : appearance.resolvedThemeId === 'studio'
         ? { layout: 'inspector' as TvLayout, style: 'Portrait grid' }
         : { layout: 'spotlight' as TvLayout, style: 'Portrait grid' }
+  const windowsOff = useWindowsAnimationsOff()
   const motion: Motion = appearance.reduceMotion
     ? 'on'
     : ui.preferences.motionIgnoreSystem
@@ -238,6 +250,60 @@ export function AppearancePage() {
         </SettingsSection>
       ) : null}
 
+      {appearance.resolvedThemeId === 'glass' ? (
+        <SettingsSection title="Glass">
+          <SettingRow
+            title="Background"
+            description="Game art: the game you are on, blurred. My desktop: your wallpaper through the window (Windows 11)."
+          >
+            <Segmented
+              label="Glass background"
+              value={ui.preferences.glassBackground}
+              options={[
+                ['art', 'Game art'],
+                ['desktop', 'My desktop'],
+              ]}
+              onChange={(background) =>
+                ui.update({ glassBackground: background as GlassBackground })
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            title="Glass strength"
+            description="How much of the background shows through. Stronger = more colour, Calm = easier reading."
+          >
+            <Segmented
+              label="Glass strength"
+              value={ui.preferences.glassStrength}
+              options={[
+                ['calm', 'Calm'],
+                ['strong', 'Strong'],
+              ]}
+              onChange={(strength) =>
+                ui.update({ glassStrength: strength as GlassStrength })
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            title="In TV mode"
+            description="TV mode is full screen, so it always uses the game’s art."
+          >
+            <span className="sh-set-note">Game art</span>
+          </SettingRow>
+          <SettingRow
+            title="Performance mode"
+            description="On older PCs, in performance mode, while a game runs or with software rendering, Glass turns into solid panels with the same layout."
+          >
+            <span className="sh-set-note">Follows Performance mode</span>
+          </SettingRow>
+          {ui.preferences.glassBackground === 'desktop' ? (
+            <p className="sh-set-note" role="note">
+              Windows 10 has no Mica, so My desktop uses a solid tint there.
+            </p>
+          ) : null}
+        </SettingsSection>
+      ) : null}
+
       <SettingsSection title="TV mode">
         <SettingRow
           stacked
@@ -286,7 +352,14 @@ export function AppearancePage() {
       <SettingsSection title="Motion and performance">
         <SettingRow
           title="Reduce motion"
-          description="Movement is replaced by instant changes. Nothing is hidden."
+          description={
+            <>
+              Movement is replaced by instant changes. Nothing is hidden.
+              <span className="sh-set-motion-status">
+                {followWindowsText(windowsOff)}. {OFF_HINT}
+              </span>
+            </>
+          }
         >
           <Segmented
             label="Reduce motion"
