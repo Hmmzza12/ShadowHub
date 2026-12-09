@@ -6,7 +6,7 @@
   height: 100%;
 }
 .sh-settings__nav {
-  width: var(--sh-sidebar-width);
+  width: var(--sh-settings-nav-width);
   flex: none;
   box-sizing: border-box;
   display: flex;
@@ -129,7 +129,7 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 .sh-settings__label {
@@ -141,21 +141,24 @@
 /* The small chip beside a name that is not finished (the sidebar's "Preview" tag, smaller). */
 .sh-settings__tag {
   flex: none;
-  padding: 0 5px;
+  padding: 0 4px;
   border: 1px solid var(--sh-warning);
   border-radius: var(--sh-radius-pill);
   color: var(--sh-warning-text);
   font-size: 9px;
   font-weight: var(--sh-weight-strong);
   line-height: 14px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
+/* In the page title the chip has room, and keeps its roomier look. */
 .sh-settings__title .sh-settings__tag {
   margin-left: 12px;
+  padding: 0 5px;
   vertical-align: middle;
   font-size: 10px;
   line-height: 16px;
+  letter-spacing: 0.05em;
 }
 .sh-settings__item[aria-current='page'] {
   background: linear-gradient(

@@ -153,6 +153,10 @@
   --sh-gap-16: 64px;
   --sh-titlebar-height: 40px;
   --sh-sidebar-width: 248px;
+  /* D73: the Settings list is wider than the library's sidebar. "Save Guard & Discord" with its PREVIEW chip is
+     about 191 px (the open row's name 138, a 4 px gap, the chip 49) and a row has this width less 77 px:
+     264 left it about 10 px short and the name ended in an ellipsis. */
+  --sh-settings-nav-width: 272px;
   --sh-detail-pane-width: 340px;
   --sh-detail-pane-max: 380px;
   --sh-hero-height: 400px;

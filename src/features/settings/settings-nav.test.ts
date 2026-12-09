@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { declarations, property, readCss } from '@/test/css-rules'
 
+const px = (value: string | undefined) => Number.parseFloat(value ?? 'NaN')
+
 /**
  * D73: the Settings list's rows are the library sidebar's rows: left-aligned (icon, a 12 px gap, the
  * name), one line each, and the same hover and active bar. Read from the stylesheets, in every theme.
  */
+const base = readCss('src/index.css')
 const settings = readCss('src/features/settings/settings.css')
 const shell = readCss('src/components/shell/shell.css')
 const studio = readCss('src/features/appearance/studio.css')
@@ -25,6 +28,43 @@ describe('the Settings list', () => {
     const icon = declarations(settings, '.sh-settings__icon')
     expect(property(icon, 'width')).toBe('20px')
     expect(property(icon, 'flex')).toBe('none')
+  })
+
+  it('is wide enough for "Save Guard & Discord" and its PREVIEW chip on one line, with room to spare', () => {
+    // Measured in Edge (the engine of the app's window) at 100 to 200 % display scaling, in the app's font, in
+    // px: the name at 14 px, weight 600 (the open row, the wider one), and the chip's word at 9 px, weight 600.
+    const NAME_OPEN = 138.2
+    const CHIP_WORD = 37.4
+    const width = px(
+      property(declarations(base, ':root'), '--sh-settings-nav-width'),
+    )
+    const row = list()
+    const nav = declarations(settings, '.sh-settings__nav')
+    const chip = declarations(settings, '.sh-settings__tag')
+    const chipBorder = 2 * px(/border:\s*(\d+)px/.exec(chip)![1])
+    const [, padding] = /padding:\s*0 (\d+)px/.exec(chip)!
+    const letterSpacing =
+      px(property(chip, 'letter-spacing')) * 9 * 'PREVIEW'.length
+    const needs =
+      NAME_OPEN +
+      px(property(declarations(settings, '.sh-settings__text'), 'gap')) +
+      CHIP_WORD +
+      2 * px(padding) +
+      chipBorder +
+      letterSpacing
+    // What a row has for its name and chip: the list less its border, its own padding, the row's padding, the
+    // icon and the gap after it.
+    const has =
+      width -
+      1 -
+      2 * px(/padding:\s*\d+px (\d+)px/.exec(nav)![1]) -
+      2 * px(/padding:\s*0 (\d+)px/.exec(row)![1]) -
+      px(property(declarations(settings, '.sh-settings__icon'), 'width')) -
+      px(property(row, 'gap'))
+    // A few px of room, so that a font a hair wider still does not end the name in an ellipsis.
+    expect(has - needs).toBeGreaterThanOrEqual(4)
+    // And the list is not wider than it has to be: the page next to it keeps its room.
+    expect(has - needs).toBeLessThan(16)
   })
 
   it("is a row like the library sidebar's: 32 px, 9 px corners, the same padding and type", () => {
