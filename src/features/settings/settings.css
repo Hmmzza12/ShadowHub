@@ -87,17 +87,22 @@
 [aria-label='YOUR DATA'] > .sh-settings__group {
   color: var(--sh-saves-text);
 }
+/* D73: a row is the library sidebar's row (shell.css .sh-nav-item): 32 px, the icon, a 12 px gap and the
+   name, all from the same left edge. The name is cut with an ellipsis when it is too long, and a chip
+   after it (PREVIEW) is never pushed out. Hover and the active bar are the library's too. */
 .sh-settings__item {
   position: relative;
   display: flex;
   width: 100%;
   box-sizing: border-box;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
-  padding: 8px 12px;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 10px;
   border: none;
-  border-radius: 8px;
-  background: none;
+  border-radius: 9px;
+  background: transparent;
   color: var(--sh-text-2);
   font: inherit;
   font-size: var(--sh-size-body);
@@ -106,6 +111,51 @@
 }
 .sh-settings__item:hover {
   color: var(--sh-foreground);
+  background: color-mix(in srgb, var(--sh-foreground) 5%, transparent);
+}
+.sh-settings__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--sh-text-2);
+}
+.sh-settings__item[aria-current='page'] .sh-settings__icon {
+  color: var(--sh-accent-text);
+}
+.sh-settings__text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sh-settings__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The small chip beside a name that is not finished (the sidebar's "Preview" tag, smaller). */
+.sh-settings__tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--sh-warning);
+  border-radius: var(--sh-radius-pill);
+  color: var(--sh-warning-text);
+  font-size: 9px;
+  font-weight: var(--sh-weight-strong);
+  line-height: 14px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.sh-settings__title .sh-settings__tag {
+  margin-left: 12px;
+  vertical-align: middle;
+  font-size: 10px;
+  line-height: 16px;
 }
 .sh-settings__item[aria-current='page'] {
   background: linear-gradient(
@@ -126,6 +176,9 @@
   border-radius: 0 3px 3px 0;
   background: var(--sh-accent);
   box-shadow: 0 0 12px color-mix(in srgb, var(--sh-accent) 55%, transparent);
+}
+:root[data-motion='off'] .sh-settings__item[aria-current='page']::before {
+  box-shadow: none;
 }
 .sh-settings__none {
   padding: 8px 12px;

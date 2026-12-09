@@ -51,10 +51,12 @@
   background: var(--sh-sunk);
   border-right: 1px solid var(--sh-line);
 }
-:root[data-theme='studio'] .sh-nav-item[aria-current='page'] {
+:root[data-theme='studio'] .sh-nav-item[aria-current='page'],
+:root[data-theme='studio'] .sh-settings__item[aria-current='page'] {
   background: color-mix(in srgb, var(--sh-accent) 12%, transparent);
 }
-:root[data-theme='studio'] .sh-nav-item[aria-current='page']::before {
+:root[data-theme='studio'] .sh-nav-item[aria-current='page']::before,
+:root[data-theme='studio'] .sh-settings__item[aria-current='page']::before {
   box-shadow: none;
   border-radius: 0;
 }

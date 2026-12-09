@@ -78,3 +78,16 @@ export function declarations(css: string, selector: string): string {
   if (body === '') throw new Error(`no rule for ${selector}`)
   return body
 }
+
+/**
+ * The value a list of declarations gives one property (the last one wins), whitespace made single, or
+ * undefined when it does not set it. `background` does not find `background-color`.
+ */
+export function property(body: string, name: string): string | undefined {
+  let value: string | undefined
+  for (const match of body.matchAll(
+    new RegExp(`(?:^|[\\s;])${name}\\s*:\\s*([^;]+);`, 'g'),
+  ))
+    value = match[1]!.trim().replace(/\s+/g, ' ')
+  return value
+}

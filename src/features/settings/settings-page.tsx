@@ -62,6 +62,8 @@ interface SettingsPageEntry {
   render: () => ReactNode
   /** A page reached from another one, not listed: the list marks its parent. */
   parent?: SettingsPageId
+  /** Not finished: the list and the title carry a small PREVIEW chip beside the name. */
+  preview?: boolean
 }
 
 /**
@@ -202,7 +204,8 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'saveguard',
     icon: 'restore',
-    label: 'Save Guard & Discord (Preview)',
+    label: 'Save Guard & Discord',
+    preview: true,
     group: 'YOUR DATA',
     lead: 'A safety copy at every Play, and your Discord status. Not finished yet.',
     keywords: ['save guard', 'discord', 'status', 'preview', 'safety copy'],
@@ -359,6 +362,16 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
 
 const GROUPS = ['GENERAL', 'YOUR DATA', 'ADVANCED', 'ABOUT'] as const
 
+/** The small chip that says a page is not finished. The space before it keeps the name readable aloud. */
+function PreviewChip() {
+  return (
+    <>
+      {' '}
+      <span className="sh-settings__tag">Preview</span>
+    </>
+  )
+}
+
 function settingsPage(id: string | undefined): SettingsPageEntry {
   return SETTINGS_PAGES.find((page) => page.id === id) ?? SETTINGS_PAGES[0]!
 }
@@ -458,10 +471,17 @@ export function SettingsPage() {
                     aria-current={
                       entry.id === (page.parent ?? page.id) ? 'page' : undefined
                     }
+                    // The whole name when the row has to cut it short.
+                    title={entry.label}
                     onClick={() => open(entry.id)}
                   >
-                    <Icon name={entry.icon} size={18} />
-                    {entry.label}
+                    <span className="sh-settings__icon" aria-hidden="true">
+                      <Icon name={entry.icon} size={18} />
+                    </span>
+                    <span className="sh-settings__text">
+                      <span className="sh-settings__label">{entry.label}</span>
+                      {entry.preview ? <PreviewChip /> : null}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -475,7 +495,10 @@ export function SettingsPage() {
             <SaveHistoryPage gameId={search.game} />
           ) : (
             <>
-              <h1 className="sh-settings__title">{page.label}</h1>
+              <h1 className="sh-settings__title">
+                {page.label}
+                {page.preview ? <PreviewChip /> : null}
+              </h1>
               <p className="sh-settings__lead">{page.lead}</p>
               <div className="sh-settings__hosted">{page.render()}</div>
             </>

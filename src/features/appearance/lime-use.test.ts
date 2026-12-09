@@ -59,6 +59,8 @@ describe('D25: where lime text is allowed', () => {
       // Settings: the chosen option of a segmented choice (active state) and the "IN USE" chip.
       "features/settings/settings.css: .sh-seg__option[aria-checked='true']",
       'features/settings/settings.css: .sh-set-chip--accent',
+      // D73: the open row's icon in the Settings list, as in the library's (active item).
+      "features/settings/settings.css: .sh-settings__item[aria-current='page'] .sh-settings__icon",
       // Shadow Mode settings in Aurora: the category card's icon, as drawn on T3 (not text, not a link).
       // Year in review (C3 board): the recap card's eyebrow and its big figure; not links.
       'features/stats/stats.css: .sh-yir__big',
