@@ -2,8 +2,10 @@
    Obsidian, restyled: a floating rounded rail, pill rows and filters, a floating peek card in
    place of the fixed pane, art that fades into the page and pill tabs. */
 :root[data-theme='aurora'] .sh-shell__body {
+  /* The rail floats 12 px in from the window; the full sidebar still starts at the window's edge (shell.css). */
+  --sh-body-pad: 12px;
   gap: 12px;
-  padding: 12px;
+  padding: var(--sh-body-pad);
 }
 
 /* AU1: the floating rail with the same group titles (D51) */
@@ -13,6 +15,13 @@
   background: var(--sh-raise);
   box-shadow: var(--sh-shadow-card);
   overflow: hidden;
+}
+/* The full sidebar is flush with the window's left edge, so only its right corners are round. */
+:root[data-theme='aurora'] .sh-flyout {
+  border-radius: 0 20px 20px 0;
+}
+:root[data-theme='aurora'] .sh-flyout > .sh-sidebar {
+  border-radius: inherit;
 }
 :root[data-theme='aurora'] .sh-section__head::after {
   display: none;

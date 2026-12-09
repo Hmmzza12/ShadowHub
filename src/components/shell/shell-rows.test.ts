@@ -1,29 +1,8 @@
-/// <reference types="node" />
-import { readFileSync } from 'node:fs'
-import { resolve as resolvePath } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { declarations as declared, readCss } from '@/test/css-rules'
 
-const css = readFileSync(
-  resolvePath(process.cwd(), 'src/components/shell/shell.css'),
-  'utf8',
-)
-
-/**
- * What the stylesheet declares for one selector: the bodies of every rule whose selector list has it (one of
- * the comma-separated selectors, whitespace and comments ignored). Throws when there is none.
- */
-const declarations = (selector: string) => {
-  const found: string[] = []
-  for (const match of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    const selectors = match[1]!
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .split(',')
-      .map((one) => one.trim().replace(/\s+/g, ' '))
-    if (selectors.includes(selector)) found.push(match[2]!)
-  }
-  if (found.length === 0) throw new Error(`no rule for ${selector}`)
-  return found.join('\n')
-}
+const css = readCss('src/components/shell/shell.css')
+const declarations = (selector: string) => declared(css, selector)
 
 describe('the desktop shell and its rails', () => {
   it('gives every part of the shell its own grid row, so an empty notice area cannot shift them', () => {

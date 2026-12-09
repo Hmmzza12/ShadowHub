@@ -646,11 +646,13 @@
   }
 }
 
-/* D53: the rail is the sidebar at every width. Names stay as accessible labels and tooltips; the
-   count becomes a small badge on the icon. The full sidebar slides over the content. */
+/* D53: the rail is the sidebar at every width. Names stay as accessible labels and tooltips (with the
+   count, for screen readers). The full sidebar slides over the content.
+   D72: the host is above the detail drawer (40) and below the menus (50) and the toasts (60), so the
+   full sidebar covers everything of the page, and a menu opened from it is still above it. */
 .sh-rail-host {
   position: relative;
-  z-index: 20;
+  z-index: 45;
   display: flex;
   width: 64px;
   min-height: 0;
@@ -659,11 +661,22 @@
   flex: 1;
   min-width: 0;
 }
+/* While the full sidebar is open the rail under it is out of reach (inert) and out of sight, so that
+   nothing of it shows through or beside a panel. It stays drawn while the sidebar slides over it. */
+.sh-rail-host > .sh-sidebar[inert] {
+  visibility: hidden;
+  transition: visibility 0s linear 240ms;
+}
+:root[data-motion='off'] .sh-rail-host > .sh-sidebar[inert] {
+  transition: none;
+}
+/* The full sidebar starts at the window's left edge and runs the full height of the page area, whatever
+   a theme puts around the rail (Aurora's floating rail sits 12 px in: --sh-body-pad). */
 .sh-flyout {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: calc(var(--sh-body-pad, 0px) * -1);
+  bottom: calc(var(--sh-body-pad, 0px) * -1);
+  left: calc(var(--sh-body-pad, 0px) * -1);
   z-index: 30;
   display: flex;
   width: var(--sh-sidebar-width);

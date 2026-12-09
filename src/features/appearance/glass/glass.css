@@ -36,17 +36,19 @@
   --sh-radius-card: 16px;
   --sh-radius-dialog: 18px;
   --sh-radius-tile: 12px;
-  /* The inset hairline every panel carries, and the live blur of the small floating parts. */
+  /* The inset hairline every panel carries. */
   --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 14%);
-  --glass-floating: rgb(18 18 22 / 72%);
-  --glass-live-blur: blur(26px) saturate(1.15);
+  /* D72: one strong panel for everything that floats over the page (the full sidebar, menus, dialogs, the
+     palette, toasts, the detail drawer, Shadow Mode's sheets and quick menu): 82 % dark with a live blur
+     on that small area, so that the page and the rail under it never show through its text. */
+  --glass-floating: rgb(14 14 18 / 82%);
+  --glass-live-blur: blur(30px) saturate(1.15);
   --glass-veil: 0.4;
 }
-/* Strong: more of the background shows through. */
+/* Strong: more of the background shows through the page's own panels; what floats stays strong. */
 :root[data-theme='glass'][data-glass-strength='strong'] {
   --sh-raise: rgb(18 18 22 / 24%);
   --sh-sunk: rgb(0 0 0 / 22%);
-  --glass-floating: rgb(18 18 22 / 62%);
 }
 /* Solid: performance mode, a running game, software rendering, Windows 10 with "My desktop". */
 :root[data-theme='glass'][data-glass='solid'] {
@@ -140,16 +142,29 @@
   border-left-color: var(--sh-line);
 }
 
-/* Small floating parts: a live blur on a small area only. */
+/* Floating parts: the strong panel, with a live blur on a small area only. The rail is hidden under the
+   full sidebar (shell.css), and none of the ancestors of these is a backdrop root (a filter, an opacity
+   below 1, a mask or a clip-path would turn the blur off): see glass-layers.test.ts. */
 :root[data-theme='glass'] .sh-menu,
 :root[data-theme='glass'] .sh-dialog,
 :root[data-theme='glass'] .sh-palette,
 :root[data-theme='glass'] .sh-toast,
+:root[data-theme='glass'] .sh-session,
+:root[data-theme='glass'] .sh-flyout > .sh-sidebar,
 :root[data-theme='glass'] .tv-sheet {
   background: var(--glass-floating);
   box-shadow: var(--glass-edge);
   -webkit-backdrop-filter: var(--glass-live-blur);
   backdrop-filter: var(--glass-live-blur);
+}
+/* Below 1280 px the detail pane is a drawer over the page (shell.css), so it is a floating part too. */
+@media (max-width: 1279px) {
+  :root[data-theme='glass'] .sh-pane {
+    background: var(--glass-floating);
+    box-shadow: var(--glass-edge);
+    -webkit-backdrop-filter: var(--glass-live-blur);
+    backdrop-filter: var(--glass-live-blur);
+  }
 }
 :root[data-theme='glass'] .sh-dialog::backdrop {
   background: rgb(0 0 0 / 45%);

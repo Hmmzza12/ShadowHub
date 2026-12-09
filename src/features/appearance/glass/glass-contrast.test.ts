@@ -143,9 +143,12 @@ describe.each(MODES)('Glass, %s, over the art', (_label, tokens, strength) => {
     const raise = over(c('--sh-raise'), backdrop)
     const sunk = over(c('--sh-sunk'), backdrop)
     const chips = over(c('--sh-raise-2'), raise)
+    // D72: the strong panel of everything that floats, over the same worst-case backdrop.
+    const floating = over(c('--glass-floating'), backdrop)
     const panels: [string, Rgb][] = [
       ['the backdrop', backdrop],
       ['a panel', raise],
+      ['a floating panel', floating],
       ['the sidebar', sunk],
       ['a chip', chips],
     ]
