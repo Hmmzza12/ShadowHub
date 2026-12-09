@@ -709,11 +709,12 @@
   color: var(--sh-foreground);
   background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
 }
+/* Every control of the rail is the same 44 × 40 tile: the toggle, each entry, Settings and the profile. */
 .sh-rail__toggle {
   display: grid;
   place-items: center;
   width: 44px;
-  height: 36px;
+  height: 40px;
   margin: 12px auto 0;
   font-size: 18px;
 }
@@ -737,26 +738,32 @@
 .sh-sidebar[data-mode='rail'] .sh-sidebar__scroll {
   padding: 8px;
   align-items: center;
+  /* The space between groups is the groups' own (below), the same everywhere. */
+  gap: 0;
   scrollbar-width: none;
 }
 .sh-sidebar[data-mode='rail'] .sh-sidebar__scroll::-webkit-scrollbar {
   display: none;
 }
+/* No count badges on the rail's icons: the counts live in the full sidebar, and in the names and
+   tooltips for screen readers. */
 .sh-sidebar[data-mode='rail'] .sh-section__head,
 .sh-sidebar[data-mode='rail'] .sh-nav-item__label,
+.sh-sidebar[data-mode='rail'] .sh-nav-item__count,
 .sh-sidebar[data-mode='rail'] .sh-nav-item--more,
 .sh-sidebar[data-mode='rail'] .sh-profile__text,
 .sh-sidebar[data-mode='rail'] .sh-profile__action,
 .sh-sidebar[data-mode='rail'] .sh-new-collection,
 .sh-sidebar[data-mode='rail'] .sh-more,
 .sh-sidebar[data-mode='rail'] .sh-meter,
-.sh-sidebar[data-mode='rail'] .sh-continue,
-.sh-sidebar[data-mode='rail'] .sh-nav-item--error .sh-nav-item__count {
+.sh-sidebar[data-mode='rail'] .sh-continue {
   display: none;
 }
-.sh-sidebar[data-mode='rail'] .sh-section + .sh-section {
-  margin-top: 6px;
-  padding-top: 6px;
+/* Groups are 8 px from their hairline above and below it, and the tail and every group alike. */
+.sh-sidebar[data-mode='rail'] .sh-section + .sh-section,
+.sh-sidebar[data-mode='rail'] .sh-sidebar__tail {
+  margin-top: 8px;
+  padding-top: 8px;
   border-top: 1px solid var(--sh-line);
 }
 .sh-sidebar[data-mode='rail'] .sh-nav-item {
@@ -765,8 +772,20 @@
   height: 40px;
   padding: 0;
 }
-.sh-sidebar[data-mode='rail'] .sh-nav-item[aria-current='page']::before {
-  left: -8px;
+/* The active tile's bar is the tile's own left edge: straight, with no glow, and none of it outside the
+   rail, so nothing is cut off at the rail's edge (Obsidian's inset bar follows the rounded corners, and
+   the glow of the other themes was clipped by the rail). Aurora has no bar: its tile is a pill. */
+:root:not([data-theme='aurora'])
+  .sh-sidebar[data-mode='rail']
+  .sh-nav-item[aria-current='page'] {
+  box-shadow: none;
+}
+:root:not([data-theme='aurora'])
+  .sh-sidebar[data-mode='rail']
+  .sh-nav-item[aria-current='page']::before {
+  content: '';
+  left: 0;
+  box-shadow: none;
 }
 .sh-sidebar[data-mode='rail'] .sh-nav-item__icon {
   display: inline-grid;
@@ -774,33 +793,25 @@
   font-size: var(--sh-size-small);
   font-weight: 700;
 }
-.sh-sidebar[data-mode='rail'] .sh-nav-item__count {
-  /* A badge on the icon's corner, never on the icon: the icon is 20 px in the middle of the 44 px row. */
-  position: absolute;
-  top: -3px;
-  right: -7px;
-  display: block;
-  min-width: 14px;
-  max-width: 26px;
-  overflow: hidden;
-  padding: 0 3px;
-  border-radius: 8px;
-  background: var(--sh-raise);
-  box-shadow: 0 0 0 1px var(--sh-line);
-  color: var(--sh-text-2);
-  font-size: 9.5px;
-  line-height: 14px;
-  text-align: center;
-}
+/* The profile is a tile like the others: no card around the avatar. */
 .sh-sidebar[data-mode='rail'] .sh-profile__me {
   flex: none;
   justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
 }
-.sh-sidebar[data-mode='rail'] .sh-profile {
+.sh-sidebar[data-mode='rail'] .sh-profile__me:hover {
+  background: color-mix(in srgb, var(--sh-foreground) 5%, transparent);
+}
+:root .sh-sidebar[data-mode='rail'] .sh-profile {
   justify-content: center;
-  margin: 8px;
-  padding: 8px;
+  width: 44px;
+  height: 40px;
+  margin: 0 auto 12px;
+  padding: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 /* "Hidden games" sits at the bottom of the list, only while any games are hidden. */
@@ -932,19 +943,15 @@
   display: none;
 }
 
-/* Rail (D58): icons 20 px, a count badge only when there is something to count, Settings above the profile. */
+/* Rail (D58): icons 20 px, Settings pinned to the bottom, just above the profile. A tile is `flex: 1` in
+   the full sidebar; left to that, Settings would take half of the rail and float in the middle of it. */
 .sh-sidebar[data-mode='rail'] .sh-nav-item__icon svg {
   width: 20px;
   height: 20px;
 }
-.sh-sidebar[data-mode='rail'] .sh-nav-item__count[data-zero] {
-  display: none;
-}
 .sh-sidebar[data-mode='rail'] .sh-rail__settings {
-  margin: auto 0 4px;
-}
-.sh-sidebar[data-mode='rail'] .sh-rail__settings + .sh-profile {
-  margin-top: 0;
+  flex: none;
+  margin: 0 auto 4px;
 }
 .sh-pin {
   display: inline-flex;

@@ -38,7 +38,10 @@ const VISIBLE_ITEMS = 5
 const count = (value: number | undefined) =>
   value === undefined ? '…' : value.toLocaleString()
 
-/** Badges read "99+" above 99 (board 52); the accessible label keeps the real number. */
+/**
+ * The full sidebar's counts read "99+" above 99 (board 52); the accessible label keeps the real number.
+ * The rail has no count badges at all: its counts are in the names and tooltips (D71).
+ */
 const badge = (value: string) => {
   const digits = Number(value.replace(/\D/g, ''))
   return /^[\d,.\s]+$/.test(value) && digits > 99 ? '99+' : value
@@ -85,11 +88,7 @@ function NavItem({
         {icon}
       </span>
       <span className="sh-nav-item__label">{label}</span>
-      <span
-        className="sh-nav-item__count"
-        aria-hidden="true"
-        data-zero={value === '0' || undefined}
-      >
+      <span className="sh-nav-item__count" aria-hidden="true">
         {error ? (
           <>
             <span className="sh-dot sh-dot--problems" />
@@ -135,11 +134,7 @@ function PageItem({
       <span className="sh-nav-item__label">{label}</span>
       {preview ? <span className="sh-nav-item__tag">Preview</span> : null}
       {value === undefined ? null : (
-        <span
-          className="sh-nav-item__count"
-          aria-hidden="true"
-          data-zero={value === '0' || undefined}
-        >
+        <span className="sh-nav-item__count" aria-hidden="true">
           {badge(value)}
         </span>
       )}

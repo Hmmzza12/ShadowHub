@@ -688,23 +688,30 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     expect(entries[entries.length - 1]).toHaveAccessibleName('Settings')
   })
 
-  it('reads 99+ above 99 on a badge and hides a badge of 0 on the rail, keeping the real number for screen readers', async () => {
+  it('keeps the real counts in the names, and in the full sidebar, where they read 99+ above 99; the rail draws no badge of them (D71)', async () => {
     open()
     configure({ counts: { ...baseCounts, backlog: 0 } })
     await renderApp()
-    const rail = sidebar()
-    const epic = await within(rail).findByRole('link', {
+    const epic = await within(sidebar()).findByRole('link', {
       name: 'Epic Games, 412',
     })
-    expect(epic.querySelector('.sh-nav-item__count')!.textContent).toBe('99+')
-    // A zero is marked so the rail can leave it out.
-    const zero = within(rail)
-      .getAllByRole('link')
-      .find((link) => link.getAttribute('aria-label')?.endsWith(', 0'))
-    expect(zero?.querySelector('.sh-nav-item__count')).toHaveAttribute(
-      'data-zero',
+    // The number is in the name for screen readers; a tooltip says what the icon is. The count itself is only
+    // drawn by the full sidebar (the rail's stylesheet leaves it out: see shell-rows.test.ts).
+    expect(epic).toHaveAttribute('title', 'Epic Games')
+    expect(epic.querySelector('.sh-nav-item__count')).toHaveAttribute(
+      'aria-hidden',
       'true',
     )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show the full sidebar' }),
+    )
+    const full = await screen.findByRole('navigation', { name: flyoutName })
+    const countOf = (name: string) =>
+      within(full)
+        .getAllByRole('link', { name })[0]!
+        .querySelector('.sh-nav-item__count')!.textContent
+    expect(countOf('Epic Games, 412')).toBe('99+')
+    expect(countOf('Backlog, 0')).toBe('0')
   })
 
   it('opens on click, keeps the keyboard inside, and Esc closes it and returns to the button', async () => {
