@@ -8,6 +8,7 @@ import {
   applyFinalState,
   motionAllowed,
 } from './motion'
+import { atRest, between, intersect, ringBox, slides } from './ring-geometry'
 
 /**
  * Motion pack 1 (D66, moments 1 to 13 of dec6-pack/motion-pack.html). Every function goes through
@@ -70,47 +71,124 @@ export async function revealTheme(
   }
 }
 
+/** The art of a tile: the ring goes around the art alone. */
+const artOf = (tile: HTMLElement) =>
+  tile.querySelector<HTMLElement>('.tv-cover__art, .tv-landscape__art') ?? tile
+
+/** How much the element is scaled by its own transform (the focus spring); 1 when it has none. */
+function scaleOf(element: HTMLElement) {
+  const match = /^matrix\(([^)]+)\)$/.exec(getComputedStyle(element).transform)
+  const scale = match ? Number.parseFloat(match[1]!.split(',')[0]!) : 1
+  return Number.isFinite(scale) && scale > 0 ? scale : 1
+}
+
+/** The ring a tile has once it has settled, where the tile is now (D74). */
+const ringOf = (tile: HTMLElement): Rect => {
+  const art = artOf(tile)
+  return ringBox(atRest(rectOf(art), scaleOf(art)))
+}
+
+/** The part of the screen a tile can be seen in: the window, narrowed by every ancestor that clips it. */
+function visibleAreaOf(tile: HTMLElement): Rect {
+  let area: Rect = {
+    x: 0,
+    y: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }
+  for (
+    let node = tile.parentElement;
+    node && node !== document.documentElement;
+    node = node.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(node)
+    const clips = (value: string) => value !== '' && value !== 'visible'
+    if (clips(overflowX) || clips(overflowY))
+      area = intersect(area, rectOf(node))
+  }
+  return area
+}
+
+/** The ring that is sliding now, if there is one: the newest move owns it (D74). */
+let gliding: { ghost: HTMLElement; end: () => void } | null = null
+
+/**
+ * Ends the ring that is sliding now: its copy goes at once, and the tile it was heading for shows its own
+ * ring. Called when the next move starts, and when focus leaves the tiles.
+ */
+export function cancelGlideRing() {
+  gliding?.end()
+}
+
 /**
  * 2 · TV focus ring: the ring slides from the tile that lost focus to the one that has it, 260 ms with
  * a small overshoot. A copy does the sliding; the new tile's own ring (the real one, the one the ring
  * check looks at) is hidden while it travels and is there again when it lands, so one ring shows.
+ *
+ * D74: the copy is put where the tiles are *now*, and follows them: both ends are read again at every
+ * step, so a scroll in the middle of the slide carries the ring along and it lands on the tile, never on
+ * the place the tile was. It only slides between two tiles that are both wholly in view; a move that
+ * scrolls a tile into view (or out of it) shows the tile's own ring, which moves with the tile. A new
+ * move ends a slide that is still going, and starts from where that ring is: the last tile always ends
+ * up with the ring, and nothing queues.
  */
 export async function glideRing(from: HTMLElement, to: HTMLElement) {
-  if (!motionAllowed() || !from.isConnected || !to.isConnected) return
-  // The ring sits around the art alone, at the steady 1.06 scale (D54).
-  const artOf = (tile: HTMLElement) =>
-    tile.querySelector<HTMLElement>('.tv-cover__art, .tv-landscape__art') ??
-    tile
-  const scaled = (box: Rect): Rect => ({
-    x: box.x - (box.width * 0.06) / 2,
-    y: box.y - (box.height * 0.06) / 2,
-    width: box.width * 1.06,
-    height: box.height * 1.06,
-  })
-  const a = scaled(rectOf(artOf(from)))
-  const b = scaled(rectOf(artOf(to)))
+  const flying = gliding ? rectOf(gliding.ghost) : null
+  cancelGlideRing()
+  if (!motionAllowed() || !to.isConnected) return
+  const start = flying ?? (from.isConnected ? ringOf(from) : null)
+  if (!start) return
+  const target = visibleAreaOf(to)
+  if (
+    !slides(start, ringOf(to), {
+      start: flying ? target : visibleAreaOf(from),
+      end: target,
+    })
+  )
+    return
+  // The copy lives in the Shadow Mode canvas when there is one, so it is scaled with the tiles (the ring
+  // is 6 px thick on the canvas, not on the screen) and cut where the canvas is cut.
+  const canvas = to.closest<HTMLElement>('.tv-canvas')
+  const frame = canvas ? rectOf(canvas) : { x: 0, y: 0, width: 1, height: 1 }
+  const scale =
+    canvas && canvas.offsetWidth > 0 ? frame.width / canvas.offsetWidth : 1
   const ghost = document.createElement('span')
   ghost.setAttribute('aria-hidden', 'true')
   ghost.className = 'sh-glide-ring'
-  ghost.style.cssText = `position:fixed;left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px;pointer-events:none;z-index:60`
+  ghost.style.cssText = `position:${canvas ? 'absolute' : 'fixed'};left:0;top:0;pointer-events:none;z-index:60`
   ghost.style.borderRadius = getComputedStyle(artOf(to)).borderRadius
-  document.body.appendChild(ghost)
+  const place = (box: Rect) => {
+    ghost.style.width = `${box.width / scale}px`
+    ghost.style.height = `${box.height / scale}px`
+    ghost.style.transform = `translate(${(box.x - frame.x) / scale}px, ${(box.y - frame.y) / scale}px)`
+  }
+  place(start)
+  ;(canvas ?? document.body).appendChild(ghost)
   // One ring on screen: the new tile's own waits until the copy has arrived on it.
   to.dataset.gliding = 'on'
+  let over = false
+  const end = () => {
+    if (over) return
+    over = true
+    delete to.dataset.gliding
+    ghost.remove()
+    if (gliding?.ghost === ghost) gliding = null
+  }
+  gliding = { ghost, end }
   try {
-    await animateFromTo(
-      ghost,
-      {
-        translateX: a.x + a.width / 2 - (b.x + b.width / 2),
-        translateY: a.y + a.height / 2 - (b.y + b.height / 2),
-        opacity: 1,
+    await animateValue(
+      0,
+      1,
+      (progress) => {
+        if (over) return
+        if (!to.isConnected) return end()
+        const origin = !flying && from.isConnected ? ringOf(from) : start
+        place(between(origin, ringOf(to), progress))
       },
-      { translateX: 0, translateY: 0, opacity: 1 },
       { duration: 260, ease: 'outBack(1.4)' },
     )
   } finally {
-    delete to.dataset.gliding
-    ghost.remove()
+    end()
   }
 }
 

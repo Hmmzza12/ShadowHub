@@ -94,6 +94,7 @@
   margin: 0;
   padding: 8px var(--sh-tv-gutter) 0;
   overflow-y: auto;
+  scroll-padding: 12px;
   list-style: none;
   scrollbar-width: none;
 }

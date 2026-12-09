@@ -177,6 +177,8 @@
   margin: 0 -24px;
   padding: 6px 24px 24px;
   overflow: auto;
+  /* Room for the focus ring (6 px outside the art) when an arrow key scrolls a row into view. */
+  scroll-padding: 12px 24px;
   scrollbar-gutter: stable;
 }
 .sh-virtual-canvas {

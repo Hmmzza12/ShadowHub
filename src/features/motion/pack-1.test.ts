@@ -149,6 +149,23 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
     motion.setMotionConditions({})
     const from = div()
     const to = div()
+    // Both tiles are in view (there is no layout here, so say where they are). Where the ring goes in
+    // between, and when it does not slide at all, is ring-glide.test.ts.
+    for (const [tile, x] of [
+      [from, 100],
+      [to, 300],
+    ] as const)
+      vi.spyOn(tile, 'getBoundingClientRect').mockReturnValue({
+        x,
+        y: 100,
+        left: x,
+        top: 100,
+        right: x + 120,
+        bottom: 280,
+        width: 120,
+        height: 180,
+        toJSON: () => ({}),
+      })
     const glide = pack.glideRing(from, to)
     expect(to.dataset.gliding).toBe('on')
     expect(document.querySelectorAll('.sh-glide-ring')).toHaveLength(1)

@@ -6,6 +6,7 @@ import { HoldRing, type HoldRingState } from './tv-hold-ring'
 import { PadGoneCard } from './tv-pad-gone'
 import { openShadowMode } from '@/features/motion/pack-3'
 import {
+  cancelGlideRing,
   glidePill,
   glideRing,
   rectOfElement,
@@ -167,6 +168,8 @@ export function TvLayout() {
     const leave = (event: FocusEvent) => {
       const element = art(event.target)
       if (element) void focusRelease(element)
+      // Focus went somewhere that is not a tile (a tab, a button, a menu): the ring has nowhere to slide to.
+      if (!tile(event.relatedTarget)) cancelGlideRing()
     }
     document.addEventListener('focusin', enter)
     document.addEventListener('focusout', leave)

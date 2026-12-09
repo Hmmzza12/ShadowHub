@@ -371,7 +371,12 @@ function GameCard({
     const cards = Array.from(
       document.querySelectorAll<HTMLElement>('[data-game-card]'),
     )
-    cards[cards.indexOf(event.currentTarget) + offset]?.focus()
+    const next = cards[cards.indexOf(event.currentTarget) + offset]
+    if (!next) return
+    // D74: to the nearest edge, with the scroller's scroll padding for the ring, and then focus: the ring
+    // is the tile's own, so it goes where the tile goes, and a quick run of presses ends on the last tile.
+    next.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    next.focus({ preventScroll: true })
   }
   // A click selects too: focus does not always move (for example while the window is inactive).
   const onClick = (event: MouseEvent<HTMLElement>) => {

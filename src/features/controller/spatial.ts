@@ -68,7 +68,10 @@ export function moveFocus(direction: Direction) {
       )
     : items[0]
   if (next) {
-    next.focus({ preventScroll: true })
+    // D74: the scroll comes first, so focus lands on a tile that is already where it will stay. What reacts to
+    // the focus (the ring that slides to the tile, the sound that tells a row from a move along one) then
+    // reads the place the tile has, not the one it is about to be scrolled away from.
     next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    next.focus({ preventScroll: true })
   }
 }

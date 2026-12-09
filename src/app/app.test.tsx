@@ -171,6 +171,23 @@ describe('cached library route', () => {
     expect(cards[0]).toHaveFocus()
   })
 
+  it('scrolls the next card to the nearest edge and then focuses it, so the ring is never cut by the scroller (D74)', async () => {
+    configureIpc({ pages: () => page([item(1), item(2)]) })
+    renderLibrary()
+    const cards = await screen.findAllByRole('article')
+    const scroll = vi.fn()
+    cards[1]!.scrollIntoView = scroll
+    const focus = vi.spyOn(cards[1]!, 'focus')
+    cards[0]?.focus()
+    fireEvent.keyDown(cards[0]!, { key: 'ArrowRight' })
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(scroll.mock.invocationCallOrder[0]!).toBeLessThan(
+      focus.mock.invocationCallOrder[0]!,
+    )
+    expect(cards[1]).toHaveFocus()
+  })
+
   it('requests the next bounded page near the loaded range', async () => {
     const { pageSpy } = configureIpc({
       pages: (offset, limit) =>
