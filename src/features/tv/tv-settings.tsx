@@ -274,7 +274,7 @@ function useCategories(
     {
       id: 'motion',
       title: 'Reduce motion',
-      description: `Instant changes instead of movement. ${followWindowsText(windowsOff)}. ${OFF_HINT}`,
+      description: `Instant changes instead of movement. Off, the default, plays every animation. ${followWindowsText(windowsOff)}. ${OFF_HINT}`,
       control: {
         kind: 'choice',
         values: MOTION,

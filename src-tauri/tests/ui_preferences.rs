@@ -5,17 +5,20 @@ use shadow_hub_lib::{
 };
 use tempfile::TempDir;
 
-async fn database() -> (TempDir, Database) {
-    let temporary = TempDir::new().unwrap();
-    let root = temporary.path().to_path_buf();
-    let paths = StoragePaths {
+fn paths_in(root: std::path::PathBuf) -> StoragePaths {
+    StoragePaths {
         database: root.join("shadow-hub.db"),
         logs: root.join("logs"),
         backups: root.join("backups"),
         temp: root.join("temp"),
         webview: root.join("webview"),
         root,
-    };
+    }
+}
+
+async fn database() -> (TempDir, Database) {
+    let temporary = TempDir::new().unwrap();
+    let paths = paths_in(temporary.path().to_path_buf());
     std::fs::create_dir_all(&paths.backups).unwrap();
     let database = Database::initialize(&paths).await.unwrap();
     (temporary, database)
@@ -28,7 +31,9 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     assert_eq!(preferences, UiPreferences::default());
     // Batch E: open details first on, desktop stays open and TV minimizes (D39), sound in TV only.
     assert!(preferences.open_details_first);
-    assert!(!preferences.performance_mode && !preferences.motion_ignore_system);
+    assert!(!preferences.performance_mode);
+    // Reduce motion is Off, full motion, until the person chooses otherwise (D70).
+    assert!(preferences.motion_ignore_system);
     assert_eq!(preferences.hint_style, "auto");
     // The rail is the default; pinning the full sidebar open is the person's choice (D53).
     assert!(!preferences.sidebar_pinned);
@@ -189,4 +194,58 @@ fn a_snapshot_from_before_the_palettes_restores_as_graphite() {
     let restored: UiPreferences = serde_json::from_str(older).unwrap();
     assert_eq!(restored.aurora_palette, "graphite");
     restored.validate().unwrap();
+}
+
+/// D70: the migration that makes full motion the default moves only an untouched old default.
+#[tokio::test]
+async fn the_move_to_full_motion_takes_the_old_default_and_keeps_what_was_chosen() {
+    let (_temporary, database) = database().await;
+    let pool = database.pool();
+    let migration = include_str!("../migrations/0038_motion_on_by_default.sql");
+    // (motion_ignore_system, reduce_motion) before, and motion_ignore_system after.
+    // Follow Windows (the old default) moves to Off; On (reduce_motion) and Off stay as chosen.
+    for (ignore, reduce, expected) in [(0, 0, 1), (0, 1, 0), (1, 0, 1), (1, 1, 1)] {
+        sqlx::query("UPDATE ui_preferences SET motion_ignore_system=? WHERE singleton=1")
+            .bind(ignore)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE presentation_settings SET reduce_motion=? WHERE singleton=1")
+            .bind(reduce)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(migration).execute(pool).await.unwrap();
+        let after: i64 =
+            sqlx::query_scalar("SELECT motion_ignore_system FROM ui_preferences WHERE singleton=1")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(after, expected, "before: ignore {ignore}, reduce {reduce}");
+    }
+}
+
+/// D70: "Follow Windows" chosen by hand after the update is not moved again at the next start.
+#[tokio::test]
+async fn follow_windows_chosen_by_hand_stays_across_restarts() {
+    let (temporary, database) = database().await;
+    let preferences = UiPreferences::load(database.pool()).await.unwrap();
+    assert!(
+        preferences.motion_ignore_system,
+        "a new library starts on Off"
+    );
+    UiPreferences {
+        motion_ignore_system: false,
+        ..preferences
+    }
+    .save(database.pool())
+    .await
+    .unwrap();
+    drop(database);
+    // The next start: the migrations are already recorded, so none of them runs again.
+    let again = Database::initialize(&paths_in(temporary.path().to_path_buf()))
+        .await
+        .unwrap();
+    let kept = UiPreferences::load(again.pool()).await.unwrap();
+    assert!(!kept.motion_ignore_system);
 }

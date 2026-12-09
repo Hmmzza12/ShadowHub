@@ -5,6 +5,7 @@ import { setHintStyle } from '@/features/controller/hint-style'
 import { setMotionConditions } from '@/features/motion/motion'
 import { rememberStartup } from '@/features/motion/startup-store'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
+import { defaultUiPreferences } from '@/lib/ui-ipc'
 import {
   APPEARANCE_QUERY_KEY,
   AppearanceContext,
@@ -26,7 +27,9 @@ export function AppearanceProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     applyAppearance(appearance, palette)
   }, [appearance, palette])
-  const ignoreSystem = ui?.motionIgnoreSystem ?? false
+  // D70: full motion (Reduce motion: Off) is the default until the saved choice is read.
+  const ignoreSystem =
+    ui?.motionIgnoreSystem ?? defaultUiPreferences.motionIgnoreSystem
   const performanceMode = ui?.performanceMode ?? false
   const hintStyle = ui?.hintStyle ?? 'auto'
   // D66 (part 4): the start-up logo is decided before the first paint, from what was last stored.

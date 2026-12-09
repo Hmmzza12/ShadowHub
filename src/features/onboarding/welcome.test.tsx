@@ -1,5 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -184,6 +185,100 @@ describe('the welcome (Batch G)', () => {
     expect(
       screen.getByRole('switch', { name: 'Back up saves after playing' }),
     ).toBeInTheDocument()
+  })
+
+  describe('the one question about motion (D70)', () => {
+    const open = async () => {
+      renderAt('/welcome?step=yours')
+      await screen.findByRole('dialog', {
+        name: 'Do you play with a controller?',
+      })
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', {
+            name: 'Do you play with a controller?',
+          }),
+        ).toBeNull(),
+      )
+    }
+    const motionSpies = () => {
+      const saveUi = vi
+        .spyOn(uiIpc, 'save')
+        .mockImplementation(async (next) => next)
+      const update = vi
+        .spyOn(appearanceIpc, 'update')
+        .mockImplementation(async (change) => ({
+          ...fallbackAppearance,
+          reduceMotion: change.reduceMotion,
+        }))
+      return { saveUi, update }
+    }
+
+    afterEach(() => window.localStorage.clear())
+
+    it('is asked when Windows animations are off; "Keep on" saves Reduce motion: Off and the question does not come back', async () => {
+      configure()
+      const { saveUi, update } = motionSpies()
+      await open()
+      expect(
+        screen.getByText(
+          'Windows animations are off. Keep SHADOW HUB’s animations on?',
+        ),
+      ).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Keep on' }))
+      await waitFor(() =>
+        expect(saveUi).toHaveBeenLastCalledWith(
+          expect.objectContaining({ motionIgnoreSystem: true }),
+          expect.anything(),
+        ),
+      )
+      // Reduce motion was not On, so the synced setting is left alone.
+      expect(update).not.toHaveBeenCalled()
+      expect(window.localStorage.getItem('sh-welcome-motion')).toBe('keep')
+      expect(screen.getByText(/Kept on\./)).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Keep on' })).toBeNull()
+    })
+
+    it('"Reduce" saves Reduce motion: On, and the question stays answered when the page is opened again', async () => {
+      configure()
+      const { saveUi, update } = motionSpies()
+      await open()
+      fireEvent.click(screen.getByRole('button', { name: 'Reduce' }))
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith(
+          expect.objectContaining({ reduceMotion: true }),
+        ),
+      )
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motionIgnoreSystem: false }),
+        expect.anything(),
+      )
+      expect(window.localStorage.getItem('sh-welcome-motion')).toBe('reduce')
+      cleanup()
+      vi.restoreAllMocks()
+      configure()
+      motionSpies()
+      await open()
+      // Back in the step: no question, only the answer.
+      expect(screen.queryByRole('button', { name: 'Reduce' })).toBeNull()
+      expect(screen.getByText(/Reduced\./)).toBeVisible()
+    })
+
+    it('is not asked at all when Windows animations are on', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }))
+      configure()
+      motionSpies()
+      await open()
+      expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
+      expect(screen.queryByText(/Windows animations are off/)).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Keep on' })).toBeNull()
+    })
   })
 
   it('Esc is Not now and keeps the desktop (G4b)', async () => {

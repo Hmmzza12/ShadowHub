@@ -41,7 +41,8 @@ export function startupWanted(): boolean {
   const windowsReduces =
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  return !(windowsReduces && gate.ignoreSystem !== true)
+  // D70: Reduce motion is Off by default, so only a stored "Follow Windows" lets Windows decide.
+  return !(windowsReduces && gate.ignoreSystem === false)
 }
 
 let decided: boolean | null = null

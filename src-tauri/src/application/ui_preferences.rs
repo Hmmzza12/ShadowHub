@@ -5,7 +5,7 @@ use sqlx::{FromRow, Sqlite, SqlitePool};
 #[derive(Clone, Debug, Deserialize, Serialize, FromRow, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UiPreferences {
-    /// "Reduce motion: Off": animate even when Windows asks for less motion.
+    /// "Reduce motion: Off": animate even when Windows asks for less motion. This is the default (D70).
     pub motion_ignore_system: bool,
     /// No animations, no rumble (lighter artwork follows with game-running mode).
     pub performance_mode: bool,
@@ -72,7 +72,7 @@ fn player_bar_default() -> bool {
 impl Default for UiPreferences {
     fn default() -> Self {
         Self {
-            motion_ignore_system: false,
+            motion_ignore_system: true,
             performance_mode: false,
             open_details_first: true,
             hint_style: "auto".into(),

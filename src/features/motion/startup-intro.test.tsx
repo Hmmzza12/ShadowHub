@@ -87,6 +87,14 @@ describe('the start-up logo (D66, part 4)', () => {
     expect(startupWanted()).toBe(true)
   })
 
+  it('plays on a first start even when Windows has its animations off, because Off is the default (D70)', () => {
+    windowsPrefers(true)
+    // Nothing is stored yet: the first start of a new install.
+    expect(startupWanted()).toBe(true)
+    rememberStartup({ ...gate, ignoreSystem: true })
+    expect(startupWanted()).toBe(true)
+  })
+
   it('does not play over the welcome, which has its own first-launch logo', () => {
     window.location.hash = '#/welcome'
     const { container } = render(<StartupIntro />)

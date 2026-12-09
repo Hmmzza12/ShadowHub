@@ -359,7 +359,8 @@ export function AppearancePage() {
           title="Reduce motion"
           description={
             <>
-              Movement is replaced by instant changes. Nothing is hidden.
+              Movement is replaced by instant changes. Nothing is hidden. Off,
+              the default, plays every animation.
               <span className="sh-set-motion-status">
                 {followWindowsText(windowsOff)}. {OFF_HINT}
               </span>

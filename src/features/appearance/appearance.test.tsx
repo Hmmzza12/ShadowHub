@@ -179,26 +179,38 @@ describe('appearance management', () => {
   })
 
   it('reduce motion: Follow Windows, On and Off write the right settings', async () => {
-    const { saveUi } = renderSettings()
+    // D70: the real default is Off (full motion). The tests' own default is Follow Windows (see setup.ts).
+    const real =
+      await vi.importActual<typeof import('@/lib/ui-ipc')>('@/lib/ui-ipc')
+    expect(real.defaultUiPreferences.motionIgnoreSystem).toBe(true)
+    const { saveUi } = renderSettings(undefined, {
+      ui: { motionIgnoreSystem: true },
+    })
     const motion = await screen.findByRole('radiogroup', {
       name: 'Reduce motion',
     })
+    await waitFor(() =>
+      expect(
+        within(motion).getByRole('radio', { name: 'Off' }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    )
     expect(
+      screen.getByText(/Off, the default, plays every animation/),
+    ).toBeVisible()
+    fireEvent.click(
       within(motion).getByRole('radio', { name: 'Follow Windows' }),
-    ).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(within(motion).getByRole('radio', { name: 'Off' }))
+    )
     await waitFor(() =>
       expect(saveUi).toHaveBeenLastCalledWith(
-        expect.objectContaining({ motionIgnoreSystem: true }),
+        expect.objectContaining({ motionIgnoreSystem: false }),
         expect.anything(),
       ),
     )
     expect(appearanceIpc.update).not.toHaveBeenCalled()
-    expect(within(motion).getByRole('radio', { name: 'Off' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    // On is the synced reduce-motion setting; Off is turned back off with it.
+    expect(
+      within(motion).getByRole('radio', { name: 'Follow Windows' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    // On is the synced reduce-motion setting.
     fireEvent.click(within(motion).getByRole('radio', { name: 'On' }))
     await waitFor(() =>
       expect(appearanceIpc.update).toHaveBeenCalledWith(
@@ -206,12 +218,23 @@ describe('appearance management', () => {
         expect.anything(),
       ),
     )
-    expect(saveUi).toHaveBeenLastCalledWith(
-      expect.objectContaining({ motionIgnoreSystem: false }),
-      expect.anything(),
+    // Back to Off: the PC's own setting again, and the synced one is turned off with it.
+    fireEvent.click(within(motion).getByRole('radio', { name: 'Off' }))
+    await waitFor(() =>
+      expect(saveUi).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motionIgnoreSystem: true }),
+        expect.anything(),
+      ),
     )
     await waitFor(() =>
-      expect(document.documentElement.dataset.motion).toBe('off'),
+      expect(appearanceIpc.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reduceMotion: false }),
+        expect.anything(),
+      ),
+    )
+    // Off plays every animation even though Windows asks for less motion.
+    await waitFor(() =>
+      expect(document.documentElement.dataset.motion).toBe('on'),
     )
   })
 

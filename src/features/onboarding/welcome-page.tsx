@@ -15,6 +15,7 @@ import { finishMotion } from '@/features/motion/motion'
 import { logoReveal } from '@/features/motion/moments'
 import { replaceWithReveal, revealFound } from '@/features/motion/pack-1'
 import { showLibraryWall } from './library-wall-store'
+import { MotionQuestion } from './motion-question'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { ThemeCard } from '@/features/settings/appearance-page'
 import {
@@ -596,6 +597,7 @@ function MakeItYours({
         ))}
       </div>
       <div className="sh-set-grp sh-wel__rows">
+        <MotionQuestion />
         <SettingRow
           id="welcome-tv"
           title="Start in Shadow Mode"

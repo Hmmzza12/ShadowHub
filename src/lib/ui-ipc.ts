@@ -42,7 +42,7 @@ export interface UiPreferences {
 }
 
 export const defaultUiPreferences: UiPreferences = {
-  motionIgnoreSystem: false,
+  motionIgnoreSystem: true,
   performanceMode: false,
   openDetailsFirst: true,
   hintStyle: 'auto',

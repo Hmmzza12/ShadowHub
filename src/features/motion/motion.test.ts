@@ -86,9 +86,10 @@ describe('motion guard', () => {
     },
   )
 
-  it('follows the operating-system reduce-motion preference too', async () => {
+  it('follows the operating-system reduce-motion preference too, when Follow Windows is chosen', async () => {
     prefersReducedMotion(true)
     const motion = await freshMotion()
+    motion.setMotionConditions({ ignoreSystem: false })
     const element = document.createElement('div')
     await motion.animateTo(element, final)
     expect(element.style.transform).toBe(finalTransform)
@@ -138,10 +139,19 @@ describe('motion guard', () => {
 describe('Reduce motion: Follow Windows, On, Off (Settings, 5.7)', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("follows Windows' preference through data-motion, unless Off is chosen", async () => {
+  it('plays every animation by default, even when Windows has its animations off (D70)', async () => {
     prefersReducedMotion(true)
     const motion = await freshMotion()
     motion.setMotionConditions({})
+    expect(motion.getMotionConditions().ignoreSystem).toBe(true)
+    expect(document.documentElement.dataset.motion).toBe('on')
+    expect(motion.motionAllowed()).toBe(true)
+  })
+
+  it("follows Windows' preference through data-motion when Follow Windows is chosen, and not when Off is", async () => {
+    prefersReducedMotion(true)
+    const motion = await freshMotion()
+    motion.setMotionConditions({ ignoreSystem: false })
     expect(document.documentElement.dataset.motion).toBe('off')
     expect(motion.motionAllowed()).toBe(false)
 

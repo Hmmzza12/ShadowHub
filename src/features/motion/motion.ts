@@ -47,7 +47,8 @@ let conditions: MotionConditions = {
   reduceMotion: false,
   performanceMode: false,
   gameRunning: false,
-  ignoreSystem: false,
+  // D70: Reduce motion is Off by default: Windows' own animation setting is not followed.
+  ignoreSystem: true,
 }
 let watchingSystem = false
 let anime: Promise<AnimeModule> | null = null

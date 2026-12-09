@@ -2,6 +2,22 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { toasts } from '@/features/feedback/toast-queue'
+import { setMotionConditions } from '@/features/motion/motion'
+import { rememberStartup } from '@/features/motion/startup-store'
+
+// D70: in the app, Reduce motion is Off by default (every animation plays). The tests keep the harness they
+// always had, so that screens never wait on a fade: "Follow Windows" with Windows' animations off (see the
+// matchMedia stub below). The real default is checked on its own, with `vi.importActual`.
+vi.mock('@/lib/ui-ipc', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ui-ipc')>()
+  return {
+    ...actual,
+    defaultUiPreferences: {
+      ...actual.defaultUiPreferences,
+      motionIgnoreSystem: false,
+    },
+  }
+})
 
 // jsdom has no layout/scrolling implementation; native/browser smoke tests cover rendering.
 vi.stubGlobal('scrollTo', vi.fn())
@@ -32,6 +48,14 @@ configure({ asyncUtilTimeout: 3000 })
 // at once, as they do for a person who asked for less motion, so screens never wait on a fade.
 // Tests of the motion guard itself set their own conditions.
 beforeEach(() => {
+  setMotionConditions({ ignoreSystem: false })
+  // No start-up logo over the screens under test (it has its own tests).
+  rememberStartup({
+    on: false,
+    performance: false,
+    reduceMotion: false,
+    ignoreSystem: false,
+  })
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(prefers-reduced-motion: reduce)',
     media: query,
