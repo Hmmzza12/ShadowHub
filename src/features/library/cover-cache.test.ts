@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import {
   KEEP_DECODED,
+  KEEP_URLS,
   colourFromName,
   colourOfPixels,
   coverUrl,
@@ -11,6 +12,7 @@ import {
   keepDecoded,
   placeholderColour,
   resetCoverCache,
+  urlCount,
   warmCovers,
 } from './cover-cache'
 
@@ -55,6 +57,31 @@ describe('the address of a picture', () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(coverUrl(bytes(8))).not.toBe(first)
     expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('is kept for the most recent covers only: the oldest is let go, and has a new address if it comes back', () => {
+    const revoked = vi.spyOn(URL, 'revokeObjectURL')
+    const oldest = bytes(8)
+    const oldestUrl = coverUrl(oldest)
+    for (let n = 0; n < KEEP_URLS; n++) coverUrl(bytes(8))
+    expect(urlCount()).toBe(KEEP_URLS)
+    expect(revoked).toHaveBeenCalledWith(oldestUrl)
+    expect(coverUrl(oldest)).not.toBe(oldestUrl)
+  })
+
+  it('counts drawing a picture again as using it, so a cover on screen is the last to go', () => {
+    const revoked = vi.spyOn(URL, 'revokeObjectURL')
+    const shown = bytes(8)
+    const shownUrl = coverUrl(shown)
+    const others = Array.from({ length: KEEP_URLS - 1 }, () => bytes(8))
+    const urlsOfOthers = others.map((data) => coverUrl(data))
+    // Drawn again (a tile re-rendering): now the newest.
+    expect(coverUrl(shown)).toBe(shownUrl)
+    coverUrl(bytes(8))
+    // The one that went is the oldest of the others, not the one on screen.
+    expect(revoked).toHaveBeenCalledTimes(1)
+    expect(revoked).toHaveBeenCalledWith(urlsOfOthers[0])
+    expect(coverUrl(shown)).toBe(shownUrl)
   })
 })
 

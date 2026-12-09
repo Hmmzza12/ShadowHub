@@ -8,24 +8,59 @@ import { artworkQuery } from './artwork-query'
  */
 
 const urls = new WeakMap<ArrayBuffer, string>()
+/** The addresses in use, the least recently used first, each with the bytes it was made from. */
+const live = new Map<string, WeakRef<ArrayBuffer>>()
+/**
+ * How many addresses are kept. Each holds a copy of its picture in the browser, so they are not unlimited: this
+ * is a few screens of covers, and a picture past it gets a new address (and a new decode) if it comes back.
+ */
+export const KEEP_URLS = 400
 const revoke =
   typeof FinalizationRegistry === 'function'
-    ? new FinalizationRegistry<string>((url) => URL.revokeObjectURL(url))
+    ? new FinalizationRegistry<string>((url) => {
+        live.delete(url)
+        URL.revokeObjectURL(url)
+      })
     : null
 
 /**
  * One address for a picture's bytes, the same every time it is asked for. The browser keeps a decoded picture
- * under its address, so a tile that comes back (or is drawn again) shows at once instead of decoding again; the
- * address is let go when the bytes are (the query cache lets them go five minutes after the last tile).
+ * under its address, so a tile that comes back (or is drawn again) shows at once instead of decoding again. An
+ * address is let go when the bytes are (the query cache lets them go five minutes after the last tile), or when
+ * more than `KEEP_URLS` newer ones have been used.
  */
 export function coverUrl(data: ArrayBuffer): string {
   let url = urls.get(data)
-  if (!url) {
-    url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
-    urls.set(data, url)
-    revoke?.register(data, url)
+  if (url) {
+    // In use again: the newest.
+    const ref = live.get(url)
+    if (ref) {
+      live.delete(url)
+      live.set(url, ref)
+    }
+    return url
+  }
+  url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
+  urls.set(data, url)
+  revoke?.register(data, url, data)
+  live.set(url, new WeakRef(data))
+  while (live.size > KEEP_URLS) {
+    const oldest = live.keys().next().value
+    if (oldest === undefined) break
+    const bytes = live.get(oldest)?.deref()
+    live.delete(oldest)
+    if (bytes) {
+      urls.delete(bytes)
+      revoke?.unregister(bytes)
+    }
+    URL.revokeObjectURL(oldest)
   }
   return url
+}
+
+/** For tests: how many addresses are in use. */
+export function urlCount() {
+  return live.size
 }
 
 /** How many decoded pictures are kept. A screen shows about forty; this is a few screens. */
@@ -209,6 +244,7 @@ export function placeholderColour(
 /** For tests: forget what has been learnt (the saved colours too, when `storage` is set). */
 export function resetCoverCache(storage = false) {
   decoded.clear()
+  live.clear()
   colours = null
   if (saving) clearTimeout(saving)
   saving = null
