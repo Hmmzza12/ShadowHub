@@ -39,12 +39,12 @@ const count = (value: number | undefined) =>
   value === undefined ? '…' : value.toLocaleString()
 
 /**
- * The full sidebar's counts read "99+" above 99 (board 52); the accessible label keeps the real number.
+ * The full sidebar's counts are exact, and read "999+" above 999; the accessible label keeps the real number.
  * The rail has no count badges at all: its counts are in the names and tooltips (D71).
  */
 const badge = (value: string) => {
   const digits = Number(value.replace(/\D/g, ''))
-  return /^[\d,.\s]+$/.test(value) && digits > 99 ? '99+' : value
+  return /^[\d,.\s]+$/.test(value) && digits > 999 ? '999+' : value
 }
 
 /**

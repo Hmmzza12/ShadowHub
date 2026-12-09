@@ -688,9 +688,12 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     expect(entries[entries.length - 1]).toHaveAccessibleName('Settings')
   })
 
-  it('keeps the real counts in the names, and in the full sidebar, where they read 99+ above 99; the rail draws no badge of them (D71)', async () => {
+  it('keeps the real counts in the names, and in the full sidebar, where they are exact up to 999 and read 999+ above; the rail draws no badge of them (D71)', async () => {
     open()
-    configure({ counts: { ...baseCounts, backlog: 0 } })
+    // Both sides of the cap: 999 is shown as it is, 1,000 reads 999+.
+    configure({
+      counts: { ...baseCounts, backlog: 0, playing: 999, completed: 1000 },
+    })
     await renderApp()
     const epic = await within(sidebar()).findByRole('link', {
       name: 'Epic Games, 412',
@@ -710,7 +713,11 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
       within(full)
         .getAllByRole('link', { name })[0]!
         .querySelector('.sh-nav-item__count')!.textContent
-    expect(countOf('Epic Games, 412')).toBe('99+')
+    expect(countOf('Epic Games, 412')).toBe('412')
+    expect(countOf('Favorites, 29')).toBe('29')
+    expect(countOf('Playing, 999')).toBe('999')
+    expect(countOf('Completed, 1,000')).toBe('999+')
+    expect(countOf('All games, 1,248')).toBe('999+')
     expect(countOf('Backlog, 0')).toBe('0')
   })
 
