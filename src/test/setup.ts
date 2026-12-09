@@ -22,6 +22,8 @@ vi.mock('@/lib/ui-ipc', async (importOriginal) => {
 // jsdom has no layout/scrolling implementation; native/browser smoke tests cover rendering.
 vi.stubGlobal('scrollTo', vi.fn())
 Element.prototype.scrollIntoView = function () {}
+// jsdom has no canvas: a canvas has no drawing context here, quietly (covers read their colour from one).
+HTMLCanvasElement.prototype.getContext = (() => null) as never
 // jsdom does not implement the native dialog top layer/focus trap; browser smoke covers it.
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true

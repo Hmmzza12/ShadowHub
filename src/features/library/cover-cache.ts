@@ -1,0 +1,216 @@
+import type { QueryClient } from '@tanstack/react-query'
+import { artworkQuery } from './artwork-query'
+
+/**
+ * D75: covers that scroll into view are already there. A picture is asked for and decoded before its tile is
+ * on screen, the decoded pictures are kept, and while one is still on its way the tile shows the picture's
+ * own colour (or a steady colour made from its name) instead of black.
+ */
+
+const urls = new WeakMap<ArrayBuffer, string>()
+const revoke =
+  typeof FinalizationRegistry === 'function'
+    ? new FinalizationRegistry<string>((url) => URL.revokeObjectURL(url))
+    : null
+
+/**
+ * One address for a picture's bytes, the same every time it is asked for. The browser keeps a decoded picture
+ * under its address, so a tile that comes back (or is drawn again) shows at once instead of decoding again; the
+ * address is let go when the bytes are (the query cache lets them go five minutes after the last tile).
+ */
+export function coverUrl(data: ArrayBuffer): string {
+  let url = urls.get(data)
+  if (!url) {
+    url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
+    urls.set(data, url)
+    revoke?.register(data, url)
+  }
+  return url
+}
+
+/** How many decoded pictures are kept. A screen shows about forty; this is a few screens. */
+export const KEEP_DECODED = 160
+const decoded = new Map<string, HTMLImageElement>()
+
+/** Holds a decoded picture, the oldest let go first. */
+function keep(key: string, image: HTMLImageElement) {
+  decoded.delete(key)
+  decoded.set(key, image)
+  while (decoded.size > KEEP_DECODED) {
+    const oldest = decoded.keys().next().value
+    if (oldest === undefined) break
+    decoded.delete(oldest)
+  }
+}
+
+/** For tests: whether a decoded picture is held for this key, and how many are. */
+export function decodedCount() {
+  return decoded.size
+}
+export function isDecoded(key: string) {
+  return decoded.has(key)
+}
+
+/**
+ * Decodes a picture now, so that it paints at once when its tile arrives, keeps it, and learns its colour for
+ * the next time it is on its way. Nothing here can fail a tile: a picture that cannot be decoded is simply
+ * not kept.
+ */
+export async function keepDecoded(key: string, data: ArrayBuffer) {
+  if (typeof Image === 'undefined' || data.byteLength === 0) return
+  const image = new Image()
+  image.src = coverUrl(data)
+  try {
+    if (typeof image.decode === 'function') await image.decode()
+  } catch {
+    return
+  }
+  keep(key, image)
+  const colour = averageColour(image)
+  if (colour) rememberColour(key, colour)
+}
+
+/** The artwork for these games' covers, asked for now (four at a time, behind what is on screen) and decoded. */
+export function warmCovers(client: QueryClient, ids: string[]) {
+  for (const id of new Set(ids)) {
+    if (decoded.has(id)) continue
+    void client
+      .prefetchQuery(artworkQuery(id))
+      .then(() => {
+        const data = client.getQueryData<ArrayBuffer>(['artwork', id])
+        if (data) return keepDecoded(id, data)
+      })
+      .catch(() => {})
+  }
+}
+
+// ---- The colour a picture stands in as, while it is on its way --------------------------------------------
+
+const COLOURS_KEY = 'sh-cover-colours'
+/** The colours remembered between runs; the oldest go first. */
+export const KEEP_COLOURS = 3000
+let colours: Map<string, string> | null = null
+let saving: ReturnType<typeof setTimeout> | null = null
+
+function loadColours() {
+  if (colours) return colours
+  colours = new Map()
+  try {
+    const stored: unknown = JSON.parse(
+      window.localStorage.getItem(COLOURS_KEY) ?? '{}',
+    )
+    if (stored && typeof stored === 'object')
+      for (const [id, colour] of Object.entries(stored))
+        if (typeof colour === 'string' && /^#[0-9a-f]{6}$/i.test(colour))
+          colours.set(id, colour)
+  } catch {
+    // Storage may be unavailable or hold something else; the colours are then learnt again.
+  }
+  return colours
+}
+
+function rememberColour(id: string, colour: string) {
+  const known = loadColours()
+  known.delete(id)
+  known.set(id, colour)
+  while (known.size > KEEP_COLOURS) {
+    const oldest = known.keys().next().value
+    if (oldest === undefined) break
+    known.delete(oldest)
+  }
+  if (saving) clearTimeout(saving)
+  saving = setTimeout(() => {
+    saving = null
+    try {
+      window.localStorage.setItem(
+        COLOURS_KEY,
+        JSON.stringify(Object.fromEntries(known)),
+      )
+    } catch {
+      // Not saved: they are learnt again on the next run.
+    }
+  }, 1000)
+}
+
+/**
+ * The picture's own colour, from a small copy of it: the average, weighted towards the colourful parts so
+ * that a dark frame or a white title does not decide it, and darkened a little so it sits quietly under the
+ * title. Null when the picture cannot be read (no canvas).
+ */
+export function averageColour(image: CanvasImageSource): string | null {
+  const canvas = document.createElement('canvas')
+  canvas.width = 8
+  canvas.height = 12
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return null
+  try {
+    context.drawImage(image, 0, 0, 8, 12)
+    return colourOfPixels(context.getImageData(0, 0, 8, 12).data)
+  } catch {
+    return null
+  }
+}
+
+/** The weighted average of RGBA pixels, as `#rrggbb`. Pure, so it can be tested on known pixels. */
+export function colourOfPixels(pixels: ArrayLike<number>): string {
+  let r = 0
+  let g = 0
+  let b = 0
+  let weight = 0
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    const [pr, pg, pb, alpha] = [
+      pixels[i]!,
+      pixels[i + 1]!,
+      pixels[i + 2]!,
+      pixels[i + 3]!,
+    ]
+    if (alpha < 16) continue
+    const spread = Math.max(pr, pg, pb) - Math.min(pr, pg, pb)
+    // Every pixel counts, the colourful ones more.
+    const w = 1 + spread / 32
+    r += pr * w
+    g += pg * w
+    b += pb * w
+    weight += w
+  }
+  if (weight === 0) return '#20222a'
+  const quiet = 0.78
+  const hex = (sum: number) =>
+    Math.round(Math.min(255, (sum / weight) * quiet))
+      .toString(16)
+      .padStart(2, '0')
+  return `#${hex(r)}${hex(g)}${hex(b)}`
+}
+
+/** A steady colour made from a name: the same name always gets the same, muted and dark. */
+export function colourFromName(name: string): string {
+  let hash = 5381
+  for (let i = 0; i < name.length; i++)
+    hash = (hash * 33 + name.charCodeAt(i)) | 0
+  return `hsl(${Math.abs(hash) % 360} 26% 22%)`
+}
+
+/**
+ * What a cover shows while its picture is on its way: the picture's own colour when it has been seen before,
+ * else a steady colour made from its id (or, with none, its title). Never black.
+ */
+export function placeholderColour(
+  ids: (string | null | undefined)[],
+  title: string,
+): string {
+  const known = loadColours()
+  for (const id of ids) {
+    const colour = id ? known.get(id) : undefined
+    if (colour) return colour
+  }
+  return colourFromName(ids.find(Boolean) ?? title)
+}
+
+/** For tests: forget what has been learnt (the saved colours too, when `storage` is set). */
+export function resetCoverCache(storage = false) {
+  decoded.clear()
+  colours = null
+  if (saving) clearTimeout(saving)
+  saving = null
+  if (storage) window.localStorage.removeItem(COLOURS_KEY)
+}

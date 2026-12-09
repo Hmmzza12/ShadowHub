@@ -3,6 +3,7 @@ import { DetailStrip } from '@/components/library/detail-strip'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { formatPlaytime } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { placeholderColour } from '@/features/library/cover-cache'
 import type { LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import { tvFocus } from './tv-focus'
@@ -37,6 +38,7 @@ export function TvCover({
       type="button"
       className={cn('tv-cover', className)}
       data-game-id={game.id}
+      data-cover-id={game.coverId ?? undefined}
       data-focus-default={first || undefined}
       aria-label={game.title}
       onFocus={() => {
@@ -50,6 +52,10 @@ export function TvCover({
           id={game.coverId}
           alt=""
           className="tv-cover__image"
+          // D75: while the cover is on its way the tile is its colour, not black with a title; the title
+          // tile is for a game that has no cover (or whose cover cannot be read).
+          skeleton
+          tint={placeholderColour([game.coverId], game.title)}
           fallback={
             <ArtFallback
               title={game.title}
@@ -168,6 +174,7 @@ export function TvLandscape({
       type="button"
       className={cn('tv-landscape', className)}
       data-game-id={game.id}
+      data-cover-id={game.coverId ?? undefined}
       data-focus-default={first || undefined}
       aria-label={game.title}
       onFocus={() => {
@@ -178,18 +185,28 @@ export function TvLandscape({
     >
       <span className="tv-landscape__art">
         {hero ? (
-          <CachedArtwork id={hero} alt="" className="tv-landscape__image" />
+          <CachedArtwork
+            id={hero}
+            alt=""
+            className="tv-landscape__image"
+            skeleton
+            tint={placeholderColour([hero, game.coverId], game.title)}
+          />
         ) : (
           <span className="tv-landscape__built" aria-hidden="true">
             <CachedArtwork
               id={game.coverId}
               alt=""
               className="tv-landscape__blur"
+              skeleton
+              tint={placeholderColour([game.coverId], game.title)}
             />
             <CachedArtwork
               id={game.coverId}
               alt=""
               className="tv-landscape__cover"
+              skeleton
+              tint={placeholderColour([game.coverId], game.title)}
               fallback={
                 <ArtFallback
                   title={game.title}

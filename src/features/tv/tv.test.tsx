@@ -40,6 +40,14 @@ import { configureRumble, pulse } from './rumble'
 import { jumpIndex } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
+import { warmCovers } from '@/features/library/cover-cache'
+
+// D75: the real warm-up runs; this only lets a test see what it was asked to warm.
+vi.mock('@/features/library/cover-cache', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/library/cover-cache')>()
+  return { ...actual, warmCovers: vi.fn(actual.warmCovers) }
+})
 
 function game(index: number, extra: Partial<LibraryItem> = {}): LibraryItem {
   return {
@@ -254,6 +262,32 @@ describe('TV shell', () => {
 })
 
 describe('TV Library', () => {
+  it('asks for the covers of the next rows, and of the next games along the row, when a game takes focus (D75)', async () => {
+    configure()
+    vi.spyOn(libraryIpc, 'page').mockImplementation(async (offset, limit) => ({
+      revision: 1,
+      total: 60,
+      unfilteredTotal: 60,
+      installedTotal: 60,
+      items: Array.from({ length: Math.min(limit, 60 - offset) }, (_, i) =>
+        game(offset + i, { coverId: `cover-${offset + i}` }),
+      ),
+    }))
+    open('/tv/library')
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tv-cover').length).toBeGreaterThan(12),
+    )
+    vi.mocked(warmCovers).mockClear()
+    // A game of the first row (six to a row, so games 0 to 5).
+    const tile = document.querySelector<HTMLElement>('[data-game-id="game-1"]')!
+    act(() => tile.focus())
+    const asked = vi.mocked(warmCovers).mock.calls.at(-1)?.[1]
+    // Along its row first (games 2 to 5), then the two rows below (games 6 to 17), none behind it.
+    expect(asked).toEqual(
+      Array.from({ length: 16 }, (_, n) => `cover-${2 + n}`),
+    )
+  })
+
   it('shows the focused tile at its steady 1.06 and puts it back when focus leaves (D54 spring, instant here)', async () => {
     configure()
     open('/tv/library')

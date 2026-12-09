@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { artworkQuery } from './artwork-query'
+import { coverUrl, keepDecoded } from './cover-cache'
 
 // Only local, validated raster bytes reach the WebView. No remote image URLs.
 export function CachedArtwork({
@@ -12,6 +13,7 @@ export function CachedArtwork({
   fallback,
   fade = false,
   skeleton = false,
+  tint,
 }: {
   id?: string | null
   preview?: string | null
@@ -23,6 +25,8 @@ export function CachedArtwork({
   fade?: boolean
   /** A calm block shows while the picture loads (no shimmer); the fallback only when there is none. */
   skeleton?: boolean
+  /** The colour the calm block has while the picture is on its way (D75): the picture's own, when it is known. */
+  tint?: string
 }) {
   const container = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(
@@ -50,12 +54,23 @@ export function CachedArtwork({
   // While the picture is on its way (or its tile has not scrolled into view) a calm block stands in,
   // not the letter tile; the letter tile is for a picture that does not exist (A6).
   const waiting = skeleton && (id || preview) && !bytes.data && !bytes.isError
+  const key = id ?? preview
+  const received = bytes.data
+  useEffect(() => {
+    // Decoded as soon as it is here, kept, and its colour learnt for the next time (D75).
+    if (key && received && received.byteLength > 0)
+      void keepDecoded(key, received)
+  }, [key, received])
   return (
     <span ref={container} className={`cached-artwork ${className}`}>
       {bytes.data && bytes.data.byteLength > 0 ? (
         <Raster data={bytes.data} alt={alt} fade={fade} />
       ) : waiting ? (
-        <span className="artwork-skeleton" aria-hidden="true" />
+        <span
+          className="artwork-skeleton"
+          aria-hidden="true"
+          style={tint ? { background: tint } : undefined}
+        />
       ) : fallback !== undefined ? (
         fallback
       ) : (
@@ -80,18 +95,15 @@ function Raster({
   fade: boolean
 }) {
   const img = useRef<HTMLImageElement>(null)
+  // D75: the address is the same every time these bytes are drawn, and it is in the markup, so a tile that
+  // comes back paints the picture the browser already has decoded instead of starting again.
+  const url = coverUrl(data)
   useEffect(() => {
-    const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
-    if (img.current) {
-      if (fade && motionAllowed()) {
-        const element = img.current
-        element.style.opacity = '0'
-        element.onload = () =>
-          void animateTo(element, { opacity: 1 }, { duration: 250 })
-      }
-      img.current.src = url
-    }
-    return () => URL.revokeObjectURL(url)
-  }, [data, fade])
-  return <img ref={img} alt={alt} loading="lazy" decoding="async" />
+    const element = img.current
+    if (!element || !fade || !motionAllowed() || element.complete) return
+    element.style.opacity = '0'
+    element.onload = () =>
+      void animateTo(element, { opacity: 1 }, { duration: 250 })
+  }, [url, fade])
+  return <img ref={img} src={url} alt={alt} decoding="async" />
 }

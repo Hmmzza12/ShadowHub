@@ -110,4 +110,63 @@ describe('CachedArtwork', () => {
       expect(view.container.querySelectorAll('img').length).toBeGreaterThan(0),
     )
   })
+  it('stands in as the picture’s colour while it is on its way, and shows the fallback only when there is no picture (D75)', async () => {
+    const waiting: (() => void)[] = []
+    vi.spyOn(metadataIpc, 'image').mockImplementation(
+      () =>
+        new Promise<ArrayBuffer>((resolve) =>
+          waiting.push(() => resolve(new ArrayBuffer(8))),
+        ),
+    )
+    const client = new QueryClient()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <CachedArtwork
+          id="cover-1"
+          alt=""
+          skeleton
+          tint="#112233"
+          fallback={<span data-testid="title-tile" />}
+        />
+        <CachedArtwork
+          id={null}
+          alt=""
+          skeleton
+          tint="#112233"
+          fallback={<span data-testid="no-cover" />}
+        />
+      </QueryClientProvider>,
+    )
+    // The cover is on its way: its colour, not the title tile.
+    const block =
+      view.container.querySelector<HTMLElement>('.artwork-skeleton')!
+    expect(block).toHaveStyle({ background: '#112233' })
+    expect(view.queryByTestId('title-tile')).toBeNull()
+    // A game with no cover at all has the title tile at once.
+    expect(view.getByTestId('no-cover')).toBeInTheDocument()
+    waiting.shift()?.()
+    await waitFor(() =>
+      expect(view.container.querySelector('img')).not.toBeNull(),
+    )
+    expect(view.container.querySelector('.artwork-skeleton')).toBeNull()
+  })
+
+  it('draws a picture at the same address every time, so a tile that comes back paints what is already decoded (D75)', async () => {
+    const create = vi.spyOn(URL, 'createObjectURL')
+    vi.spyOn(metadataIpc, 'image').mockResolvedValue(new ArrayBuffer(8))
+    const client = new QueryClient()
+    const tile = (
+      <QueryClientProvider client={client}>
+        <CachedArtwork id="same-cover" alt="Cover" />
+      </QueryClientProvider>
+    )
+    const first = render(tile)
+    const src = (await first.findByAltText('Cover')).getAttribute('src')
+    expect(src).toMatch(/^blob:/)
+    first.unmount()
+    // The tile scrolled away and came back: the bytes are still in the cache, and the address is the same.
+    const again = render(tile)
+    expect((await again.findByAltText('Cover')).getAttribute('src')).toBe(src)
+    expect(create).toHaveBeenCalledTimes(1)
+  })
 })

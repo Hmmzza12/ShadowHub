@@ -13,6 +13,9 @@ import {
   slideTab,
 } from '@/features/motion/pack-1'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { warmCovers } from '@/features/library/cover-cache'
+import { coversAhead } from './tv-warm'
 import {
   Link,
   Outlet,
@@ -78,6 +81,7 @@ export function TvLayout() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const { pads, active, settings } = useController()
   const toggleFavorite = useToggleFavorite()
   const hintStyle = useHintStyle()
@@ -137,6 +141,8 @@ export function TvLayout() {
       const element = art(event.target)
       const next = tile(event.target)
       if (previous && next && previous !== next) void glideRing(previous, next)
+      // D75: the covers 1–2 rows ahead are asked for and decoded now, so they are there when the grid scrolls.
+      if (next) warmCovers(queryClient, coversAhead(next))
       // D67: along a row the tock's pitch follows the game; to another row it is lower and rounder;
       // anywhere else focus gives the tiniest tick. The first focus of a screen is silent.
       const target = event.target as HTMLElement
@@ -177,7 +183,7 @@ export function TvLayout() {
       document.removeEventListener('focusin', enter)
       document.removeEventListener('focusout', leave)
     }
-  }, [])
+  }, [queryClient])
 
   // D66 (33): Shadow Mode opens with a cascade: the art fades up, the tabs drop in, the title rises
   // and the first row of games comes in from the left. Once, when the mode opens.
