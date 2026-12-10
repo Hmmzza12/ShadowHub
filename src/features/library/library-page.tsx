@@ -1,6 +1,7 @@
 import { useGlassGame } from '@/features/appearance/glass/glass-store'
 import { StudioColumns } from './studio-columns'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { LibrarySearchContext } from './library-search'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useInfiniteQuery,
   useQuery,
@@ -73,7 +74,9 @@ export function LibraryPage({
   const aurora = useIsAurora()
   const studio = useIsStudio()
   const navigate = useNavigate()
-  const params = useSearch({ strict: false }) as { filter?: string }
+  const live = useSearch({ strict: false }) as { filter?: string }
+  // D94: under a game's page the address is the game's; the library keeps the filter it had.
+  const params = useContext(LibrarySearchContext) ?? live
   const filter = params.filter ?? 'all'
   const sort = appearance.librarySort
   const installedOnly = appearance.libraryInstalledOnly

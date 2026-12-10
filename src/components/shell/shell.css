@@ -23,6 +23,16 @@
 .sh-shell > .sh-shell__body,
 .sh-shell > .sh-shell__main {
   grid-row: 3;
+  /* One cell: a game's page lies over the library that stays mounted under it (D94). */
+  grid-column: 1;
+}
+/* D94: the library under a game's page is out of sight and out of reach, but laid out, so its scroll, its
+   selection and its decoded covers are all still there when Back shows it again. It goes out of sight a
+   moment after the page is on (the page fades in over it), and comes back at once. */
+.sh-shell__body[data-away] {
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s linear 360ms;
 }
 .sh-shell > .sh-player {
   grid-row: 4;

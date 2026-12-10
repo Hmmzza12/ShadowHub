@@ -91,17 +91,18 @@ function sweepGhosts() {
 }
 
 /**
- * 14 · Cover → game page: a copy of the cover grows from its place on the grid up to the height of
- * the page's art (480 ms, 420 ms back) while the page fades in around it, and melts into it. The
- * art is a wide banner, so the cover ends beside its left edge and the page's own art takes over.
+ * 14 · Cover ↔ game page (D94). There is no box on the game page for the cover to land in: the page's art
+ * is a wide banner behind its words. So the cover copy grows from its tile to the height of that banner, in
+ * the middle of it, and dissolves while the banner's own art fades in under it (480 ms); going back, the
+ * cover rises out of the banner (the page that is leaving stays as a copy and fades over the library, which
+ * is already drawn because it stays mounted under a game's page) and shrinks into its own tile (420 ms).
  */
-function coverPose(page: Element, start: Rect) {
+function heroPose(page: Element, start: Rect) {
   const to = rectOf(page)
-  const scale = Math.max(1, to.height / start.height)
   return {
-    translateX: to.x + 24 - start.x,
-    translateY: to.y - start.y,
-    scale,
+    translateX: to.x + to.width / 2 - (start.x + start.width / 2),
+    translateY: to.y + to.height / 2 - (start.y + start.height / 2),
+    scale: Math.max(1, to.height / Math.max(1, start.height)),
   }
 }
 
@@ -113,11 +114,30 @@ function coverCopy(start: Rect, picture: HTMLCanvasElement, radius: string) {
   copy.getContext('2d')?.drawImage(picture, 0, 0)
   copy.setAttribute('aria-hidden', 'true')
   copy.setAttribute(GHOST, '')
-  copy.style.cssText = `position:fixed;left:${start.x}px;top:${start.y}px;width:${start.width}px;height:${start.height}px;margin:0;border-radius:${radius};pointer-events:none;z-index:70;transform-origin:top left;box-shadow:0 14px 34px rgb(0 0 0 / 50%)`
+  copy.style.cssText = `position:fixed;left:${start.x}px;top:${start.y}px;width:${start.width}px;height:${start.height}px;margin:0;border-radius:${radius};pointer-events:none;z-index:70;transform-origin:center;box-shadow:0 14px 34px rgb(0 0 0 / 50%)`
   document.body.appendChild(copy)
   // Whatever happens to the animation, the copy does not outlive its flight by more than a moment.
   after(2000, () => copy.remove())
   return copy
+}
+
+/** A copy of the page that is leaving, laid over where it was: it fades away over what is under it (D94). */
+function pageGhost(route: HTMLElement) {
+  const main = route.parentElement ?? route
+  const frame = rectOf(main)
+  const ghost = document.createElement('div')
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.setAttribute(GHOST, '')
+  ghost.style.cssText = `position:fixed;left:${frame.x}px;top:${frame.y}px;width:${frame.width}px;height:${frame.height}px;margin:0;overflow:hidden;pointer-events:none;z-index:60;background:var(--sh-background)`
+  const copy = route.cloneNode(true) as HTMLElement
+  // The copy is not the page: no ids twice, and the page's own scroll is kept.
+  copy.removeAttribute('id')
+  copy.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'))
+  copy.style.cssText += `;position:absolute;left:0;top:0;width:${rectOf(route).width}px;transform:translateY(${-main.scrollTop}px)`
+  ghost.appendChild(copy)
+  document.body.appendChild(ghost)
+  after(2000, () => ghost.remove())
+  return ghost
 }
 
 /** No cover to fly: the page's art fades in instead (the cover is not ready, or there is none). */
@@ -136,42 +156,70 @@ async function crossfade(page: Element) {
 }
 
 export async function flyCoverIn(gameId: string, page: Element) {
-  // Only for a page opened from the cover just pressed, not one reached some other way later.
+  // Only for a page opened from the cover just pressed, not one reached some other way later. Reduced motion,
+  // performance mode and a running game: the page just opens (the library under it is already drawn).
   if (!motionAllowed() || lastCover?.gameId !== gameId) return
   if (Date.now() - lastCover.at > 3000) return
   sweepGhosts()
   const { rect, picture, radius } = lastCover
   if (!picture) return crossfade(page)
   const copy = coverCopy(rect, picture, radius)
+  // The page's own art fades in under the copy while the copy grows into it and dissolves.
+  void crossfade(page)
   try {
-    await animateFromTo(
-      copy,
-      { translateX: 0, translateY: 0, scale: 1, opacity: 1 },
-      { ...coverPose(page, rect), opacity: 1 },
-      { duration: 480, ease: 'inOutCubic' },
-    )
-    await animateTo(copy, { opacity: 0 }, { duration: 200 })
+    await Promise.all([
+      animateFromTo(
+        copy,
+        { translateX: 0, translateY: 0, scale: 1 },
+        heroPose(page, rect),
+        { duration: 480, ease: 'inOutCubic' },
+      ),
+      animateTo(copy, { opacity: 0 }, { duration: 260, delay: 220 }),
+    ])
   } finally {
     copy.remove()
   }
 }
 
+/**
+ * Back from a game's page: the page that is leaving stays as a copy and fades over the library (which is
+ * already there, mounted), and the cover shrinks out of the page's art into its own tile. Everything that
+ * needs the page as it is now is taken before this returns its first answer, because the caller goes back
+ * the moment it has called this.
+ */
 export async function flyCoverHome(gameId: string, page: Element) {
   if (!motionAllowed() || lastCover?.gameId !== gameId) return
   sweepGhosts()
   const { rect, picture, radius } = lastCover
-  // Nothing to fly home: the page simply goes (the route's own transition takes it).
-  if (!picture) return
-  const copy = coverCopy(rect, picture, radius)
+  const route = document.querySelector<HTMLElement>('.sh-route')
+  const ghost = route ? pageGhost(route) : null
+  // The tile where it is now (the library has not moved, but the window may have been resized).
+  const tile = Array.from(
+    document.querySelectorAll<HTMLElement>('.sh-shell__body [data-flip]'),
+  ).find((element) => element.dataset.flip === gameId)
+  const art = tile?.querySelector<HTMLElement>('.sh-art')
+  const target = art ? rectOf(art) : rect
+  const copy = picture ? coverCopy(target, picture, radius) : null
+  const pose = heroPose(page, target)
   try {
-    await animateFromTo(
-      copy,
-      { ...coverPose(page, rect), opacity: 1 },
-      { translateX: 0, translateY: 0, scale: 1, opacity: 1 },
-      { duration: 420, ease: 'inOutCubic' },
-    )
+    const motions: Promise<unknown>[] = []
+    if (ghost)
+      motions.push(
+        animateTo(ghost, { opacity: 0 }, { duration: 360, delay: 60 }),
+      )
+    if (copy)
+      motions.push(
+        animateFromTo(
+          copy,
+          { ...pose, opacity: 0 },
+          { translateX: 0, translateY: 0, scale: 1, opacity: 1 },
+          { duration: 420, ease: 'inOutCubic' },
+        ),
+      )
+    await Promise.all(motions)
   } finally {
-    copy.remove()
+    copy?.remove()
+    ghost?.remove()
   }
 }
 

@@ -10,7 +10,6 @@ import {
 } from '@tanstack/react-router'
 import { Shell } from './shell'
 import { NotFound } from './not-found'
-import { LibraryRoute } from '@/features/library/library-route'
 import { DetailsPage, type DetailsTab } from '@/features/details/details-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { ModeRoot } from '@/features/couch/mode-root'
@@ -53,7 +52,8 @@ const libraryRoute = createRoute({
     filter: typeof search.filter === 'string' ? search.filter : undefined,
     q: typeof search.q === 'string' ? search.q : undefined,
   }),
-  component: LibraryRoute,
+  // D94: the desktop shell draws the library itself (it stays mounted under a game's page).
+  component: () => null,
 })
 const gameRoute = createRoute({
   getParentRoute: () => desktopRoute,
