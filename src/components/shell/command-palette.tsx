@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { splashThen } from '@/features/motion/play-splash'
 import { staggerResults } from '@/features/motion/pack-2'
 import { shakeIcon } from '@/features/motion/pack-3'
 import { useNavigate } from '@tanstack/react-router'
@@ -221,7 +222,9 @@ function Palette({ onClose }: { onClose: () => void }) {
         .then((choices) => {
           const usable = choices.filter((choice) => choice.available)
           if (usable.length === 1)
-            return playIpc.launch(option.id, usable[0]!.associationId)
+            return splashThen(option.label, () =>
+              playIpc.launch(option.id, usable[0]!.associationId),
+            )
           openGame(option.label)
         })
         .catch(() => openGame(option.label))

@@ -54,7 +54,9 @@ export function shakeField(field: HTMLElement) {
  * 25 · Launch splash: the cover zooms to the middle (420 ms), the art fills the screen (500 ms), the
  * title and "Starting…" fade in (360 ms) and the whole app dims away (420 ms) as the game opens.
  * `launch` runs at 620 ms, so the game is already starting while the splash plays; it runs at once
- * when motion is off. A key or a click skips the rest (the caller's `finishMotion`).
+ * when motion is off. A key or a click skips the rest (the caller's `finishMotion`). D89: the game's
+ * "running" status arrives while the splash is still on screen and used to finish it on the spot; every
+ * step of it is `duringGame`, so it plays out (Reduce motion and performance mode still end it).
  */
 export async function launchSplash(
   parts: { title: string; art: HTMLElement | null; cover: HTMLElement | null },
@@ -96,9 +98,13 @@ export async function launchSplash(
     void animateTo(
       cover,
       { translateX: toX, translateY: toY, scale: 1.25 },
-      { duration: 420, ease: 'inOutCubic' },
+      { duration: 420, ease: 'inOutCubic', duringGame: true },
     ).then(() =>
-      animateTo(cover!, { opacity: 0, scale: 1.6 }, { duration: 320 }),
+      animateTo(
+        cover!,
+        { opacity: 0, scale: 1.6 },
+        { duration: 320, duringGame: true },
+      ),
     )
   }
   document.body.appendChild(layer)
@@ -107,22 +113,22 @@ export async function launchSplash(
       art,
       { opacity: 0, scale: 1.08 },
       { opacity: 1, scale: 1 },
-      { duration: 500, delay: 380, ease: 'outCubic' },
+      { duration: 500, delay: 380, ease: 'outCubic', duringGame: true },
     )
     void animateFromTo(
       words,
       { opacity: 0, translateY: 10 },
       { opacity: 1, translateY: 0 },
-      { duration: 360, delay: 620, ease: 'outQuad' },
+      { duration: 360, delay: 620, ease: 'outQuad', duringGame: true },
     )
     after(620, launch)
     await animateFromTo(
       dim,
       { opacity: 0 },
       { opacity: 1 },
-      { duration: 420, delay: 1150, ease: 'inQuad' },
+      { duration: 420, delay: 1150, ease: 'inQuad', duringGame: true },
     )
-    await animateTo(layer, { opacity: 0 }, { duration: 300 })
+    await animateTo(layer, { opacity: 0 }, { duration: 300, duringGame: true })
   } finally {
     layer.remove()
   }

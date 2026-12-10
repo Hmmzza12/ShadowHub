@@ -38,10 +38,16 @@ export interface MotionOptions {
   delay?: number
   /** An Anime.js easing name, for example 'out(3)'. */
   ease?: string
+  /**
+   * D89: the launch splash plays while its game opens, so "a game is running" turns up in the middle of
+   * it. An animation with this set is not finished by that one condition (it still is by Reduce motion,
+   * performance mode and a key press), and it starts even if the game is already known to be running.
+   */
+  duringGame?: boolean
 }
 
 type AnimeModule = typeof import('animejs')
-type Running = { complete: () => unknown }
+type Running = { complete: () => unknown; duringGame?: boolean }
 
 let conditions: MotionConditions = {
   reduceMotion: false,
@@ -67,7 +73,10 @@ export function setMotionConditions(next: Partial<MotionConditions>) {
   // attribute, Windows' preference included, so "Off" can overrule it in one place.
   document.documentElement.dataset.motion = motionAllowed() ? 'on' : 'off'
   if (!motionAllowed()) {
-    for (const animation of [...running]) animation.complete()
+    // The launch splash goes on through "a game is running" (that alone); everything else finishes now.
+    const onlyTheGame = motionAllowed(true)
+    for (const animation of [...running])
+      if (!(onlyTheGame && animation.duringGame)) animation.complete()
   }
 }
 
@@ -87,11 +96,12 @@ function prefersReducedMotion() {
   )
 }
 
-export function motionAllowed() {
+/** `ignoreGame`: whether motion is allowed apart from a running game (the launch splash's own question). */
+export function motionAllowed(ignoreGame = false) {
   return !(
     conditions.reduceMotion ||
     conditions.performanceMode ||
-    conditions.gameRunning ||
+    (conditions.gameRunning && !ignoreGame) ||
     (!conditions.ignoreSystem && prefersReducedMotion())
   )
 }
@@ -136,13 +146,13 @@ export async function animateTo(
   final: MotionFinalState,
   options: MotionOptions = {},
 ): Promise<void> {
-  if (!motionAllowed()) {
+  if (!motionAllowed(options.duringGame)) {
     applyFinalState(element, final)
     return
   }
   const { animate } = await (anime ??= import('animejs'))
   // Conditions may have changed while the module loaded (a game started, for example).
-  if (!motionAllowed()) {
+  if (!motionAllowed(options.duringGame)) {
     applyFinalState(element, final)
     return
   }
@@ -159,6 +169,7 @@ export async function animateTo(
         resolve()
       },
     })
+    animation.duringGame = options.duringGame
     if (!finished) running.add(animation)
   })
   applyFinalState(element, final)
@@ -171,7 +182,7 @@ export async function animateFromTo(
   to: MotionFinalState,
   options: MotionOptions = {},
 ): Promise<void> {
-  if (!motionAllowed()) {
+  if (!motionAllowed(options.duringGame)) {
     applyFinalState(element, to)
     return
   }
