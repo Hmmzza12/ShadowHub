@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import { appIpc } from '@/lib/app-ipc'
+import { MotionSoundLab } from '@/features/dev/motion-sound-lab'
 import { RecoveryPanel } from './recovery-panel'
 import { LaterUpdate, SettingRow, SettingsSection } from './settings-controls'
 
@@ -88,27 +89,31 @@ function ShowWelcome() {
 export function AboutPage() {
   const about = useAbout()
   return (
-    <SettingsSection title="SHADOW HUB">
-      <SettingRow
-        title={`${__BETA__ ? 'Beta · ' : ''}Version ${about.data?.version ?? '…'}`}
-        description={
-          __BETA__
-            ? 'A test build for friends. Every local feature is on; Cloud arrives after the beta.'
-            : 'Every local feature is free. Cloud is optional.'
-        }
-      />
-      <SettingRow
-        title="Welcome"
-        description="The first-launch steps: find your games, theme and start-up."
-      >
-        <ShowWelcome />
-      </SettingRow>
-      <SettingRow
-        title="Open-source licences"
-        description="The licences of the software SHADOW HUB is built with."
-      >
-        <LaterUpdate />
-      </SettingRow>
-    </SettingsSection>
+    <>
+      <SettingsSection title="SHADOW HUB">
+        <SettingRow
+          title={`${__BETA__ ? 'Beta · ' : ''}Version ${about.data?.version ?? '…'}`}
+          description={
+            __BETA__
+              ? 'A test build for friends. Every local feature is on; Cloud arrives after the beta.'
+              : 'Every local feature is free. Cloud is optional.'
+          }
+        />
+        <SettingRow
+          title="Welcome"
+          description="The first-launch steps: find your games, theme and start-up."
+        >
+          <ShowWelcome />
+        </SettingRow>
+        <SettingRow
+          title="Open-source licences"
+          description="The licences of the software SHADOW HUB is built with."
+        >
+          <LaterUpdate />
+        </SettingRow>
+      </SettingsSection>
+      {/* D91: the beta's Motion & sound lab; a build for other people leaves it out. */}
+      {__BETA__ ? <MotionSoundLab /> : null}
+    </>
   )
 }
