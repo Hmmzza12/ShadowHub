@@ -302,12 +302,11 @@ pub fn candidates(root: &Path, issues: &mut usize) -> Vec<Candidate> {
         |a: &Candidate, b: &Candidate| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path));
     found.sort_by(order);
     // Icons only decide among the plain programs, and only the biggest few are asked.
-    let mut asked = 0;
-    for candidate in found.iter_mut().filter(|c| c.score < 10_000) {
-        if asked == ICON_CHECKS {
-            break;
-        }
-        asked += 1;
+    for candidate in found
+        .iter_mut()
+        .filter(|c| c.score < 10_000)
+        .take(ICON_CHECKS)
+    {
         if local_support::has_icon(&candidate.path) {
             candidate.has_icon = true;
             if let Some(score) = candidate_score(&candidate.path, root, candidate.size, true) {
