@@ -10,6 +10,7 @@ import { playIpc } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { defaultUiPreferences, uiIpc, type UiPreferences } from '@/lib/ui-ipc'
 import { windowIpc } from '@/lib/window-ipc'
+import { resetWindowBackdrop } from './window-backdrop'
 import { AppearanceProvider } from '../appearance-provider'
 import { GlassBackdrop } from './glass-backdrop'
 
@@ -65,6 +66,7 @@ const root = () => document.documentElement
 
 describe('the Glass backdrop (D65)', () => {
   afterEach(() => {
+    resetWindowBackdrop()
     vi.restoreAllMocks()
     delete root().dataset.glass
     delete root().dataset.glassStrength

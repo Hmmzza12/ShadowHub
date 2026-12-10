@@ -136,6 +136,14 @@
   position: absolute;
   inset: 0;
   z-index: 0;
+  /* D93: the art layer is never see-through: a solid colour is under the picture until it has loaded. */
+  background: var(--sh-background);
+}
+/* D93: nor is the window. Shadow Mode paints the page's own colour under everything in every theme, so no
+   Windows backdrop (Acrylic, Mica) and no window behind it can wash the art, and Glass's panels blur the
+   game's art only. */
+:root[data-shadow='on'] {
+  background-color: var(--sh-background);
 }
 .tv-backdrop__image,
 .tv-backdrop__image > img {

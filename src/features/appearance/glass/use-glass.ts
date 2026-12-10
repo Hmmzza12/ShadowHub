@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { useRunningGame } from '@/features/shell/shell-data'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
-import { windowIpc } from '@/lib/window-ipc'
+import { clearWindowBackdrop, setWindowBackdrop } from './window-backdrop'
 import { isSoftwareRendering } from './glass-art'
 import { glassMode, wantsMica, type GlassMode } from './glass-model'
 
@@ -30,15 +30,15 @@ export function useGlass(tv: boolean): GlassMode | null {
   }
   const wantMica = active && wantsMica(conditions)
   const strength = ui.glassStrength
-  const asked = useRef(false)
+  useEffect(() => {
+    // Shadow Mode is never see-through: whatever the desktop had asked of Windows is taken away on arrival.
+    if (tv) clearWindowBackdrop()
+  }, [tv])
   useEffect(() => {
     // Windows is asked only when "My desktop" is wanted, told again when it no longer is, and again when
-    // Calm becomes Strong (the tint of the Acrylic follows it).
-    if (!wantMica && !asked.current) return
-    asked.current = wantMica
+    // Calm becomes Strong (the effect follows it).
     let current = true
-    windowIpc
-      .setBackdrop(wantMica, strength)
+    setWindowBackdrop(wantMica, strength)
       .then((applied) => current && setMica(wantMica && applied))
       .catch(() => current && setMica(false))
     return () => {

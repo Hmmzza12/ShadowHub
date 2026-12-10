@@ -193,6 +193,15 @@ export function TvLayout() {
     }
   }, [queryClient])
 
+  // D93: Shadow Mode is never see-through (tv.css paints the page's own colour under everything).
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.shadow = 'on'
+    return () => {
+      delete root.dataset.shadow
+    }
+  }, [])
+
   // D66 (33): Shadow Mode opens with a cascade: the art fades up, the tabs drop in, the title rises
   // and the first row of games comes in from the left. Once, when the mode opens.
   useEffect(() => {
