@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { CountUp } from '@/features/motion/count-up'
 import { formatPlaytime } from '@/components/library/game-text'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
@@ -54,11 +56,12 @@ export function SpecStrip({
     (sum, p) => sum + p.bytes,
     0,
   )
-  const cells: [string, string, string][] = []
+  // D66 (7): the headline numbers count up once when the page opens (the words under them do not move).
+  const cells: [string, ReactNode, string][] = []
   if (game.playedMs)
     cells.push([
       'PLAY TIME',
-      formatPlaytime(game.playedMs),
+      <CountUp key="time" value={game.playedMs} format={formatPlaytime} />,
       rank.data
         ? rank.data.rank === 1
           ? 'Your most played game'
@@ -68,7 +71,12 @@ export function SpecStrip({
   if (total)
     cells.push([
       'ACHIEVEMENTS',
-      `${unlocked} / ${total}`,
+      <CountUp
+        key="achievements"
+        value={unlocked}
+        index={1}
+        format={(shown) => `${shown} / ${total}`}
+      />,
       next
         ? `Next: ${next.name} · ${formatPercent(next.globalPercent!)} of players`
         : `${Math.round((unlocked / total) * 100)}% unlocked`,
@@ -82,7 +90,7 @@ export function SpecStrip({
   if (saves.data?.profiles.length)
     cells.push([
       'SAVES',
-      String(copies.length),
+      <CountUp key="saves" value={copies.length} index={2} />,
       `${copies.length === 1 ? 'copy' : 'copies'} · ${formatBytes(bytes)}`,
     ])
   if (!cells.length) return null
