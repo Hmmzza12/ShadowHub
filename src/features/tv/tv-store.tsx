@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { flyHeartOver } from '@/features/motion/pack-1'
 import { playSound } from '@/features/sound/engine'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -93,6 +94,17 @@ const STORE_HINTS: TvHint[] = [
   { action: 'back', label: 'Back' },
 ]
 
+/** D90: a heart flies from the game's art to the Wishlist tab (a game that is not on screen just adds). */
+function wishlisted(key: string) {
+  const art = document.querySelector(
+    `[data-store-key="${CSS.escape(key)}"] .tv-store-tile__art, [data-store-key="${CSS.escape(key)}"] .tv-srow__art`,
+  )
+  const tab = document.querySelector<HTMLElement>(
+    'nav[aria-label="TV"] a[href$="/tv/wishlist"]',
+  )
+  void flyHeartOver(art, tab, () => {})
+}
+
 /** TV Store (ST1/ST3): Steam's lists as a grid; A opens the store's page, Y adds to the wishlist. */
 export function TvStore() {
   const aurora = useIsAurora()
@@ -172,6 +184,7 @@ export function TvStore() {
       if (item.wishlistId) removeItem.mutate(item)
       else {
         playSound('wishlist')
+        wishlisted(item.externalId)
         add.mutate(item)
       }
       return true
@@ -302,6 +315,7 @@ export function TvStore() {
             onAdd={() => {
               if (!focused) return
               playSound('wishlist')
+              wishlisted(focused.externalId)
               add.mutate(focused)
             }}
             onRemove={() => focused && removeItem.mutate(focused)}

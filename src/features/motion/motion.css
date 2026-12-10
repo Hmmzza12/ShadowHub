@@ -357,6 +357,17 @@
   opacity: 0.35;
 }
 
+/* D90: the heart that lifts off a Store game's art in Shadow Mode and flies to the Wishlist tab (`flyHeartOver`). */
+.sh-fly-heart {
+  position: fixed;
+  z-index: 79;
+  display: grid;
+  place-items: center;
+  color: #ff5b7f;
+  line-height: 1;
+  pointer-events: none;
+}
+
 /* D90: the favourite star that pops over a game's art in Shadow Mode (made and removed by `popFavoriteOver`). */
 .sh-fav-burst {
   position: fixed;

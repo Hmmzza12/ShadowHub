@@ -413,6 +413,35 @@ export async function flyHeart(
   })
 }
 
+/**
+ * D90: Y on a Store game in Shadow Mode. The Store's tiles have no heart of their own (only a wishlisted one
+ * shows a badge), so a heart lifts off the middle of the game's art and flies to the Wishlist tab, the way the
+ * desktop's heart flies to the sidebar count. Laid over the page in the page's own pixels.
+ */
+export async function flyHeartOver(
+  art: Element | null,
+  target: HTMLElement | null,
+  landed: () => void,
+) {
+  if (!art || !target || !motionAllowed()) {
+    landed()
+    return
+  }
+  const box = art.getBoundingClientRect()
+  const size = Math.round(Math.min(box.width, box.height) * 0.3)
+  const heart = document.createElement('span')
+  heart.className = 'sh-fly-heart'
+  heart.setAttribute('aria-hidden', 'true')
+  heart.textContent = '♥'
+  heart.style.cssText = `left:${box.left + (box.width - size) / 2}px;top:${box.top + (box.height - size) / 2}px;width:${size}px;height:${size}px;font-size:${size}px`
+  document.body.appendChild(heart)
+  try {
+    await flyHeart(heart, target, landed)
+  } finally {
+    heart.remove()
+  }
+}
+
 /** 6 · Onboarding: found games appear one after another and the counter ticks along. */
 export function revealFound(
   tiles: Iterable<HTMLElement>,
