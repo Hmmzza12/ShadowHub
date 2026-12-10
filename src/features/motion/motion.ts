@@ -138,6 +138,26 @@ export function applyFinalState(
 }
 
 /**
+ * Anime.js 4 no longer reads the string "cubicBezier(a, b, c, d)": it warns on every call and falls back to a
+ * linear ease, so the Shadow Mode open-game flight and the achievement card were not easing at all. The curve
+ * is made with the module's own function, so callers keep writing the string.
+ */
+function easing(module: AnimeModule, ease: string | undefined) {
+  const curve =
+    /^cubicBezier\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/.exec(
+      ease ?? '',
+    )
+  if (!curve) return ease ?? 'out(3)'
+  const [a, b, c, d] = curve.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+  ]
+  return module.cubicBezier(a, b, c, d)
+}
+
+/**
  * Animates `element` to `final`, or applies `final` at once when motion is off.
  * Resolves when the element shows its final state.
  */
@@ -150,7 +170,8 @@ export async function animateTo(
     applyFinalState(element, final)
     return
   }
-  const { animate } = await (anime ??= import('animejs'))
+  const module = await (anime ??= import('animejs'))
+  const { animate } = module
   // Conditions may have changed while the module loaded (a game started, for example).
   if (!motionAllowed(options.duringGame)) {
     applyFinalState(element, final)
@@ -162,7 +183,7 @@ export async function animateTo(
       ...final,
       duration: options.duration ?? 180,
       delay: options.delay ?? 0,
-      ease: options.ease ?? 'out(3)',
+      ease: easing(module, options.ease),
       onComplete: () => {
         finished = true
         running.delete(animation)
@@ -204,7 +225,8 @@ export async function animateValue(
     onUpdate(to)
     return
   }
-  const { animate } = await (anime ??= import('animejs'))
+  const module = await (anime ??= import('animejs'))
+  const { animate } = module
   if (!motionAllowed()) {
     onUpdate(to)
     return
@@ -217,7 +239,7 @@ export async function animateValue(
       value: to,
       duration: options.duration ?? 180,
       delay: options.delay ?? 0,
-      ease: options.ease ?? 'out(3)',
+      ease: easing(module, options.ease),
       onUpdate: () => onUpdate(state.value),
       onComplete: () => {
         finished = true

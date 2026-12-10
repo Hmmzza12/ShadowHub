@@ -15,6 +15,8 @@ vi.mock('animejs', () => {
       queueMicrotask(onComplete)
       return animation
     },
+    // Anime.js 4 makes a curve with this function (its string form is gone): a marker stands in for it.
+    cubicBezier: (...curve: number[]) => ({ curve }),
   }
 })
 
@@ -165,7 +167,8 @@ describe('the moments of the motion pass (D54)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     const slide = anime.calls.find((call) => call.target === card)!
     expect(slide.params.duration).toBe(420)
-    expect(slide.params.ease).toBe('cubicBezier(0.2, 0.8, 0.2, 1)')
+    // The curve .2,.8,.2,1 is made by Anime.js's own function, not passed as a string it would not read.
+    expect(slide.params.ease).toEqual({ curve: [0.2, 0.8, 0.2, 1] })
     expect(slide.params.translateX).toBe(0)
     expect(
       anime.calls
