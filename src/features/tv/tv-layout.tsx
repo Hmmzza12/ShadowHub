@@ -9,6 +9,7 @@ import {
   cancelGlideRing,
   glidePill,
   glideRing,
+  leavePage,
   rectOfElement,
   slideTab,
 } from '@/features/motion/pack-1'
@@ -465,6 +466,22 @@ export function TvLayout() {
     pads,
     toggleFavorite,
   ])
+
+  // D83: when one top tab is replaced by another, the page that is leaving stays as a copy and fades away
+  // over the new one (a crossfade: no empty frame between them), taken before the page changes.
+  useEffect(() => {
+    const topTab = (where: string) =>
+      where === '/tv' ||
+      (TABS.some(([to]) => to !== '/tv' && where.startsWith(to)) &&
+        !where.startsWith('/tv/game/'))
+    return router.subscribe('onBeforeNavigate', (event) => {
+      const from = event.fromLocation?.pathname
+      const to = event.toLocation.pathname
+      if (!from || !event.pathChanged || !topTab(from) || !topTab(to)) return
+      const direction = tabOf(to) > tabOf(from) ? 1 : -1
+      leavePage(document.querySelector<HTMLElement>('.tv-main'), direction)
+    })
+  }, [router])
 
   const current = tabOf(path)
   // D66 (9): changing top tab (LT / RT or a press) slides the new page in from the side you moved

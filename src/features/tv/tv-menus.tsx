@@ -1,6 +1,12 @@
 import { Icon } from '@/components/icons'
 import { playSound } from '@/features/sound/engine'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { cascadeSheet } from '@/features/motion/pack-1'
@@ -43,7 +49,9 @@ export function Sheet({
   useEffect(() => {
     closeRef.current = onClose
   })
-  useEffect(() => {
+  // A layout effect: the slide's first position is set before the sheet is first drawn, so it is never
+  // seen once in its place and then thrown aside (D84).
+  useLayoutEffect(() => {
     const element = dialog.current
     if (!element) return
     opener.current = document.activeElement

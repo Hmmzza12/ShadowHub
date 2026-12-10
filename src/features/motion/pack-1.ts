@@ -511,22 +511,74 @@ export function slideTab(
       { translateX: -direction * 60, opacity: 0 },
       { duration: 220, ease: 'inQuad' },
     )
+  // D83: the new page slides in at full opacity. Starting it from nothing showed the empty screen behind
+  // it (a black frame) until it faded up; what fades is the old page, as a copy (leavePage).
   if (newPage)
     void animateFromTo(
       newPage,
-      { translateX: direction * 60, opacity: 0 },
-      { translateX: 0, opacity: 1 },
-      { duration: 320, delay: 80, ease: 'outExpo' },
+      { translateX: direction * 60 },
+      { translateX: 0 },
+      { duration: 320, ease: 'outExpo' },
     ).then(() => {
       newPage.style.transform = ''
-      newPage.style.opacity = ''
     })
+}
+
+/** Copies of pages that are leaving carry this mark, so that none can be left on the screen. */
+const PAGE_GHOST = 'data-page-ghost'
+
+/**
+ * D83: a page that is being replaced (LT / RT, or a tab pressed) stays on the screen as a copy of itself,
+ * where it was, and slides 60 px out the way you came from while it fades (240 ms) over the new page,
+ * which is already there underneath. A crossfade: no frame in between is empty. The copy cannot be
+ * reached, has none of the ids or game marks of the page, and is removed when it has gone (and a moment
+ * later whatever happens).
+ */
+export function leavePage(page: HTMLElement | null, direction: 1 | -1) {
+  for (const left of document.querySelectorAll(`[${PAGE_GHOST}]`)) left.remove()
+  if (!page?.parentElement || !motionAllowed()) return
+  const copy = page.cloneNode(true) as HTMLElement
+  copy.setAttribute('aria-hidden', 'true')
+  copy.setAttribute('inert', '')
+  copy.setAttribute(PAGE_GHOST, '')
+  for (const marked of copy.querySelectorAll(
+    '[id],[data-game-id],[data-focus-default],[data-cover-id],[data-store-key],[tabindex]',
+  )) {
+    for (const name of [
+      'id',
+      'data-game-id',
+      'data-focus-default',
+      'data-cover-id',
+      'data-store-key',
+      'tabindex',
+    ])
+      marked.removeAttribute(name)
+  }
+  copy.removeAttribute('id')
+  Object.assign(copy.style, { pointerEvents: 'none', zIndex: '3' })
+  page.parentElement.insertBefore(copy, page.nextSibling)
+  void animateTo(
+    copy,
+    { translateX: -direction * 60, opacity: 0 },
+    { duration: 240, ease: 'inQuad' },
+  ).finally(() => copy.remove())
+  after(1500, () => copy.remove())
 }
 
 /**
  * The pill under the active tab glides from the old tab to the new one, 300 ms. A short-lived copy
  * does the gliding under the real tab, so every theme's own active-tab style stays as it is.
  */
+/** The pill that is gliding now: the newest glide ends it, and a pill never outlives its glide (D83). */
+let pillRun: { pill: HTMLElement; real: HTMLElement } | null = null
+
+function endPill() {
+  if (!pillRun) return
+  delete pillRun.real.dataset.gliding
+  pillRun.pill.remove()
+  pillRun = null
+}
+
 export async function glidePill(
   nav: HTMLElement,
   from: Rect,
@@ -534,30 +586,47 @@ export async function glidePill(
   /** The element that becomes active: it is drawn plainly while the copy travels, then takes over. */
   real: HTMLElement,
 ) {
+  endPill()
   if (!motionAllowed()) return
   const origin = rectOf(nav)
+  // The Shadow Mode canvas is drawn at a scale: rectangles are on the screen, the pill is placed in the
+  // canvas's own pixels (placed in screen pixels it came to rest between the tabs).
+  const canvas = nav.closest<HTMLElement>('.tv-canvas')
+  const scale =
+    canvas && canvas.offsetWidth > 0
+      ? rectOf(canvas).width / canvas.offsetWidth
+      : 1
+  const px = (value: number) => value / (scale || 1)
   const colour = getComputedStyle(real).backgroundColor
   const plain = colour === 'rgba(0, 0, 0, 0)' || colour === 'transparent'
   const pill = document.createElement('span')
   pill.setAttribute('aria-hidden', 'true')
   pill.className = 'sh-tab-ghost'
-  pill.style.cssText = `position:absolute;left:${to.x - origin.x}px;top:${to.y - origin.y}px;width:${to.width}px;height:${to.height}px;transform-origin:left center;pointer-events:none;z-index:0`
+  pill.style.cssText = `position:absolute;left:${px(to.x - origin.x)}px;top:${px(to.y - origin.y)}px;width:${px(to.width)}px;height:${px(to.height)}px;transform-origin:left center;pointer-events:none;z-index:0`
   pill.style.borderRadius = getComputedStyle(real).borderRadius
   // A theme whose active look is a line (Studio) gets a line; the others get their own fill.
   if (plain) pill.style.boxShadow = 'inset 0 -2px 0 var(--sh-accent)'
   else pill.style.background = colour
   nav.appendChild(pill)
   real.dataset.gliding = 'on'
+  pillRun = { pill, real }
+  // Whatever happens to the animation, the tab has its own look again a moment after the glide's end.
+  after(700, () => {
+    if (pillRun?.pill === pill) endPill()
+  })
   try {
     await animateFromTo(
       pill,
-      { translateX: from.x - to.x, scaleX: from.width / to.width, opacity: 1 },
+      {
+        translateX: px(from.x - to.x),
+        scaleX: from.width / to.width,
+        opacity: 1,
+      },
       { translateX: 0, scaleX: 1, opacity: 1 },
       { duration: 300, ease: 'outExpo' },
     )
   } finally {
-    delete real.dataset.gliding
-    pill.remove()
+    if (pillRun?.pill === pill) endPill()
   }
 }
 
@@ -685,14 +754,15 @@ export function cascadeSheet(parts: {
   ).then(() => {
     sheet.style.transform = ''
   })
+  // D84: the sections are on the sheet before it moves, and stay: the rows only settle in with a short
+  // stagger. Starting them from nothing, 120 ms and more apart, opened the quick menu as an empty panel.
   ;[...items].forEach((item, index) => {
     void animateFromTo(
       item,
-      { opacity: 0, translateX: 16 },
-      { opacity: 1, translateX: 0 },
-      { duration: 260, delay: 120 + index * 35, ease: 'outQuad' },
+      { translateX: 16 },
+      { translateX: 0 },
+      { duration: 240, delay: index * 22, ease: 'outQuad' },
     ).then(() => {
-      item.style.opacity = ''
       item.style.transform = ''
     })
   })

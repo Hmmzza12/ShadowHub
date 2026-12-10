@@ -54,9 +54,11 @@
   color: var(--sh-text-2);
   font-size: var(--sh-tv-size-hint, 15px);
 }
+/* "Loading the store…", "isn't available": where the games go (the grid's own top, with its padding), under the
+   lists, never on top of them. */
 .tv-store__note {
   position: absolute;
-  top: 110px;
+  top: 164px;
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   margin: 0;
