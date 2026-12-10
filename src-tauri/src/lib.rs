@@ -371,6 +371,18 @@ pub fn run() -> Result<(), StartupError> {
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     ));
+    // Art for games no store manages (added by hand or found by a folder scan), looked up by title on
+    // Steam's public store (D81): once for the games that already have none, then for each new game.
+    let title_art = application::title_art::TitleArtService::new(
+        database.pool().clone(),
+        Arc::new(application::store_service::HttpStoreFeed::new().map_err(StartupError::Metadata)?),
+        Arc::new(cache.clone()),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
+    tauri::async_runtime::spawn(title_art.clone().run(
+        launches.clone(),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ));
     // B2: Steam's own description, makers, release and genres for every Steam game, asked for slowly
     // (one game every few seconds through the shared gate) and never while a game runs. A game's page
     // asks at once for itself.
@@ -657,6 +669,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_art)
         .manage(media_editor)
         .manage(executables)
+        .manage(title_art)
         .manage(picture_cache)
         .manage(profile_service)
         .manage(manual_games)

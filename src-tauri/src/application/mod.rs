@@ -31,4 +31,5 @@ pub mod steam_played;
 pub mod steam_store;
 pub mod store_lists;
 pub mod store_service;
+pub mod title_art;
 pub mod ui_preferences;

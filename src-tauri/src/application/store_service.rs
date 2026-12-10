@@ -138,9 +138,14 @@ pub struct Assets {
     pub portrait: Option<String>,
     pub header: Option<String>,
     pub hero: Option<String>,
+    /// The game's logo, on the same picture host (a game with no logo there simply fails to fetch).
+    pub logo: Option<String>,
+    /// The small icon Steam shows in its community pages, from the hash its browse service gives.
+    pub icon: Option<String>,
 }
 
 const PICTURES: &str = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
+const COMMUNITY_ICONS: &str = "https://shared.akamai.steamstatic.com/community_assets/images/apps";
 
 /// A picture file name as Steam writes it: an optional 40-letter hash folder, then a plain name.
 fn picture_file(value: &serde_json::Value, allowed: &[&str]) -> Option<String> {
@@ -196,6 +201,12 @@ pub fn parse_assets(value: &serde_json::Value) -> HashMap<String, Assets> {
                     &["library_hero_2x", "library_hero"],
                     &["library_hero_2x.jpg", "library_hero.jpg"],
                 ),
+                logo: Some(format!("{PICTURES}/{id}/logo.png")),
+                icon: assets
+                    .get("community_icon")
+                    .and_then(|hash| hash.as_str())
+                    .filter(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(|hash| format!("{COMMUNITY_ICONS}/{id}/{hash}.jpg")),
             },
         );
     }

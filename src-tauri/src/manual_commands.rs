@@ -133,8 +133,12 @@ pub async fn add_manual_game(
     program: String,
     cover: Option<String>,
     manual: State<'_, ManualGames>,
+    art: State<'_, crate::application::title_art::TitleArtService>,
 ) -> Result<String, String> {
-    manual.add(&title, &program, cover.as_deref()).await
+    let id = manual.add(&title, &program, cover.as_deref()).await?;
+    // The game has no store to supply its pictures: look its title up now (D81).
+    art.wake();
+    Ok(id)
 }
 
 /// "Remove from library" for a game no store manages. A refresh doesn't bring it back. Returns

@@ -97,6 +97,7 @@ impl StoreFeed for FakeFeed {
                             "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{id}/def/header.jpg"
                         )),
                         hero: None,
+                        ..Assets::default()
                     },
                 )
             })
