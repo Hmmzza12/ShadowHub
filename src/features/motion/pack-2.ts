@@ -25,20 +25,69 @@ const rectOf = (element: Element): Rect => {
 let lastCover: {
   gameId: string
   rect: Rect
-  node: HTMLElement
+  /** The cover as a picture of its own, or null when the tile had no decoded cover to take (D78). */
+  picture: HTMLCanvasElement | null
+  radius: string
   at: number
 } | null = null
 
-/** The grid keeps a copy of the pressed cover: the grid is gone by the time the page opens. */
+/**
+ * D78: the pressed cover is taken as a picture of its own, from the image the tile has already decoded.
+ * A copy of the tile's markup pointed at the tile's image address, which is let go with the tile: the
+ * flight then showed a broken-image icon and empty frames. A picture has no address to lose. Null when
+ * the tile has no decoded cover (a title tile, or a cover still on its way); the page then crossfades.
+ */
+function coverPicture(art: HTMLElement, rect: Rect): HTMLCanvasElement | null {
+  const img = art.querySelector('img')
+  if (!img || !img.complete || img.naturalWidth === 0) return null
+  try {
+    const canvas = document.createElement('canvas')
+    // Twice the tile's size: the copy grows to the page's art on the way.
+    canvas.width = Math.max(1, Math.round(rect.width * 2))
+    canvas.height = Math.max(1, Math.round(rect.height * 2))
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    // object-fit: cover, as the tile draws it.
+    const scale = Math.max(
+      canvas.width / img.naturalWidth,
+      canvas.height / img.naturalHeight,
+    )
+    const width = img.naturalWidth * scale
+    const height = img.naturalHeight * scale
+    context.drawImage(
+      img,
+      (canvas.width - width) / 2,
+      (canvas.height - height) / 2,
+      width,
+      height,
+    )
+    return canvas
+  } catch {
+    return null
+  }
+}
+
+/** The grid keeps a picture of the pressed cover: the grid is gone by the time the page opens. */
 export function rememberCover(gameId: string, element: HTMLElement | null) {
-  lastCover = element
-    ? {
-        gameId,
-        rect: rectOf(element),
-        node: element.cloneNode(true) as HTMLElement,
-        at: Date.now(),
-      }
-    : null
+  sweepGhosts()
+  if (!element) {
+    lastCover = null
+    return
+  }
+  const rect = rectOf(element)
+  lastCover = {
+    gameId,
+    rect,
+    picture: coverPicture(element, rect),
+    radius: getComputedStyle(element).borderRadius,
+    at: Date.now(),
+  }
+}
+
+/** Every flying copy is marked, so that none can be left on the page (D78). */
+const GHOST = 'data-cover-ghost'
+function sweepGhosts() {
+  for (const ghost of document.querySelectorAll(`[${GHOST}]`)) ghost.remove()
 }
 
 /**
@@ -56,20 +105,44 @@ function coverPose(page: Element, start: Rect) {
   }
 }
 
-function coverCopy(start: Rect, node: HTMLElement) {
-  const copy = node.cloneNode(true) as HTMLElement
+/** A flying copy of the cover picture: a canvas of its own, never an image that has to be loaded. */
+function coverCopy(start: Rect, picture: HTMLCanvasElement, radius: string) {
+  const copy = document.createElement('canvas')
+  copy.width = picture.width
+  copy.height = picture.height
+  copy.getContext('2d')?.drawImage(picture, 0, 0)
   copy.setAttribute('aria-hidden', 'true')
-  copy.style.cssText = `position:fixed;left:${start.x}px;top:${start.y}px;width:${start.width}px;height:${start.height}px;margin:0;pointer-events:none;z-index:70;transform-origin:top left;box-shadow:0 14px 34px rgb(0 0 0 / 50%)`
+  copy.setAttribute(GHOST, '')
+  copy.style.cssText = `position:fixed;left:${start.x}px;top:${start.y}px;width:${start.width}px;height:${start.height}px;margin:0;border-radius:${radius};pointer-events:none;z-index:70;transform-origin:top left;box-shadow:0 14px 34px rgb(0 0 0 / 50%)`
   document.body.appendChild(copy)
+  // Whatever happens to the animation, the copy does not outlive its flight by more than a moment.
+  after(2000, () => copy.remove())
   return copy
+}
+
+/** No cover to fly: the page's art fades in instead (the cover is not ready, or there is none). */
+async function crossfade(page: Element) {
+  const element = page as HTMLElement
+  try {
+    await animateFromTo(
+      element,
+      { opacity: 0 },
+      { opacity: 1 },
+      { duration: 260, ease: 'outQuad' },
+    )
+  } finally {
+    element.style.opacity = ''
+  }
 }
 
 export async function flyCoverIn(gameId: string, page: Element) {
   // Only for a page opened from the cover just pressed, not one reached some other way later.
   if (!motionAllowed() || lastCover?.gameId !== gameId) return
   if (Date.now() - lastCover.at > 3000) return
-  const { rect, node } = lastCover
-  const copy = coverCopy(rect, node)
+  sweepGhosts()
+  const { rect, picture, radius } = lastCover
+  if (!picture) return crossfade(page)
+  const copy = coverCopy(rect, picture, radius)
   try {
     await animateFromTo(
       copy,
@@ -85,8 +158,11 @@ export async function flyCoverIn(gameId: string, page: Element) {
 
 export async function flyCoverHome(gameId: string, page: Element) {
   if (!motionAllowed() || lastCover?.gameId !== gameId) return
-  const { rect, node } = lastCover
-  const copy = coverCopy(rect, node)
+  sweepGhosts()
+  const { rect, picture, radius } = lastCover
+  // Nothing to fly home: the page simply goes (the route's own transition takes it).
+  if (!picture) return
+  const copy = coverCopy(rect, picture, radius)
   try {
     await animateFromTo(
       copy,
