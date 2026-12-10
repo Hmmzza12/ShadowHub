@@ -489,8 +489,7 @@ function useCategories(
         {
           id: 'sound-on',
           title: 'Interface sounds',
-          description:
-            'SHADOW HUB’s own short sounds, made in code. Never over a game.',
+          description: 'SHADOW HUB’s own short sounds. Never over a game.',
           control: {
             kind: 'switch',
             on: soundEnabled,

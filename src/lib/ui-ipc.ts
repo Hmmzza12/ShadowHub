@@ -22,7 +22,7 @@ export interface UiPreferences {
   /** What the window does when a game starts (D39). */
   launchWindowDesktop: LaunchWindow
   launchWindowTv: LaunchWindow
-  /** D67: interface sounds, synthesised in code (Settings › Sound). */
+  /** D67: interface sounds, one small audio file played with Howler.js (Settings › Sound). */
   soundEnabled: boolean
   soundVolume: number
   soundWhere: SoundWhere

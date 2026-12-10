@@ -27,3 +27,12 @@ SHADOW HUB includes the following third-party material.
 - **Trademarks:** the marks belong to their owners and appear only to name the store a game comes from;
   SHADOW HUB is not affiliated with or endorsed by any of them. Console and platform logos are not used. Xbox
   shows a letter, because the package no longer has its mark.
+
+## Howler.js (MIT)
+
+- **What:** the audio library that plays SHADOW HUB's interface sounds (`howler` 2.2.4,
+  https://howlerjs.com/).
+- **Licence:** MIT, copyright 2013–2020 James Simpson and GoldFire Studios.
+- **The sounds:** the 31 sounds in `src/assets/sounds/` (one file, `sprite.webm`, with an `.mp3` fallback and a
+  map, `sprite.json`) are original: they were synthesised for SHADOW HUB, so no licence has to be tracked for
+  them.

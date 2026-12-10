@@ -1,13 +1,18 @@
-import { SOUNDS, type Hints, type SoundId, type Voice } from './sounds'
+import { Howl, Howler } from 'howler'
+import spriteMp3 from '@/assets/sounds/sprite.mp3?url'
+import { SOUNDS, SPRITE, type SoundId } from './sounds'
 
 /**
- * D67: the sound engine. It plays the sounds of sounds.ts and keeps the rules of Settings › Sound:
- * On or Off, Volume (default 60%), Where (Shadow Mode only by default, or Everywhere). It is muted
- * while a game runs and while the app is in the background. Ticks (moving between games and focus)
- * are throttled to one per 60 ms and play quieter when they repeat inside 140 ms. The audio context
- * only exists after the first input (the Windows and WebView rule), is suspended as soon as the last
- * sound has ended, and no timer is ever running: nothing here uses setTimeout, setInterval or a frame
- * loop, so an idle app has no audio work at all.
+ * D67, D88: the sound engine. It plays the sounds of sounds.ts with Howler.js, from one small audio file, and
+ * keeps the rules of Settings › Sound: On or Off, Volume (default 60%), Where (Shadow Mode only by default, or
+ * Everywhere). It is muted while a game runs and while the app is in the background. Ticks (moving between
+ * games and focus) are throttled to one per 60 ms and play quieter when they repeat inside 140 ms. Nothing
+ * exists before the first input (the Windows and WebView rule): the first key, press or pad button arms the
+ * engine, and only then is the sound file read. Howler suspends the audio thread when nothing has sounded for
+ * a while, and nothing here uses setTimeout, setInterval or a frame loop, so an idle app has no audio work.
+ *
+ * The file is read from the page itself (as a data address, no request), so the app's Content Security Policy
+ * needs no opening for it.
  */
 
 export interface SoundSettings {
@@ -32,20 +37,38 @@ export interface SoundGate {
 const TICKS = new Set<SoundId>(['move', 'row', 'focus'])
 const THROTTLE_MS = 60
 const QUIET_MS = 140
-/** The board's master level: the volume setting is a fraction of this. */
-const MASTER = 0.6
+/** A tick that repeats inside QUIET_MS is played at this fraction of its volume. */
+const QUIET_VOLUME = 0.55
 
 let settings: SoundSettings = { enabled: true, volume: 60, where: 'tv' }
 let situation: SoundSituation = { shadowMode: false, gameRunning: false }
 let armed = false
-let context: AudioContext | null = null
-let master: GainNode | null = null
-let active = 0
+let pack: Howl | null = null
+let opening: Promise<Howl | null> | null = null
 let lastTick = -Infinity
+/** Counts the times everything was stopped: a sound that was still waiting for the file is then dropped. */
+let silences = 0
+
+/** The pitch of the move sound along a row: seven steps a third of a semitone apart, then round again. */
+export function movePitch(position: number) {
+  const step = ((Math.trunc(position) % 7) + 7) % 7
+  return 2 ** ((step - 3) / 36)
+}
+
+/** The pitch of a score step: it rises with the score. */
+export function scorePitch(score: number) {
+  return 0.85 + score * 0.04
+}
+
+function level() {
+  return Math.min(1, Math.max(0, settings.volume / 100))
+}
 
 export function setSoundSettings(next: SoundSettings) {
   settings = next
-  if (master) master.gain.value = (settings.volume / 100) * MASTER
+  // Howler's master volume exists once Howler does; before the first input there is nothing to set.
+  if (pack) Howler.volume(level())
+  else if (armed && next.enabled && next.volume > 0) void open()
 }
 
 export function setSoundSituation(next: SoundSituation) {
@@ -54,13 +77,10 @@ export function setSoundSituation(next: SoundSituation) {
   if (next.gameRunning) silenceNow()
 }
 
-/** Closes the audio context: every sound that is still playing or scheduled ends at once. */
+/** Stops every sound that is playing or waiting to play, at once. */
 export function silenceNow() {
-  const old = context
-  context = null
-  master = null
-  active = 0
-  if (old && old.state !== 'closed') void old.close()
+  silences += 1
+  pack?.stop()
 }
 
 /** Whether a sound may be heard now: the one place that holds every rule. */
@@ -86,7 +106,7 @@ function inBackground() {
 
 /**
  * Starts listening for the first input. Nothing is created before it: the first key, press or pad
- * button unlocks the engine, once.
+ * button unlocks the engine, once, and starts reading the sound file when sound is on.
  */
 export function armSound() {
   if (typeof window === 'undefined') return () => {}
@@ -94,6 +114,7 @@ export function armSound() {
   const unlock = () => {
     armed = true
     for (const name of events) window.removeEventListener(name, unlock, true)
+    if (settings.enabled && settings.volume > 0) void open()
   }
   // Leaving the app (another window in front, minimized) silences what is playing, too.
   const leave = () => {
@@ -110,73 +131,91 @@ export function armSound() {
   }
 }
 
-function ensure(): { ctx: AudioContext; out: GainNode } | null {
-  if (!context) {
-    const Audio =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext
-    if (!Audio) return null
-    context = new Audio()
-    master = context.createGain()
-    master.gain.value = (settings.volume / 100) * MASTER
-    master.connect(context.destination)
+/** The sound file, read once: its own chunk, loaded after the first input, never with the app. */
+function open(): Promise<Howl | null> {
+  opening ??= build()
+  return opening
+}
+
+async function build(): Promise<Howl | null> {
+  try {
+    const { default: spriteWebm } =
+      await import('@/assets/sounds/sprite.webm?inline')
+    const howl = new Howl({
+      // The webm (Opus) is read from the page as a data address; the mp3 is the fallback. Howler cannot tell
+      // the format of a data address the bundler labelled "video/webm", so the formats are given.
+      src: [spriteWebm, spriteMp3],
+      format: ['webm', 'mp3'],
+      sprite: SPRITE,
+      preload: true,
+    })
+    Howler.volume(level())
+    pack = howl
+    return howl
+  } catch {
+    // It is tried again with the next sound.
+    opening = null
+    return null
   }
-  return { ctx: context, out: master! }
 }
 
 export interface PlayOptions {
   /** Position along a row (the move sound's pitch follows it). */
   position?: number
+  /** A score (the score step's pitch follows it). */
+  score?: number
   /** Settings' "Play a sample": plays whatever "Where" says, but still never during a game. */
   sample?: boolean
 }
 
-export function playSound(id: SoundId, options: PlayOptions = {}) {
-  const allowed = soundAllowed(
+function start(howl: Howl, id: SoundId, options: PlayOptions, quiet: boolean) {
+  const handle = howl.play(SOUNDS[id].sprite)
+  if (id === 'move') howl.rate(movePitch(options.position ?? 0), handle)
+  if (id === 'scoreTick') howl.rate(scorePitch(options.score ?? 0), handle)
+  if (quiet && (id === 'move' || id === 'focus'))
+    howl.volume(QUIET_VOLUME, handle)
+}
+
+function allowedNow(options: PlayOptions) {
+  return soundAllowed(
     settings,
     situation,
     { armed, background: inBackground() },
     options.sample === true,
   )
-  if (!allowed) return false
-  const hints: Hints = { position: options.position ?? 0, quiet: false }
+}
+
+export function playSound(id: SoundId, options: PlayOptions = {}) {
+  if (!allowedNow(options)) return false
+  let quiet = false
   if (TICKS.has(id)) {
     const now = performance.now()
     if (now - lastTick < THROTTLE_MS) return false
-    hints.quiet = now - lastTick < QUIET_MS
+    quiet = now - lastTick < QUIET_MS
     lastTick = now
   }
-  const audio = ensure()
-  if (!audio) return false
-  const voice: Voice = {
-    ctx: audio.ctx,
-    master: audio.out,
-    started: () => {
-      active += 1
-    },
-    ended: () => {
-      active -= 1
-      // Nothing left playing: the audio thread is put to sleep until the next sound.
-      if (active <= 0 && context && context.state === 'running') {
-        active = 0
-        void context.suspend()
-      }
-    },
+  if (pack) {
+    start(pack, id, options, quiet)
+    return true
   }
-  const make = () => SOUNDS[id].make(voice, hints)
-  if (audio.ctx.state === 'running') make()
-  else void audio.ctx.resume().then(make)
+  // The file is still being read (the very first sounds after the first input): it plays when it is
+  // here, unless everything was stopped or the rules say no by then.
+  const asked = silences
+  void open().then((howl) => {
+    if (howl && asked === silences && allowedNow(options))
+      start(howl, id, options, quiet)
+  })
   return true
 }
 
 /** For tests: start again as a fresh window, nothing created and nothing unlocked. */
 export function resetSoundEngine() {
+  pack?.unload()
+  pack = null
+  opening = null
   armed = false
-  context = null
-  master = null
-  active = 0
   lastTick = -Infinity
+  silences = 0
   settings = { enabled: true, volume: 60, where: 'tv' }
   situation = { shadowMode: false, gameRunning: false }
 }
@@ -184,4 +223,9 @@ export function resetSoundEngine() {
 /** For tests: unlock without waiting for an input. */
 export function unlockSoundForTests() {
   armed = true
+}
+
+/** For tests: resolves once the sound file has been read. */
+export function soundReadyForTests() {
+  return open()
 }

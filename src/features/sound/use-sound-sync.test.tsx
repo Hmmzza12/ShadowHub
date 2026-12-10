@@ -11,40 +11,22 @@ import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import { playSound, resetSoundEngine, unlockSoundForTests } from './engine'
 import { useSoundSync } from './use-sound-sync'
 
-const param = () => ({
-  value: 0,
-  setValueAtTime() {},
-  linearRampToValueAtTime() {},
-  exponentialRampToValueAtTime() {},
-})
-const node = () => ({
-  type: '',
-  frequency: param(),
-  gain: param(),
-  Q: { value: 0 },
-  buffer: null,
-  onended: null,
-  connect() {},
-  start() {},
-  stop() {},
-})
-
-/** Just enough of Web Audio for a sound to be made. */
-class FakeAudio {
-  state = 'running'
-  currentTime = 0
-  sampleRate = 8000
-  destination = {}
-  createGain = node
-  createOscillator = node
-  createBufferSource = node
-  createBiquadFilter = node
-  createBuffer = (_channels: number, length: number) => ({
-    getChannelData: () => new Float32Array(length),
-  })
-  resume = () => Promise.resolve()
-  suspend = () => Promise.resolve()
-}
+/** Howler stands in for the speaker: the rules are what these tests are about. */
+vi.mock('howler', () => ({
+  Howl: class {
+    play() {
+      return 1
+    }
+    rate() {}
+    volume() {}
+    stop() {}
+    unload() {}
+  },
+  Howler: { volume() {} },
+}))
+vi.mock('@/assets/sounds/sprite.webm?inline', () => ({
+  default: 'data:audio/webm;base64,AAAA',
+}))
 
 function Probe({ shadowMode }: { shadowMode: boolean }) {
   useSoundSync(shadowMode)
@@ -61,7 +43,6 @@ function show(shadowMode: boolean) {
 
 describe('what the sound engine and the motion guard are told (D66, D67)', () => {
   beforeEach(() => {
-    vi.stubGlobal('AudioContext', FakeAudio)
     resetSoundEngine()
     unlockSoundForTests()
     setMotionConditions({ gameRunning: false })
@@ -74,7 +55,6 @@ describe('what the sound engine and the motion guard are told (D66, D67)', () =>
   })
   afterEach(() => {
     vi.restoreAllMocks()
-    vi.unstubAllGlobals()
   })
 
   it('a running game makes every motion moment instant and every sound silent', async () => {

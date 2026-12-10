@@ -15,7 +15,7 @@ import {
 import { useUiPreferences } from './ui-preferences'
 
 /**
- * Sound (D2, D67): the sounds are SHADOW HUB's own, made in code. On or Off, Volume (60% to begin
+ * Sound (D2, D67, D88): the sounds are SHADOW HUB's own, one small audio file played with Howler.js. On or Off, Volume (60% to begin
  * with) and Where: Shadow Mode only (to begin with) or Everywhere. Never while a game runs and never
  * while the app is in the background. "Play a sample" plays Shadow Mode's own sting.
  */
@@ -28,7 +28,7 @@ export function SoundPage() {
         <SettingRow
           id="sound-enabled"
           title="Play interface sounds"
-          description="Moving between games, confirm, back, favorites, backups and achievement unlocks. Short, soft and made in code, so they add almost nothing to the app's size."
+          description="Moving between games, confirm, back, favorites, backups and achievement unlocks. Short, soft and made for SHADOW HUB, in one small file, so they add almost nothing to the app's size."
         >
           <Toggle
             label="Play interface sounds"
