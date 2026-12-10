@@ -150,8 +150,24 @@ impl LaunchService {
             source_game_id: a.external_id.clone(),
         };
         let launcher = self.launcher.clone();
+        // D80: the program the person picked for this folder game, when it is still there.
+        let roots_checked: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+        let picked = crate::application::executables::chosen_program(
+            &self.pool,
+            &a.source_instance_id,
+            &a.external_id,
+            &roots_checked,
+        )
+        .await;
         let target = tokio::task::spawn_blocking(move || {
-            let target = source.launch_target(&game).map_err(|e| e.to_string())?;
+            let target = match picked {
+                Some(program) => LaunchTarget::Executable {
+                    program,
+                    arguments: vec![],
+                    working_directory: None,
+                },
+                None => source.launch_target(&game).map_err(|e| e.to_string())?,
+            };
             launcher.validate(&target)?;
             Ok::<_, String>(target)
         })

@@ -20,6 +20,7 @@ pub mod domain;
 pub mod edition;
 mod emulation_commands;
 pub mod events;
+mod executable_commands;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
@@ -352,6 +353,8 @@ pub fn run() -> Result<(), StartupError> {
     );
     let media_editor =
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
+    // The programs a folder game could start, and the one picked (D80).
+    let executables = application::executables::ExecutableService::new(database.pool().clone());
     // Art for Epic and GOG games from what each launcher itself keeps (D55): paused while a game runs.
     let launcher_art = application::launcher_art::LauncherArtService::new(
         database.pool().clone(),
@@ -653,6 +656,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(cloud)
         .manage(steam_art)
         .manage(media_editor)
+        .manage(executables)
         .manage(picture_cache)
         .manage(profile_service)
         .manage(manual_games)
@@ -777,6 +781,8 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::choose_artwork,
             metadata_commands::set_artwork_from_file,
             metadata_commands::reset_artwork,
+            executable_commands::game_executables,
+            executable_commands::choose_game_executable,
             metadata_commands::artwork_bytes,
             metadata_commands::artwork_preview,
             metadata_commands::metadata_settings_status,

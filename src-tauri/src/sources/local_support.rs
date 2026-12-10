@@ -31,6 +31,31 @@ pub fn safe_absolute(path: &Path) -> bool {
             .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
 }
 
+/// Whether a program carries an icon of its own (a real game's program almost always does; a helper often
+/// does not). Only the icon table is counted: the file is not run, and nothing is drawn.
+#[cfg(windows)]
+pub fn has_icon(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated path; with index -1 and no output buffers Windows only counts.
+    let count = unsafe {
+        windows_sys::Win32::UI::Shell::ExtractIconExW(
+            wide.as_ptr(),
+            -1,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // Windows answers u32::MAX when the file cannot be read as a program.
+    count > 0 && count != u32::MAX
+}
+
+#[cfg(not(windows))]
+pub fn has_icon(_path: &Path) -> bool {
+    false
+}
+
 pub fn launch_id<'a>(
     game: &'a SourceGameRef,
     instance: &SourceInstanceId,

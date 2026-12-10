@@ -122,6 +122,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "emulator_profiles",
             "extension_settings",
             "field_provenance",
+            "folder_executables",
             "game_info_cache",
             "game_sources",
             "game_sync_keys",
@@ -186,7 +187,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -194,7 +195,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        38
+        39
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -240,7 +241,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        38
+        39
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -706,7 +707,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 38
+            supported: 39
         }
     ));
     let pool = raw_pool(&paths.database).await;
