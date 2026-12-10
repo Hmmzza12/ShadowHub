@@ -4,6 +4,7 @@ import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { parallax } from '@/features/motion/pack-3'
 import { glassArt, type GlassArt } from './glass-art'
 import { useGlass } from './use-glass'
+import { useWallpaperTint } from './use-wallpaper-tint'
 import { veilFor } from './glass-model'
 import { glassFocus } from './glass-store'
 import './glass.css'
@@ -18,6 +19,8 @@ interface Shown extends GlassArt {
  */
 export function GlassBackdrop({ tv = false }: { tv?: boolean }) {
   const mode = useGlass(tv)
+  // D93: the wallpaper's colour covers the flat grey Windows draws while the window is not the active one.
+  const wallpaper = useWallpaperTint(mode === 'desktop')
   const { appearance } = useAppearance()
   const strength = useUiPreferencesQuery().data?.glassStrength ?? 'calm'
   const artId = useSyncExternalStore(glassFocus.subscribe, glassFocus.get)
@@ -94,6 +97,12 @@ export function GlassBackdrop({ tv = false }: { tv?: boolean }) {
         </div>
       ) : null}
       {mode === 'art' ? <span className="sh-glass__veil" /> : null}
+      {mode === 'desktop' ? (
+        <span
+          className="sh-glass__tint"
+          style={wallpaper ? { background: wallpaper } : undefined}
+        />
+      ) : null}
     </div>
   )
 }

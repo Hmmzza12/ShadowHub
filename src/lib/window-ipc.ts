@@ -14,6 +14,11 @@ export const windowIpc = {
    */
   setBackdrop: (on: boolean, strength: 'calm' | 'strong' = 'calm') =>
     invoke<boolean>('window_set_backdrop', { on, strength }),
+  /**
+   * D93: the wallpaper's main colour (`#rrggbb`, already a dark tint), or null with no picture to take it
+   * from. Kept by the app until the wallpaper changes.
+   */
+  wallpaperTint: () => invoke<string | null>('wallpaper_tint'),
   /** TV power menu (D2): sleep, or restart / shut down after asking again. */
   power: (action: 'sleep' | 'restart' | 'shutdown') =>
     invoke<void>('power_action', { action }),

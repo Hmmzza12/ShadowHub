@@ -9,3 +9,4 @@ pub mod recovery;
 pub mod region;
 pub mod startup_error;
 pub mod storage;
+pub mod wallpaper;

@@ -48,6 +48,7 @@ function show(
   const backdrop = vi
     .spyOn(windowIpc, 'setBackdrop')
     .mockResolvedValue(options.mica ?? false)
+  vi.spyOn(windowIpc, 'wallpaperTint').mockResolvedValue('#223344')
   render(
     <QueryClientProvider
       client={

@@ -137,11 +137,11 @@ fn acrylic_tint_alpha(strength: Option<&str>) -> u8 {
     }
 }
 
-/// D65, D79: Glass's "My desktop" background is Windows' Acrylic through the window: the desktop and
-/// its wallpaper, blurred, under a dark tint whose strength follows Glass strength (Calm or Strong).
-/// Mica, which this used before, hardly showed the wallpaper's colour. Turns it on or off and answers
-/// whether it is on now: false where Windows refuses it, where the page then uses a solid tint. Off for
-/// every other case, so the window is opaque again.
+/// D65, D79, D93: Glass's "My desktop" background through the window. Calm is Mica Alt: the wallpaper's
+/// colour only, no blur of the windows behind (Mica where Windows has no Mica Alt, Acrylic where it has no
+/// Mica). Strong is Acrylic: more colour, and the windows behind it show, blurred, under a dark tint.
+/// Turns it on or off and answers whether it is on now: false where Windows refuses it, where the page then
+/// uses a solid tint. Off for every other case, so the window is opaque again.
 #[tauri::command]
 pub fn window_set_backdrop(
     window: tauri::WebviewWindow,
@@ -151,14 +151,27 @@ pub fn window_set_backdrop(
     use tauri::window::{Color, Effect, EffectsBuilder};
     if on {
         let alpha = acrylic_tint_alpha(strength.as_deref());
-        let applied = window
-            .set_effects(
-                EffectsBuilder::new()
-                    .effect(Effect::Acrylic)
-                    .color(Color(18, 18, 22, alpha))
-                    .build(),
-            )
-            .is_ok();
+        let acrylic = || {
+            window
+                .set_effects(
+                    EffectsBuilder::new()
+                        .effect(Effect::Acrylic)
+                        .color(Color(18, 18, 22, alpha))
+                        .build(),
+                )
+                .is_ok()
+        };
+        let mica = |effect: Effect| {
+            window
+                .set_effects(EffectsBuilder::new().effect(effect).build())
+                .is_ok()
+        };
+        // Glass is dark, so the dark variants of Mica are asked for, whatever the PC's own theme is.
+        let applied = if strength.as_deref() == Some("strong") {
+            acrylic()
+        } else {
+            mica(Effect::TabbedDark) || mica(Effect::MicaDark) || acrylic()
+        };
         if applied {
             // The page paints its own panels; what is behind it must be clear for Acrylic to show.
             let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
@@ -169,4 +182,15 @@ pub fn window_set_backdrop(
         let _ = window.set_background_color(None);
         false
     }
+}
+
+/// D93: the wallpaper's main colour as `#rrggbb` (already darkened to a tint), or nothing when there is no
+/// picture to take it from. Windows draws Mica and Acrylic as a flat grey while the window is not the active
+/// one; Glass covers that with this colour. The answer is kept until the wallpaper changes.
+#[tauri::command]
+pub async fn wallpaper_tint() -> Option<String> {
+    tokio::task::spawn_blocking(crate::infrastructure::wallpaper::current_tint)
+        .await
+        .ok()
+        .flatten()
 }

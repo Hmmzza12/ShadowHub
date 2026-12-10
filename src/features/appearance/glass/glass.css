@@ -98,6 +98,21 @@
 .sh-glass[data-mode='solid'] {
   background: transparent;
 }
+/* D93: while the window is not the active one Windows draws "My desktop" (Mica or Acrylic) as a flat grey; this
+   is the wallpaper's own colour over it, faded in on blur and out on focus (useWallpaperTint). */
+.sh-glass__tint {
+  position: absolute;
+  inset: 0;
+  background: #1b1d24;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+:root[data-glass-window='inactive'] .sh-glass__tint {
+  opacity: 1;
+}
+:root[data-motion='off'] .sh-glass__tint {
+  transition: none;
+}
 .sh-glass[data-mode='solid'] {
   background: var(--sh-background);
 }

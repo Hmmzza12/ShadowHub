@@ -757,6 +757,7 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_close,
             window_commands::window_start_drag,
             window_commands::window_set_backdrop,
+            window_commands::wallpaper_tint,
             window_commands::power_action,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
