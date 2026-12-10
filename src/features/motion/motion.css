@@ -357,6 +357,30 @@
   opacity: 0.35;
 }
 
+/* D90: the favourite star that pops over a game's art in Shadow Mode (made and removed by `popFavoriteOver`). */
+.sh-fav-burst {
+  position: fixed;
+  z-index: 97;
+  display: grid;
+  place-items: center;
+  color: var(--sh-accent);
+  pointer-events: none;
+}
+.sh-fav-burst > span:first-child {
+  line-height: 1;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 50%);
+}
+.sh-fav-burst .sh-burst-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--sh-accent);
+}
+
 /* While a copy glides to it, the element that becomes active is drawn plainly (so only one highlight
    or ring shows) and its words stay above the copy. */
 [data-gliding='on'] {

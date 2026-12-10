@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { playSound } from '@/features/sound/engine'
 import { useEffect, useRef, useState } from 'react'
 import {
   useIsAurora,
@@ -169,7 +170,10 @@ export function TvStore() {
       )
         return false
       if (item.wishlistId) removeItem.mutate(item)
-      else add.mutate(item)
+      else {
+        playSound('wishlist')
+        add.mutate(item)
+      }
       return true
     },
     back: () => {
@@ -295,7 +299,11 @@ export function TvStore() {
           </div>
           <StudioStoreDetail
             item={focused}
-            onAdd={() => focused && add.mutate(focused)}
+            onAdd={() => {
+              if (!focused) return
+              playSound('wishlist')
+              add.mutate(focused)
+            }}
             onRemove={() => focused && removeItem.mutate(focused)}
           />
         </div>

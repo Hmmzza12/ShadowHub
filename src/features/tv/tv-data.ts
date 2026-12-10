@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { playSound } from '@/features/sound/engine'
 import { splashThen } from '@/features/motion/play-splash'
+import { popFavoriteOver } from '@/features/motion/moments'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
@@ -236,7 +237,21 @@ export function useToggleFavorite() {
       void client.invalidateQueries({ queryKey: ['metadata'] })
       void client.invalidateQueries({ queryKey: ['library'] })
       void client.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
-      if (favorite) playSound('favorite')
+      if (favorite) {
+        playSound('favorite')
+        // D90: the star pops over the art of the game that was pressed (the focused tile when it is that game).
+        const focused =
+          document.activeElement?.closest<HTMLElement>('[data-game-id]')
+        const tile =
+          focused?.dataset.gameId === gameId
+            ? focused
+            : document.querySelector<HTMLElement>(
+                `[data-game-id="${CSS.escape(gameId)}"]`,
+              )
+        void popFavoriteOver(
+          tile?.querySelector('.tv-cover__art, .tv-landscape__art') ?? null,
+        )
+      }
       toasts.done({
         title: favorite ? 'Added to Favorites' : 'Removed from Favorites',
         detail: details.title,

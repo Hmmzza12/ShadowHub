@@ -112,6 +112,29 @@ export async function popStar(star: HTMLElement) {
 }
 
 /**
+ * D90: Y on a game in Shadow Mode. The tile has no star of its own, so one pops over the middle of its art,
+ * with the six dots of the favourite burst, and is gone. The layer is laid over the art in the page's own
+ * pixels (not inside the scaled canvas), so it needs no scale of its own.
+ */
+export async function popFavoriteOver(art: Element | null) {
+  if (!art || !motionAllowed()) return
+  const box = art.getBoundingClientRect()
+  const layer = document.createElement('span')
+  layer.className = 'sh-fav-burst'
+  layer.setAttribute('aria-hidden', 'true')
+  layer.style.cssText = `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;font-size:${Math.round(Math.min(box.width, box.height) * 0.4)}px`
+  const star = document.createElement('span')
+  star.textContent = '★'
+  layer.append(star)
+  document.body.append(layer)
+  try {
+    await popStar(star)
+  } finally {
+    layer.remove()
+  }
+}
+
+/**
  * The achievement unlock card (board 36): it slides in from the right in 420 ms (ease-out
  * cubic-bezier .2,.8,.2,1), the icon pops 0.6 → 1.15 → 1 in 300 ms and one shine sweeps across in
  * 500 ms. It stays 4 s (the toast's own timer) and leaves with a 180 ms fade. Instant otherwise.
