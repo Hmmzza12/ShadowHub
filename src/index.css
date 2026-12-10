@@ -280,6 +280,11 @@
   /* Lighter shadows on a light page. */
   --sh-scrim: rgb(29 29 31 / 38%);
   --sh-shadow-overlay: 0 12px 32px rgb(29 29 31 / 18%);
+  /* D85: Shadow Mode's art screens fade the picture into the page behind the top bar and under the
+     title. On a light page that fade is light, and the title casts no dark shadow: dark text on a
+     near-black fade was unreadable on every screen but Settings. */
+  --sh-top-fade: rgb(245 245 247 / 88%);
+  --sh-title-shadow: none;
 }
 
 /*

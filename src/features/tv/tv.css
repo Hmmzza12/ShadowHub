@@ -171,7 +171,7 @@
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.04em;
-  text-shadow: 0 6px 32px rgb(0 0 0 / 60%);
+  text-shadow: var(--sh-title-shadow, 0 6px 32px rgb(0 0 0 / 60%));
 }
 .tv-hero-title--spotlight {
   font-size: 74px;

@@ -97,6 +97,14 @@
 .tv-landscape__text .tv-landscape__title {
   margin-top: 0;
 }
+/* D85: this text sits on the dark art scrim, so it is the text-over-art colour, in a light palette too. */
+.tv-landscape__text .tv-landscape__title {
+  color: var(--sh-on-art);
+}
+.tv-landscape__text .tv-landscape__meta,
+.tv-landscape__text .tv-landscape__progress {
+  color: var(--sh-on-art-2);
+}
 
 /* AU5: details over full-screen art, the rings in a floating card by the title */
 .tv-details--orbit .tv-orbit__eyebrow {
