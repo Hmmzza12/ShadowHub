@@ -638,11 +638,18 @@
 
 /* OB2: eyebrow, last played, the spec strip and the sessions chart */
 .sh-hero__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 8px;
   font-size: var(--sh-size-label);
   font-weight: var(--sh-weight-label);
   letter-spacing: 0.14em;
   color: var(--sh-text-2);
+}
+/* D87: the store's mark, a little larger than the words beside it. */
+.sh-hero__eyebrow .sh-storemark {
+  --mark-size: 16px;
 }
 .sh-hero__last {
   align-self: center;

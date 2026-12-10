@@ -677,13 +677,15 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
       expect(link.getAttribute('aria-label') ?? link.textContent).toBeTruthy()
       expect(link.getAttribute('title')).toBeTruthy()
     }
-    // Stores stay letters in their tile, never logos or icons.
+    // D87: a store has its own mark in its tile (the official one, in the text colour, no letter), with the
+    // store's name as its tooltip. Console logos stay out.
     const stores = within(rail).getByRole('region', { name: 'Stores' })
-    expect(
-      within(stores)
-        .getByRole('link', { name: /^Steam/ })
-        .querySelector('.sh-nav-item__icon')!.textContent,
-    ).toBe('S')
+    const steam = within(stores)
+      .getByRole('link', { name: /^Steam/ })
+      .querySelector('.sh-nav-item__icon')!
+    expect(steam.querySelector('svg path')).not.toBeNull()
+    expect(steam.querySelector('[title="Steam"]')).not.toBeNull()
+    expect(steam.textContent).toBe('')
     // Settings is in the rail, last of the links.
     expect(entries[entries.length - 1]).toHaveAccessibleName('Settings')
   })

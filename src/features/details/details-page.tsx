@@ -9,8 +9,10 @@ import { SaveStatus } from '@/components/library/save-status'
 import {
   addedByYou,
   formatPlaytime,
+  preferredSource,
   storeLabel,
 } from '@/components/library/game-text'
+import { StoreMark } from '@/components/library/store-mark'
 import { GameInsightsPreview } from '@/features/preview/preview-pages'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -174,6 +176,7 @@ function Hero({
   actions: ReactNode
 }) {
   const store = storeLabel(game)
+  const source = preferredSource(game)
   const meta = [
     store,
     facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
@@ -240,7 +243,16 @@ function Hero({
       </button>
       <div className="sh-hero__content">
         {eyebrow.length ? (
-          <p className="sh-hero__eyebrow">{eyebrow.join(' · ')}</p>
+          <p className="sh-hero__eyebrow">
+            {/* D87: the store's own mark before its name. */}
+            {source ? (
+              <StoreMark
+                source={source.sourceTypeId}
+                label={source.sourceLabel}
+              />
+            ) : null}
+            <span>{eyebrow.join(' · ')}</span>
+          </p>
         ) : null}
         <h1 id="details-title" className="sh-hero__title">
           {facts.logoId ? (

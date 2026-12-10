@@ -9,6 +9,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { Icon } from '@/components/icons'
+import { StoreMark } from '@/components/library/store-mark'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { toasts } from '@/features/feedback/toast-queue'
@@ -435,11 +436,10 @@ function SidebarPanel({
                   filter={`source:${source.sourceInstanceId}`}
                   label={source.displayName}
                   icon={
-                    source.sourceInstanceId === 'emulation-local' ? (
-                      <Icon name="pad" />
-                    ) : (
-                      source.displayName.slice(0, 1).toUpperCase()
-                    )
+                    <StoreMark
+                      source={source.sourceInstanceId}
+                      label={source.displayName}
+                    />
                   }
                   value={count(source.count)}
                   error={failing.has(source.sourceInstanceId)}

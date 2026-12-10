@@ -1,0 +1,25 @@
+/* D87: a store's mark, in the colour of the text around it. The size is --mark-size; the sidebar, the tile and
+   the game page each set their own. */
+.sh-storemark {
+  --mark-size: 14px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+/* More specific than the sidebar's own icon rule, so the mark keeps its size there. */
+span.sh-storemark > svg {
+  display: block;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  fill: currentcolor;
+}
+.sh-storemark > b {
+  font-size: calc(var(--mark-size) * 0.8);
+  font-weight: 800;
+  letter-spacing: 0;
+}
+.sh-storemark > b[data-long] {
+  font-size: calc(var(--mark-size) * 0.6);
+}

@@ -22,11 +22,13 @@ import type { LibraryLayout } from '@/lib/appearance-ipc'
 import { GameArt } from '@/components/library/game-art'
 import { LandscapeArt } from '@/components/library/landscape-art'
 import { SaveStatus } from '@/components/library/save-status'
+import { StoreMark } from '@/components/library/store-mark'
 import {
   formatPlaytime,
   isInstalled,
   launchStateFor,
   minutesSince,
+  preferredSource,
   storeLabel,
 } from '@/components/library/game-text'
 import { ago } from '@/features/shell/shell-data'
@@ -384,17 +386,38 @@ function GameCard({
     else onSelect?.(item)
   }
 
+  // D87: the store's own mark on a tile (not on a row's small picture), with a green dot while the game is
+  // installed; a game that is not installed has the mark alone. It is what the old "Ready" pill said, and
+  // more: where the game comes from.
+  const source = preferredSource(item)
+  const mark =
+    (grid || landscape) && source ? (
+      <span className="sh-art__mark" data-installed={installed || undefined}>
+        {installed ? (
+          <i className="sh-art__mark-dot" aria-hidden="true" />
+        ) : null}
+        <StoreMark source={source.sourceTypeId} label={source.sourceLabel} />
+      </span>
+    ) : null
+  const label = running ? (
+    <span className="sh-art__badge">
+      <span className="sh-art__badge-dot" aria-hidden="true" />
+      Playing
+    </span>
+  ) : detailed && !installed ? (
+    // D68: a label on the art only for what is unusual; "Ready" is never one.
+    <span className="sh-art__badge">Not installed</span>
+  ) : null
   const badge = (
     <>
-      {running ? (
-        <span className="sh-art__badge">
-          <span className="sh-art__badge-dot" aria-hidden="true" />
-          Playing
+      {mark ? (
+        <span className="sh-art__tags">
+          {mark}
+          {label}
         </span>
-      ) : detailed && !installed ? (
-        // D68: a label on the art only for what is unusual; "Ready" is never one.
-        <span className="sh-art__badge">Not installed</span>
-      ) : null}
+      ) : (
+        label
+      )}
       {checked ? (
         <span className="sh-art__check" aria-hidden="true">
           ✓

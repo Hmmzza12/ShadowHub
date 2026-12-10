@@ -50,6 +50,9 @@
   --sh-accent-hover: #d9ff7a;
   --sh-accent-foreground: #07080a;
   --sh-saves: #9fe8ff;
+  /* D87: the green dot on a tile's store mark: this game is installed. It sits on the art's dark scrim, so one
+     bright green serves every palette. */
+  --sh-installed: #30d158;
   /* Problems: errors and conflicts only. Warning: needs attention, not broken (offline, uploads paused, near quota). */
   --sh-problems: #ff6b4a;
   --sh-warning: #ffc56e;

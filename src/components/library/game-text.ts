@@ -67,10 +67,15 @@ export function unlinked(game: LibraryItem) {
 
 /** The store a game shows first: the preferred one, else the first. */
 export function storeLabel(game: LibraryItem) {
+  return preferredSource(game)?.sourceLabel ?? null
+}
+
+/** The source a game is shown under: the one the person prefers, else its first. */
+export function preferredSource(game: LibraryItem) {
   const preferred = game.sources.find(
     (source) => source.gameSourceId === game.preferredSourceId,
   )
-  return (preferred ?? game.sources[0])?.sourceLabel ?? null
+  return preferred ?? game.sources[0]
 }
 
 /** What a game is doing right now, from SHADOW HUB's own launches. */

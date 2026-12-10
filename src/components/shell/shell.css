@@ -276,7 +276,8 @@
 .sh-nav-item[aria-current='page'] .sh-nav-item__icon {
   color: var(--sh-accent-text);
 }
-/* STORES: letter tiles in a 22 px square, never logos (the emulation store shows the controller). */
+/* STORES: each store's own mark in a 22 px square (D87: official, one colour, unaltered; a letter only when the
+   store has none; the emulation store shows the controller). Console logos stay out. */
 .sh-section[aria-label='Stores'] .sh-nav-item__icon {
   width: 22px;
   height: 22px;
