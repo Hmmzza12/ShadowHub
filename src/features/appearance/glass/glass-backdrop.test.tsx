@@ -97,13 +97,13 @@ describe('the Glass backdrop (D65)', () => {
     expect(document.querySelectorAll('.sh-glass__layer')).toHaveLength(0)
   })
 
-  it('asks Windows for Mica for "My desktop" and uses it when it says yes', async () => {
+  it('asks Windows for Acrylic for "My desktop", with the strength, and uses it when it says yes', async () => {
     const backdrop = show({ ui: { glassBackground: 'desktop' }, mica: true })
     await waitFor(() => expect(root().dataset.glass).toBe('desktop'))
-    expect(backdrop).toHaveBeenCalledWith(true)
+    expect(backdrop).toHaveBeenCalledWith(true, 'calm')
   })
 
-  it('uses a solid tint where Windows has no Mica (Windows 10)', async () => {
+  it('uses a solid tint where Windows refuses the backdrop', async () => {
     show({ ui: { glassBackground: 'desktop' }, mica: false })
     await waitFor(() => expect(root().dataset.glass).toBe('solid'))
   })

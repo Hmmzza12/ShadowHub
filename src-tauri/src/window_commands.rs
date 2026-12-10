@@ -128,19 +128,39 @@ mod tests {
     }
 }
 
-/// D65: Glass's "My desktop" background is Windows 11's own Mica glass through the window (drawn by
-/// Windows, almost free). Turns it on or off and answers whether it is on now: false on Windows 10 or
-/// anywhere Mica is not available, where the page then uses a solid tint. Off for every other case, so
-/// the window is opaque again.
+/// How much of the dark tint Acrylic carries (0 to 255). Calm keeps the desktop's colour quiet; Strong
+/// lets much more of it through. The panels' own see-through (Glass strength) comes on top of this.
+fn acrylic_tint_alpha(strength: Option<&str>) -> u8 {
+    match strength {
+        Some("strong") => 112,
+        _ => 176,
+    }
+}
+
+/// D65, D79: Glass's "My desktop" background is Windows' Acrylic through the window: the desktop and
+/// its wallpaper, blurred, under a dark tint whose strength follows Glass strength (Calm or Strong).
+/// Mica, which this used before, hardly showed the wallpaper's colour. Turns it on or off and answers
+/// whether it is on now: false where Windows refuses it, where the page then uses a solid tint. Off for
+/// every other case, so the window is opaque again.
 #[tauri::command]
-pub fn window_set_backdrop(window: tauri::WebviewWindow, on: bool) -> bool {
+pub fn window_set_backdrop(
+    window: tauri::WebviewWindow,
+    on: bool,
+    strength: Option<String>,
+) -> bool {
     use tauri::window::{Color, Effect, EffectsBuilder};
     if on {
+        let alpha = acrylic_tint_alpha(strength.as_deref());
         let applied = window
-            .set_effects(EffectsBuilder::new().effect(Effect::Mica).build())
+            .set_effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Acrylic)
+                    .color(Color(18, 18, 22, alpha))
+                    .build(),
+            )
             .is_ok();
         if applied {
-            // The page paints its own panels; what is behind it must be clear for Mica to show.
+            // The page paints its own panels; what is behind it must be clear for Acrylic to show.
             let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
         }
         applied

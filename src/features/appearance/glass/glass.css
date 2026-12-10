@@ -7,7 +7,7 @@
  * panels, same layout).
  *
  * Contrast (glass-contrast.test.ts): text 4.5:1 and the rest of the interface 3:1 on every panel, over the
- * veiled art of a white and of a noisy picture, over Mica's tint and over the solid fallback.
+ * veiled art of a white and of a noisy picture, over the Acrylic's tint and over the solid fallback.
  */
 :root[data-theme='glass'] {
   /* Deep slate: the backdrop of a game with no art, and the solid fallback underneath everything. */

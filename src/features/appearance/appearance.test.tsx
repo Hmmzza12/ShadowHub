@@ -361,7 +361,9 @@ describe('appearance management', () => {
       ),
     ).toBeVisible()
     expect(screen.getByText('Follows Performance mode')).toBeVisible()
-    expect(screen.getByText(/Windows 10 has no Mica/)).toBeVisible()
+    expect(
+      screen.getByText(/shows your wallpaper through the window/),
+    ).toBeVisible()
   })
 
   it('Reduce motion says what Windows is doing right now, in both states', async () => {

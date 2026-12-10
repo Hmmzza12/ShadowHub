@@ -303,7 +303,9 @@ export function AppearancePage() {
           </SettingRow>
           {ui.preferences.glassBackground === 'desktop' ? (
             <p className="sh-set-note" role="note">
-              Windows 10 has no Mica, so My desktop uses a solid tint there.
+              My desktop shows your wallpaper through the window (Acrylic). Calm
+              keeps its colour quiet, Strong lets much more through. Where
+              Windows refuses it, or in performance mode, it is a solid tint.
             </p>
           ) : null}
         </SettingsSection>

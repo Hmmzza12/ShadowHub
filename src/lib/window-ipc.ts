@@ -8,8 +8,12 @@ export const windowIpc = {
   isMaximized: () => invoke<boolean>('window_is_maximized'),
   close: () => invoke<void>('window_close'),
   startDrag: () => invoke<void>('window_start_drag'),
-  /** D65: Windows 11's Mica through the window (Glass's "My desktop"); answers whether it is on. */
-  setBackdrop: (on: boolean) => invoke<boolean>('window_set_backdrop', { on }),
+  /**
+   * D65, D79: Windows' Acrylic through the window (Glass's "My desktop"), its tint following Glass
+   * strength; answers whether it is on.
+   */
+  setBackdrop: (on: boolean, strength: 'calm' | 'strong' = 'calm') =>
+    invoke<boolean>('window_set_backdrop', { on, strength }),
   /** TV power menu (D2): sleep, or restart / shut down after asking again. */
   power: (action: 'sleep' | 'restart' | 'shutdown') =>
     invoke<void>('power_action', { action }),
