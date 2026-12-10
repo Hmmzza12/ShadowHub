@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { warmCovers } from '@/features/library/cover-cache'
 import { coversAhead } from './tv-warm'
+import { filterChip } from './tv-chips'
 import {
   Link,
   Outlet,
@@ -296,6 +297,18 @@ export function TvLayout() {
       if (action === 'menu') return startHold(false)
       if (isDirection(action)) {
         const from = document.activeElement
+        // D82: Down from the top tabs goes to the filter chips (the selected one), not past them to a game.
+        if (
+          action === 'down' &&
+          from instanceof HTMLElement &&
+          from.closest('nav[aria-label="TV"]')
+        ) {
+          const chip = filterChip(scope)
+          if (chip) {
+            chip.focus({ preventScroll: true })
+            return
+          }
+        }
         if (!send('tv-direction', action)) {
           moveFocus(action)
           // D67: a game with nowhere further to go in that direction gives a soft thud.
