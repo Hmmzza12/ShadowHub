@@ -1,126 +1,33 @@
 {
- "move": [
-  0,
-  78
- ],
- "row": [
-  378,
-  91
- ],
- "edge": [
-  770,
-  110
- ],
- "focus": [
-  1180,
-  54
- ],
- "select": [
-  1533,
-  141
- ],
- "back": [
-  1974,
-  85
- ],
- "tab": [
-  2359,
-  145
- ],
- "menu-open": [
-  2804,
-  169
- ],
- "menu-close": [
-  3273,
-  131
- ],
- "open-game": [
-  3704,
-  460
- ],
- "shadow-enter": [
-  4465,
-  1276
- ],
- "launch": [
-  6040,
-  1688
- ],
- "favorite": [
-  8028,
-  268
- ],
- "wishlist": [
-  8596,
-  167
- ],
- "achievement": [
-  9063,
-  1222
- ],
- "achievement-rare": [
-  10585,
-  1640
- ],
- "backup-done": [
-  12524,
-  384
- ],
- "session-summary": [
-  13209,
-  587
- ],
- "toast": [
-  14095,
-  70
- ],
- "error": [
-  14465,
-  212
- ],
- "hold-menu": [
-  14978,
-  830
- ],
- "sleep": [
-  16108,
-  643
- ],
- "pad-connected": [
-  17051,
-  215
- ],
- "pad-disconnected": [
-  17566,
-  227
- ],
- "roulette": [
-  18094,
-  3674
- ],
- "score-tick": [
-  22067,
-  64
- ],
- "rating-saved": [
-  22431,
-  376
- ],
- "beaten": [
-  23107,
-  920
- ],
- "bar-show": [
-  24327,
-  123
- ],
- "bar-hide": [
-  24750,
-  108
- ],
- "intro": [
-  25158,
-  1524
- ]
+  "move": [0, 78],
+  "row": [378, 91],
+  "edge": [770, 110],
+  "focus": [1180, 54],
+  "select": [1533, 141],
+  "back": [1974, 85],
+  "tab": [2359, 145],
+  "menu-open": [2804, 169],
+  "menu-close": [3273, 131],
+  "open-game": [3704, 460],
+  "shadow-enter": [4465, 1276],
+  "launch": [6040, 1688],
+  "favorite": [8028, 268],
+  "wishlist": [8596, 167],
+  "achievement": [9063, 1222],
+  "achievement-rare": [10585, 1640],
+  "backup-done": [12524, 384],
+  "session-summary": [13209, 587],
+  "toast": [14095, 70],
+  "error": [14465, 212],
+  "hold-menu": [14978, 830],
+  "sleep": [16108, 643],
+  "pad-connected": [17051, 215],
+  "pad-disconnected": [17566, 227],
+  "roulette": [18094, 3674],
+  "score-tick": [22067, 64],
+  "rating-saved": [22431, 376],
+  "beaten": [23107, 920],
+  "bar-show": [24327, 123],
+  "bar-hide": [24750, 108],
+  "intro": [25158, 1524]
 }

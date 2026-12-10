@@ -169,7 +169,7 @@
 .sh-lab-ring {
   width: 80px;
   height: 80px;
-  color: var(--sh-accent);
+  color: var(--sh-foreground);
 }
 .sh-lab__list {
   display: grid;
@@ -239,6 +239,6 @@
   place-items: center;
 }
 .sh-lab-star {
-  color: var(--sh-accent);
+  color: var(--sh-warning-text);
   font-size: 44px;
 }

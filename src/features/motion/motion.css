@@ -363,7 +363,8 @@
   z-index: 97;
   display: grid;
   place-items: center;
-  color: var(--sh-accent);
+  /* Gold, like the Store tile's heart: lime text is only for active and selected things (D25). */
+  color: var(--sh-warning-text);
   pointer-events: none;
 }
 .sh-fav-burst > span:first-child {
