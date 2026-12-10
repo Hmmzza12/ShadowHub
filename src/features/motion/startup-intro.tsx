@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import logo from '@/assets/brand/logo-icon.png'
 import { BrandWord } from '@/components/brand/brand-mark'
-import { finishMotion } from './motion'
+import { after, finishMotion } from './motion'
 import { startupLogo } from './intro'
 import { claimStartup, decideStartup } from './startup-store'
 
@@ -22,12 +22,17 @@ export function StartupIntro({ welcome = false }: { welcome?: boolean }) {
     const skip = () => finishMotion()
     window.addEventListener('keydown', skip, { once: true })
     window.addEventListener('pointerdown', skip, { once: true })
+    // D89: the layer is opaque and covers the app, so it always goes: when the animation ends, when it fails
+    // (a module that did not load), and at the latest after 1.5 s (a window whose frames are paused).
     void startupLogo({
       layer: layer.current,
       icon: icon.current,
       glow: glow.current,
       word: word.current,
-    }).then(() => setShown(false))
+    })
+      .catch(() => {})
+      .then(() => setShown(false))
+    after(1500, () => setShown(false))
     return () => {
       window.removeEventListener('keydown', skip)
       window.removeEventListener('pointerdown', skip)
