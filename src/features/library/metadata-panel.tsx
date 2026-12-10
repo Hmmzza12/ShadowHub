@@ -9,6 +9,7 @@ import {
 } from '@/lib/metadata-ipc'
 import { CachedArtwork } from './cached-artwork'
 import { MetadataEditor } from './metadata-editor'
+import { refreshLine } from './refresh-lines'
 
 const fieldOrder = [
   'summary',
@@ -37,6 +38,19 @@ export function MetadataPanel({
     queryKey: ['metadata', 'details', gameId],
     queryFn: () => metadataIpc.details(gameId),
     refetchInterval: 3000,
+    retry: false,
+  })
+  // Which providers are on, and what people call them, for the lines under "Refresh this game".
+  const providers = useQuery({
+    queryKey: ['metadata', 'providers'],
+    queryFn: () => metadataIpc.providers(),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const statuses = useQuery({
+    queryKey: ['metadata', 'provider-settings'],
+    queryFn: () => metadataIpc.settings(),
+    staleTime: 30_000,
     retry: false,
   })
   const update = async () => {
@@ -220,12 +234,19 @@ export function MetadataPanel({
       {(refresh.isError || artwork.isError) && (
         <p role="alert">{metadataError(refresh.error ?? artwork.error)}</p>
       )}
-      {d.refresh.map((r) => (
-        <p key={r.providerId} className="provenance">
-          {r.providerId}: {r.state}
-          {r.errorCode ? ` · ${r.errorCode}` : ''}
-        </p>
-      ))}
+      {d.refresh.map((r) => {
+        // Plain words, and nothing at all for a provider that is off (D77).
+        const line = refreshLine(
+          r,
+          statuses.data,
+          new Map(providers.data ?? []),
+        )
+        return line ? (
+          <p key={r.providerId} className="provenance">
+            {line}
+          </p>
+        ) : null
+      })}
       {picker && (
         <section aria-label="Artwork choices">
           <p>
