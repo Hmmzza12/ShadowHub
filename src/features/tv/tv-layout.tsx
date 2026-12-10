@@ -176,8 +176,14 @@ export function TvLayout() {
     const leave = (event: FocusEvent) => {
       const element = art(event.target)
       if (element) void focusRelease(element)
-      // Focus went somewhere that is not a tile (a tab, a button, a menu): the ring has nowhere to slide to.
-      if (!tile(event.relatedTarget)) cancelGlideRing()
+      // Focus went somewhere that is not a tile (a tab, a button, a menu): the ring has nowhere to slide to,
+      // and the next tile to take focus is not "the one the ring was on": without this, coming back from
+      // Play to a tile slid a ring in from the tile that had focus long before, which looked like two
+      // tiles selected (D92).
+      if (!tile(event.relatedTarget)) {
+        cancelGlideRing()
+        previous = null
+      }
     }
     document.addEventListener('focusin', enter)
     document.addEventListener('focusout', leave)

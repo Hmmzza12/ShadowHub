@@ -425,6 +425,28 @@
 .tv-landscape:focus {
   width: 280px;
 }
+/* D92: exactly one tile looks focused. A tile is also drawn large while it is only the game the hero
+   shows (focus on Play, or a copy of the same game in another row); once a real tile has the focus,
+   that tile alone is large and ringed. The focused tile is above its neighbours, and above the hint bar's
+   side of the screen, while it grows. */
+.tv-screen:has(.tv-cover:focus, .tv-landscape:focus)
+  .tv-landscape--focus:not(:focus) {
+  width: 240px;
+}
+.tv-spotlight:has(.tv-cover:focus, .tv-landscape:focus)
+  .tv-cover--focus:not(:focus) {
+  width: 104px;
+}
+.tv-shelf:has(.tv-cover:focus, .tv-landscape:focus)
+  .tv-shelf__items
+  .tv-cover--focus:not(:focus) {
+  width: 112px;
+}
+.tv-cover:focus,
+.tv-landscape:focus {
+  position: relative;
+  z-index: 2;
+}
 .tv-landscape__art {
   position: relative;
   display: block;
