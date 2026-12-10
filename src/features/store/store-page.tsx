@@ -11,6 +11,7 @@ import {
   useIsStudio,
 } from '@/features/appearance/appearance-context'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { placeholderColour } from '@/features/library/cover-cache'
 import {
   formatPrice,
   formatWas,
@@ -114,7 +115,8 @@ export function Price({
  * A game's picture, always in a portrait frame (B3): Steam's portrait cover when it has one;
  * otherwise its header picture centred over a blurred copy of itself (never stretched); otherwise
  * the generated tile with its name. Remote pictures reach the page through the app's own checked
- * image fetch.
+ * image fetch, the same cache the library uses, and while one is on its way the frame has the
+ * picture's own colour (D75, D86), never a grey block.
  */
 export function StoreArt({
   cover,
@@ -128,8 +130,12 @@ export function StoreArt({
   className: string
 }) {
   const tile = <ArtFallback title={title} />
+  const tint = placeholderColour([cover, header], title)
   const fromHeader = header ? (
-    <span className="sh-store-art sh-store-art--header">
+    <span
+      className="sh-store-art sh-store-art--header"
+      style={{ background: tint }}
+    >
       <CachedArtwork
         preview={header}
         alt=""
@@ -142,6 +148,7 @@ export function StoreArt({
         className={`sh-store-art__fit ${className}`}
         fallback={tile}
         skeleton
+        tint={tint}
       />
     </span>
   ) : (
@@ -154,6 +161,7 @@ export function StoreArt({
       className={`sh-store-art__cover ${className}`}
       fallback={fromHeader}
       skeleton
+      tint={tint}
     />
   ) : (
     fromHeader

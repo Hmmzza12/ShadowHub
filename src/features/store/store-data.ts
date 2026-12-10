@@ -6,7 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
-import { artworkQuery } from '@/features/library/artwork-query'
+import { warmPictures } from '@/features/library/cover-cache'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import {
   storeIpc,
@@ -25,6 +25,9 @@ export const STORE_LISTS: [StoreList, string][] = [
   ['rpg', 'RPG'],
 ]
 
+/** The picture a tile asks for first: Steam's portrait cover, else its header. */
+const pictureOf = (item: StoreItem) => item.coverUrl || item.headerUrl
+
 export function useStoreList(list: StoreList) {
   const client = useQueryClient()
   const query = useQuery({
@@ -33,6 +36,13 @@ export function useStoreList(list: StoreList) {
     staleTime: 5 * 60_000,
     retry: false,
   })
+  // D86: the list's pictures are asked for the moment the list is here, in list order (the first screen
+  // first), decoded and their colours learnt, exactly like the library's covers (D75); a tile that comes
+  // into view finds its picture waiting instead of starting from a grey block.
+  const page = query.data
+  useEffect(() => {
+    if (page) warmPictures(client, page.items.slice(0, 24).map(pictureOf))
+  }, [client, page])
   // A6: once this list is here, the next one's first rows (and their pictures) are fetched quietly, so
   // switching lists shows pictures at once.
   const loaded = query.isSuccess
@@ -47,12 +57,9 @@ export function useStoreList(list: StoreList) {
           queryFn: () => storeIpc.browse(next),
           staleTime: 5 * 60_000,
         })
-        .then((page) => {
-          for (const item of page.items.slice(0, 12)) {
-            const url = item.coverUrl || item.headerUrl
-            if (url) void client.prefetchQuery(artworkQuery(null, url))
-          }
-        })
+        .then((ahead) =>
+          warmPictures(client, ahead.items.slice(0, 12).map(pictureOf)),
+        )
         .catch(() => undefined)
     }, 1500)
     return () => clearTimeout(timer)

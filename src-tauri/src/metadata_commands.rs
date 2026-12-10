@@ -176,7 +176,9 @@ pub async fn artwork_preview(
     url: String,
     metadata: State<'_, MetadataService>,
 ) -> Result<tauri::ipc::Response, String> {
-    let relative = metadata.cache.download(&url).await?;
+    // A page is waiting for this picture (a Store tile): it has its own lane, behind nothing the library's
+    // workers are fetching.
+    let relative = metadata.cache.download_for_page(&url).await?;
     Ok(tauri::ipc::Response::new(metadata.cache.read(&relative)?))
 }
 #[tauri::command]

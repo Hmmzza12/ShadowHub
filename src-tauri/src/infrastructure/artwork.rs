@@ -2,24 +2,88 @@
 use crate::persistence::metadata_snapshot::{valid_image_path, validate_artwork_url};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{HashMap, VecDeque},
     fs::{self, OpenOptions},
     io::{Cursor, Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 use tokio::sync::Semaphore;
 
 const MAX_DOWNLOAD: usize = 8 * 1024 * 1024;
 const MAX_CACHE: u64 = 1024 * 1024 * 1024;
+/// How many addresses are remembered (the oldest let go first): a Store list is 36 pictures.
+const KEEP_ADDRESSES: usize = 600;
+/// The remembered addresses, kept between runs. It sits in the cache folder, where nothing lists it as a
+/// picture (a picture's name is the hash of its bytes).
+const ADDRESS_FILE: &str = "addresses.json";
+
+/// Which stored picture each address gave, the newest last. A picture asked for again is not fetched
+/// again, in this run or in the next one.
+#[derive(Default)]
+struct Addresses {
+    stored: HashMap<String, String>,
+    order: VecDeque<String>,
+}
+impl Addresses {
+    fn get(&self, url: &str) -> Option<String> {
+        self.stored.get(url).cloned()
+    }
+    fn insert(&mut self, url: String, relative: String) {
+        if self.stored.insert(url.clone(), relative).is_some() {
+            self.order.retain(|known| known != &url);
+        }
+        self.order.push_back(url);
+        while self.order.len() > KEEP_ADDRESSES {
+            if let Some(oldest) = self.order.pop_front() {
+                self.stored.remove(&oldest);
+            }
+        }
+    }
+    /// The pairs, oldest first.
+    fn pairs(&self) -> Vec<(String, String)> {
+        self.order
+            .iter()
+            .filter_map(|url| Some((url.clone(), self.stored.get(url)?.clone())))
+            .collect()
+    }
+    /// What an earlier run remembered. Nothing in the file is trusted: a pair that is not a valid address
+    /// and a valid picture name is dropped, and a file that cannot be read is no memory at all.
+    fn read(file: &Path) -> Self {
+        let mut known = Self::default();
+        let small = fs::metadata(file).is_ok_and(|m| m.len() <= 1024 * 1024);
+        let Some(text) = small.then(|| fs::read_to_string(file).ok()).flatten() else {
+            return known;
+        };
+        let Ok(pairs) = serde_json::from_str::<Vec<(String, String)>>(&text) else {
+            return known;
+        };
+        for (url, relative) in pairs {
+            if validate_artwork_url(&url).is_ok() && valid_image_path(&relative) {
+                known.insert(url, relative);
+            }
+        }
+        known
+    }
+}
+
 #[derive(Clone)]
 pub struct ArtworkCache {
     root: PathBuf,
     client: reqwest::Client,
+    /// The library's own pictures and its workers': two at a time.
     slots: Arc<Semaphore>,
+    /// Pictures a page is waiting for (the Store's tiles) have a lane of their own, so a long background
+    /// fill never keeps a tile grey and a page never holds the workers back.
+    page_slots: Arc<Semaphore>,
     write: Arc<Mutex<()>>,
-    recent: Arc<Mutex<BTreeMap<String, String>>>,
+    recent: Arc<Mutex<Addresses>>,
+    /// A write of the remembered addresses is already waiting.
+    saving: Arc<AtomicBool>,
 }
 impl ArtworkCache {
     pub fn new(data_root: &Path) -> Result<Self, String> {
@@ -33,6 +97,7 @@ impl ArtworkCache {
                 "Artwork directory must not redirect outside the selected data root.".into(),
             );
         }
+        let recent = Addresses::read(&root.join(ADDRESS_FILE));
         Ok(Self {
             root,
             client: reqwest::Client::builder()
@@ -42,25 +107,37 @@ impl ArtworkCache {
                 .build()
                 .map_err(|_| "Artwork HTTP setup failed.")?,
             slots: Arc::new(Semaphore::new(2)),
+            page_slots: Arc::new(Semaphore::new(4)),
             write: Arc::new(Mutex::new(())),
-            recent: Arc::new(Mutex::new(BTreeMap::new())),
+            recent: Arc::new(Mutex::new(recent)),
+            saving: Arc::new(AtomicBool::new(false)),
         })
     }
     pub async fn download(&self, url: &str) -> Result<String, String> {
+        self.download_in(url, &self.slots).await
+    }
+    /// `download` for a picture a page is waiting for: it does not queue behind the library's workers.
+    pub async fn download_for_page(&self, url: &str) -> Result<String, String> {
+        self.download_in(url, &self.page_slots).await
+    }
+    /// The stored picture this address gave before, when it is still there and intact.
+    fn remembered(&self, url: &str) -> Option<String> {
+        let relative = self.recent.lock().ok()?.get(url)?;
+        self.read(&relative).is_ok().then_some(relative)
+    }
+    async fn download_in(&self, url: &str, lane: &Arc<Semaphore>) -> Result<String, String> {
         validate_artwork_url(url)?;
-        let permit = self
-            .slots
+        // A picture that is already here never waits for a place in the queue.
+        if let Some(relative) = self.remembered(url) {
+            return Ok(relative);
+        }
+        let permit = lane
             .clone()
             .acquire_owned()
             .await
             .map_err(|_| "Artwork cancelled.")?;
-        let existing = self
-            .recent
-            .lock()
-            .map_err(|_| "Artwork cache unavailable.")?
-            .get(url)
-            .cloned();
-        if let Some(relative) = existing.filter(|p| self.read(p).is_ok()) {
+        // The same picture may have been fetched by another request while this one waited.
+        if let Some(relative) = self.remembered(url) {
             return Ok(relative);
         }
         let mut response = self
@@ -106,15 +183,44 @@ impl ArtworkCache {
         })
         .await
         .map_err(|_| "Artwork decoder failed.")??;
-        let mut recent = self
-            .recent
+        self.recent
             .lock()
-            .map_err(|_| "Artwork cache unavailable.")?;
-        if recent.len() >= 300 {
-            recent.pop_first();
-        }
-        recent.insert(url.to_owned(), relative.clone());
+            .map_err(|_| "Artwork cache unavailable.")?
+            .insert(url.to_owned(), relative.clone());
+        self.save_soon();
         Ok(relative)
+    }
+    /// Writes the remembered addresses a moment from now, so a burst of downloads is written once. A
+    /// write that fails only means the next run asks again.
+    fn save_soon(&self) {
+        if self.saving.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let cache = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            cache.saving.store(false, Ordering::Release);
+            let pairs = cache
+                .recent
+                .lock()
+                .map(|known| known.pairs())
+                .unwrap_or_default();
+            let file = cache.root.join(ADDRESS_FILE);
+            let safe = cache.check_root().is_ok();
+            let _ = tokio::task::spawn_blocking(move || {
+                let Ok(text) = serde_json::to_string(&pairs) else {
+                    return;
+                };
+                let temporary = file.with_extension("tmp");
+                let saved = safe
+                    && fs::write(&temporary, text).is_ok()
+                    && fs::rename(&temporary, &file).is_ok();
+                if !saved {
+                    let _ = fs::remove_file(&temporary);
+                }
+            })
+            .await;
+        });
     }
     /// Also used by deterministic local fixtures. Re-encoding strips untrusted metadata.
     pub fn store_bytes(&self, bytes: &[u8]) -> Result<String, String> {

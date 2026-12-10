@@ -105,18 +105,38 @@ export async function keepDecoded(key: string, data: ArrayBuffer) {
   if (colour) rememberColour(key, colour)
 }
 
+/** One picture asked for now (through the shared four-at-a-time queue) and decoded, under the key its tile will use. */
+function warm(
+  client: QueryClient,
+  key: string,
+  query: ReturnType<typeof artworkQuery>,
+) {
+  if (decoded.has(key)) return
+  void client
+    .prefetchQuery(query)
+    .then(() => {
+      const data = client.getQueryData<ArrayBuffer>(['artwork', key])
+      if (data) return keepDecoded(key, data)
+    })
+    .catch(() => {})
+}
+
 /** The artwork for these games' covers, asked for now (four at a time, behind what is on screen) and decoded. */
 export function warmCovers(client: QueryClient, ids: string[]) {
-  for (const id of new Set(ids)) {
-    if (decoded.has(id)) continue
-    void client
-      .prefetchQuery(artworkQuery(id))
-      .then(() => {
-        const data = client.getQueryData<ArrayBuffer>(['artwork', id])
-        if (data) return keepDecoded(id, data)
-      })
-      .catch(() => {})
-  }
+  for (const id of new Set(ids)) warm(client, id, artworkQuery(id))
+}
+
+/**
+ * The same for pictures that are not in the library: a Store list's, asked for by address, in list order, the
+ * moment the list is here (before its tiles are on screen), so a tile paints its picture at once and its colour
+ * is known for the next time.
+ */
+export function warmPictures(
+  client: QueryClient,
+  urls: (string | null | undefined)[],
+) {
+  for (const url of new Set(urls))
+    if (url) warm(client, url, artworkQuery(null, url))
 }
 
 // ---- The colour a picture stands in as, while it is on its way --------------------------------------------
