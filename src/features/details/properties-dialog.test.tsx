@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toasts } from '@/features/feedback/toast-queue'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
+import { executableIpc } from '@/lib/executable-ipc'
 import { PropertiesDialog } from './properties-dialog'
 
 afterEach(() => vi.restoreAllMocks())
@@ -55,7 +56,11 @@ function details(extra: Partial<GameDetails> = {}): GameDetails {
   } as GameDetails
 }
 
+/** The window has a tab for each part of a game (D96). */
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+
 function open(game: LibraryItem = two) {
+  vi.spyOn(executableIpc, 'list').mockResolvedValue([])
   vi.spyOn(metadataIpc, 'details').mockResolvedValue(details())
   vi.spyOn(playIpc, 'folder').mockResolvedValue('E:\\Shelf\\Combined game')
   const close = vi.fn()
@@ -72,7 +77,7 @@ function open(game: LibraryItem = two) {
 }
 
 describe('Properties (A2)', () => {
-  it('shows the name, the folder, and each store with its id, read only', async () => {
+  it('shows the name and the folder, and each store with its id, read only', async () => {
     open()
     const dialog = await screen.findByRole('dialog', {
       name: 'Combined game · Properties',
@@ -83,6 +88,23 @@ describe('Properties (A2)', () => {
     expect(
       await within(dialog).findByText('E:\\Shelf\\Combined game'),
     ).toBeVisible()
+    // Six tabs, General first; the stores are on Advanced.
+    expect(
+      within(dialog)
+        .getAllByRole('tab')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'General',
+      'Artwork',
+      'Launch',
+      'Play time',
+      'Store match',
+      'Advanced',
+    ])
+    expect(
+      within(dialog).getByRole('tab', { name: 'General' }),
+    ).toHaveAttribute('aria-selected', 'true')
+    tab('Advanced')
     const stores = within(dialog).getByRole('heading', {
       name: 'Stores and ids',
     }).nextElementSibling as HTMLElement
@@ -145,7 +167,9 @@ describe('Properties (A2)', () => {
   it('hides and shows the game', async () => {
     const save = vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
     open()
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Hidden/ }))
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: /Hide this game/ }),
+    )
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ gameId: 'game', hidden: true }),
@@ -157,6 +181,8 @@ describe('Properties (A2)', () => {
   it('saves a preferred store without launching anything', async () => {
     const prefer = vi.spyOn(libraryIpc, 'prefer').mockResolvedValue(undefined)
     open()
+    await screen.findByLabelText('Game name')
+    tab('Launch')
     fireEvent.change(await screen.findByLabelText('Starts with'), {
       target: { value: 'association-1' },
     })
@@ -168,6 +194,8 @@ describe('Properties (A2)', () => {
   it('splits only after a store is picked and confirmed, and says what stays', async () => {
     const split = vi.spyOn(libraryIpc, 'split').mockResolvedValue('new-game')
     const close = open()
+    await screen.findByLabelText('Game name')
+    tab('Advanced')
     fireEvent.click(
       await screen.findByText('Separate stores into their own game'),
     )
@@ -195,7 +223,9 @@ describe('Properties (A2)', () => {
     const one = { ...two, sources: [two.sources[0]!] }
     open(one)
     await screen.findByLabelText('Game name')
+    tab('Launch')
     expect(screen.queryByLabelText('Starts with')).toBeNull()
+    tab('Advanced')
     expect(screen.queryByText('Separate stores into their own game')).toBeNull()
   })
 })

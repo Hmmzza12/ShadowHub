@@ -1,10 +1,236 @@
-/* Properties (A2): the same dialog in every theme, through the theme's own tokens. */
+/* Properties (A2, D96): the same dialog in every theme, through the theme's own tokens. A list of tabs on the
+   left and the tab's page on the right; only the page scrolls. */
 .sh-props {
   display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  gap: 22px;
+  height: min(540px, 64vh);
+}
+.sh-props__nav {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.sh-props__game {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 0 4px 12px;
+  border-bottom: 1px solid var(--sh-line);
+}
+.sh-props__game-art {
+  display: block;
+  width: 38px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-raise);
+}
+.sh-props__game-image,
+.sh-props__game-image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-props__game-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.sh-props__game-text > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-props__game-text > span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--sh-radius-chip, 8px);
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-props__tab:hover {
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+}
+.sh-props__tab[aria-selected='true'] {
+  background: var(--sh-raise-2, var(--sh-raise));
+  color: var(--sh-foreground);
+  font-weight: var(--sh-weight-strong, 600);
+}
+.sh-props__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-props__pane {
+  display: grid;
+  align-content: start;
   gap: 18px;
-  max-height: 64vh;
+  min-width: 0;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 2px 6px 2px 2px;
+}
+/* The game file: each program of the folder, the best guess tagged, the ones left out dimmed with why. */
+.sh-props__exes {
+  display: grid;
+  gap: 6px;
+}
+.sh-props__exe {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+  cursor: pointer;
+}
+.sh-props__exe[data-on] {
+  box-shadow: inset 0 0 0 1px var(--sh-line-2, var(--sh-border));
+  background: var(--sh-raise-2, var(--sh-raise));
+}
+.sh-props__exe[data-skipped] {
+  opacity: 0.6;
+  cursor: default;
+}
+.sh-props__exe-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sh-props__exe-name > span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__tag {
+  padding: 3px 9px;
+  border-radius: var(--sh-radius-pill);
+  background: var(--sh-raise-2, var(--sh-raise));
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label, 600);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.sh-props__tag--skip {
+  background: none;
+  color: var(--sh-text-2);
+  font-weight: normal;
+  letter-spacing: 0;
+}
+/* Artwork: the four pictures as they are now. */
+.sh-props__art {
+  display: grid;
+  grid-template-columns: 0.8fr 1.9fr 1.3fr 0.7fr;
+  align-items: end;
+  gap: 12px;
+}
+.sh-props__slot {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-props__slot-image,
+.sh-props__slot-image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-props__slot figcaption {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: var(--sh-radius-pill);
+  background: var(--sh-art-scrim);
+  color: var(--sh-on-art, var(--sh-foreground));
+  font-size: 10px;
+  font-weight: var(--sh-weight-label, 600);
+  letter-spacing: 0.08em;
+}
+.sh-props__empty {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-small);
+}
+.sh-props__source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__source > i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sh-installed, var(--sh-saves));
+}
+/* Store match: the matched game and the candidates. */
+.sh-props__results {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-props__result {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-props__result-art {
+  display: block;
+  width: 78px;
+  aspect-ratio: 231 / 87;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-raise-2, var(--sh-raise));
+}
+.sh-props__result-image,
+.sh-props__result-image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-props__result-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.sh-props__result-text > span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-props__exe input[type='radio'] {
+  accent-color: var(--sh-accent);
 }
 .sh-props__sec {
   display: grid;
