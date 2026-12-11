@@ -67,7 +67,12 @@ impl LaunchSettingsService {
     }
 
     /// Saves what the person set, after checking it: the words are few and clean, and the folder is there.
-    pub async fn save(&self, game: &str, settings: &LaunchSettings, now: i64) -> Result<(), String> {
+    pub async fn save(
+        &self,
+        game: &str,
+        settings: &LaunchSettings,
+        now: i64,
+    ) -> Result<(), String> {
         let options = settings.launch_options.trim();
         if options.chars().count() > MAX_OPTIONS {
             return Err("Those launch options are too long.".into());

@@ -337,9 +337,9 @@ impl LaunchService {
                 launcher.dispatch(&target)
             }
         })
-            .await
-            .map_err(|_| "Launch dispatcher failed.".to_string())
-            .and_then(|r| r);
+        .await
+        .map_err(|_| "Launch dispatcher failed.".to_string())
+        .and_then(|r| r);
         let mut state = self.state.lock().await;
         let evidence = match result {
             Ok(evidence) => evidence,
