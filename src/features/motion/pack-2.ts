@@ -191,7 +191,8 @@ export async function flyCoverHome(gameId: string, page: Element) {
   if (!motionAllowed() || lastCover?.gameId !== gameId) return
   sweepGhosts()
   const { rect, picture, radius } = lastCover
-  const route = document.querySelector<HTMLElement>('.sh-route')
+  // The page that is leaving is the one the hero art belongs to (the hidden library has a route of its own).
+  const route = page.closest<HTMLElement>('.sh-route')
   const ghost = route ? pageGhost(route) : null
   // The tile where it is now (the library has not moved, but the window may have been resized).
   const tile = Array.from(
