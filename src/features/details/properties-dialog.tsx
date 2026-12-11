@@ -15,7 +15,7 @@ import { scaleIn } from '@/features/motion/moments'
 import { TvHints } from '@/features/tv/tv-hints'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
-import { focusables } from '@/features/controller/spatial'
+import { focusables, nearest } from '@/features/controller/spatial'
 import { AdvancedTab } from './properties-advanced'
 import { ArtworkTab } from './properties-artwork'
 import { GeneralTab } from './properties-general'
@@ -115,6 +115,44 @@ export function PropertiesDialog({
   useEffect(() => {
     backRef.current = back
   })
+
+  // Shadow Mode: inside the page the D-pad stays on the page: Left goes along a row and, from its first item, back to
+  // the selected tab (not to whichever tab is nearest, which would change the page), Up and Down stop at its ends.
+  useEffect(() => {
+    const element = dialog.current
+    if (!tv || !element) return
+    const onDirection = (event: Event) => {
+      const direction = (event as CustomEvent<string>).detail
+      const from = document.activeElement
+      const pane = element.querySelector('.sh-pw__pane')
+      if (
+        !(from instanceof HTMLElement) ||
+        !pane?.contains(from) ||
+        !['left', 'up', 'down'].includes(direction)
+      )
+        return
+      const next = nearest(
+        from.getBoundingClientRect(),
+        focusables(pane)
+          .filter((item) => item !== from)
+          .map((value) => ({ value, rect: value.getBoundingClientRect() })),
+        direction as 'left' | 'up' | 'down',
+      )
+      event.preventDefault()
+      const target =
+        next ??
+        (direction === 'left'
+          ? element.querySelector<HTMLElement>(
+              '.sh-pw__tab[aria-selected="true"]',
+            )
+          : null)
+      if (!target) return
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      target.focus({ preventScroll: true })
+    }
+    element.addEventListener('tv-direction', onDirection)
+    return () => element.removeEventListener('tv-direction', onDirection)
+  }, [tv])
 
   // The arrow keys move between the tabs, as in any tab list.
   const move = (event: KeyboardEvent, at: number) => {
