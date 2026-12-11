@@ -73,6 +73,31 @@ impl StoreFeed for Store {
             ],
             // Only a sequel and a soundtrack: no game with this name.
             "hades" => vec![item("1145350", "Hades II"), item("9", "Hades Soundtrack")],
+            // The game and its demo are one game; the copy of the kind asked for is the one.
+            "final sentence demo" | "final sentence" => vec![
+                item("100", "Final Sentence"),
+                item("101", "Final Sentence Demo"),
+            ],
+            // Roman and arabic numerals are the same number.
+            "final fantasy 7" | "final fantasy vii" => vec![
+                item("39140", "FINAL FANTASY VII"),
+                item("1462040", "FINAL FANTASY VII REMAKE INTERGRADE"),
+            ],
+            // A subtitle on Steam's side only, and the only game of that title.
+            "hollow tide" => vec![item("200", "Hollow Tide: Ember Saga")],
+            // Two different games with the same main title: no sure thing.
+            "wolfenstein" => vec![
+                item("10", "Wolfenstein: The New Order"),
+                item("11", "Wolfenstein: The Old Blood"),
+            ],
+            // The ninth Resident Evil is named on Steam by a word, not a number.
+            "resident evil 9" => vec![
+                item("3764200", "Resident Evil Requiem"),
+                item("883710", "Resident Evil 2"),
+                item("952060", "Resident Evil 3"),
+                item("2050650", "Resident Evil 4"),
+                item("1196590", "Resident Evil Village"),
+            ],
             _ => vec![],
         })
     }
@@ -319,4 +344,118 @@ async fn a_store_that_cannot_be_reached_is_asked_again_and_not_counted_as_a_look
     w.store.down.store(false, Ordering::SeqCst);
     assert_eq!(w.service.run_once(false).await.unwrap(), 4);
     assert_eq!(w.service.pending().await.unwrap().len(), 0);
+}
+
+/// A game added by hand with this title, looked up once: the world, the game and how many kinds were filled.
+async fn looked_up(title: &str) -> (World, String, usize) {
+    let w = world().await;
+    let game = add(
+        &w.db,
+        "manual-local",
+        "manual",
+        "m-new",
+        title,
+        w._folder.path(),
+    )
+    .await;
+    let filled = w.service.fill(&game, title).await.unwrap();
+    (w, game, filled)
+}
+
+#[tokio::test]
+async fn a_game_and_its_demo_are_one_game_and_the_copy_of_the_kind_asked_for_is_used() {
+    let (w, game, filled) = looked_up("Final Sentence Demo").await;
+    assert_eq!(filled, 4);
+    assert!(selected(&w.db, &game).await[0].2.starts_with("101-"));
+    let (w, game, filled) = looked_up("Final Sentence").await;
+    assert_eq!(filled, 4);
+    assert!(selected(&w.db, &game).await[0].2.starts_with("100-"));
+}
+
+#[tokio::test]
+async fn numerals_are_the_same_number_and_a_subtitle_on_one_side_is_the_same_title() {
+    let (w, game, filled) = looked_up("Final Fantasy 7").await;
+    assert_eq!(filled, 4);
+    // Not the Remake: it is a different game.
+    assert!(selected(&w.db, &game).await[0].2.starts_with("39140-"));
+    let (w, game, filled) = looked_up("Hollow Tide").await;
+    assert_eq!(filled, 4);
+    assert!(selected(&w.db, &game).await[0].2.starts_with("200-"));
+    // Two games with the same main title are no sure thing: nothing is applied, both are kept.
+    let (w2, game2, filled2) = looked_up("Wolfenstein").await;
+    assert_eq!(filled2, 0);
+    assert!(selected(&w2.db, &game2).await.is_empty());
+    let kept = w2.service.candidates(&game2).await.unwrap();
+    assert!(kept.linked.is_none());
+    assert_eq!(kept.candidates.len(), 2);
+    drop(w);
+}
+
+#[tokio::test]
+async fn an_unsure_title_keeps_the_four_best_candidates_and_applies_nothing() {
+    let (w, game, filled) = looked_up("Resident evil 9").await;
+    assert_eq!(filled, 0);
+    assert!(selected(&w.db, &game).await.is_empty());
+    let kept = w.service.candidates(&game).await.unwrap();
+    assert!(kept.linked.is_none());
+    assert_eq!(kept.candidates.len(), 4);
+    // Steam's own order breaks the tie: the game the title most likely means comes first.
+    assert_eq!(kept.candidates[0].title, "Resident Evil Requiem");
+    assert!(kept
+        .candidates
+        .iter()
+        .all(|c| c.score > 0.25 && c.score < 0.9));
+    // Searching by name, as the person types it, lists the games with their scores.
+    let found = w.service.search("resident evil 9").await.unwrap();
+    assert_eq!(found.len(), 5);
+}
+
+#[tokio::test]
+async fn choosing_a_candidate_fills_its_pictures_and_never_replaces_the_persons_own() {
+    let (w, game, _) = looked_up("Resident evil 9").await;
+    sqlx::query(
+        "INSERT INTO artwork_assets(id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) \
+         VALUES('mine',?,'user','cover','file://mine','mine.png','You',1,1,1)",
+    )
+    .bind(&game)
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    let filled = w
+        .service
+        .link(&game, "3764200", "Resident Evil Requiem", None)
+        .await
+        .unwrap();
+    // The cover is the person's own; the other three came from the game they chose.
+    assert_eq!(filled, 3);
+    let art = selected(&w.db, &game).await;
+    let cover = art.iter().find(|(kind, _, _)| kind == "cover").unwrap();
+    assert_eq!((cover.1.as_str(), cover.2.as_str()), ("user", "mine.png"));
+    assert!(art
+        .iter()
+        .filter(|(kind, _, _)| kind != "cover")
+        .all(|(_, _, path)| path.starts_with("3764200-")));
+    let kept = w.service.candidates(&game).await.unwrap();
+    assert_eq!(kept.linked.unwrap().app_id, "3764200");
+    // It is not matched again on its own: the worker looks nothing up for it.
+    let searches = w.store.searches.lock().unwrap().len();
+    w.clock.store(1_000 + 8 * 24 * 3_600_000, Ordering::SeqCst);
+    w.service.fill(&game, "Resident evil 9").await.unwrap();
+    assert_eq!(w.store.searches.lock().unwrap().len(), searches);
+}
+
+#[tokio::test]
+async fn choosing_another_game_replaces_the_pictures_an_earlier_match_put_there() {
+    let w = world().await;
+    assert_eq!(w.service.run_once(false).await.unwrap(), 4);
+    assert!(selected(&w.db, &w.elden).await[0].2.starts_with("1245620-"));
+    let filled = w
+        .service
+        .link(&w.elden, "2622380", "ELDEN RING NIGHTREIGN", None)
+        .await
+        .unwrap();
+    assert_eq!(filled, 4);
+    let art = selected(&w.db, &w.elden).await;
+    assert_eq!(art.len(), 4);
+    assert!(art.iter().all(|(_, _, path)| path.starts_with("2622380-")));
 }

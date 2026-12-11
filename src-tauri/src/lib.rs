@@ -11,6 +11,7 @@ mod achievement_commands;
 mod app_info;
 mod appearance_commands;
 pub mod application;
+mod art_match_commands;
 pub mod cloud;
 mod cloud_commands;
 mod commands;
@@ -758,6 +759,9 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_start_drag,
             window_commands::window_set_backdrop,
             window_commands::wallpaper_tint,
+            art_match_commands::art_match_candidates,
+            art_match_commands::art_match_search,
+            art_match_commands::art_match_link,
             window_commands::power_action,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
