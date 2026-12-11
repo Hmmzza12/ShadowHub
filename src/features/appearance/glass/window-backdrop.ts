@@ -21,9 +21,11 @@ export async function setWindowBackdrop(
   return windowIpc.setBackdrop(on, strength)
 }
 
-/** Shadow Mode is never see-through: whatever the desktop had asked of Windows is taken away. */
+/**
+ * Shadow Mode is never see-through: whatever the desktop had asked of Windows is taken away. Asked every time
+ * Shadow Mode opens, whatever this page remembers: a reloaded page forgets, and the effect stays on.
+ */
 export function clearWindowBackdrop() {
-  if (!asked) return
   asked = false
   void windowIpc.setBackdrop(false, 'calm').catch(() => false)
 }

@@ -114,7 +114,9 @@ describe('the Glass backdrop (D65)', () => {
   it('Shadow Mode uses the game’s art even when "My desktop" is chosen, and never asks for Mica', async () => {
     const backdrop = show({ ui: { glassBackground: 'desktop' }, tv: true })
     await waitFor(() => expect(root().dataset.glass).toBe('art'))
-    expect(backdrop).not.toHaveBeenCalled()
+    // Never asked for; taken away (whatever the desktop had asked of Windows, a reloaded page forgets).
+    expect(backdrop).not.toHaveBeenCalledWith(true, expect.anything())
+    expect(backdrop).toHaveBeenCalledWith(false, 'calm')
   })
 
   it('draws nothing in another theme', async () => {
