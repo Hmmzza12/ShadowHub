@@ -47,6 +47,8 @@ async fn preferences_round_trip_and_legacy_restore_default() {
         tv_layout: Some("rows".into()),
         tv_library_style: Some("landscape".into()),
         rumble: false,
+        tv_top_bar: Some("icons".into()),
+        tv_landscape_focus: false,
         ..CouchSettings::default()
     };
     settings.save(database.pool()).await.unwrap();
@@ -155,6 +157,11 @@ async fn migration_009_preserves_all_prior_schema_and_rows() {
         .unwrap();
     // Later TV columns (0022) are added on top; today's loader reads them.
     sqlx::raw_sql(include_str!("../migrations/0022_tv_settings.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    // And the top bar and landscape focus (0045).
+    sqlx::raw_sql(include_str!("../migrations/0045_tv_top_bar.sql"))
         .execute(&pool)
         .await
         .unwrap();

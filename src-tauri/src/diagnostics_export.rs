@@ -41,6 +41,8 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "tv_layout",
             "tv_library_style",
             "rumble",
+            "tv_top_bar",
+            "tv_landscape_focus",
         ],
     ),
     (

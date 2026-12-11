@@ -17,6 +17,12 @@ pub struct CouchSettings {
     /// Controller rumble; always off while a game runs and in performance mode.
     #[serde(default = "rumble_on")]
     pub rumble: bool,
+    /// The top bar ("icons" or "tabs"); None follows the theme.
+    #[serde(default)]
+    pub tv_top_bar: Option<String>,
+    /// Spotlight: the focused tile opens to a landscape picture.
+    #[serde(default = "rumble_on")]
+    pub tv_landscape_focus: bool,
 }
 
 fn rumble_on() -> bool {
@@ -32,6 +38,8 @@ impl Default for CouchSettings {
             tv_layout: None,
             tv_library_style: None,
             rumble: true,
+            tv_top_bar: None,
+            tv_landscape_focus: true,
         }
     }
 }
@@ -48,6 +56,10 @@ impl CouchSettings {
             .tv_library_style
             .as_deref()
             .is_some_and(|style| !matches!(style, "portrait" | "landscape"))
+            || self
+                .tv_top_bar
+                .as_deref()
+                .is_some_and(|bar| !matches!(bar, "icons" | "tabs"))
         {
             return Err("That TV layout is not available.");
         }
@@ -68,7 +80,7 @@ impl CouchSettings {
         Ok(())
     }
     pub async fn load(pool: &SqlitePool) -> Result<Self, sqlx::Error> {
-        let settings: Self = sqlx::query_as("SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble FROM couch_settings WHERE singleton=1").fetch_one(pool).await?;
+        let settings: Self = sqlx::query_as("SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble,tv_top_bar,tv_landscape_focus FROM couch_settings WHERE singleton=1").fetch_one(pool).await?;
         settings
             .validate()
             .map_err(|message| sqlx::Error::Protocol(message.into()))?;
@@ -76,9 +88,10 @@ impl CouchSettings {
     }
     pub async fn save(&self, pool: &SqlitePool) -> Result<(), String> {
         self.validate()?;
-        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=? WHERE singleton=1")
+        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=?,tv_top_bar=?,tv_landscape_focus=? WHERE singleton=1")
             .bind(self.startup_fullscreen).bind(self.deadzone).bind(&self.bindings_json).bind(self.allow_unmapped)
             .bind(&self.tv_layout).bind(&self.tv_library_style).bind(self.rumble)
+            .bind(&self.tv_top_bar).bind(self.tv_landscape_focus)
             .execute(pool).await.map_err(|_| "Display preferences could not be saved.")?;
         Ok(())
     }

@@ -11,7 +11,12 @@ export interface CouchSettings {
   tvLibraryStyle: TvLibraryStyle | null
   /** Controller rumble; always off while a game runs and in performance mode. */
   rumble: boolean
+  /** The top bar: a centred icon bar or text tabs; null follows the theme (D103). */
+  tvTopBar: TvTopBar | null
+  /** Spotlight: the focused tile opens to a landscape picture. */
+  tvLandscapeFocus: boolean
 }
+export type TvTopBar = 'icons' | 'tabs'
 export type TvLayout = 'spotlight' | 'rows' | 'inspector' | 'shelf' | 'wall'
 export type TvLibraryStyle = 'portrait' | 'landscape'
 export const defaultCouchSettings: CouchSettings = {
@@ -22,6 +27,8 @@ export const defaultCouchSettings: CouchSettings = {
   tvLayout: null,
   tvLibraryStyle: null,
   rumble: true,
+  tvTopBar: null,
+  tvLandscapeFocus: true,
 }
 export const couchIpc = {
   state: () =>
