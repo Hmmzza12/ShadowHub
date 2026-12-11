@@ -4,7 +4,7 @@ import { unlinked } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { artMatchIpc, type StoreCandidate } from '@/lib/art-match-ipc'
 import type { LibraryItem } from '@/lib/ipc'
-import { Btn, Field, Pane, Row, Section } from './properties-kit'
+import { Btn, Field, Pane, Row, Section, Toggle } from './properties-kit'
 
 /** How alike a result's title is to the game's, in a word. */
 function closeness(score: number) {
@@ -42,6 +42,17 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
     queryFn: () => artMatchIpc.candidates(game.id),
     enabled: unmanaged,
     retry: false,
+  })
+  const skipped = useQuery({
+    queryKey: ['art-match', 'skipped', game.id],
+    queryFn: () => artMatchIpc.skipped(game.id),
+    enabled: unmanaged,
+    retry: false,
+  })
+  const skip = useMutation({
+    mutationFn: (on: boolean) => artMatchIpc.setSkipped(game.id, on),
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: ['art-match', 'skipped', game.id] }),
   })
   const [asked, setAsked] = useState<string | null>(null)
   const found = useQuery({
@@ -93,6 +104,11 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
               <div className="sh-pw__d">
                 Steam store page · {closeness(linked.score).toLowerCase()}
               </div>
+            </div>
+            <div className="sh-pw__r">
+              <Btn onClick={() => void artMatchIpc.openStorePage(linked.appId)}>
+                Open store page
+              </Btn>
             </div>
           </div>
         ) : (
@@ -162,6 +178,19 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
           That game’s pictures could not be used. Try again in a moment.
         </p>
       ) : null}
+      <Section label="Matching">
+        <Row
+          title="Don’t match this game"
+          hint="Keep only what you set by hand. Nothing is looked up for it on its own."
+        >
+          <Toggle
+            label="Don’t match this game"
+            on={skipped.data ?? false}
+            disabled={skip.isPending}
+            onChange={(on) => skip.mutate(on)}
+          />
+        </Row>
+      </Section>
     </Pane>
   )
 }

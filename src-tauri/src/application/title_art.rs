@@ -365,6 +365,46 @@ impl TitleArtService {
 
     /// Games added by hand or by a folder scan (no store has them) that lack some art and were not looked
     /// up lately: (game id, title).
+    /// Whether the person said this game is not to be matched on its own.
+    pub async fn skipped(&self, game_id: &str) -> Result<bool, String> {
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM art_match_skips WHERE game_id=?")
+                .bind(game_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "The setting could not be read.".to_owned())?;
+        Ok(found.is_some())
+    }
+
+    /// "Don't match this game": it is left out of automatic matching (what it has is kept), or put back.
+    pub async fn set_skipped(&self, game_id: &str, skip: bool) -> Result<(), String> {
+        let failed = |_| "The setting could not be saved.".to_owned();
+        if skip {
+            sqlx::query(
+                "INSERT INTO art_match_skips (game_id,created_at) VALUES (?,?) ON CONFLICT(game_id) DO NOTHING",
+            )
+            .bind(game_id)
+            .bind((self.clock)())
+            .execute(&self.pool)
+            .await
+            .map_err(failed)?;
+        } else {
+            sqlx::query("DELETE FROM art_match_skips WHERE game_id=?")
+                .bind(game_id)
+                .execute(&self.pool)
+                .await
+                .map_err(failed)?;
+            // Looked up again on the next round.
+            sqlx::query("DELETE FROM artwork_attempts WHERE game_id=? AND provider_id=?")
+                .bind(game_id)
+                .bind(ATTEMPT)
+                .execute(&self.pool)
+                .await
+                .map_err(failed)?;
+        }
+        Ok(())
+    }
+
     pub async fn pending(&self) -> Result<Vec<(String, String)>, String> {
         let since = (self.clock)() - RETRY_MS;
         sqlx::query_as(
@@ -376,6 +416,7 @@ impl TitleArtService {
                AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
                     AND a.kind IN ('cover','hero','logo','icon')) < 4 \
                AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id=?1 AND t.attempted_at > ?2) \
+               AND NOT EXISTS (SELECT 1 FROM art_match_skips s WHERE s.game_id=g.id) \
              ORDER BY g.created_at DESC, g.id LIMIT ?3",
         )
         .bind(ATTEMPT)
