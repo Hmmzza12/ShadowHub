@@ -4,6 +4,8 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { toasts } from '@/features/feedback/toast-queue'
 import { setMotionConditions } from '@/features/motion/motion'
 import { rememberStartup } from '@/features/motion/startup-store'
+import { introGate } from '@/features/launch/launch-store'
+import { tvModal } from '@/features/tv/tv-modal-store'
 
 // D70: in the app, Reduce motion is Off by default (every animation plays). The tests keep the harness they
 // always had, so that screens never wait on a fade: "Follow Windows" with Windows' animations off (see the
@@ -50,6 +52,8 @@ configure({ asyncUtilTimeout: 3000 })
 // at once, as they do for a person who asked for less motion, so screens never wait on a fade.
 // Tests of the motion guard itself set their own conditions.
 beforeEach(() => {
+  // The first-launch intro does not own the screen in the tests (it has its own).
+  introGate.set('none')
   setMotionConditions({ ignoreSystem: false })
   // No start-up logo over the screens under test (it has its own tests).
   rememberStartup({
@@ -71,6 +75,8 @@ beforeEach(() => {
 // find two. Each test starts with nothing showing and nothing waiting.
 afterEach(() => {
   cleanup()
+  // A question a test left open (a Shadow Mode modal) never reaches the next test.
+  tvModal.closeAll()
   toasts.resume()
   for (let shown = toasts.getSnapshot(); shown.length > 0;) {
     for (const toast of shown) toasts.dismiss(toast.id)

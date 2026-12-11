@@ -4,6 +4,11 @@ import './tv-studio-pages.css'
 import { focusRelease, focusSpring } from '@/features/motion/moments'
 import { HoldRing, type HoldRingState } from './tv-hold-ring'
 import { PadGoneCard } from './tv-pad-gone'
+import { TvModalHost } from './tv-modal'
+import { useTvModalOpen } from './tv-modal-store'
+import { removeFromLibraryTv } from './tv-remove'
+import { useNoTipsOrContextMenu } from './tv-quiet'
+import { TvToasts } from './tv-toasts'
 import { openShadowMode } from '@/features/motion/pack-3'
 import {
   cancelGlideRing,
@@ -15,6 +20,7 @@ import {
 } from '@/features/motion/pack-1'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { unlinked } from '@/components/library/game-text'
 import { warmCovers } from '@/features/library/cover-cache'
 import { coversAhead } from './tv-warm'
 import { filterChip } from './tv-chips'
@@ -140,6 +146,8 @@ export function TvLayout() {
   const properties = useTvProperties()
   const rating = useRateGame()
   const picking = useArtworkAsked()
+  const asking = useTvModalOpen()
+  useNoTipsOrContextMenu()
   useEffect(() => {
     tvProperties.close()
     rateSheet.close()
@@ -678,7 +686,8 @@ export function TvLayout() {
               menu !== null ||
               properties !== null ||
               rating !== null ||
-              picking !== null
+              picking !== null ||
+              asking
             }
           >
             {path.startsWith('/tv/game/') ? (
@@ -796,7 +805,8 @@ export function TvLayout() {
               menu !== null ||
               properties !== null ||
               rating !== null ||
-              picking !== null
+              picking !== null ||
+              asking
             }
           >
             <Outlet />
@@ -809,6 +819,19 @@ export function TvLayout() {
               game={properties}
               revision={0}
               onClose={() => tvProperties.close()}
+              onRemove={
+                unlinked(properties)
+                  ? () =>
+                      void removeFromLibraryTv(properties, queryClient).then(
+                        (removed) => {
+                          if (!removed) return
+                          tvProperties.close()
+                          if (path.startsWith('/tv/game/'))
+                            void navigate({ to: '/tv' })
+                        },
+                      )
+                  : undefined
+              }
             />
           ) : null}
           <PadGoneCard />
@@ -828,6 +851,8 @@ export function TvLayout() {
           {menu === 'power' ? (
             <PowerMenu onClose={() => setMenu(null)} />
           ) : null}
+          <TvToasts />
+          <TvModalHost />
         </div>
       </TvCanvas>
     </>

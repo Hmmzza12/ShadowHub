@@ -16,6 +16,7 @@ import {
   useArt,
   useFocusWithin,
 } from './tv-data'
+import { tvModal } from './tv-modal-store'
 import { TvHints } from './tv-hints'
 import './tv.css'
 
@@ -60,7 +61,6 @@ export function TvSaves() {
     staleTime: 30_000,
   })
   const [selected, setSelected] = useState<string | null>(null)
-  const [restoring, setRestoring] = useState<SaveSnapshot | null>(null)
   const onSnapshot = useFocusWithin('.tv-saves__timeline')
 
   const games = useMemo(() => {
@@ -134,13 +134,31 @@ export function TvSaves() {
   const restore = useMutation({
     mutationFn: (snapshot: SaveSnapshot) => saveIpc.restore(snapshot.id),
     onSuccess: () => {
-      setRestoring(null)
       refresh()
       toasts.done({ title: 'Save restored', detail: current?.title ?? '' })
     },
+    onError: () =>
+      toasts.done({
+        kind: 'error',
+        title: 'The restore didn’t finish',
+        detail: 'Your current save is unchanged.',
+      }),
   })
+  // Restoring is asked in a Shadow Mode modal that starts on Cancel.
+  const askRestore = async (snapshot: SaveSnapshot) => {
+    const answer = await tvModal.ask({
+      icon: { glyph: '↺', tone: 'info' },
+      title: `Restore ${when(snapshot.createdAt)}?`,
+      body: 'A safety copy of your current save is made first, so you can undo this.',
+      buttons: [
+        { id: 'cancel', label: 'Cancel', safe: true },
+        { id: 'restore', label: 'Restore', tone: 'primary' },
+      ],
+    })
+    if (answer === 'restore') restore.mutate(snapshot)
+  }
 
-  // X backs up, Y keeps the focused copy; B closes the restore question first.
+  // X backs up, Y keeps the focused copy.
   useEffect(() => {
     const onAction = (event: Event) => {
       const action = (event as CustomEvent).detail
@@ -156,16 +174,9 @@ export function TvSaves() {
         pin.mutate(snapshot)
       }
     }
-    const onBack = (event: Event) => {
-      if (!restoring) return
-      event.preventDefault()
-      setRestoring(null)
-    }
     window.addEventListener('tv-action', onAction)
-    window.addEventListener('tv-back', onBack)
     return () => {
       window.removeEventListener('tv-action', onAction)
-      window.removeEventListener('tv-back', onBack)
     }
   })
 
@@ -292,7 +303,7 @@ export function TvSaves() {
                   type="button"
                   className="tv-snapshot"
                   data-snapshot-id={snapshot.id}
-                  onClick={() => setRestoring(snapshot)}
+                  onClick={() => void askRestore(snapshot)}
                 >
                   <span className="tv-snapshot__when">
                     {when(snapshot.createdAt)}
@@ -313,39 +324,6 @@ export function TvSaves() {
             A on a copy: restore it. A safety copy of your current save is made
             first, so a restore can be undone.
           </p>
-        </div>
-      ) : null}
-      {restoring ? (
-        <div
-          className="tv-sheet__warning tv-saves__confirm"
-          role="alertdialog"
-          aria-label="Restore this copy"
-        >
-          <b>Restore {when(restoring.createdAt)}?</b> A safety copy of your
-          current save is made first, so you can undo this.
-          {restore.isError ? (
-            <p role="alert">
-              The restore didn’t finish. Your current save is unchanged.
-            </p>
-          ) : null}
-          <div className="tv-collections__actions">
-            <button
-              type="button"
-              className="tv-button"
-              autoFocus
-              onClick={() => setRestoring(null)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="tv-button"
-              disabled={restore.isPending}
-              onClick={() => restore.mutate(restoring)}
-            >
-              {restore.isPending ? 'Restoring…' : 'Restore'}
-            </button>
-          </div>
         </div>
       ) : null}
       <TvHints

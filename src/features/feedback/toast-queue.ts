@@ -13,6 +13,14 @@ export type ToastTone = 'saves' | 'neutral'
 /** An achievement unlock is a small card of its own (D54), not a plain confirmation. */
 export type ToastVariant = 'achievement'
 
+/**
+ * What a toast is about, for Shadow Mode's toasts (design 10): its icon and colour. A toast with none is worked out
+ * from its variant and tone: an achievement card is an achievement, a "saves" toast a backup, the rest "saved".
+ * Only an error is new: it stays 6 s and has the error sound.
+ */
+export type ToastKind =
+  'saved' | 'backup' | 'achievement' | 'rare' | 'controller' | 'error'
+
 export interface ToastAction {
   label: string
   run: () => void
@@ -27,6 +35,7 @@ export interface ToastInput {
   /** Milliseconds; defaults to 5 s, or 10 s with an action. */
   duration?: number
   variant?: ToastVariant
+  kind?: ToastKind
 }
 
 export interface Toast {
@@ -38,6 +47,7 @@ export interface Toast {
   variant?: ToastVariant
   /** How long it stays, in milliseconds (the timer line under a toast with an action shows it). */
   duration?: number
+  kind: ToastKind
 }
 
 export interface ToastQueueOptions {
@@ -88,14 +98,18 @@ export function createToastQueue({
   const listeners = new Set<() => void>()
 
   function publish() {
-    snapshot = visible.map(({ id, title, detail, tone, action, variant }) => ({
-      id,
-      title,
-      detail,
-      tone,
-      action,
-      variant,
-    }))
+    snapshot = visible.map(
+      ({ id, title, detail, tone, action, variant, kind, duration }) => ({
+        id,
+        title,
+        detail,
+        tone,
+        action,
+        variant,
+        kind,
+        duration,
+      }),
+    )
     for (const listener of listeners) listener()
   }
 
@@ -129,8 +143,27 @@ export function createToastQueue({
   function entry(toast: ToastInput): Entry {
     const title = toast.title.trim()
     const detail = toast.detail?.trim() || undefined
-    const ms = toast.duration ?? (toast.action ? actionDuration : duration)
+    const kind: ToastKind =
+      toast.kind ??
+      (toast.variant === 'achievement'
+        ? 'achievement'
+        : toast.tone === 'saves'
+          ? 'backup'
+          : 'saved')
+    // Shadow Mode's toasts stay 4 s (an error 6 s); the desktop's keep their 5 s.
+    const inShadowMode =
+      typeof window !== 'undefined' && window.location.hash.startsWith('#/tv')
+    const ms =
+      toast.duration ??
+      (toast.action
+        ? actionDuration
+        : kind === 'error'
+          ? 6000
+          : inShadowMode
+            ? 4000
+            : duration)
     return {
+      kind,
       id: nextId++,
       key: `${title}\u0000${detail ?? ''}`,
       title,

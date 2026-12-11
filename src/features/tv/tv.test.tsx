@@ -441,7 +441,9 @@ describe('TV menus', () => {
       within(power).getByRole('button', { name: /Exit Shadow Mode/ }),
     ).toBeVisible()
     fireEvent.click(within(power).getByRole('button', { name: /Restart PC/ }))
-    const confirm = await screen.findByRole('dialog', { name: 'Restart PC' })
+    const confirm = await screen.findByRole('dialog', {
+      name: 'Restart this PC now?',
+    })
     // The safe choice takes focus first.
     await waitFor(() =>
       expect(
@@ -449,6 +451,10 @@ describe('TV menus', () => {
       ).toHaveFocus(),
     )
     expect(windowIpc.power).not.toHaveBeenCalled()
+    // Restart is the red button, never the one focus starts on.
+    expect(
+      within(confirm).getByRole('button', { name: 'Restart PC' }),
+    ).not.toHaveFocus()
     fireEvent.click(within(confirm).getByRole('button', { name: 'Restart PC' }))
     await waitFor(() => expect(windowIpc.power).toHaveBeenCalledWith('restart'))
   })
@@ -483,8 +489,9 @@ describe('TV menus', () => {
     )
     fireEvent.keyUp(window, { key: 'm' })
     fireEvent.click(within(power).getByRole('button', { name: /Sleep PC/ }))
-    const confirm = await screen.findByRole('dialog', { name: 'Sleep PC' })
-    expect(confirm).toHaveTextContent('Put this PC to sleep now?')
+    const confirm = await screen.findByRole('dialog', {
+      name: 'Put this PC to sleep now?',
+    })
     await waitFor(() =>
       expect(
         within(confirm).getByRole('button', { name: /Cancel/ }),
@@ -533,7 +540,7 @@ describe('TV menus', () => {
       within(power).getByRole('button', { name: /Close SHADOW HUB/ }),
     )
     const confirm = await screen.findByRole('dialog', {
-      name: 'Close SHADOW HUB',
+      name: 'Close SHADOW HUB now?',
     })
     expect(confirm).toHaveTextContent('backup or Cloud sync is still running')
     // Still only the first (direct) close.
@@ -1547,17 +1554,20 @@ describe('TV collections (D4)', () => {
     )
   })
 
-  it('asks before deleting a collection, with Cancel as the first choice', async () => {
+  it('asks before deleting a collection, with Keep it as the first choice', async () => {
     await collections()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Delete collection…' }),
     )
-    const question = screen.getByRole('alertdialog', {
-      name: 'Delete collection',
+    const question = await screen.findByRole('dialog', {
+      name: /^Delete .+\?$/,
     })
     expect(
-      within(question).getByRole('button', { name: 'Cancel' }),
+      within(question).getByRole('button', { name: /Keep it/ }),
     ).toHaveFocus()
+    expect(
+      within(question).getByRole('button', { name: 'Delete collection' }),
+    ).not.toHaveFocus()
     fireEvent.click(
       within(question).getByRole('button', { name: 'Delete collection' }),
     )
@@ -1669,8 +1679,8 @@ describe('TV saves (D5)', () => {
     act(() => emitAction('options'))
     await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p1'))
     fireEvent.click(older)
-    const question = await screen.findByRole('alertdialog', {
-      name: 'Restore this copy',
+    const question = await screen.findByRole('dialog', {
+      name: /^Restore .+\?$/,
     })
     expect(question).toHaveTextContent('A safety copy of your current save')
     expect(saveIpc.restore).not.toHaveBeenCalled()
@@ -1781,8 +1791,8 @@ describe('Studio TV pages (STV3, STV4, STV7)', () => {
     fireEvent.click(
       document.querySelector<HTMLElement>('[data-snapshot-id="s2"]')!,
     )
-    const question = await screen.findByRole('alertdialog', {
-      name: 'Restore this copy',
+    const question = await screen.findByRole('dialog', {
+      name: /^Restore .+\?$/,
     })
     expect(saveIpc.restore).not.toHaveBeenCalled()
     fireEvent.click(within(question).getByRole('button', { name: 'Restore' }))

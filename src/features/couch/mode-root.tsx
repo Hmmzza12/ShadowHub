@@ -124,7 +124,7 @@ export function ModeRoot() {
         </aside>
       )}
       <Outlet />
-      <ToastViewport tv={couch} />
+      {couch ? null : <ToastViewport />}
       <LaunchLayer />
       <SessionSummary tv={couch} />
       <LibraryWallHost />

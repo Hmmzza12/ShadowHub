@@ -1,0 +1,181 @@
+/* Shadow Mode's modals (design 10): the screen behind blurs 6 px and darkens to 55 %; a 600 px card with 56 px buttons. */
+.tv-modal-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(6px);
+}
+.tv-modal {
+  position: static;
+  box-sizing: border-box;
+  width: 600px;
+  max-width: calc(100% - 80px);
+  margin: 0;
+  padding: 28px 30px 22px;
+  border: none;
+  border-radius: 24px;
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--sh-line-2, var(--sh-line)),
+    0 40px 120px rgb(0 0 0 / 0.7);
+  animation: tv-modal-in 220ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+}
+.tv-modal:not([open]) {
+  display: none;
+}
+@keyframes tv-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes tv-modal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+:root[data-reduce-motion='true'] .tv-modal,
+:root[data-motion='off'] .tv-modal {
+  animation: tv-modal-fade 220ms linear both;
+}
+.tv-modal__icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+  place-items: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--sh-foreground) 10%, transparent);
+  font-size: 24px;
+}
+.tv-modal__icon[data-tone='danger'] {
+  background: color-mix(in srgb, var(--sh-problems) 16%, transparent);
+  color: var(--sh-problems-text, var(--sh-problems));
+}
+.tv-modal__icon[data-tone='ok'] {
+  background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
+}
+.tv-modal h2 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+.tv-modal p {
+  margin: 8px 0 0;
+  color: var(--sh-text-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.tv-modal__btns {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+.tv-modal__btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 56px;
+  border: none;
+  border-radius: 16px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 150ms,
+    box-shadow 150ms;
+}
+.tv-modal__btn[data-tone='danger'] {
+  color: var(--sh-problems-text, var(--sh-problems));
+}
+.tv-modal__btn[data-tone='primary'] {
+  background: var(--sh-accent);
+  color: var(--on-accent);
+}
+.tv-modal__btn:focus-visible,
+.tv-modal__btn:focus,
+.tv-modal__opt:focus {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--sh-raise),
+    0 0 0 6px var(--sh-foreground);
+  transform: scale(1.03);
+}
+.tv-modal__opt:focus {
+  box-shadow: 0 0 0 3px var(--sh-foreground);
+  transform: none;
+}
+.tv-modal__glyph {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sh-foreground) 12%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+}
+.tv-modal__opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+.tv-modal__opt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 14px;
+  background: var(--sh-sunk, var(--sh-background));
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-modal__opt small {
+  display: block;
+  margin-top: 2px;
+  color: var(--sh-text-3);
+  font-size: 12.5px;
+}
+.tv-modal__radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--sh-text-3);
+}
+.tv-modal__opt[aria-selected='true'] .tv-modal__radio {
+  box-shadow: inset 0 0 0 6px var(--sh-accent);
+}
+.tv-modal__hints {
+  display: flex;
+  gap: 18px;
+  justify-content: flex-end;
+  margin-top: 16px;
+  color: var(--sh-text-3);
+  font-size: 13px;
+}
+.tv-modal__hints .sh-key-hints {
+  display: flex;
+  gap: 18px;
+}

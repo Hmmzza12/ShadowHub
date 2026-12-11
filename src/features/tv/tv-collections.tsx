@@ -20,6 +20,7 @@ import {
   SEARCH_HINT,
   useFocusWithin,
 } from './tv-data'
+import { tvModal } from './tv-modal-store'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
 import { TvCover } from './tv-tiles'
@@ -49,7 +50,6 @@ export function TvCollections() {
     mode: 'new' | 'rename'
     value: string
   }>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   // The list item to focus once the list is back (after naming, deleting or cancelling).
   const refocus = useRef<string | null>(null)
   const onGame = useFocusWithin('.tv-collections__games')
@@ -89,12 +89,25 @@ export function TvCollections() {
   const remove = useMutation({
     mutationFn: () => collectionsIpc.remove(current.id),
     onSuccess: () => {
-      setConfirmDelete(false)
       setOpen(FAVORITES)
       refocus.current = FAVORITES
       refresh()
     },
   })
+  // Deleting is asked in a Shadow Mode modal: it starts on "Keep it", and Delete is red and never first.
+  const askDelete = async () => {
+    const answer = await tvModal.ask({
+      icon: { glyph: '🗑', tone: 'danger' },
+      title: `Delete “${current.name}”?`,
+      body: 'The games stay in your library.',
+      buttons: [
+        { id: 'keep', label: 'Keep it', safe: true },
+        { id: 'delete', label: 'Delete collection', tone: 'danger' },
+      ],
+    })
+    if (answer === 'delete') remove.mutate()
+    else refocus.current = current.id
+  }
   const userList = current.id !== FAVORITES
   const hasCollections = (collections.data?.length ?? 0) > 0
 
@@ -142,10 +155,6 @@ export function TvCollections() {
       if (naming) {
         event.preventDefault()
         setNaming(null)
-        refocus.current = current.id
-      } else if (confirmDelete) {
-        event.preventDefault()
-        setConfirmDelete(false)
         refocus.current = current.id
       }
     }
@@ -252,7 +261,7 @@ export function TvCollections() {
                 <button
                   type="button"
                   className="tv-button tv-button--small"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() => void askDelete()}
                 >
                   Delete collection…
                 </button>
@@ -384,40 +393,10 @@ export function TvCollections() {
             <button
               type="button"
               className="tv-button"
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => void askDelete()}
             >
               Delete collection…
             </button>
-          </div>
-        ) : null}
-        {confirmDelete ? (
-          <div
-            className="tv-sheet__warning"
-            role="alertdialog"
-            aria-label="Delete collection"
-          >
-            <b>Delete “{current.name}”?</b> The games stay in your library.
-            <div className="tv-collections__actions">
-              <button
-                type="button"
-                className="tv-button"
-                data-focus-default
-                autoFocus
-                onClick={() => {
-                  setConfirmDelete(false)
-                  refocus.current = current.id
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="tv-button"
-                onClick={() => remove.mutate()}
-              >
-                Delete collection
-              </button>
-            </div>
           </div>
         ) : null}
       </div>

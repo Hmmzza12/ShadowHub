@@ -9,6 +9,7 @@ import {
 import { TvKeyboard } from '@/features/tv/tv-keyboard'
 import { cn } from '@/lib/utils'
 import { useTvWindow } from './properties-context'
+import { tvModal } from '@/features/tv/tv-modal-store'
 
 /**
  * The parts Game properties (design 04 v2) is drawn with: a page with a heading, sections with rounded rows, a
@@ -131,6 +132,7 @@ export function Dropdown({
   onChange: (value: string) => void
   disabled?: boolean
 }) {
+  const tv = useTvWindow()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -171,7 +173,23 @@ export function Dropdown({
         aria-expanded={open}
         aria-label={label}
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!tv) return setOpen(!open)
+          // Shadow Mode has no small dropdown: the choices are a list in a modal.
+          void tvModal
+            .pick({
+              title: label,
+              options: options.map((option) => ({
+                id: option.value,
+                label: option.label,
+              })),
+              selected: value,
+            })
+            .then((picked) => {
+              trigger.current?.focus()
+              if (picked !== null && picked !== value) onChange(picked)
+            })
+        }}
       >
         <span>{current?.label ?? '—'}</span>
       </button>

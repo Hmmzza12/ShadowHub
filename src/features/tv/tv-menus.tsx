@@ -19,6 +19,7 @@ import { windowIpc } from '@/lib/window-ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { TvHints } from './tv-hints'
+import { tvModal } from './tv-modal-store'
 import './tv.css'
 import { whileBusy } from '@/lib/poll'
 
@@ -222,30 +223,26 @@ type PowerConfirm = 'sleep' | 'restart' | 'shutdown' | 'close'
 
 const CONFIRM: Record<
   PowerConfirm,
-  { title: string; question: string; icon: ReactNode; action: string }
+  { question: string; glyph: string; action: string }
 > = {
   sleep: {
-    title: 'Sleep PC',
     question: 'Put this PC to sleep now?',
-    icon: <Icon name="moon" size={24} />,
+    glyph: '☾',
     action: 'Sleep PC',
   },
   restart: {
-    title: 'Restart PC',
     question: 'Restart this PC now?',
-    icon: <Icon name="restore" size={24} />,
+    glyph: '↻',
     action: 'Restart PC',
   },
   shutdown: {
-    title: 'Shut down PC',
     question: 'Shut down this PC now?',
-    icon: <Icon name="power" size={24} />,
+    glyph: '⏻',
     action: 'Shut down PC',
   },
   close: {
-    title: 'Close SHADOW HUB',
     question: 'Close SHADOW HUB now?',
-    icon: <Icon name="back" size={24} />,
+    glyph: '✕',
     action: 'Close SHADOW HUB',
   },
 }
@@ -275,7 +272,6 @@ function useSavesBusy() {
 export function PowerMenu({ onClose }: { onClose: () => void }) {
   const running = useRunningGame()
   const busy = useSavesBusy()
-  const [confirm, setConfirm] = useState<PowerConfirm | null>(null)
   const [error, setError] = useState<string | null>(null)
   // D66 (35): Sleep and Restart dim the screen to black first (600 ms), with a small line.
   const power = (action: 'sleep' | 'restart' | 'shutdown') => {
@@ -292,48 +288,36 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
         setError(typeof cause === 'string' ? cause : 'That didn’t work.')
       })
   }
-  const closeApp = () => {
-    if (running || busy) setConfirm('close')
-    else void windowIpc.close()
+  // Sleep, restart and shut down always ask once more, in a Shadow Mode modal that starts on Cancel; Close SHADOW HUB asks
+  // only while a game runs or saves are being backed up or synced.
+  const ask = async (what: PowerConfirm) => {
+    const text = CONFIRM[what]
+    const warnings = [
+      running
+        ? what === 'close'
+          ? `${running.title ?? 'A game'} keeps running, but SHADOW HUB stops tracking its playtime and won’t back up its saves when you quit.`
+          : `${running.title ?? 'A game'} will close. Save in game first.`
+        : null,
+      busy && what === 'close'
+        ? 'A save backup or Cloud sync is still running. Closing now stops it before it finishes.'
+        : null,
+    ].filter(Boolean)
+    const answer = await tvModal.ask({
+      icon: { glyph: text.glyph, tone: 'danger' },
+      title: text.question,
+      body: warnings.length ? warnings.join(' ') : undefined,
+      buttons: [
+        { id: 'cancel', label: 'Cancel', safe: true },
+        { id: 'go', label: text.action, tone: 'danger' },
+      ],
+    })
+    if (answer !== 'go') return
+    if (what === 'close') void windowIpc.close()
+    else void power(what)
   }
-  if (confirm) {
-    const text = CONFIRM[confirm]
-    return (
-      <Sheet
-        key={confirm}
-        label={text.title}
-        className="tv-sheet--power"
-        onClose={() => setConfirm(null)}
-      >
-        <div className="tv-sheet__title">{text.question}</div>
-        {running ? (
-          <p className="tv-sheet__warning">
-            {confirm === 'close'
-              ? `${running.title ?? 'A game'} keeps running, but SHADOW HUB stops tracking its playtime and won’t back up its saves when you quit.`
-              : `${running.title ?? 'A game'} will close. Save in game first.`}
-          </p>
-        ) : null}
-        {busy && confirm === 'close' ? (
-          <p className="tv-sheet__warning">
-            A save backup or Cloud sync is still running. Closing now stops it
-            before it finishes.
-          </p>
-        ) : null}
-        <Item
-          icon={<Icon name="back" size={24} />}
-          label="Cancel"
-          first
-          onSelect={() => setConfirm(null)}
-        />
-        <Item
-          icon={text.icon}
-          label={text.action}
-          onSelect={() =>
-            confirm === 'close' ? void windowIpc.close() : void power(confirm)
-          }
-        />
-      </Sheet>
-    )
+  const closeApp = () => {
+    if (running || busy) void ask('close')
+    else void windowIpc.close()
   }
   return (
     <Sheet
@@ -379,19 +363,19 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
           icon={<Icon name="moon" size={24} />}
           label="Sleep PC…"
           detail="asks again"
-          onSelect={() => setConfirm('sleep')}
+          onSelect={() => void ask('sleep')}
         />
         <Item
           icon={<Icon name="restore" size={24} />}
           label="Restart PC…"
           detail="asks again"
-          onSelect={() => setConfirm('restart')}
+          onSelect={() => void ask('restart')}
         />
         <Item
           icon={<Icon name="power" size={24} />}
           label="Shut down PC…"
           detail="asks again"
-          onSelect={() => setConfirm('shutdown')}
+          onSelect={() => void ask('shutdown')}
         />
       </section>
     </Sheet>

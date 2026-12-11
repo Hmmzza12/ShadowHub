@@ -215,6 +215,7 @@ export function useAchievements(gameId: string) {
             title: 'Achievement unlocked',
             detail: item.name,
             variant: 'achievement',
+            kind: (item.globalPercent ?? 100) <= 10 ? 'rare' : 'achievement',
             duration: 4000,
           })
     }
