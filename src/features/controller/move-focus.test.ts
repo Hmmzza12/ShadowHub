@@ -59,4 +59,65 @@ describe('moving focus with a direction', () => {
     expect(b.focus).toHaveBeenCalledWith({ preventScroll: true })
     expect(b).toHaveFocus()
   })
+
+  describe('a vertical list (D98)', () => {
+    /** A list whose items sit side by side or out of order on the screen: the list is still walked in order. */
+    function list() {
+      const scope = document.createElement('div')
+      scope.setAttribute('data-couch-scope', '')
+      const menu = document.createElement('div')
+      menu.setAttribute('data-nav', 'vertical')
+      const first = tile({ left: 0, top: 0 })
+      const second = tile({ left: 300, top: 0 })
+      const third = tile({ left: 0, top: 400 })
+      const group = document.createElement('div')
+      group.setAttribute('data-nav', 'row')
+      const a = tile({ left: 0, top: 600 })
+      const b = tile({ left: 120, top: 600 })
+      group.append(a, b)
+      menu.append(first, second, third, group)
+      const beside = tile({ left: 700, top: 0 })
+      scope.append(menu, beside)
+      document.body.appendChild(scope)
+      return { first, second, third, a, b, beside }
+    }
+
+    it('walks the items in order with Up and Down, even when one is beside the other', () => {
+      const { first, second, third, a } = list()
+      first.focus()
+      moveFocus('down')
+      expect(second).toHaveFocus()
+      moveFocus('down')
+      expect(third).toHaveFocus()
+      moveFocus('down')
+      expect(a).toHaveFocus()
+      moveFocus('up')
+      expect(third).toHaveFocus()
+    })
+
+    it('never goes sideways to another item of the list, but leaves it for what is beside it', () => {
+      const { first, second, beside } = list()
+      second.focus()
+      moveFocus('left')
+      expect(second).toHaveFocus()
+      moveFocus('right')
+      expect(beside).toHaveFocus()
+      first.focus()
+      moveFocus('right')
+      expect(first).not.toHaveFocus()
+      expect(second).not.toHaveFocus()
+    })
+
+    it('moves along a group with Left and Right and leaves it with Up and Down', () => {
+      const { third, a, b } = list()
+      a.focus()
+      moveFocus('right')
+      expect(b).toHaveFocus()
+      moveFocus('up')
+      expect(third).toHaveFocus()
+      third.focus()
+      moveFocus('down')
+      expect(a).toHaveFocus()
+    })
+  })
 })

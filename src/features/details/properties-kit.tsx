@@ -176,7 +176,12 @@ export function Dropdown({
         <span>{current?.label ?? '—'}</span>
       </button>
       {open ? (
-        <div className="sh-pw__list" role="listbox" aria-label={label}>
+        <div
+          className="sh-pw__list"
+          role="listbox"
+          data-nav="vertical"
+          aria-label={label}
+        >
           {options.map((option) => (
             <button
               key={option.value}

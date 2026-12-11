@@ -899,7 +899,7 @@ export function TvSettings() {
       >
         <h1 className="tv-set__heading">{category.label}</h1>
         {category.extra}
-        <div className="tv-set__opts">
+        <div className="tv-set__opts" data-nav="vertical">
           {category.rows.map((row) => (
             <Row key={row.id} row={row} variant="pill" />
           ))}
@@ -919,6 +919,7 @@ export function TvSettings() {
     >
       <nav
         className="tv-set__cats"
+        data-nav="vertical"
         aria-label="Shadow Mode settings categories"
       >
         <div className="tv-set__label">SHADOW MODE SETTINGS</div>
@@ -948,7 +949,7 @@ export function TvSettings() {
       <div className="tv-set__panel" ref={panel}>
         <h1 className="tv-set__title">{category.label}</h1>
         {category.extra}
-        <div className="tv-set__group">
+        <div className="tv-set__group" data-nav="vertical">
           {category.rows.map((row) => (
             <Row key={row.id} row={row} variant="list" />
           ))}

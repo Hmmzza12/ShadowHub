@@ -221,6 +221,7 @@ export function PropertiesDialog({
           <div
             className="sh-pw__nav"
             role="tablist"
+            data-nav="vertical"
             aria-orientation="vertical"
             aria-label="Properties"
           >

@@ -2275,3 +2275,22 @@
 .tv-chip:empty {
   display: none;
 }
+
+/* D98: a short pulse on the item a screen change has just given focus to, so it is clear where you are. */
+.tv-shell [data-pulse] {
+  animation: tv-pulse 640ms ease-out 1;
+}
+@keyframes tv-pulse {
+  0% {
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  35% {
+    filter: drop-shadow(0 0 22px var(--sh-accent));
+  }
+  100% {
+    filter: drop-shadow(0 0 0 transparent);
+  }
+}
+:root[data-motion='off'] .tv-shell [data-pulse] {
+  animation: none;
+}

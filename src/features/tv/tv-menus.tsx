@@ -98,6 +98,7 @@ export function Sheet({
       <dialog
         ref={dialog}
         className={`tv-sheet ${className}`}
+        data-nav="vertical"
         aria-label={label}
         aria-modal="true"
         onCancel={(event) => {

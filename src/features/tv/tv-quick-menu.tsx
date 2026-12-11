@@ -219,7 +219,7 @@ function PlayRow({
   )
 }
 
-/** Favorite, Collection, Saves, Details, Properties: five tiles in one row; left and right move between them. */
+/** Favorite, Collection, Saves, Details, Properties: five rows, one under the other; Up and Down move between them. */
 function Tiles({
   game,
   favorite,
@@ -234,28 +234,6 @@ function Tiles({
   onClose: () => void
 }) {
   const navigate = useNavigate()
-  const row = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = row.current
-    if (!element) return
-    const onDirection = (event: Event) => {
-      const step =
-        (event as CustomEvent<string>).detail === 'left'
-          ? -1
-          : (event as CustomEvent<string>).detail === 'right'
-            ? 1
-            : 0
-      if (!step) return
-      const tiles = [...element.querySelectorAll<HTMLElement>('button')]
-      const at = tiles.indexOf(document.activeElement as HTMLElement)
-      const next = tiles[at + step]
-      // Moving off either end stays put rather than jumping to another row.
-      event.preventDefault()
-      next?.focus()
-    }
-    element.addEventListener('tv-direction', onDirection)
-    return () => element.removeEventListener('tv-direction', onDirection)
-  }, [])
   const open = (tab?: 'saves') => {
     onClose()
     void navigate({
@@ -272,17 +250,20 @@ function Tiles({
   ) => (
     <button
       type="button"
-      className="tv-quick__tile"
+      className="tv-quick__row"
       aria-pressed={pressed}
       data-on={pressed || undefined}
       onClick={onSelect}
     >
-      <Icon name={icon} size={24} />
-      <span>{label}</span>
+      <Icon name={icon} size={22} />
+      <span className="tv-quick__row-label">{label}</span>
+      {pressed !== undefined ? (
+        <span className="tv-quick__row-detail">{pressed ? 'On' : 'Off'}</span>
+      ) : null}
     </button>
   )
   return (
-    <div className="tv-quick__tiles" ref={row} role="group" aria-label="Game">
+    <div className="tv-quick__tiles" role="group" aria-label="Game">
       {tile('star', 'Favorite', onFavorite, favorite)}
       {tile('stack', 'Collection', onCollection)}
       {tile('restore', 'Saves', () => open('saves'))}
@@ -418,7 +399,7 @@ function Recent({ onClose }: { onClose: () => void }) {
   return (
     <section className="tv-quick__section" aria-label="Jump back in">
       <div className="tv-quick__label">JUMP BACK IN</div>
-      <div className="tv-quick__recent">
+      <div className="tv-quick__recent" data-nav="row">
         {items.slice(0, 5).map((game) => (
           <button
             key={game.id}

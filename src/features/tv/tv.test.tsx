@@ -998,21 +998,19 @@ describe('TV quick menu (D60)', () => {
     }
   })
 
-  it('moves left and right between the five tiles and stays inside the row', async () => {
+  it('lists the game’s actions one under the other in a list that Up and Down walk', async () => {
     const { menu } = await openOver()
-    const tile = (name: string) =>
-      within(menu).getByRole('button', { name: new RegExp(`^${name}`) })
-    act(() => tile('Favorite').focus())
-    act(() => emitAction('right'))
-    expect(document.activeElement).toBe(tile('Collection'))
-    act(() => emitAction('right'))
-    act(() => emitAction('right'))
-    act(() => emitAction('right'))
-    expect(document.activeElement).toBe(tile('Properties'))
-    act(() => emitAction('right'))
-    expect(document.activeElement).toBe(tile('Properties'))
-    act(() => emitAction('left'))
-    expect(document.activeElement).toBe(tile('Details'))
+    expect(menu).toHaveAttribute('data-nav', 'vertical')
+    const rows = within(
+      within(menu).getByRole('group', { name: 'Game' }),
+    ).getAllByRole('button')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'FavoriteOff',
+      'Collection',
+      'Saves',
+      'Details',
+      'Properties',
+    ])
   })
 
   it('Favorite stays open and is pressed; Saves opens the game page on its Saves tab', async () => {
