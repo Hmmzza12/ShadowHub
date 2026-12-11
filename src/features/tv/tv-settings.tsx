@@ -39,6 +39,8 @@ import {
   useWindowsAnimationsOff,
 } from '@/features/motion/windows-animations'
 import { TvHints, type TvHint } from './tv-hints'
+import { FullPreview, PreviewCard } from './tv-preview-card'
+import { PREVIEW_CATEGORIES, previewedFor } from './tv-preview-model'
 import './tv-settings.css'
 
 type Values = readonly (readonly [string, string])[]
@@ -791,6 +793,7 @@ function Row({ row, variant }: { row: TvRow; variant: 'list' | 'pill' }) {
 
 const SELECT_HINTS: TvHint[] = [
   { action: 'confirm', label: 'Select' },
+  { action: 'favorite', label: 'Preview' },
   {
     action: 'previous',
     label: 'Change value',
@@ -806,6 +809,26 @@ const SELECT_HINTS: TvHint[] = [
  */
 export function TvSettings() {
   const { appearance } = useAppearance()
+  const chosenTv = useTvSettings()
+  // D103: the preview shows what the row with focus would choose, before it is chosen; Y opens it full screen.
+  const [peek, setPeek] = useState<string | null>(null)
+  const [fullPreview, setFullPreview] = useState(false)
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) =>
+      setPeek(
+        (event.target as HTMLElement | null)
+          ?.closest?.('[data-tv-setting]')
+          ?.getAttribute('data-tv-setting') ?? null,
+      )
+    document.addEventListener('focusin', onFocus)
+    return () => document.removeEventListener('focusin', onFocus)
+  }, [])
+  const previewed = previewedFor(peek, {
+    layout: chosenTv.layout,
+    landscape: chosenTv.landscapeFocus,
+    theme: appearance.resolvedThemeId,
+    topBar: chosenTv.topBar,
+  })
   const aurora = appearance.resolvedThemeId === 'aurora'
   const [error, setError] = useState<string | null>(null)
   const all = useCategories(setError)
@@ -893,6 +916,17 @@ export function TvSettings() {
     }
   }, [open])
 
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== 'favorite') return
+      if (!PREVIEW_CATEGORIES.has(current)) return
+      event.preventDefault()
+      setFullPreview(true)
+    }
+    window.addEventListener('tv-action', onAction)
+    return () => window.removeEventListener('tv-action', onAction)
+  }, [current])
+
   const focusFirstRow = () => {
     // Rows already on the page (Obsidian) get focus now; Aurora's appear after the next commit.
     const row = screen.current?.querySelector<HTMLElement>('[data-tv-setting]')
@@ -955,12 +989,27 @@ export function TvSettings() {
       >
         <h1 className="tv-set__heading">{category.label}</h1>
         {category.extra}
+        {PREVIEW_CATEGORIES.has(category.id) ? (
+          <PreviewCard previewed={previewed} />
+        ) : null}
         <div className="tv-set__opts" data-nav="vertical">
           {category.rows.map((row) => (
             <Row key={row.id} row={row} variant="pill" />
           ))}
         </div>
         {problem}
+        {fullPreview ? (
+          <FullPreview
+            previewed={previewed}
+            onClose={() => setFullPreview(false)}
+          />
+        ) : null}
+        {fullPreview ? (
+          <FullPreview
+            previewed={previewed}
+            onClose={() => setFullPreview(false)}
+          />
+        ) : null}
         <TvHints hints={SELECT_HINTS} />
       </section>
     )
@@ -1005,6 +1054,9 @@ export function TvSettings() {
       <div className="tv-set__panel" ref={panel}>
         <h1 className="tv-set__title">{category.label}</h1>
         {category.extra}
+        {PREVIEW_CATEGORIES.has(category.id) ? (
+          <PreviewCard previewed={previewed} />
+        ) : null}
         <div className="tv-set__group" data-nav="vertical">
           {category.rows.map((row) => (
             <Row key={row.id} row={row} variant="list" />
@@ -1012,6 +1064,12 @@ export function TvSettings() {
         </div>
         {problem}
       </div>
+      {fullPreview ? (
+        <FullPreview
+          previewed={previewed}
+          onClose={() => setFullPreview(false)}
+        />
+      ) : null}
       <TvHints hints={SELECT_HINTS} />
     </section>
   )
