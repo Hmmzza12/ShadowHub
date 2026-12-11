@@ -1,0 +1,92 @@
+/* The store match step (design 09): used by the Add a game window and Properties › Store match. */
+.sh-sm {
+  display: grid;
+  gap: 12px;
+}
+.sh-sm__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.sh-sm__opt {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 8px;
+  border: none;
+  border-radius: 12px;
+  background: var(--sh-sunk, var(--sh-background));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  color: var(--sh-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-sm__opt[data-on] {
+  box-shadow: inset 0 0 0 2px var(--sh-accent);
+}
+.sh-sm__opt:focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-sm__opt > b {
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+.sh-sm__opt > span:not(.sh-sm__art) {
+  color: var(--sh-text-3);
+  font-size: 11px;
+}
+.sh-sm__art {
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--sh-raise);
+}
+.sh-sm__image,
+.sh-sm__image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-sm__best {
+  justify-self: start;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--sh-accent);
+  color: var(--on-accent) !important;
+  font:
+    800 9.5px 'Segoe UI',
+    sans-serif !important;
+  letter-spacing: 0.06em;
+}
+.sh-sm__note {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+}
+.sh-sm__error {
+  margin: 0;
+  color: var(--sh-problems-text, var(--sh-problems));
+  font-size: 12.5px;
+}
+.sh-sm__search {
+  display: flex;
+  gap: 8px;
+}
+.sh-sm__search .sh-pw__inp {
+  flex: 1;
+  width: auto;
+}
+.sh-sm__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The picture in the "Matched game" row of Properties. */
+.sh-pw__match-art .sh-sm__art {
+  height: 100%;
+  aspect-ratio: auto;
+}

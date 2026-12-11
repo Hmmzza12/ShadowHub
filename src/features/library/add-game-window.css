@@ -1,0 +1,179 @@
+/* Add a game (design 09): one solid window in every theme, through the theme's own tokens. */
+.sh-ag {
+  width: min(900px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: 20px 22px;
+  overflow: auto;
+  border: none;
+  border-radius: 18px;
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--sh-line-2, var(--sh-line)),
+    0 40px 100px rgb(0 0 0 / 0.6);
+}
+.sh-ag::backdrop {
+  background: rgb(0 0 0 / 0.62);
+}
+.sh-ag:not([open]) {
+  display: none;
+}
+.sh-ag :focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-ag__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sh-ag__top h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.sh-ag__x {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sh-ag__ways {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+}
+.sh-ag__way {
+  display: grid;
+  gap: 2px;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--sh-sunk, var(--sh-background));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-ag__way[aria-selected='true'] {
+  box-shadow: inset 0 0 0 2px var(--sh-accent);
+}
+.sh-ag__way:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.sh-ag__way svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+.sh-ag__way b {
+  margin-top: 8px;
+  font-size: 14px;
+}
+.sh-ag__way span {
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ag__step {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-ag__cap {
+  color: var(--sh-text-3);
+  font:
+    700 10.5px Consolas,
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.sh-ag__file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.sh-ag__inp {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: none;
+  border-radius: 9px;
+  background: var(--sh-sunk, var(--sh-background));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-ag__inp--mono {
+  font-family: Consolas, monospace;
+  font-size: 12px;
+}
+.sh-ag__fld {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.sh-ag__fld label {
+  color: var(--sh-text-2);
+  font-size: 12px;
+}
+.sh-ag__text {
+  margin: 10px 0 0;
+  color: var(--sh-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sh-ag__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.sh-ag__error {
+  margin: 12px 0 0;
+  color: var(--sh-problems-text, var(--sh-problems));
+  font-size: 12.5px;
+}
+.sh-ag__results {
+  margin-top: 14px;
+}
+.sh-ag__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ag__r {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.sh-ag .sh-sm__grid.sh-ag__results {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}

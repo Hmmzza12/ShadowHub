@@ -32,9 +32,8 @@ import {
   StoreProblems,
 } from './library-states'
 import { LibraryToolbar } from './library-toolbar'
-import { LibraryTools } from './library-tools'
 import { HiddenGamesList } from './hidden-games'
-import { AddGameDialog } from './add-game-dialog'
+import { AddGameWindow } from './add-game-window'
 import { MergeControls } from './merge-controls'
 import { librarySelection, useLibrarySelection } from './selection'
 import { LibraryGrid } from './virtual-library-grid'
@@ -86,7 +85,6 @@ export function LibraryPage({
     const timer = setTimeout(() => setSearchTerm(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  const [toolsOpen, setToolsOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [checked, setChecked] = useState<LibraryItem[]>([])
   const [checkedRevision, setCheckedRevision] = useState(0)
@@ -260,12 +258,9 @@ export function LibraryPage({
         onInstalledOnly={(value) => saveView(sort, value)}
         layout={appearance.libraryLayout}
         onLayout={setLayout}
-        toolsOpen={toolsOpen}
-        onTools={() => setToolsOpen(!toolsOpen)}
-        onAddManually={() => setAdding(true)}
+        onAdd={() => setAdding(true)}
       />
-      {toolsOpen ? <LibraryTools /> : null}
-      {adding ? <AddGameDialog onDone={() => setAdding(false)} /> : null}
+      {adding ? <AddGameWindow onDone={() => setAdding(false)} /> : null}
       {aurora && filter === 'all' && !searchTerm.trim() && !firstRun ? (
         <ContinueBanner />
       ) : null}

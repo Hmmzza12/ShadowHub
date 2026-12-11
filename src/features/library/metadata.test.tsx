@@ -4,8 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { MetadataPanel } from './metadata-panel'
 import { MetadataEditor } from './metadata-editor'
-import { LibraryTools } from './library-tools'
-import { CatalogueAdd } from './catalogue-add'
 
 afterEach(() => vi.restoreAllMocks())
 const fixture: GameDetails = {
@@ -151,58 +149,4 @@ it('rejects negative completion times and keeps unknown controller capabilities'
     adaptiveTriggers: null,
     dualsense: null,
   })
-})
-it('shows provider failure safely and permits manual title addition', async () => {
-  vi.spyOn(metadataIpc, 'progress').mockResolvedValue({
-    running: false,
-    cancelled: false,
-    total: 2,
-    completed: 2,
-    failed: 1,
-    needsMatch: 1,
-    currentProvider: null,
-    errorCode: 'credentials_missing',
-  })
-  const add = vi.spyOn(metadataIpc, 'add').mockResolvedValue('g')
-  wrap(<LibraryTools />)
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'credentials_missing',
-  )
-  fireEvent.click(screen.getByText('Add a personal collection game'))
-  fireEvent.change(screen.getByLabelText('Game title'), {
-    target: { value: 'Personal title' },
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Add to wishlist' }))
-  await waitFor(() => expect(add).toHaveBeenCalledWith('Personal title'))
-})
-it('catalogue addition confirms identity and preserves a saved title if linking fails', async () => {
-  vi.spyOn(metadataIpc, 'search').mockResolvedValue([
-    {
-      providerMatchId: '1',
-      displayName: 'Exact edition',
-      releaseDate: null,
-      platforms: ['PC'],
-      coverUrl: null,
-    },
-  ])
-  const add = vi.spyOn(metadataIpc, 'add').mockResolvedValue('g')
-  vi.spyOn(metadataIpc, 'details').mockResolvedValue(fixture)
-  vi.spyOn(metadataIpc, 'match').mockRejectedValue('network unavailable')
-  wrap(<CatalogueAdd />)
-  fireEvent.click(screen.getByText('Search catalogue & add'))
-  fireEvent.change(screen.getByLabelText('IGDB catalogue title'), {
-    target: { value: 'Exact' },
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Search catalogue' }))
-  fireEvent.click(await screen.findByRole('button', { name: /Exact edition/ }))
-  expect(add).not.toHaveBeenCalled()
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Confirm catalogue addition' }),
-  )
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'wishlist game was saved',
-  )
-  expect(
-    screen.getByRole('button', { name: 'Confirm catalogue addition' }),
-  ).toBeDisabled()
 })

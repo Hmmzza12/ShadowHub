@@ -1,10 +1,8 @@
-import { Icon } from '@/components/icons'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
 import type { LibrarySort } from '@/lib/ipc'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { SORT_LABELS } from '@/components/library/game-text'
 import '@/components/library/library.css'
-import { LibraryAddMenu } from './library-add'
 
 const GridIcon = () => (
   <svg
@@ -39,7 +37,7 @@ const ListIcon = () => (
 
 /**
  * The library's one row of controls (N-DesktopLibrary): search, sort, the Installed toggle,
- * grid or list, TV mode, "+ Add" (scan, add a folder), and the other library tools behind "···".
+ * grid or list, TV mode, and "+ Add", which opens the Add a game window (a game on this PC, a folder, or a game found by name).
  */
 export function LibraryToolbar({
   search,
@@ -50,9 +48,7 @@ export function LibraryToolbar({
   onInstalledOnly,
   layout,
   onLayout,
-  toolsOpen,
-  onTools,
-  onAddManually,
+  onAdd,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -62,9 +58,7 @@ export function LibraryToolbar({
   onInstalledOnly: (value: boolean) => void
   layout: LibraryLayout
   onLayout: (value: LibraryLayout) => void
-  toolsOpen: boolean
-  onTools: () => void
-  onAddManually: () => void
+  onAdd: () => void
 }) {
   const grid = layout === 'cover_grid'
   return (
@@ -147,17 +141,13 @@ export function LibraryToolbar({
       >
         Shadow Mode
       </button>
-      <LibraryAddMenu onAddManually={onAddManually} />
       <button
         type="button"
-        className="sh-round"
-        aria-label="Library tools"
-        title="Add games and refresh artwork"
-        aria-expanded={toolsOpen}
-        aria-controls="sh-library-tools"
-        onClick={onTools}
+        className="sh-pill sh-pill--add"
+        aria-label="Add a game"
+        onClick={onAdd}
       >
-        <Icon name="dots" size={20} />
+        <span aria-hidden="true">+</span> Add
       </button>
     </div>
   )

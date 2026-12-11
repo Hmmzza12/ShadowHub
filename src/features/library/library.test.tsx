@@ -28,6 +28,7 @@ import {
   type LibraryPage,
   type SourceScanStatus,
 } from '@/lib/ipc'
+import { artMatchIpc } from '@/lib/art-match-ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { windowIpc } from '@/lib/window-ipc'
@@ -291,77 +292,90 @@ describe('library toolbar', () => {
     )
   })
 
-  it('keeps the older library tools one click away', async () => {
-    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
-    vi.spyOn(metadataIpc, 'progress').mockResolvedValue({
-      running: false,
-      total: 0,
-    } as never)
-    await renderLibrary()
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Library tools' }),
-    )
-    expect(screen.getByText('Add a personal collection game')).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'Refresh metadata & artwork' }),
-    ).toBeVisible()
-  })
-
-  it('puts the ways to add games behind a visible "+ Add" button', async () => {
+  it('opens the Add a game window from "+ Add", with its three ways in', async () => {
     configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
     await renderLibrary()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
-    const menu = screen.getByRole('menu', { name: 'Add games' })
+    expect(screen.queryByRole('button', { name: 'Library tools' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a game' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a game' })
     expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Add a game manually…', 'Scan this PC', 'Add a game folder…'])
+      within(dialog)
+        .getAllByRole('tab')
+        .map((tab) => tab.querySelector('b')?.textContent),
+    ).toEqual(['A game on this PC', 'Scan a folder', 'Find a game'])
+    // The old block is gone from the library.
+    expect(screen.queryByText('Add a personal collection game')).toBeNull()
+    expect(screen.queryByText('Search catalogue & add')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Refresh metadata & artwork' }),
+    ).toBeNull()
   })
 
-  it('adds a game by hand: name, program from the Open dialog, optional cover', async () => {
+  it('adds a game on this PC: its file, its name, then the store match step with the best match marked', async () => {
     configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
     vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(
-      'D:\\Games\\Star Drift\\StarDrift.exe',
+      'D:\\Games\\RE9\\re9.exe',
     )
-    vi.spyOn(manualIpc, 'pickCover').mockResolvedValue('D:\\Art\\drift.png')
     const add = vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
-    await renderLibrary()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
-    fireEvent.click(
-      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Add a game manually',
+    vi.spyOn(artMatchIpc, 'candidates').mockResolvedValue({
+      linked: null,
+      candidates: [
+        {
+          appId: '1',
+          title: 'Resident Evil Requiem',
+          score: 0.7,
+          image: null,
+          linked: false,
+        },
+        {
+          appId: '2',
+          title: 'Resident Evil 4',
+          score: 0.5,
+          image: null,
+          linked: false,
+        },
+      ],
     })
-    // Nothing is added without a program.
+    const skip = vi.spyOn(artMatchIpc, 'setSkipped').mockResolvedValue()
+    await renderLibrary()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a game' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a game' })
+    // Nothing is added without a game file.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Give the game a name.',
+      'Choose the game’s program.',
     )
-    const [programButton, coverButton] = within(dialog).getAllByRole('button', {
-      name: 'Browse…',
-    })
-    fireEvent.click(programButton!)
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Choose file…' }),
+    )
     // The name starts as the program's file name.
     await waitFor(() =>
-      expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
+      expect(within(dialog).getByLabelText('Name')).toHaveValue('re9'),
     )
-    expect(dialog).toHaveTextContent('StarDrift.exe')
     fireEvent.change(within(dialog).getByLabelText('Name'), {
-      target: { value: 'Star Drift' },
+      target: { value: 'Resident evil 9' },
     })
-    fireEvent.click(coverButton!)
-    await waitFor(() => expect(dialog).toHaveTextContent('drift.png'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith(
-        'Star Drift',
-        'D:\\Games\\Star Drift\\StarDrift.exe',
-        'D:\\Art\\drift.png',
+        'Resident evil 9',
+        'D:\\Games\\RE9\\re9.exe',
+        null,
       ),
     )
     expect(await screen.findByText('Game added')).toBeVisible()
+    // Step 2: the Steam games it may be; the closest is marked.
+    const matches = await within(dialog).findByRole('group', {
+      name: 'Close matches',
+    })
+    expect(
+      within(matches)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Use Resident Evil Requiem', 'Use Resident Evil 4'])
+    expect(within(matches).getAllByText('BEST MATCH')).toHaveLength(1)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Skip match' }))
+    await waitFor(() => expect(skip).toHaveBeenCalledWith('g-new', true))
   })
 
   it('reads a game added again afresh, so a removed (hidden) state is not shown from before', async () => {
@@ -371,21 +385,21 @@ describe('library toolbar', () => {
       'D:\\Games\\Star Drift\\StarDrift.exe',
     )
     vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
+    vi.spyOn(artMatchIpc, 'candidates').mockResolvedValue({
+      linked: null,
+      candidates: [],
+    })
+    vi.spyOn(artMatchIpc, 'search').mockResolvedValue([])
     // The pane shows the game, so its details are read once (and kept for a minute).
     librarySelection.select(drift)
     await renderLibrary()
     const details = vi.mocked(metadataIpc.details)
     await waitFor(() => expect(details).toHaveBeenCalledWith('g-new'))
     const before = details.mock.calls.length
-    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a game' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a game' })
     fireEvent.click(
-      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Add a game manually',
-    })
-    fireEvent.click(
-      within(dialog).getAllByRole('button', { name: 'Browse…' })[0]!,
+      within(dialog).getByRole('button', { name: 'Choose file…' }),
     )
     await waitFor(() =>
       expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
@@ -394,61 +408,6 @@ describe('library toolbar', () => {
     expect(await screen.findByText('Game added')).toBeVisible()
     await waitFor(() =>
       expect(details.mock.calls.length).toBeGreaterThan(before),
-    )
-  })
-
-  it('says why next to the Cover field when the picked image is too big, and keeps the cover unset', async () => {
-    configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
-    vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue(
-      'D:\\Games\\Star Drift\\StarDrift.exe',
-    )
-    const pickCover = vi
-      .spyOn(manualIpc, 'pickCover')
-      .mockRejectedValueOnce(
-        'This image is larger than 20 MB. Choose a smaller one.',
-      )
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce('D:\\Art\\drift.png')
-    const add = vi.spyOn(manualIpc, 'add').mockResolvedValue('g-new')
-    await renderLibrary()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add games' }))
-    fireEvent.click(
-      screen.getByRole('menuitem', { name: 'Add a game manually…' }),
-    )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Add a game manually',
-    })
-    const [programButton, coverButton] = within(dialog).getAllByRole('button', {
-      name: 'Browse…',
-    })
-    fireEvent.click(coverButton!)
-    const reason = await within(dialog).findByRole('alert')
-    expect(reason).toHaveTextContent(
-      'This image is larger than 20 MB. Choose a smaller one.',
-    )
-    expect(coverButton).toHaveAccessibleDescription(
-      /This image is larger than 20 MB/,
-    )
-    expect(dialog).toHaveTextContent('No image chosen')
-    // Cancelling the next pick keeps the reason; a good image clears it.
-    fireEvent.click(coverButton!)
-    await waitFor(() => expect(pickCover).toHaveBeenCalledTimes(2))
-    expect(within(dialog).getByRole('alert')).toBeVisible()
-    fireEvent.click(coverButton!)
-    await waitFor(() => expect(dialog).toHaveTextContent('drift.png'))
-    expect(within(dialog).queryByRole('alert')).toBeNull()
-    // The game can still be added, with or without a cover.
-    fireEvent.click(programButton!)
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText('Name')).toHaveValue('StarDrift'),
-    )
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add game' }))
-    await waitFor(() =>
-      expect(add).toHaveBeenCalledWith(
-        'StarDrift',
-        'D:\\Games\\Star Drift\\StarDrift.exe',
-        'D:\\Art\\drift.png',
-      ),
     )
   })
 })
@@ -789,7 +748,7 @@ describe('detail pane game summary', () => {
 })
 
 describe('Hidden games (owner fix, 2026-11-13)', () => {
-  it('has an entry at the bottom of the sidebar and in the toolbar ··· only while games are hidden', async () => {
+  it('has an entry at the bottom of the sidebar only while games are hidden', async () => {
     configure({ page: () => ({ items: [game('g-1', 'Ashen Gate')] }) })
     vi.mocked(libraryIpc.counts).mockResolvedValue({ ...counts, hidden: 0 })
     const first = await renderLibrary()
@@ -800,10 +759,6 @@ describe('Hidden games (owner fix, 2026-11-13)', () => {
     await renderLibrary()
     const entry = await screen.findByRole('link', { name: /Hidden games/ })
     expect(entry).toHaveTextContent('2')
-    fireEvent.click(screen.getByRole('button', { name: 'Library tools' }))
-    expect(
-      await screen.findByRole('button', { name: 'Hidden games · 2' }),
-    ).toBeVisible()
   })
 
   it('lists each hidden game with Show in library, keeping its favourite and status', async () => {
