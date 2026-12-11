@@ -31,8 +31,9 @@ use unicode_normalization::UnicodeNormalization;
 const KINDS: [&str; 4] = ["cover", "hero", "logo", "icon"];
 /// The provider the pictures are recorded under (the same Steam store pictures the launcher art uses).
 const PROVIDER: &str = "steam-store";
-/// Where a look-up is recorded, so that it is not repeated for a week.
-const ATTEMPT: &str = "steam-title";
+/// Where a look-up is recorded, so that it is not repeated for a week. D95 changed how titles are matched
+/// (they are scored, no longer compared exactly), so games the old way had looked up are looked up again once.
+const ATTEMPT: &str = "steam-title-2";
 const RETRY_MS: i64 = 7 * 24 * 3_600_000;
 /// Games looked up in one pass.
 const BATCH: i64 = 12;
