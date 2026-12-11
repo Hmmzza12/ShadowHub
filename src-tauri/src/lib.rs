@@ -22,6 +22,7 @@ pub mod edition;
 mod emulation_commands;
 pub mod events;
 mod executable_commands;
+mod launch_settings_commands;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
@@ -356,6 +357,9 @@ pub fn run() -> Result<(), StartupError> {
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
     // The programs a folder game could start, and the one picked (D80).
     let executables = application::executables::ExecutableService::new(database.pool().clone());
+    // How each game is started: added words, start folder, administrator, tray (D97).
+    let launch_settings =
+        application::launch_settings::LaunchSettingsService::new(database.pool().clone());
     // Art for Epic and GOG games from what each launcher itself keeps (D55): paused while a game runs.
     let launcher_art = application::launcher_art::LauncherArtService::new(
         database.pool().clone(),
@@ -658,6 +662,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(source_paths)
         .manage(playtime)
         .manage(launches)
+        .manage(launch_settings)
         .manage(metadata)
         .manage(achievements)
         .manage(metadata_settings)
@@ -757,6 +762,10 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_is_maximized,
             window_commands::window_close,
             window_commands::window_start_drag,
+            window_commands::window_hide_to_tray,
+            window_commands::window_restore_from_tray,
+            launch_settings_commands::launch_settings_get,
+            launch_settings_commands::launch_settings_save,
             window_commands::window_set_backdrop,
             window_commands::wallpaper_tint,
             art_match_commands::art_match_candidates,

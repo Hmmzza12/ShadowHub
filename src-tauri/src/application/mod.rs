@@ -16,6 +16,7 @@ pub use steam_settings::{SteamCredentialStatus, SteamSettingsError, SteamSetting
 pub mod couch_settings;
 pub mod executables;
 pub mod launch_service;
+pub mod launch_settings;
 pub mod launcher_art;
 pub mod manual_games;
 pub mod media_editor;

@@ -37,6 +37,66 @@ pub fn window_close(window: tauri::Window) -> Result<(), String> {
         .map_err(|_| "The window could not be closed.".into())
 }
 
+/// The tray icon that stands in for the window while a game with "close to the tray" is played.
+const PLAY_TRAY: &str = "play-tray";
+
+/// Shows the window again and takes the tray icon away.
+fn bring_back(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    let _ = app.remove_tray_by_id(PLAY_TRAY);
+}
+
+/// D97: while a game with "close to the tray while playing" runs, the window goes to a tray icon; clicking the
+/// icon, or its "Open SHADOW HUB", brings the window back. The page asks for it when the game's play is verified.
+#[tauri::command]
+pub fn window_hide_to_tray(app: tauri::AppHandle, window: tauri::Window) -> Result<(), String> {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    };
+    let failed = |_| "The window could not go to the tray.".to_owned();
+    if app.tray_by_id(PLAY_TRAY).is_none() {
+        let open = MenuItem::with_id(&app, "open", "Open SHADOW HUB", true, None::<&str>)
+            .map_err(failed)?;
+        let menu = Menu::with_items(&app, &[&open]).map_err(failed)?;
+        let mut tray = TrayIconBuilder::with_id(PLAY_TRAY)
+            .tooltip("SHADOW HUB")
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| {
+                if event.id().as_ref() == "open" {
+                    bring_back(app);
+                }
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    bring_back(tray.app_handle());
+                }
+            });
+        if let Some(icon) = app.default_window_icon() {
+            tray = tray.icon(icon.clone());
+        }
+        tray.build(&app).map_err(failed)?;
+    }
+    window.hide().map_err(failed)
+}
+
+/// Brings the window back from the tray (the game ended).
+#[tauri::command]
+pub fn window_restore_from_tray(app: tauri::AppHandle) {
+    bring_back(&app);
+}
+
 /// Starts the native move loop, so dragging the title bar snaps to screen edges like any window.
 #[tauri::command]
 pub fn window_start_drag(window: tauri::Window) -> Result<(), String> {

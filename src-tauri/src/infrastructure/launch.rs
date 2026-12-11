@@ -9,6 +9,11 @@ use std::{
 pub trait Launcher: Send + Sync {
     fn validate(&self, target: &LaunchTarget) -> Result<(), String>;
     fn dispatch(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String>;
+    /// Starts a program with administrator rights (Windows asks the person each time). A target that is not a
+    /// program starts as it always does.
+    fn dispatch_elevated(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String> {
+        self.dispatch(target)
+    }
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DispatchEvidence {
@@ -285,6 +290,17 @@ mod windows {
                 }
             }
         }
+        fn dispatch_elevated(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String> {
+            self.validate(target)?;
+            match target {
+                LaunchTarget::Executable {
+                    program,
+                    arguments,
+                    working_directory,
+                } => self.start_elevated(program, arguments, working_directory.as_deref()),
+                LaunchTarget::Uri(_) => self.dispatch(target),
+            }
+        }
         fn dispatch(&self, target: &LaunchTarget) -> Result<DispatchEvidence, String> {
             self.validate(target)?;
             match target {
@@ -330,6 +346,90 @@ mod windows {
                     Ok(DispatchEvidence::default())
                 }
             }
+        }
+    }
+    const BACKSLASH: u16 = 0x5C;
+    /// One word as the command line wants it: quoted when it holds spaces or quotes, quotes and the backslashes
+    /// before them escaped (the rules every Windows program parses its arguments by).
+    fn quote(argument: &std::ffi::OsStr) -> Vec<u16> {
+        let text: Vec<u16> = argument.encode_wide().collect();
+        let plain = !text.is_empty()
+            && !text
+                .iter()
+                .any(|c| matches!(*c, 0x20 | 0x09 | 0x0A | 0x0B | 0x22));
+        if plain {
+            return text;
+        }
+        let mut out = vec![b'"' as u16];
+        let mut slashes = 0usize;
+        for c in text {
+            if c == BACKSLASH {
+                slashes += 1;
+                continue;
+            }
+            if c == b'"' as u16 {
+                out.extend(std::iter::repeat_n(BACKSLASH, slashes * 2 + 1));
+            } else {
+                out.extend(std::iter::repeat_n(BACKSLASH, slashes));
+            }
+            slashes = 0;
+            out.push(c);
+        }
+        out.extend(std::iter::repeat_n(BACKSLASH, slashes * 2));
+        out.push(b'"' as u16);
+        out
+    }
+    impl NativeLauncher {
+        /// "Run as administrator": Windows shows its own consent prompt, and hands back the new process.
+        fn start_elevated(
+            &self,
+            program: &Path,
+            arguments: &[std::ffi::OsString],
+            working_directory: Option<&Path>,
+        ) -> Result<DispatchEvidence, String> {
+            let image_path = program
+                .canonicalize()
+                .map_err(|_| "Executable path could not be verified.")?;
+            let directory = working_directory
+                .or_else(|| image_path.parent())
+                .ok_or("Missing executable parent.")?;
+            let mut parameters: Vec<u16> = Vec::new();
+            for (at, argument) in arguments.iter().enumerate() {
+                if at > 0 {
+                    parameters.push(b' ' as u16);
+                }
+                parameters.extend(quote(argument));
+            }
+            parameters.push(0);
+            let verb = wide("runas".as_ref());
+            let file = wide(image_path.as_os_str());
+            let folder = wide(directory.as_os_str());
+            let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+            info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            info.fMask = SEE_MASK_NOCLOSEPROCESS;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = file.as_ptr();
+            info.lpParameters = parameters.as_ptr();
+            info.lpDirectory = folder.as_ptr();
+            info.nShow = SW_SHOWNORMAL;
+            if unsafe { ShellExecuteExW(&mut info) } == 0 {
+                // Declining Windows' prompt lands here too: nothing started, and the game is not tracked.
+                return Err("Windows did not start the game as administrator.".into());
+            }
+            let process = info.hProcess;
+            let process_id = if process.is_null() {
+                None
+            } else {
+                let id = unsafe { GetProcessId(process) };
+                unsafe {
+                    CloseHandle(process);
+                }
+                (id != 0).then_some(id)
+            };
+            Ok(DispatchEvidence {
+                process_id,
+                image_path: Some(image_path),
+            })
         }
     }
     impl ProcessEnumerator for NativeProcesses {

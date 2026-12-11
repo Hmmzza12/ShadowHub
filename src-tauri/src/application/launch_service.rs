@@ -1,4 +1,5 @@
 use super::{
+    launch_settings,
     play_watcher::{WatchAction, Watcher},
     ScanCoordinator,
 };
@@ -116,7 +117,12 @@ impl LaunchService {
     async fn associations(&self, game: &str) -> Result<Vec<Association>, String> {
         sqlx::query_as("SELECT gs.id,gs.source_instance_id,gs.external_id,s.display_name,s.enabled FROM game_sources gs JOIN source_instances s ON s.id=gs.source_instance_id WHERE gs.game_id=? ORDER BY s.display_name,gs.id").bind(game).fetch_all(&self.pool).await.map_err(|_|"Could not read source associations.".into())
     }
-    async fn target(&self, a: &Association) -> Result<(LaunchTarget, Vec<PathBuf>), String> {
+    /// What starts the game, where its installation is, and whether Windows is asked to run it as administrator.
+    async fn target(
+        &self,
+        game: &str,
+        a: &Association,
+    ) -> Result<(LaunchTarget, Vec<PathBuf>, bool), String> {
         if !a.enabled {
             return Err("Source is disabled.".into());
         }
@@ -145,11 +151,14 @@ impl LaunchService {
                     .into(),
             );
         }
-        let game = SourceGameRef {
+        let source_game = SourceGameRef {
             source_instance_id: a.source_instance_id.as_str().into(),
             source_game_id: a.external_id.clone(),
         };
         let launcher = self.launcher.clone();
+        // D97: what the person set under Game properties › Launch (the defaults when nothing was).
+        let settings = launch_settings::get(&self.pool, game).await?;
+        let elevated = settings.run_as_admin;
         // D80: the program the person picked for this folder game, when it is still there.
         let roots_checked: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
         let picked = crate::application::executables::chosen_program(
@@ -166,14 +175,43 @@ impl LaunchService {
                     arguments: vec![],
                     working_directory: None,
                 },
-                None => source.launch_target(&game).map_err(|e| e.to_string())?,
+                None => source
+                    .launch_target(&source_game)
+                    .map_err(|e| e.to_string())?,
+            };
+            // The added words and the start folder apply to a program SHADOW HUB starts itself; a store that
+            // starts the game through its own launcher keeps its own way.
+            let target = match target {
+                LaunchTarget::Executable {
+                    program,
+                    mut arguments,
+                    working_directory,
+                } => {
+                    arguments.extend(launch_settings::split_arguments(&settings.launch_options));
+                    let working_directory = settings
+                        .start_in
+                        .as_deref()
+                        .map(PathBuf::from)
+                        .filter(|folder| folder.is_absolute() && folder.is_dir())
+                        .or(working_directory);
+                    LaunchTarget::Executable {
+                        program,
+                        arguments,
+                        working_directory,
+                    }
+                }
+                other => other,
             };
             launcher.validate(&target)?;
             Ok::<_, String>(target)
         })
         .await
         .map_err(|_| "Source launch target failed.")??;
-        Ok((target, roots.into_iter().map(PathBuf::from).collect()))
+        Ok((
+            target,
+            roots.into_iter().map(PathBuf::from).collect(),
+            elevated,
+        ))
     }
     pub async fn choices(&self, game: &str) -> Result<Vec<LaunchChoice>, String> {
         let preferred: Option<String> =
@@ -184,7 +222,7 @@ impl LaunchService {
                 .map_err(|_| "Could not read preferred source.")?;
         let mut choices = vec![];
         for a in self.associations(game).await? {
-            let result = self.target(&a).await;
+            let result = self.target(game, &a).await;
             let notice = self
                 .registry
                 .get(&a.source_instance_id.as_str().into())
@@ -229,7 +267,7 @@ impl LaunchService {
             None if associations.len() == 1 => &associations[0],
             _ => return Err("Choose a source explicitly; no usable preference is saved.".into()),
         };
-        let (target, roots) = self.target(a).await?;
+        let (target, roots, elevated) = self.target(game, a).await?;
         let direct_program = match &target {
             LaunchTarget::Executable { program, .. } => Some(
                 program
@@ -292,7 +330,13 @@ impl LaunchService {
         // The preparation permit bounds native dispatch to one in-flight operation.
         drop(state);
         let launcher = self.launcher.clone();
-        let result = tokio::task::spawn_blocking(move || launcher.dispatch(&target))
+        let result = tokio::task::spawn_blocking(move || {
+            if elevated {
+                launcher.dispatch_elevated(&target)
+            } else {
+                launcher.dispatch(&target)
+            }
+        })
             .await
             .map_err(|_| "Launch dispatcher failed.".to_string())
             .and_then(|r| r);
