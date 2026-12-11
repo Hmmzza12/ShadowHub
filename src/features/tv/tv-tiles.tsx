@@ -11,6 +11,33 @@ import { openGame } from './tv-open'
 import { playedFor, useArt } from './tv-data'
 import './tv.css'
 
+/**
+ * D103, Spotlight's landscape focus: the game's background art with its logo, drawn over the cover and shown while
+ * the tile is the focused one (the stylesheet widens the tile to 16:9). A game with no background art draws nothing,
+ * so its tile stays a portrait cover.
+ */
+function LandscapeLayer({ game }: { game: LibraryItem }) {
+  const hero = useArt(game.id, 'hero')
+  const logo = useArt(game.id, 'logo')
+  if (!hero) return null
+  return (
+    <span className="tv-cover__land" aria-hidden="true">
+      <CachedArtwork id={hero} alt="" className="tv-cover__hero" skeleton />
+      <span className="tv-cover__shade" />
+      {logo ? (
+        <CachedArtwork
+          id={logo}
+          alt=""
+          className="tv-cover__logo"
+          fallback={<b className="tv-cover__name">{game.title}</b>}
+        />
+      ) : (
+        <b className="tv-cover__name">{game.title}</b>
+      )}
+    </span>
+  )
+}
+
 /** A portrait 2:3 cover tile (D28: store covers, not squares cropped from hero art). */
 export function TvCover({
   game,
@@ -20,6 +47,7 @@ export function TvCover({
   first = false,
   caption = true,
   detail = false,
+  landscape = false,
 }: {
   game: LibraryItem
   onOpen: () => void
@@ -29,6 +57,8 @@ export function TvCover({
   caption?: boolean
   /** D68: the Detailed strip under the art (the library's tiles only; Home rows have no room). */
   detail?: boolean
+  /** Spotlight's landscape focus: the focused tile opens to the game's background art. */
+  landscape?: boolean
 }) {
   // D68 (I9): the Detailed library's strip under the art; Shadow Mode follows the same setting.
   const tiles = useUiPreferencesQuery().data?.libraryTiles
@@ -64,6 +94,7 @@ export function TvCover({
             />
           }
         />
+        {landscape ? <LandscapeLayer game={game} /> : null}
       </span>
       {detailed ? <DetailStrip item={game} className="tv-strip" /> : null}
       {caption ? (

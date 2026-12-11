@@ -179,6 +179,7 @@ function Spotlight({
   open: (game: LibraryItem) => void
 }) {
   const navigate = useNavigate()
+  const { landscapeFocus } = useTvSettings()
   const { facts, meta } = useHeroFacts(game)
   const main = facts.completion?.mainMinutes
   const left =
@@ -186,7 +187,14 @@ function Spotlight({
       ? `Main story · ${formatPlaytime(main * 60_000 - (game.playedMs ?? 0))} left`
       : null
   return (
-    <section className="tv-screen tv-home tv-spotlight" aria-label="Home">
+    <section
+      className={
+        landscapeFocus
+          ? 'tv-screen tv-home tv-spotlight tv-spotlight--land'
+          : 'tv-screen tv-home tv-spotlight'
+      }
+      aria-label="Home"
+    >
       <Backdrop game={game} />
       {game ? (
         <div className="tv-spotlight__hero">
@@ -227,6 +235,7 @@ function Spotlight({
               game={item}
               first={index === 0}
               caption={false}
+              landscape={landscapeFocus}
               className={item.id === game?.id ? 'tv-cover--focus' : undefined}
               onFocusGame={onFocusGame}
               onOpen={() => open(item)}
