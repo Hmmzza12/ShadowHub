@@ -2066,7 +2066,10 @@
 .tv-shelf > .tv-shelf__favorites {
   flex: 1 1 0;
   min-height: 0;
-  overflow: hidden;
+  /* D92: the last row peeks (it is cut below), but not at its left: its tiles fade out in the margin and a
+     focused tile's ring at the margin is not cut. `clip` does not make the other axis scroll as `hidden` does. */
+  overflow-x: visible;
+  overflow-y: clip;
 }
 .tv-shelf__middle {
   display: flex;
