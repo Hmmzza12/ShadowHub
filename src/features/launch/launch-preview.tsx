@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LaunchStyle } from '@/lib/launch-ipc'
 import { HexFold } from './hex-fold'
 import { useLaunchCovers } from './launch-kit'
@@ -61,6 +61,46 @@ export function LaunchPreview({
           }
         />
       </Stage>
+    </div>
+  )
+}
+
+/** The preview over the whole screen (Settings › Appearance › "Full screen preview"). Esc or the button closes it. */
+export function LaunchPreviewFull({
+  style,
+  onClose,
+}: {
+  style: LaunchStyle
+  onClose: () => void
+}) {
+  const close = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    close.current?.focus()
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [onClose])
+  return (
+    <div
+      className="sh-lpv-full"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Launch animation preview"
+    >
+      <LaunchPreview style={style} />
+      <button
+        ref={close}
+        type="button"
+        className="sh-lpv-full__x"
+        onClick={onClose}
+      >
+        Close · Esc
+      </button>
     </div>
   )
 }

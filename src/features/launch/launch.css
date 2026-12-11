@@ -622,3 +622,39 @@
   margin: 4px 0 12px;
   padding: 0 16px;
 }
+
+/* "Full screen preview": the same preview over the whole screen, 16:9 and as large as fits. */
+.sh-lpv-full {
+  position: fixed;
+  inset: 0;
+  z-index: 3100;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.sh-lpv-full .sh-lpv {
+  width: min(100vw, 177.78vh);
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.sh-lpv-full__x {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sh-lpv-full__x:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.7);
+}
+.sh-launch-preview > .sh-btn {
+  margin-top: 10px;
+}

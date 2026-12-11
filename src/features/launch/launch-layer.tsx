@@ -4,6 +4,10 @@ import logo from '@/assets/brand/logo-icon.png'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import {
+  getMotionConditions,
+  setMotionConditions,
+} from '@/features/motion/motion'
+import {
   playLaunchSound,
   stopLaunchSound,
   type LaunchSoundId,
@@ -17,6 +21,7 @@ import { useLaunchPrefs } from './launch-prefs'
 import { Stage } from './launch-parts'
 import {
   decideLaunch,
+  introGate,
   launchExpected,
   launchPlayer,
   rememberLaunch,
@@ -80,12 +85,41 @@ export function LaunchLayer() {
   // Reduce motion and performance mode come from the settings themselves: the motion helper learns them a moment
   // later (in the provider's effects), after this has rendered.
   const { appearance } = useAppearance()
+  const full = request?.full === true
   const reduced =
-    appearance.reduceMotion ||
-    (ui.data?.motionIgnoreSystem === false &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const perf = ui.data?.performanceMode ?? false
+    !full &&
+    (appearance.reduceMotion ||
+      (ui.data?.motionIgnoreSystem === false &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches))
+  const perf = !full && (ui.data?.performanceMode ?? false)
+  // The lab's demos run at full motion: the motion helper's own conditions are lifted while one plays.
+  useEffect(() => {
+    if (!full) return
+    const saved = getMotionConditions()
+    setMotionConditions({
+      reduceMotion: false,
+      performanceMode: false,
+      ignoreSystem: true,
+    })
+    return () =>
+      setMotionConditions({
+        reduceMotion: saved.reduceMotion,
+        performanceMode: saved.performanceMode,
+        ignoreSystem: saved.ignoreSystem,
+      })
+  }, [full, request?.run])
+  // The first launch's intro owns the screen: the welcome behind it starts only when the intro is over.
+  useEffect(() => {
+    if (startup !== null)
+      introGate.set(startup === 'intro' && !finished ? 'intro' : 'none')
+  }, [startup, finished])
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (introGate.get() === 'unknown') introGate.set('none')
+    }, 3500)
+    return () => window.clearTimeout(timer)
+  }, [])
   const finish = () => {
     stopLaunchSound()
     if (request) launchPlayer.close()

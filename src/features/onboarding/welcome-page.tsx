@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { ControllerQuestion } from './controller-question'
 import { useProfile } from '@/features/profile/use-profile'
 import './welcome.css'
+import { useIntroGate } from '@/features/launch/launch-store'
 
 export type WelcomeStep = 'welcome' | 'find' | 'scan' | 'yours' | 'ready'
 /** Stores and folders: everything that scans a library except manual and emulation. */
@@ -40,6 +41,12 @@ const NOT_STORES = new Set(['manual', 'emulation'])
 
 /** The welcome (Batch G1–G5, G10): one layout in every theme; no step needs an account. */
 export function WelcomePage() {
+  // The intro of the first launch has the screen to itself: the welcome starts when it is over.
+  const gate = useIntroGate()
+  return gate === 'none' ? <WelcomeFlow /> : null
+}
+
+function WelcomeFlow() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const search = useSearch({ strict: false }) as { step?: WelcomeStep }

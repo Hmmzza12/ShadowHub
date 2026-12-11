@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 /** What the person asked to see again (Replay intro, the lab's launch animations), over whatever is on screen. */
 export type LaunchKind = 'intro' | 'hexfold' | 'warp'
-let current: { kind: LaunchKind; run: number } | null = null
+let current: { kind: LaunchKind; run: number; full: boolean } | null = null
 let runs = 0
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => {
@@ -17,13 +17,32 @@ const set = (next: typeof current) => {
 }
 
 export const launchPlayer = {
-  play: (kind: LaunchKind) => set({ kind, run: ++runs }),
+  /** `full`: at full motion even with Reduce motion or performance mode on (the lab's demos). */
+  play: (kind: LaunchKind, options: { full?: boolean } = {}) =>
+    set({ kind, run: ++runs, full: options.full === true }),
   close: () => set(null),
   get: () => current,
 }
 
 export const useLaunchRequest = () =>
   useSyncExternalStore(subscribe, launchPlayer.get)
+
+/**
+ * Who owns the screen at the start. The first launch of an install plays the intro, and until it ends (Let's find your
+ * games, or Skip) the welcome behind it must not start: "unknown" until the launch settings are in, "intro" while the
+ * intro plays, "none" otherwise. The welcome waits for "none".
+ */
+export type IntroGate = 'unknown' | 'intro' | 'none'
+let gate: IntroGate = 'unknown'
+export const introGate = {
+  get: () => gate,
+  set: (next: IntroGate) => {
+    if (gate === next) return
+    gate = next
+    listeners.forEach((listener) => listener())
+  },
+}
+export const useIntroGate = () => useSyncExternalStore(subscribe, introGate.get)
 
 /**
  * What this start plays, decided once for the window: the first launch of an install the intro, every later one the

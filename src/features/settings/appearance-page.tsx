@@ -6,7 +6,10 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LaunchPreview } from '@/features/launch/launch-preview'
+import {
+  LaunchPreview,
+  LaunchPreviewFull,
+} from '@/features/launch/launch-preview'
 import {
   LAUNCH_PREFS_KEY,
   useLaunchPrefs,
@@ -92,6 +95,7 @@ export function AppearancePage() {
   const launchSound = launch.data?.sound ?? true
   // The preview plays the option the pointer or focus is on, before it is chosen.
   const [launchPeek, setLaunchPeek] = useState<LaunchStyle | null>(null)
+  const [launchFull, setLaunchFull] = useState(false)
   const peekLaunch = (target: EventTarget) => {
     const label = (target as HTMLElement).closest?.(
       '[role="radio"]',
@@ -433,7 +437,18 @@ export function AppearancePage() {
         </SettingRow>
         <div className="sh-launch-preview">
           <LaunchPreview style={launchPeek ?? launchStyle} />
+          {launchStyle === 'off' && !launchPeek ? null : (
+            <Button variant="secondary" onClick={() => setLaunchFull(true)}>
+              Full screen preview
+            </Button>
+          )}
         </div>
+        {launchFull ? (
+          <LaunchPreviewFull
+            style={launchPeek ?? launchStyle}
+            onClose={() => setLaunchFull(false)}
+          />
+        ) : null}
         <SettingRow
           id="launch-sound"
           title="Launch sound"

@@ -728,7 +728,7 @@ export function MotionSoundLab() {
               <Button
                 variant="secondary"
                 aria-label={`Play ${name}`}
-                onClick={() => launchPlayer.play(kind)}
+                onClick={() => launchPlayer.play(kind, { full: true })}
               >
                 Play
               </Button>
