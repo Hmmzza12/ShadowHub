@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import logo from '@/assets/brand/logo-icon.png'
 import { BrandWord } from '@/components/brand/brand-mark'
-import { ACTIVITY_EVENT, ACTION_EVENT } from '@/features/controller/input'
-import { getMotionConditions, motionAllowed } from '@/features/motion/motion'
+import { useAppearance } from '@/features/appearance/appearance-context'
 import {
   playLaunchSound,
   stopLaunchSound,
@@ -18,7 +17,10 @@ import { useLaunchPrefs } from './launch-prefs'
 import { Stage } from './launch-parts'
 import {
   decideLaunch,
+  launchExpected,
   launchPlayer,
+  rememberLaunch,
+  takeInput,
   useLaunchRequest,
   type LaunchKind,
 } from './launch-store'
@@ -26,9 +28,9 @@ import { StarWarp } from './star-warp'
 import './launch.css'
 
 /** Reduced motion: the logo and the name, fading in and out; nothing moves. */
-function PlainLogo({ onDone }: { onDone: () => void }) {
+function PlainLogo() {
   return (
-    <div className="sh-launch__plain" onAnimationEnd={onDone}>
+    <div className="sh-launch__plain">
       <img src={logo} alt="" width={96} height={96} />
       <BrandWord />
     </div>
@@ -75,26 +77,48 @@ export function LaunchLayer() {
     request?.kind ??
     (finished || startup === 'none' || startup === null ? null : startup)
   const key = request?.run ?? 0
-  const reduced = !motionAllowed(false, true)
-  const perf = getMotionConditions().performanceMode
+  // Reduce motion and performance mode come from the settings themselves: the motion helper learns them a moment
+  // later (in the provider's effects), after this has rendered.
+  const { appearance } = useAppearance()
+  const reduced =
+    appearance.reduceMotion ||
+    (ui.data?.motionIgnoreSystem === false &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const perf = ui.data?.performanceMode ?? false
   const finish = () => {
     stopLaunchSound()
     if (request) launchPlayer.close()
     else setFinished(true)
   }
-  // Any key, click or controller button ends a launch animation (the intro has its own Skip).
+  // Any key, click or controller button ends a launch animation (the intro has its own Skip); the screen behind never
+  // sees it. And whatever happens, an animation that has not ended by itself is ended after a few seconds, so
+  // the app is never left covered (a window whose frames are paused, a module that did not load).
+  const splash = shown === 'hexfold' || shown === 'warp'
   useEffect(() => {
-    if (shown !== 'hexfold' && shown !== 'warp') return
-    const skip = () => finish()
-    const names = ['keydown', 'pointerdown', ACTIVITY_EVENT, ACTION_EVENT]
-    for (const name of names) window.addEventListener(name, skip, true)
+    if (!splash) return
+    takeInput(() => finish())
+    const cap = window.setTimeout(() => finish(), reduced ? 2000 : 5500)
     return () => {
-      for (const name of names) window.removeEventListener(name, skip, true)
+      takeInput(null)
+      window.clearTimeout(cap)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- finish reads current state
-  }, [shown])
+  }, [splash, request?.run])
+  useEffect(() => {
+    if (prefs.data) rememberLaunch(prefs.data)
+  }, [prefs.data])
+  // While the decision is pending a plain cover stops Home from showing for a moment first (never for long).
+  const [coverGone, setCoverGone] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCoverGone(true), 1500)
+    return () => window.clearTimeout(timer)
+  }, [])
 
-  if (!shown) return null
+  if (!shown)
+    return startup === null && !coverGone && launchExpected() ? (
+      <div className="sh-launch sh-launch--cover" aria-hidden="true" />
+    ) : null
   if (shown === 'intro')
     return (
       <div
@@ -118,8 +142,12 @@ export function LaunchLayer() {
     )
   if (reduced)
     return (
-      <div className="sh-launch sh-launch--plain" aria-hidden="true">
-        <PlainLogo onDone={finish} />
+      <div
+        className="sh-launch sh-launch--plain"
+        aria-hidden="true"
+        onAnimationEnd={finish}
+      >
+        <PlainLogo />
       </div>
     )
   const Splash = shown === 'warp' ? StarWarp : HexFold

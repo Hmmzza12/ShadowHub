@@ -4,9 +4,12 @@
   position: fixed;
   inset: 0;
   z-index: 3000;
-  background: #04040a;
   color: #fff;
   font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+}
+.sh-launch--cover,
+.sh-launch--plain {
+  background: #04040a;
 }
 .sh-launch__box {
   position: absolute;
@@ -37,12 +40,13 @@
   display: grid;
   place-items: center;
 }
+.sh-launch--plain {
+  animation: sh-launch-plain 1.1s ease both;
+}
 .sh-launch__plain {
   display: grid;
   justify-items: center;
   gap: 18px;
-  opacity: 0;
-  animation: sh-launch-plain 1.1s ease both;
 }
 @keyframes sh-launch-plain {
   0% {

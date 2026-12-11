@@ -4,6 +4,7 @@ import { StoreMark } from '@/components/library/store-mark'
 import { ACTION_EVENT, type Action } from '@/features/controller/input'
 import { ACTIVITY_EVENT } from '@/features/controller/input'
 import type { LaunchSoundId } from '@/features/sound/engine'
+import { takeInput } from './launch-store'
 import { all, fromTo, go, useCancelled, type LaunchCover } from './launch-kit'
 import { CoverArt, Stage } from './launch-parts'
 
@@ -112,34 +113,38 @@ export function Intro({
     })
   }
 
-  // Any key, click or controller button begins it; Esc and B skip it; Enter and A take the last screen's way on.
+  // Any key, click or controller button begins it; Esc and B skip it; Enter and A take the last screen's way on. The
+  // screen behind never sees them (the store hands them over here).
   useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (phaseRef.current === 'press') {
-        event.preventDefault()
-        start()
-      } else if (event.key === 'Escape' && phaseRef.current === 'play') {
-        event.preventDefault()
-        skip()
+    takeInput((event) => {
+      const now = phaseRef.current
+      if (event.type === 'keydown') {
+        const key = event as KeyboardEvent
+        if (now === 'press') {
+          key.preventDefault()
+          start()
+        } else if (key.key === 'Escape' && now === 'play') {
+          key.preventDefault()
+          skip()
+        } else if (
+          (key.key === 'Enter' || key.key === ' ') &&
+          now === 'final'
+        ) {
+          key.preventDefault()
+          leave()
+        }
+      } else if (event.type === 'pointerdown') {
+        if (now === 'press') start()
+      } else if (event.type === ACTIVITY_EVENT) {
+        if (now === 'press') start()
+      } else if (event.type === ACTION_EVENT) {
+        const kind = (event as CustomEvent<Action>).detail
+        if (now === 'play' && kind === 'back') skip()
+        else if (now === 'final' && kind === 'confirm') leave()
       }
-    }
-    const press = () => start()
-    const action = (event: Event) => {
-      const kind = (event as CustomEvent<Action>).detail
-      if (phaseRef.current === 'play' && kind === 'back') skip()
-      else if (phaseRef.current === 'final' && kind === 'confirm') leave()
-    }
-    window.addEventListener('keydown', key, true)
-    window.addEventListener('pointerdown', press, true)
-    window.addEventListener(ACTIVITY_EVENT, press)
-    window.addEventListener(ACTION_EVENT, action)
-    return () => {
-      window.removeEventListener('keydown', key, true)
-      window.removeEventListener('pointerdown', press, true)
-      window.removeEventListener(ACTIVITY_EVENT, press)
-      window.removeEventListener(ACTION_EVENT, action)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the refs
+    })
+    return () => takeInput(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the handler reads the refs
   }, [])
 
   // The timeline (intro-prototype's play()), written as delays from the press.

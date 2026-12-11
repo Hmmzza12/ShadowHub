@@ -41,3 +41,50 @@ export function decideLaunch(prefs: {
       : prefs.style
   return decision
 }
+
+/**
+ * While the intro or a launch animation is on screen it takes the keys, presses and controller buttons: the screen
+ * behind (Home, Shadow Mode) never sees them. This listens from the start of the app, before any screen does.
+ */
+let takes: ((event: Event) => void) | null = null
+export function takeInput(next: ((event: Event) => void) | null) {
+  takes = next
+}
+if (typeof window !== 'undefined') {
+  for (const name of [
+    'keydown',
+    'pointerdown',
+    'shadow-controller-action',
+    'shadow-controller-activity',
+  ])
+    window.addEventListener(
+      name,
+      (event) => {
+        if (!takes) return
+        event.stopImmediatePropagation()
+        takes(event)
+      },
+      true,
+    )
+}
+
+/** What was last known of the launch settings, so a start that plays nothing never flashes a cover. */
+const MIRROR = 'sh-launch'
+export function rememberLaunch(prefs: { style: string; introSeen: boolean }) {
+  try {
+    window.localStorage.setItem(MIRROR, JSON.stringify(prefs))
+  } catch {
+    // Without storage the next start covers the screen for a moment.
+  }
+}
+export function launchExpected() {
+  try {
+    const known = JSON.parse(window.localStorage.getItem(MIRROR) ?? 'null') as {
+      style?: string
+      introSeen?: boolean
+    } | null
+    return !(known && known.style === 'off' && known.introSeen === true)
+  } catch {
+    return true
+  }
+}
