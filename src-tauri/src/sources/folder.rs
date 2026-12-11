@@ -172,6 +172,108 @@ fn helper(stem: &str) -> bool {
         || HELPER_NAMES.contains(&name.as_str())
 }
 
+/// Why a program is never offered as the game, in a few words ("crash handler", "uninstaller"); none for one
+/// that could be the game (D96, for the properties window).
+pub fn skip_reason(stem: &str) -> Option<&'static str> {
+    if !helper(stem) {
+        return None;
+    }
+    let name = stem.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    Some(if has(&["unins", "uninst"]) {
+        "uninstaller"
+    } else if has(&[
+        "cheat",
+        "battleye",
+        "beservice",
+        "beclient",
+        "protected",
+        "eac",
+    ]) || name.ends_with("_be")
+        || name.ends_with("-be")
+        || name == "be"
+    {
+        "anti-cheat"
+    } else if has(&[
+        "crash",
+        "bugreport",
+        "bug_report",
+        "errorreport",
+        "reporter",
+    ]) {
+        "crash handler"
+    } else if has(&[
+        "redist",
+        "vcruntime",
+        "dotnet",
+        "ndp",
+        "directx",
+        "dxsetup",
+        "dxwebsetup",
+        "oalinst",
+        "prereq",
+        "7za",
+    ]) {
+        "redistributable"
+    } else if has(&["setup", "install"]) {
+        "installer"
+    } else if has(&["update", "patch"]) {
+        "updater"
+    } else {
+        "helper"
+    })
+}
+
+/// The programs of a game's folder that were left out, and why, shallowest first (at most 12): what the
+/// properties window lists under the game file, so it is clear nothing was lost.
+pub fn skipped(root: &Path) -> Vec<(PathBuf, &'static str)> {
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    let mut found: Vec<(usize, PathBuf, &'static str)> = Vec::new();
+    let mut visited = 0;
+    'walk: while let Some((directory, depth)) = pending.pop() {
+        if depth > 8 {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            visited += 1;
+            if visited > 20_000 {
+                break 'walk;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            let path = entry.path();
+            if reparse(&path) {
+                continue;
+            }
+            if meta.is_dir() {
+                if !junk_directory(&entry.file_name().to_string_lossy()) {
+                    pending.push((path, depth + 1));
+                }
+            } else if meta.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            {
+                if let Some(reason) = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .and_then(skip_reason)
+                {
+                    found.push((depth, path, reason));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    found
+        .into_iter()
+        .take(12)
+        .map(|(_, path, reason)| (path, reason))
+        .collect()
+}
+
 /// Letters and digits only, lower case: names compare by what they say, not how they are spelled.
 fn squash(text: &str) -> String {
     text.chars()

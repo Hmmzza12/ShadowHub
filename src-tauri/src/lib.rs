@@ -801,6 +801,7 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::reset_artwork,
             executable_commands::game_executables,
             executable_commands::choose_game_executable,
+            executable_commands::game_skipped_programs,
             metadata_commands::artwork_bytes,
             metadata_commands::artwork_preview,
             metadata_commands::metadata_settings_status,

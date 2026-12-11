@@ -23,6 +23,14 @@ pub struct ExecutableChoice {
     pub recommended: bool,
 }
 
+/// A program of a game's folder that is never offered as the game, and why.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedProgram {
+    pub path: String,
+    pub reason: String,
+}
+
 #[derive(Clone)]
 pub struct ExecutableService {
     pool: SqlitePool,
@@ -60,6 +68,31 @@ impl ExecutableService {
                 },
             )
             .collect())
+    }
+
+    /// The programs of the game's folder that are left out (crash handlers, uninstallers, anti-cheat, …) and why.
+    pub async fn skipped(&self, game_id: &str) -> Result<Vec<SkippedProgram>, String> {
+        let roots: Vec<String> = sqlx::query_scalar(
+            "SELECT gs.external_id FROM game_sources gs \
+             JOIN source_instances si ON si.id=gs.source_instance_id \
+             WHERE gs.game_id=? AND si.source_type_id='folder'",
+        )
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "The programs of this game could not be read.".to_owned())?;
+        tokio::task::spawn_blocking(move || {
+            roots
+                .iter()
+                .flat_map(|root| crate::sources::folder::skipped(Path::new(root)))
+                .map(|(path, reason)| SkippedProgram {
+                    path: path.to_string_lossy().into_owned(),
+                    reason: reason.to_owned(),
+                })
+                .collect()
+        })
+        .await
+        .map_err(|_| "The programs of this game could not be read.".to_owned())
     }
 
     /// Remembers the person's pick for a game's folder, or (`None`) goes back to the best guess. Only
