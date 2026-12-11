@@ -163,7 +163,7 @@
 }
 .tv-set__sw--on::after {
   left: 28px;
-  background: var(--sh-accent-foreground);
+  background: var(--on-accent);
 }
 .tv-set__note {
   font-size: var(--sh-tv-size-meta);

@@ -38,8 +38,6 @@ describe('D25: where lime text is allowed', () => {
     expect(limeText()).toEqual([
       // D54: the star of an achievement unlock card (achievement progress is lime, D25).
       'components/feedback/feedback.css: .sh-toast__star',
-      // Active filter (the Installed toggle and other pressed pills).
-      "components/library/library.css: .sh-pill[aria-pressed='true']",
       // The selected rows' check mark.
       'components/library/library.css: .sh-row__check',
       // A checked menu item's mark.
@@ -56,8 +54,7 @@ describe('D25: where lime text is allowed', () => {
       "features/details/details.css: .sh-icon-btn[aria-pressed='true']",
       // Positive review.
       'features/details/details.css: .sh-review-chip',
-      // Settings: the chosen option of a segmented choice (active state) and the "IN USE" chip.
-      "features/settings/settings.css: .sh-seg__option[aria-checked='true']",
+      // Settings: the "IN USE" chip. (The chosen option of a segmented choice and a pressed pill are filled pills with on-accent text.)
       'features/settings/settings.css: .sh-set-chip--accent',
       // D73: the open row's icon in the Settings list, as in the library's (active item).
       "features/settings/settings.css: .sh-settings__item[aria-current='page'] .sh-settings__icon",

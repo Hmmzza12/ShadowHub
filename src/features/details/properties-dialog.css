@@ -26,7 +26,7 @@
 .sh-pw:not([open]) {
   display: none;
 }
-.sh-pw button {
+:where(.sh-pw button) {
   font: inherit;
   color: inherit;
 }
@@ -271,7 +271,7 @@
 }
 .sh-pw__btn--primary {
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   box-shadow: none;
 }
 .sh-pw__btn--danger {
@@ -334,7 +334,7 @@
 }
 .sh-pw__tg[aria-checked='true']::after {
   left: 19px;
-  background: var(--sh-accent-foreground);
+  background: var(--on-accent);
 }
 .sh-pw__tg:disabled {
   opacity: 0.45;

@@ -22,7 +22,7 @@
 .sh-ap:not([open]) {
   display: none;
 }
-.sh-ap button {
+:where(.sh-ap button) {
   font: inherit;
   color: inherit;
 }
@@ -83,8 +83,8 @@
   cursor: pointer;
 }
 .sh-ap__kinds button[aria-selected='true'] {
-  background: var(--sh-foreground);
-  color: var(--sh-background);
+  background: var(--sh-accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 .sh-ap__kbd {

@@ -216,7 +216,7 @@
 }
 .sh-preview__switch[aria-checked='true']::after {
   transform: translateX(18px);
-  background: var(--sh-on-accent, var(--sh-background));
+  background: var(--on-accent);
 }
 .sh-preview__discord {
   display: grid;

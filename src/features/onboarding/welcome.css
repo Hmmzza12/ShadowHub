@@ -129,7 +129,7 @@
 .sh-wel__chk--on {
   background: var(--sh-accent);
   box-shadow: none;
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
 }
 .sh-wel__store-text {
   display: flex;

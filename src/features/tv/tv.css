@@ -1135,7 +1135,7 @@
 .tv-kb__key--done {
   border-color: transparent;
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
 }
 .tv-kb__key:focus {
   border-color: transparent;

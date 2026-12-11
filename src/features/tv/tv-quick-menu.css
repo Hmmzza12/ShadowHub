@@ -155,7 +155,7 @@
   border: none;
   border-radius: var(--tvq-radius);
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   font-size: 17px;
   font-weight: 700;
   text-align: left;

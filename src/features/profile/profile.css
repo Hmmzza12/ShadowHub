@@ -19,7 +19,7 @@
 }
 .sh-avatar--accent {
   --avatar-bg: var(--sh-accent);
-  --avatar-fg: var(--sh-accent-foreground);
+  --avatar-fg: var(--on-accent);
 }
 .sh-avatar--saves {
   --avatar-bg: var(--sh-saves);

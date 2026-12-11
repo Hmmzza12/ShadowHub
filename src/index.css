@@ -17,7 +17,7 @@
   --color-line: var(--sh-line);
   --color-line-2: var(--sh-line-2);
   --color-accent: var(--sh-accent);
-  --color-on-accent: var(--sh-accent-foreground);
+  --color-on-accent: var(--on-accent);
   --color-saves: var(--sh-saves);
   --color-problems: var(--sh-problems);
   --color-warning: var(--sh-warning);
@@ -49,6 +49,10 @@
   --sh-accent: #c6ff3d;
   --sh-accent-hover: #d9ff7a;
   --sh-accent-foreground: #07080a;
+  /* Text and icons on an accent fill: black on Obsidian's lime, white on Aurora's blue, dark on Studio's blue and
+     Glass's white. Each theme sets --sh-accent-foreground beside its accent; everything that sits on --sh-accent
+     reads this one name (D105). It is read on the same element, so every theme gets its own. */
+  --on-accent: var(--sh-accent-foreground);
   --sh-saves: #9fe8ff;
   /* D87: the green dot on a tile's store mark: this game is installed. It sits on the art's dark scrim, so one
      bright green serves every palette. */
@@ -194,7 +198,7 @@
   --border: var(--sh-border);
   --ring: var(--sh-ring);
   --accent: var(--sh-accent);
-  --accent-foreground: var(--sh-accent-foreground);
+  --accent-foreground: var(--on-accent);
   --danger-surface: color-mix(in srgb, var(--sh-danger) 12%, var(--sh-card));
   --danger-border: color-mix(in srgb, var(--sh-danger) 72%, var(--sh-border));
 }
@@ -598,12 +602,14 @@
   --sh-card: #101114;
   --sh-muted: #1b1c21;
   --sh-accent: #c6ff3d;
+  --on-accent: #07080a;
 }
 [data-theme-preview='aurora'] {
   --sh-background: #120f1c;
   --sh-card: #1c1729;
   --sh-muted: #261f36;
   --sh-accent: #dcc2ff;
+  --on-accent: #120f1c;
 }
 
 :root[data-reduce-motion='true'] *,

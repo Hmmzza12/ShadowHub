@@ -21,7 +21,7 @@
 .sh-rate:not([open]) {
   display: none;
 }
-.sh-rate button {
+:where(.sh-rate button) {
   font: inherit;
   color: inherit;
 }
@@ -165,7 +165,7 @@
 .sh-rate__block[data-full] {
   background: var(--sh-accent);
   box-shadow: none;
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
 }
 .sh-rate__block[data-half] {
   background: linear-gradient(
@@ -241,7 +241,7 @@
 }
 .sh-rate__btn--primary {
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   box-shadow: none;
 }
 

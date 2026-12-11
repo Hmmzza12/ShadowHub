@@ -219,7 +219,7 @@
 .tv-sbtn--main {
   border-color: var(--sh-accent);
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
 }
 
 /* The Wishlist's heading above its list. */

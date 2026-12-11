@@ -251,7 +251,7 @@
 :root[data-theme='studio'] .tv-kb__key:focus,
 :root[data-theme='studio'] .tv-kb__key--done:focus {
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
 }
 :root[data-theme='studio'] .tv-search__summary {
   font-family: var(--sh-font-numbers);

@@ -43,7 +43,7 @@
 }
 .sh-btn--primary {
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   border: none;
 }
 .sh-btn--primary:hover:not([aria-disabled='true']) {

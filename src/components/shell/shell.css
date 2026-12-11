@@ -317,7 +317,7 @@
 }
 .sh-nav-item[aria-current='page'] .sh-nav-item__count {
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   font-weight: var(--sh-weight-strong);
 }
 .sh-nav-item--error .sh-nav-item__count {

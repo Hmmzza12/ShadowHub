@@ -78,9 +78,9 @@
   background: color-mix(in srgb, var(--sh-foreground) 11%, transparent);
 }
 .sh-pill[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--sh-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--sh-accent) 45%, transparent);
-  color: var(--sh-accent-text);
+  background: var(--sh-accent);
+  border-color: var(--sh-accent);
+  color: var(--on-accent);
   font-weight: var(--sh-weight-strong);
 }
 .sh-select-pill {
@@ -348,7 +348,7 @@
   height: 24px;
   border-radius: 50%;
   background: var(--sh-accent);
-  color: var(--sh-accent-foreground);
+  color: var(--on-accent);
   font-size: var(--sh-size-small);
   font-weight: var(--sh-weight-label);
 }
