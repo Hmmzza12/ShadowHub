@@ -1,0 +1,288 @@
+/* The game page's Overview (design 01, D101): the trailers and screenshots, and the cards beside them. */
+.sh-ov__media {
+  margin-bottom: 20px;
+}
+.sh-ov__main {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--sh-raise);
+}
+.sh-ov__image,
+.sh-ov__image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-ov__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+.sh-ov__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 64px;
+  height: 64px;
+  margin: -32px;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.sh-ov__play svg {
+  width: 24px;
+  height: 24px;
+  fill: #fff;
+}
+.sh-ov__play:focus-visible,
+.sh-ov__thumb:focus-visible,
+.sh-ov__btn:focus-visible,
+.sh-ov__link:focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-ov__label {
+  position: absolute;
+  bottom: 12px;
+  left: 14px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.45);
+  color: #e9e9e9;
+  font-size: 12px;
+}
+.sh-ov__strip {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sh-ov__thumb {
+  position: relative;
+  flex: 1 0 84px;
+  max-width: 160px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 8px;
+  background: var(--sh-raise);
+  cursor: pointer;
+  opacity: 0.6;
+}
+.sh-ov__thumb[aria-current] {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--sh-foreground);
+}
+.sh-ov__tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font:
+    700 9.5px Consolas,
+    monospace;
+}
+
+/* Your progress. */
+.sh-ov__status {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sh-accent) 12%, transparent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.sh-ov__rating {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sh-ov__rating > b {
+  font-size: 30px;
+  line-height: 1;
+}
+.sh-ov__rating > span:not(.sh-ov__rated) {
+  color: var(--sh-text-2);
+  font-size: 13px;
+}
+.sh-ov__rated {
+  display: grid;
+  margin-left: 6px;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.sh-ov__rated small {
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ov__btn {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--sh-raise-2, var(--sh-raise));
+  box-shadow: inset 0 0 0 1px var(--sh-line-2, var(--sh-line));
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sh-ov__subs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  margin: 12px 0 0;
+}
+.sh-ov__subs > div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+}
+.sh-ov__subs dd {
+  margin: 0;
+  color: var(--sh-foreground);
+  font-weight: 700;
+}
+
+/* Achievements: the bar fills to the share unlocked. */
+.sh-ov__link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sh-text-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sh-ov__nums {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sh-ov__nums > b {
+  font-size: 24px;
+}
+.sh-ov__nums > span {
+  color: var(--sh-text-2);
+}
+.sh-ov__pct {
+  margin-left: auto;
+  color: var(--sh-foreground) !important;
+  font-weight: 700;
+}
+.sh-ov__bar {
+  height: 8px;
+  margin: 10px 0 12px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+}
+.sh-ov__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--sh-accent);
+  animation: sh-ov-fill 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes sh-ov-fill {
+  from {
+    width: 0;
+  }
+}
+:root[data-motion='off'] .sh-ov__bar > i {
+  animation: none;
+}
+.sh-ov__badges {
+  display: flex;
+  gap: 8px;
+}
+.sh-ov__badge {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+}
+.sh-ov__badge[data-rare] {
+  box-shadow: 0 0 0 1.5px var(--sh-warning-text, #ffc56e);
+}
+.sh-ov__badge-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-ov__badge--more {
+  color: var(--sh-text-3);
+  font-size: 12px;
+  font-weight: 700;
+}
+.sh-ov__rare {
+  margin: 10px 0 0;
+  color: var(--sh-text-2);
+  font-size: 12px;
+}
+.sh-ov__rare b {
+  color: var(--sh-foreground);
+}
+
+/* Requirements and languages. */
+.sh-ov__seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+}
+.sh-ov__seg button {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sh-ov__seg button[aria-pressed='true'] {
+  background: var(--sh-raise-3, var(--sh-raise));
+  box-shadow: inset 0 0 0 1px var(--sh-line-2, var(--sh-line));
+  color: var(--sh-foreground);
+}
+.sh-ov__langs {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.sh-ov__langs th,
+.sh-ov__langs td {
+  padding: 3px 0;
+  font-weight: 400;
+  text-align: center;
+}
+.sh-ov__langs th:first-child {
+  text-align: left;
+}
+.sh-ov__langs thead th {
+  color: var(--sh-text-3);
+}

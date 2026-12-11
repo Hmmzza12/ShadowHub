@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { playSound } from '@/features/sound/engine'
 import { useQuery } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
+import { overviewIpc } from '@/lib/overview-ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { extrasIpc, libraryIpc, playIpc, type GameInfo } from '@/lib/ipc'
@@ -245,4 +246,14 @@ export function useGameExtras(gameId: string) {
 /** "Very Positive" → "Very positive". */
 export function sentenceCase(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
+}
+
+/** The store page's trailers, screenshots, requirements and languages (D101), kept by the backend for a few days. */
+export function useGameOverview(gameId: string) {
+  return useQuery({
+    queryKey: ['overview', gameId],
+    queryFn: () => overviewIpc.get(gameId),
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
 }

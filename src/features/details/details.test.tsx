@@ -461,60 +461,47 @@ describe('details tabs and cards', () => {
     ).toBeVisible()
   })
 
-  it('shows achievements and time to beat, and hides the time row without data', async () => {
+  it('shows the achievements with a bar that fills to the share unlocked, and no time to beat', async () => {
     configure()
     const view = await renderDetails()
-    const progress = within(side()).getByRole('region', { name: 'Progress' })
-    expect(await within(progress).findByText('18 / 40')).toBeVisible()
-    expect(within(progress).getByRole('meter')).toHaveAttribute(
-      'aria-valuenow',
-      '18',
-    )
-    expect(progress).toHaveTextContent('MAIN STORYavg 22 h')
-    expect(progress).toHaveTextContent(
-      'Main + extras 34 h · Completionist 58 h · Time to beat · IGDB',
-    )
+    const progress = await within(side()).findByRole('region', {
+      name: 'Achievements',
+    })
+    expect(await within(progress).findByText('/ 40 unlocked')).toBeVisible()
+    const meter = within(progress).getByRole('meter')
+    expect(meter).toHaveAttribute('aria-valuenow', '18')
+    expect((meter.firstElementChild as HTMLElement).style.width).toBe('45%')
+    expect(side()).not.toHaveTextContent('MAIN STORY')
     view.unmount()
 
     configure({ fields: { summary: 'Short.' } })
     await renderDetails()
-    expect(await within(side()).findByText('18 / 40')).toBeVisible()
-    expect(side()).not.toHaveTextContent('MAIN STORY')
+    expect(await within(side()).findByText('/ 40 unlocked')).toBeVisible()
     // Information rows from missing data disappear; nothing says N/A.
     const info = within(side()).getByRole('region', { name: 'INFORMATION' })
     expect(info).not.toHaveTextContent('Developer')
     expect(info).toHaveTextContent('Last played')
   })
 
-  it('names achievements that a store does not offer or that a game has none of', async () => {
+  it('draws no achievements card when a store does not offer them or a game has none', async () => {
     configure({
       item: game({}, { store: 'gog' }),
       achievements: achievements({ providers: [], total: 0, unlocked: 0 }),
     })
     const first = await renderDetails()
+    await within(side()).findByRole('region', { name: 'INFORMATION' })
     expect(
-      await within(side()).findByText('Not available for GOG games yet'),
-    ).toBeVisible()
+      within(side()).queryByRole('region', { name: 'Achievements' }),
+    ).toBeNull()
     first.unmount()
     configure({
-      achievements: achievements({
-        total: 0,
-        unlocked: 0,
-        sync: {
-          state: 'completed',
-          completeness: 'complete',
-          errorCode: null,
-          errorMessage: null,
-          lastAttemptAt: 1,
-          lastSuccessAt: 1,
-        },
-      }),
+      achievements: achievements({ total: 0, unlocked: 0 }),
     })
     await renderDetails()
+    await within(side()).findByRole('region', { name: 'INFORMATION' })
     expect(
-      await within(side()).findByText('This game has no achievements'),
-    ).toBeVisible()
-    expect(side()).toHaveTextContent('Steam lists none for Star Drift.')
+      within(side()).queryByRole('region', { name: 'Achievements' }),
+    ).toBeNull()
   })
 })
 
@@ -575,9 +562,10 @@ describe('games added by you', () => {
     })
     const run = vi.spyOn(manualIpc, 'runUninstaller').mockResolvedValue()
     await renderDetails()
+    await within(side()).findByRole('region', { name: 'INFORMATION' })
     expect(
-      await within(side()).findByText('No achievements for games added by you'),
-    ).toBeVisible()
+      within(side()).queryByRole('region', { name: 'Achievements' }),
+    ).toBeNull()
     const [more] = screen.getAllByRole('button', { name: 'More actions' })
     fireEvent.click(more!)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Uninstall…' }))

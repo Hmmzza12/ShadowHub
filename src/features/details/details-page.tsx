@@ -13,20 +13,28 @@ import {
   storeLabel,
 } from '@/components/library/game-text'
 import { StoreMark } from '@/components/library/store-mark'
-import { GameInsightsPreview } from '@/features/preview/preview-pages'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { GameSaves } from '@/features/saves/game-saves'
 import { libraryIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { rateSheet } from '@/features/rating/rate-store'
 import { CollectionsMenu, FavoriteButton, MoreMenu } from './details-actions'
-import { InformationCard, ProgressCard, SavesCard } from './details-cards'
+import { InformationCard, SavesCard } from './details-cards'
+import type { GameOverview as GameOverviewData } from '@/lib/overview-ipc'
+import { OverviewMedia } from './overview-media'
+import {
+  AchievementsCard,
+  LanguagesCard,
+  RequirementsCard,
+  YourProgressCard,
+} from './overview-panels'
 import { NewsCard } from './news-card'
 import {
   gameFacts,
   sentenceCase,
   useGame,
   useGameExtras,
+  useGameOverview,
   useGameInfo,
   useAchievements,
   useGameMetadata,
@@ -66,6 +74,7 @@ export function DetailsPage() {
   const metadata = useGameMetadata(gameId)
   // Steam reviews and news are asked for here only, not from the pane or the grid.
   const extras = useGameExtras(gameId)
+  const overview = useGameOverview(gameId)
   const info = useGameInfo(gameId)
   const revision = useQuery({
     queryKey: ['library', 'revision'],
@@ -149,6 +158,7 @@ export function DetailsPage() {
                 game={item}
                 facts={facts}
                 extras={extras.data}
+                overview={overview.data}
                 rings={aurora}
               />
             ) : tab === 'achievements' ? (
@@ -161,9 +171,16 @@ export function DetailsPage() {
           </div>
         </div>
         <aside className="sh-details__side" aria-label="At a glance">
+          <YourProgressCard game={item} />
+          <AchievementsCard game={item} />
           <SavesCard game={item} />
-          <ProgressCard game={item} facts={facts} />
-          <InformationCard game={item} facts={facts} />
+          <InformationCard
+            game={item}
+            facts={facts}
+            controller={overview.data?.controller ?? null}
+          />
+          <RequirementsCard overview={overview.data} />
+          <LanguagesCard overview={overview.data} />
         </aside>
       </div>
     </article>
@@ -353,16 +370,19 @@ function Overview({
   game,
   facts,
   extras,
+  overview,
   rings = false,
 }: {
   game: LibraryItem
   facts: GameFacts
   extras: GameExtras | undefined
+  overview: GameOverviewData | null | undefined
   rings?: boolean
 }) {
   const studio = useIsStudio()
   return (
     <>
+      <OverviewMedia overview={overview} />
       {rings ? <OverviewRings game={game} facts={facts} /> : null}
       {studio ? (
         <SessionTracks gameId={game.id} />
@@ -381,8 +401,6 @@ function Overview({
       )}
       <h2 className="sh-section-label">RECENT NEWS</h2>
       <NewsCard game={game} extras={extras} compact />
-      {/* I and J: "Will it run" and "More from this series" are previews with sample content. */}
-      <GameInsightsPreview />
     </>
   )
 }

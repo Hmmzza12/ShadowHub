@@ -275,9 +275,12 @@ export function EmptyLine({ title, text }: { title: string; text: string }) {
 export function InformationCard({
   game,
   facts,
+  controller = null,
 }: {
   game: LibraryItem
   facts: GameFacts
+  /** What the store says about controller support, when it says. */
+  controller?: 'full' | 'partial' | null
 }) {
   // A game no store manages: what SHADOW HUB itself knows, never a "Refresh metadata" hint.
   const own = unlinked(game)
@@ -296,6 +299,11 @@ export function InformationCard({
     rows.push(['Release date', longDate(facts.releaseDate)])
   else if (facts.releaseText) rows.push(['Release date', facts.releaseText])
   if (facts.genres.length) rows.push(['Genre', facts.genres.join(', ')])
+  if (controller)
+    rows.push([
+      'Controller',
+      controller === 'full' ? 'Full support' : 'Partial support',
+    ])
   if (own) {
     if (added.data) rows.push(['Added', longDate(new Date(added.data.addedAt))])
     if (added.data?.folder) rows.push(['Program folder', added.data.folder])
