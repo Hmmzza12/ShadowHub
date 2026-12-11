@@ -15,6 +15,7 @@ pub use source_paths::SourcePathSettings;
 pub use steam_settings::{SteamCredentialStatus, SteamSettingsError, SteamSettingsService};
 pub mod couch_settings;
 pub mod executables;
+pub mod launch_prefs;
 pub mod launch_service;
 pub mod launch_settings;
 pub mod launcher_art;

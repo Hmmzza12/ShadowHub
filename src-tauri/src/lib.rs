@@ -26,6 +26,7 @@ mod executable_commands;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
+mod launch_prefs_commands;
 mod launch_settings_commands;
 mod local_achievement_commands;
 pub mod local_achievements;
@@ -359,6 +360,8 @@ pub fn run() -> Result<(), StartupError> {
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
     // The programs a folder game could start, and the one picked (D80).
     let executables = application::executables::ExecutableService::new(database.pool().clone());
+    // The launch animation, its sound and whether the first-launch intro was seen (D104).
+    let launch_prefs = application::launch_prefs::LaunchPrefsService::new(database.pool().clone());
     // What the person thinks of each game and how far they got (D99).
     let progress = application::progress::ProgressService::new(database.pool().clone());
     // How each game is started: added words, start folder, administrator, tray (D97).
@@ -668,6 +671,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(launches)
         .manage(launch_settings)
         .manage(progress)
+        .manage(launch_prefs)
         .manage(metadata)
         .manage(achievements)
         .manage(metadata_settings)
@@ -771,6 +775,10 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_restore_from_tray,
             launch_settings_commands::launch_settings_get,
             launch_settings_commands::launch_settings_save,
+            launch_prefs_commands::launch_prefs_get,
+            launch_prefs_commands::launch_prefs_save,
+            launch_prefs_commands::launch_intro_seen,
+            launch_prefs_commands::launch_context,
             progress_commands::progress_get,
             progress_commands::progress_save,
             progress_commands::progress_clear,
@@ -1007,7 +1015,7 @@ fn create_main_window(
             width: 1280.0,
             height: 800.0,
         });
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title(edition::Edition::current().window_title())
         // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
         // borders, shadow and Windows snapping. Minimum 960 x 600 (D33).
@@ -1019,8 +1027,14 @@ fn create_main_window(
         .inner_size(size.width, size.height)
         .min_inner_size(window_size::MIN_WIDTH, window_size::MIN_HEIGHT)
         .center()
-        .data_directory(webview_data)
-        .build()?;
+        .data_directory(webview_data);
+    // D104: the launch animation may make its sound before the first click of the person, in this window only.
+    // WebView2 is given Tauri's own default arguments in the same string (setting any replaces them).
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+    );
+    let window = builder.build()?;
     #[cfg(windows)]
     window_commands::set_large_window_icon(&window);
     if fullscreen {
