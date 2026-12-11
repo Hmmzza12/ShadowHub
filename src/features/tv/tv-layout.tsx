@@ -39,6 +39,8 @@ import {
   focusables,
   focusScope,
   moveFocus,
+  nearestTo,
+  type Rect,
 } from '@/features/controller/spatial'
 import { useBanner } from '@/features/feedback/banners'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
@@ -70,6 +72,18 @@ const TABS = [
 
 /** Holding ≡ this long opens the power menu instead of the quick menu (D2). */
 const HOLD_MS = 650
+
+/** A short pulse on the item a screen change has just given focus to, so it is clear where you are. */
+function highlight(element: HTMLElement) {
+  element.setAttribute('data-pulse', '')
+  element.addEventListener(
+    'animationend',
+    () => element.removeAttribute('data-pulse'),
+    { once: true },
+  )
+  // With motion off there is no animation to end.
+  window.setTimeout(() => element.removeAttribute('data-pulse'), 900)
+}
 
 function tabOf(path: string) {
   const index = TABS.findIndex(([to]) => to !== '/tv' && path.startsWith(to))
@@ -227,25 +241,106 @@ export function TvLayout() {
     return () => window.clearTimeout(timer)
   }, [])
 
-  // First focus (D44: the same in both themes) lands once the screen's content has loaded.
+  // D98: what each screen had focused last (a game's tile), so coming back to it lands where you were.
+  const remembered = useRef(new Map<string, string>())
+  useEffect(() => {
+    const note = (event: FocusEvent) => {
+      const id = (event.target as HTMLElement | null)?.closest?.<HTMLElement>(
+        '[data-game-id]',
+      )?.dataset.gameId
+      if (id) remembered.current.set(path, id)
+    }
+    document.addEventListener('focusin', note)
+    return () => document.removeEventListener('focusin', note)
+  }, [path])
+
+  // First focus (D44: the same in both themes) lands once the screen's content has loaded: on the game the screen
+  // had focused last, else on its first item; a screen that marks none gets its first item after a moment, so
+  // focus is never nowhere. A short pulse tells the person where it is.
   useEffect(() => {
     let frame = 0
     const started = performance.now()
     const settle = () => {
       const scope = document.querySelector('[data-tv-scope]')
-      const target = scope?.querySelector<HTMLElement>('[data-focus-default]')
+      const active = document.activeElement
       if (
-        scope?.contains(document.activeElement) &&
-        document.activeElement !== scope
+        scope?.contains(active) &&
+        active !== scope &&
+        active !== document.body
       )
         return
-      if (target) target.focus()
-      else if (performance.now() - started < 3000)
-        frame = requestAnimationFrame(settle)
+      const id = remembered.current.get(path)
+      const target =
+        (id
+          ? scope?.querySelector<HTMLElement>(
+              `[data-game-id="${CSS.escape(id)}"]`,
+            )
+          : null) ?? scope?.querySelector<HTMLElement>('[data-focus-default]')
+      const waited = performance.now() - started
+      const first =
+        waited > 1500
+          ? (focusables(
+              document.querySelector('.tv-main') ?? document.body,
+            )[0] ?? scope?.querySelector<HTMLElement>('nav[aria-label="TV"] a'))
+          : null
+      const landing = target ?? first
+      if (landing) {
+        landing.focus()
+        highlight(landing)
+      } else if (waited < 3000) frame = requestAnimationFrame(settle)
     }
     frame = requestAnimationFrame(settle)
     return () => cancelAnimationFrame(frame)
   }, [path])
+
+  // D98: focus is never lost. If the item that had it goes away (a list that reloads, a row that is removed), it
+  // moves to the item nearest the place it was. A screen change is the screen's own first focus, above.
+  const lastPlace = useRef<{ element: HTMLElement; rect: Rect } | null>(null)
+  useLayoutEffect(() => {
+    lastPlace.current = null
+  }, [path])
+  useEffect(() => {
+    let frame = 0
+    const remember = (event: FocusEvent) => {
+      const element = event.target
+      if (element instanceof HTMLElement && element !== document.body)
+        lastPlace.current = { element, rect: element.getBoundingClientRect() }
+    }
+    const recover = () => {
+      const place = lastPlace.current
+      const scope = focusScope()
+      const active = document.activeElement
+      if (!place || !scope || !document.hasFocus()) return
+      if (active && active !== document.body && scope.contains(active)) return
+      if (place.element.isConnected && scope.contains(place.element)) {
+        place.element.focus()
+        return
+      }
+      const next = nearestTo(scope, place.rect, place.element)
+      if (next) {
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        next.focus({ preventScroll: true })
+      }
+    }
+    const watch = new MutationObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(recover)
+    })
+    const shell = document.querySelector('[data-tv-scope]')
+    if (shell)
+      watch.observe(shell, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['inert', 'hidden', 'disabled'],
+      })
+    document.addEventListener('focusin', remember)
+    return () => {
+      cancelAnimationFrame(frame)
+      watch.disconnect()
+      document.removeEventListener('focusin', remember)
+    }
+  }, [])
 
   useEffect(() => {
     const bindings = JSON.parse(settings.bindingsJson) as number[]
@@ -319,15 +414,20 @@ export function TvLayout() {
       if (action === 'menu') return startHold(false)
       if (isDirection(action)) {
         const from = document.activeElement
-        // D82: Down from the top tabs goes to the filter chips (the selected one), not past them to a game.
+        // D82: Down from the top tabs goes to the filter chips (the selected one), not past them to a game; where
+        // there are none (Home), to the screen's first item (its Play button), not to whatever lies below the
+        // tab.
         if (
           action === 'down' &&
           from instanceof HTMLElement &&
           from.closest('nav[aria-label="TV"]')
         ) {
-          const chip = filterChip(scope)
-          if (chip) {
-            chip.focus({ preventScroll: true })
+          const entry =
+            filterChip(scope) ??
+            focusables(scope.querySelector('.tv-main') ?? scope)[0]
+          if (entry) {
+            entry.focus({ preventScroll: true })
+            entry.scrollIntoView({ block: 'nearest', inline: 'nearest' })
             return
           }
         }
