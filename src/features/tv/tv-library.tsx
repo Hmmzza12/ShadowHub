@@ -1,5 +1,6 @@
 import { Icon } from '@/components/icons'
 import { useArtDrift } from '@/features/motion/use-art-drift'
+import { useTileReflow } from '@/features/motion/use-tile-reflow'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -151,6 +152,9 @@ function PortraitGrid({
   const total = games.data?.pages[0]?.total ?? 0
   const open = useOpen()
   const scroller = useRef<HTMLDivElement>(null)
+  // D66 (3, 22): when games are hidden or removed (or the order changes) the tiles that stay slide to their new places
+  // and the ones that go fold away; another tab is a different list, not a reflow.
+  useTileReflow(scroller, items, filter)
   const columns = list ? 1 : orbit ? 4 : 6
   const rows = Math.ceil(total / columns)
   // eslint-disable-next-line react-hooks/incompatible-library

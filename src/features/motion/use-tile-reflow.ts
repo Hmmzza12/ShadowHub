@@ -13,12 +13,15 @@ const SIGNATURE = 40
 export function useTileReflow(
   container: RefObject<HTMLElement | null>,
   items: ReadonlyArray<{ id: string }>,
+  /** A different list altogether (another tab): the change is recorded, not animated. */
+  resetKey?: string,
 ) {
   const signature = items
     .slice(0, SIGNATURE)
     .map((item) => item.id)
     .join('|')
   const last = useRef<string | null>(null)
+  const lastReset = useRef(resetKey)
   const before = useRef<TileSnapshot | null>(null)
   const took = useRef(0)
   useLayoutEffect(() => {
@@ -28,13 +31,16 @@ export function useTileReflow(
       before.current = null
       return
     }
-    const changed = last.current !== null && last.current !== signature
+    const reset = lastReset.current !== resetKey
+    lastReset.current = resetKey
+    const changed =
+      !reset && last.current !== null && last.current !== signature
     if (changed && before.current) reflowTiles(element, before.current)
     last.current = signature
     // Positions are kept relative to the content, so a snapshot a moment old is as good as a new one;
     // reading every tile's rectangle on each render (scrolling renders a lot) is not needed.
     const now = performance.now()
-    if (changed || !before.current || now - took.current > 250) {
+    if (changed || reset || !before.current || now - took.current > 250) {
       before.current = snapshotTiles(element)
       took.current = now
     }

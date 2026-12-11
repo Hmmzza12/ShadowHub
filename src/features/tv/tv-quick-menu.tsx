@@ -23,6 +23,7 @@ import { requestCouchMode } from '@/features/couch/navigation'
 import { useSaveSummary } from '@/features/details/details-data'
 import { useBanner } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
+import { playLaunch } from '@/features/motion/pack-1'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { useLaunchStatuses, useNow } from '@/features/library/library-data'
 import { showInLibrary } from '@/features/library/show-in-library'
@@ -188,9 +189,12 @@ function PlayRow({
     action = null
   }
   const idle = action === null || play.isPending || handoff.isPending
+  const button = useRef<HTMLButtonElement>(null)
+  const fill = useRef<HTMLSpanElement>(null)
   return (
     <div className="tv-quick__play">
       <button
+        ref={button}
         type="button"
         className="tv-quick__play-button"
         data-kind={kind}
@@ -198,9 +202,19 @@ function PlayRow({
         aria-disabled={idle ? true : undefined}
         aria-describedby={reason ? reasonId : undefined}
         onClick={() => {
-          if (!idle) action?.()
+          if (idle) return
+          // D66 (4): the button dips and a fill runs across it, while the game starts.
+          if (kind === 'play' && button.current)
+            void playLaunch({
+              button: button.current,
+              fill: fill.current,
+              cover: null,
+              running: () => {},
+            })
+          action?.()
         }}
       >
+        <span className="tv-quick__fill" ref={fill} aria-hidden="true" />
         {kind === 'play' ? (
           <PlayGlyph />
         ) : kind === 'running' ? (

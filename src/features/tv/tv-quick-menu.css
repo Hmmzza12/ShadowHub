@@ -432,3 +432,17 @@
   min-width: 0;
   height: 24px;
 }
+
+/* D66 (4): the fill that runs across Play when it is pressed. */
+.tv-quick__play-button {
+  position: relative;
+  overflow: hidden;
+}
+.tv-quick__fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(255 255 255 / 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0);
+}

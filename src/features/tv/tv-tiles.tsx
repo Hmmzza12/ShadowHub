@@ -68,6 +68,7 @@ export function TvCover({
       type="button"
       className={cn('tv-cover', className)}
       data-game-id={game.id}
+      data-flip={game.id}
       data-cover-id={game.coverId ?? undefined}
       data-focus-default={first || undefined}
       aria-label={game.title}
@@ -134,6 +135,7 @@ export function TvListRow({
       type="button"
       className="tv-list-row"
       data-game-id={game.id}
+      data-flip={game.id}
       data-focus-default={first || undefined}
       aria-label={game.title}
       onFocus={() => tvFocus.set(game)}
@@ -205,6 +207,7 @@ export function TvLandscape({
       type="button"
       className={cn('tv-landscape', className)}
       data-game-id={game.id}
+      data-flip={game.id}
       data-cover-id={game.coverId ?? undefined}
       data-focus-default={first || undefined}
       aria-label={game.title}

@@ -205,23 +205,34 @@ export interface TileSnapshot {
   scrollLeft: number
 }
 
-/** Rectangles are kept relative to the container's content, so scrolling does not spoil them. */
-function contentRect(container: HTMLElement, tile: Element): Rect {
+/**
+ * Rectangles are kept relative to the container's content, so scrolling does not spoil them. `scale` is how much
+ * the container is drawn larger or smaller than its own layout pixels (Shadow Mode's canvas is scaled): the
+ * rectangles are in layout pixels, which is what a transform on a tile moves by.
+ */
+function contentRect(container: HTMLElement, tile: Element, scale = 1): Rect {
   const box = rectOf(tile)
   const origin = rectOf(container)
   return {
-    x: box.x - origin.x + container.scrollLeft,
-    y: box.y - origin.y + container.scrollTop,
-    width: box.width,
-    height: box.height,
+    x: (box.x - origin.x) / scale + container.scrollLeft,
+    y: (box.y - origin.y) / scale + container.scrollTop,
+    width: box.width / scale,
+    height: box.height / scale,
   }
 }
 
+/** How much a (possibly scaled) container is drawn larger than its layout size; 1 when it is not scaled. */
+export function drawnScale(container: HTMLElement) {
+  const width = container.offsetWidth
+  return width > 0 ? rectOf(container).width / width || 1 : 1
+}
+
 export function snapshotTiles(container: HTMLElement): TileSnapshot {
+  const scale = drawnScale(container)
   const tiles = new Map<string, Rect>()
   const elements = new Map<string, HTMLElement>()
   container.querySelectorAll<HTMLElement>('[data-flip]').forEach((tile) => {
-    tiles.set(tile.dataset.flip!, contentRect(container, tile))
+    tiles.set(tile.dataset.flip!, contentRect(container, tile, scale))
     elements.set(tile.dataset.flip!, tile)
   })
   return {
@@ -238,6 +249,7 @@ export function reflowTiles(
   { cap = 60 } = {},
 ) {
   if (!motionAllowed() || before.tiles.size === 0) return
+  const scale = drawnScale(container)
   let moved = 0
   let entered = 0
   let left = 0
@@ -277,7 +289,7 @@ export function reflowTiles(
       entered += 1
       return
     }
-    const now = contentRect(container, tile)
+    const now = contentRect(container, tile, scale)
     // What was on screen at (earlier - old scroll) is now at (now - current scroll).
     const dx = earlier.x - before.scrollLeft - (now.x - container.scrollLeft)
     const dy = earlier.y - before.scrollTop - (now.y - container.scrollTop)
