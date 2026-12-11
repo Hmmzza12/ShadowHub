@@ -8,6 +8,7 @@ import {
 import { emitAction, emitActivity, type Pad } from './input'
 import { ControllerRuntime } from './runtime'
 import { ControllerContext } from './controller-context'
+import { startInputTracking } from './last-input'
 
 export function ControllerProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()
@@ -22,6 +23,8 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     active: number | null
   }>({ pads: [], active: null })
   const runtime = useRef<ControllerRuntime | null>(null)
+  // The mouse cursor hides while the keyboard or a controller is in use, and the hints follow the last of them.
+  useEffect(() => startInputTracking(), [])
   useEffect(() => {
     if (typeof navigator.getGamepads !== 'function') return
     const instance = new ControllerRuntime(

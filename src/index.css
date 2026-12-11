@@ -933,3 +933,12 @@ figcaption {
   border-radius: 4px;
   image-rendering: pixelated;
 }
+
+/* The mouse cursor is hidden while the keyboard or a controller is in use (last-input.ts); it comes back with the
+   first movement of the mouse. */
+:root[data-input='keyboard'],
+:root[data-input='keyboard'] *,
+:root[data-input='pad'],
+:root[data-input='pad'] * {
+  cursor: none !important;
+}

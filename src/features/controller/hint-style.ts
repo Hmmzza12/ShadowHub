@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { HintStyle } from '@/lib/ui-ipc'
 import type { Pad } from './input'
+import { useHintDriver } from './last-input'
 import { padFamily, padModel, type PadModel } from './pad-info'
 
 /**
@@ -17,7 +18,7 @@ export function setHintStyle(next: HintStyle) {
 }
 
 export function useHintStyle(): HintStyle {
-  return useSyncExternalStore(
+  const chosen = useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -25,6 +26,9 @@ export function useHintStyle(): HintStyle {
     () => style,
     () => style,
   )
+  const driver = useHintDriver()
+  // "Auto" follows the device used last: once the keyboard was, the hints show its keys.
+  return chosen === 'auto' && driver === 'keyboard' ? 'keyboard' : chosen
 }
 
 /** Whether pad buttons are shown, and in which glyph set. */
