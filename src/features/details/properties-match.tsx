@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/feedback/button'
 import { unlinked } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { artMatchIpc, type StoreCandidate } from '@/lib/art-match-ipc'
 import type { LibraryItem } from '@/lib/ipc'
+import { Btn, Field, Pane, Row, Section } from './properties-kit'
 
 /** How alike a result's title is to the game's, in a word. */
 function closeness(score: number) {
@@ -13,37 +13,24 @@ function closeness(score: number) {
   return 'Possible'
 }
 
-function Game({
-  candidate,
-  action,
-}: {
-  candidate: StoreCandidate
-  action: ReactNode
-}) {
+function Picture({ candidate }: { candidate: StoreCandidate }) {
   return (
-    <li className="sh-props__result">
-      <span className="sh-props__result-art" aria-hidden="true">
-        {candidate.image ? (
-          <CachedArtwork
-            preview={candidate.image}
-            alt=""
-            className="sh-props__result-image"
-            fallback={null}
-          />
-        ) : null}
-      </span>
-      <span className="sh-props__result-text">
-        <b>{candidate.title}</b>
-        <span>{closeness(candidate.score)}</span>
-      </span>
-      {action}
-    </li>
+    <span className="sh-pw__cand-art" aria-hidden="true">
+      {candidate.image ? (
+        <CachedArtwork
+          preview={candidate.image}
+          alt=""
+          className="sh-pw__cand-image"
+          fallback={null}
+        />
+      ) : null}
+    </span>
   )
 }
 
 /**
  * D96: which Steam game a game added by hand or found in a folder is matched to, for its pictures. The
- * candidates the title look-up kept (D95) are listed to choose from, and the store can be searched by name.
+ * candidates the title look-up kept (D95) are shown to choose from, and the store can be searched by name.
  * Choosing a game uses its pictures (never over the person's own) and is remembered. A store game's pictures
  * are its store's own, so there is nothing to match.
  */
@@ -56,7 +43,6 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
     enabled: unmanaged,
     retry: false,
   })
-  const [typed, setTyped] = useState('')
   const [asked, setAsked] = useState<string | null>(null)
   const found = useQuery({
     queryKey: ['art-match', 'search', asked],
@@ -78,102 +64,104 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
       void client.invalidateQueries({ queryKey: ['library'] })
     },
   })
+  const description =
+    'Used for artwork, details, trailers and achievements. Nothing is bought or installed.'
   if (!unmanaged)
     return (
-      <p className="sh-props__note">
-        This game comes from{' '}
-        {game.sources.map((s) => s.sourceLabel).join(' and ')}, so its pictures
-        and details are the store’s own. Matching by name is for games you added
-        by hand or that were found in a folder.
-      </p>
+      <Pane title="Store match" description={description}>
+        <Section>
+          <Row
+            title={game.sources.map((s) => s.sourceLabel).join(' and ')}
+            hint="This game comes from its store, so its pictures and details are the store’s own. Matching by name is for games you added by hand or that were found in a folder."
+          />
+        </Section>
+      </Pane>
     )
   const linked = match.data?.linked ?? null
   const kept = match.data?.candidates ?? []
-  const results = asked !== null ? (found.data ?? []) : kept
-  const choose = (candidate: StoreCandidate) => (
-    <Button
-      variant="secondary"
-      disabled={link.isPending || candidate.appId === linked?.appId}
-      aria-label={`Use ${candidate.title}`}
-      onClick={() => link.mutate(candidate)}
-    >
-      {candidate.appId === linked?.appId ? 'In use' : 'Use this game'}
-    </Button>
-  )
+  const results = (asked !== null ? (found.data ?? []) : kept).slice(0, 8)
   return (
-    <>
-      {linked ? (
-        <ul className="sh-props__results" aria-label="Matched game">
-          <Game
-            candidate={linked}
-            action={
-              <span className="sh-props__note">
-                Steam store page · used for pictures
-              </span>
+    <Pane title="Store match" description={description}>
+      <Section label="Matched game">
+        {linked ? (
+          <div className="sh-pw__row">
+            <span className="sh-pw__match-art">
+              <Picture candidate={linked} />
+            </span>
+            <div className="sh-pw__rt">
+              <div className="sh-pw__t">{linked.title}</div>
+              <div className="sh-pw__d">
+                Steam store page · {closeness(linked.score).toLowerCase()}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <Row
+            title="Not matched yet"
+            hint={
+              kept.length
+                ? 'No game on Steam was sure enough to use. Choose the right one below, or search by name.'
+                : 'No game on Steam is matched yet. Search the store by name.'
             }
           />
-        </ul>
-      ) : (
-        <p className="sh-props__note">
-          {kept.length
-            ? 'No game on Steam was sure enough to use. Choose the right one below, or search by name.'
-            : 'No game on Steam is matched yet. Search the store by name.'}
-        </p>
-      )}
-      <form
-        className="sh-props__row"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setAsked(typed.trim() || null)
-        }}
-      >
-        <input
-          className="sh-props__input"
-          aria-label="Search the Steam store by name"
-          value={typed}
+        )}
+      </Section>
+      <div className="sh-pw__search">
+        <Field
+          label="Search the Steam store by name"
+          value={asked ?? ''}
           placeholder={game.title}
           maxLength={200}
-          onChange={(event) => setTyped(event.target.value)}
+          onCommit={(text) => setAsked(text || null)}
         />
-        <Button type="submit" variant="secondary">
+        <Btn tone="primary" onClick={() => setAsked(asked ?? game.title)}>
           Search
-        </Button>
-      </form>
-      <p className="sh-props__note">
-        Wrong game? Search the store by name and pick the right one. Nothing is
-        bought or installed.
-      </p>
+        </Btn>
+      </div>
       {asked !== null && found.isPending ? (
-        <p role="status" className="sh-props__note">
+        <p role="status" className="sh-pw__note">
           Searching…
         </p>
       ) : null}
       {found.isError ? (
-        <p role="alert" className="sh-props__error">
+        <p role="alert" className="sh-pw__error">
           Steam’s store could not be searched. Try again in a moment.
         </p>
       ) : null}
       {results.length ? (
-        <ul
-          className="sh-props__results"
+        <div
+          className="sh-pw__cands"
+          role="group"
           aria-label={asked !== null ? 'Search results' : 'Close matches'}
         >
           {results.map((candidate) => (
-            <Game
+            <button
               key={candidate.appId}
-              candidate={candidate}
-              action={choose(candidate)}
-            />
+              type="button"
+              className="sh-pw__cand"
+              data-on={candidate.appId === linked?.appId || undefined}
+              disabled={link.isPending}
+              aria-label={`Use ${candidate.title}`}
+              onClick={() => link.mutate(candidate)}
+            >
+              <Picture candidate={candidate} />
+              <b>{candidate.title}</b>
+              <span>
+                {candidate.appId === linked?.appId
+                  ? 'In use'
+                  : closeness(candidate.score)}
+              </span>
+            </button>
           ))}
-        </ul>
+        </div>
       ) : asked !== null && found.isSuccess ? (
-        <p className="sh-props__note">Nothing on Steam goes by that name.</p>
+        <p className="sh-pw__note">Nothing on Steam goes by that name.</p>
       ) : null}
       {link.isError ? (
-        <p role="alert" className="sh-props__error">
+        <p role="alert" className="sh-pw__error">
           That game’s pictures could not be used. Try again in a moment.
         </p>
       ) : null}
-    </>
+    </Pane>
   )
 }

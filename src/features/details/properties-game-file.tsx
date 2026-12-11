@@ -1,8 +1,8 @@
-import { useId } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { executableIpc, type ExecutableChoice } from '@/lib/executable-ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { formatBytes } from './details-data'
+import { Row, Section } from './properties-kit'
 
 /** The path as it reads best under the folder: `Binaries\Win64\Game.exe`, or the whole path when it is elsewhere. */
 function shown(path: string, folder: string | null | undefined) {
@@ -12,8 +12,6 @@ function shown(path: string, folder: string | null | undefined) {
     ? path.slice(root.length + 1)
     : path
 }
-
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
 /**
  * D96: the programs the folder scan found in a game's folder, best guess first (RECOMMENDED), with the ones it
@@ -29,7 +27,6 @@ export function GameFile({
   folder: string | null | undefined
 }) {
   const client = useQueryClient()
-  const heading = useId()
   const programs = useQuery({
     queryKey: ['executables', game.id],
     queryFn: () => executableIpc.list(game.id),
@@ -54,29 +51,24 @@ export function GameFile({
   if (found.length === 0) return null
   const picked = found.find((program) => program.chosen) ?? found[0]
   return (
-    <section className="sh-props__sec" aria-labelledby={heading}>
-      <h3 id={heading} className="sh-props__label">
-        Game file · {found.length} found in this folder
-      </h3>
-      <div
-        role="radiogroup"
-        aria-labelledby={heading}
-        className="sh-props__exes"
-      >
+    <Section label="Game file">
+      <Row
+        title="Game file"
+        hint={`${found.length} ${found.length === 1 ? 'program' : 'programs'} found in this folder. Pick the one that starts the game.`}
+      />
+      <div role="radiogroup" aria-label="Game file" className="sh-pw__exes">
         {found.map((program) => (
-          <label
+          <button
             key={program.path}
-            className="sh-props__exe"
-            data-on={program === picked || undefined}
+            type="button"
+            role="radio"
+            aria-checked={program === picked}
+            className="sh-pw__exe"
+            disabled={choose.isPending}
+            onClick={() => choose.mutate(program)}
           >
-            <input
-              type="radio"
-              name={`game-file-${game.id}`}
-              checked={program === picked}
-              disabled={choose.isPending}
-              onChange={() => choose.mutate(program)}
-            />
-            <span className="sh-props__exe-name">
+            <span className="sh-pw__rad" aria-hidden="true" />
+            <span className="sh-pw__exe-name">
               <b>{shown(program.path, folder)}</b>
               <span>
                 {' · '}
@@ -85,31 +77,25 @@ export function GameFile({
               </span>
             </span>
             {program.recommended ? (
-              <span className="sh-props__tag">RECOMMENDED</span>
+              <span className="sh-pw__rec">RECOMMENDED</span>
             ) : null}
-          </label>
+          </button>
         ))}
         {(skipped.data ?? []).map((program) => (
-          <div key={program.path} className="sh-props__exe" data-skipped="">
-            <input type="radio" disabled aria-label={fileName(program.path)} />
-            <span className="sh-props__exe-name">
+          <div key={program.path} className="sh-pw__exe" data-skipped="">
+            <span className="sh-pw__rad" aria-hidden="true" />
+            <span className="sh-pw__exe-name">
               <b>{shown(program.path, folder)}</b>
             </span>
-            <span className="sh-props__tag sh-props__tag--skip">
-              Skipped · {program.reason}
-            </span>
+            <span className="sh-pw__sk">Skipped · {program.reason}</span>
           </div>
         ))}
       </div>
-      <p className="sh-props__note">
-        Picked the wrong one? Choose another and SHADOW HUB remembers it for
-        this game.
-      </p>
       {choose.isError ? (
-        <p role="alert" className="sh-props__error">
+        <p role="alert" className="sh-pw__error">
           That choice could not be saved.
         </p>
       ) : null}
-    </section>
+    </Section>
   )
 }

@@ -11,6 +11,11 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { executableIpc } from '@/lib/executable-ipc'
+import { extensionIpc } from '@/lib/extension-ipc'
+import {
+  defaultLaunchSettings,
+  launchSettingsIpc,
+} from '@/lib/launch-settings-ipc'
 import { PropertiesDialog } from './properties-dialog'
 
 afterEach(() => vi.restoreAllMocks())
@@ -41,6 +46,25 @@ const two: LibraryItem = {
   ],
 }
 
+/** A game found in a folder: SHADOW HUB starts its program itself, so the launch settings apply. */
+const folderGame: LibraryItem = {
+  id: 'game',
+  title: 'Folder game',
+  sources: [
+    {
+      sourceInstanceId: 'f',
+      gameSourceId: 'association-f',
+      externalId: 'E:\\Shelf\\Folder game',
+      sourceTypeId: 'folder',
+      sourceLabel: 'Game folders',
+      ownership: 'owned',
+    },
+  ],
+  installations: [
+    { gameSourceId: 'association-f', locationKey: 'local', state: 'installed' },
+  ],
+}
+
 function details(extra: Partial<GameDetails> = {}): GameDetails {
   return {
     gameId: 'game',
@@ -59,10 +83,16 @@ function details(extra: Partial<GameDetails> = {}): GameDetails {
 /** The window has a tab for each part of a game (D96). */
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
 
-function open(game: LibraryItem = two) {
+function mocks() {
   vi.spyOn(executableIpc, 'list').mockResolvedValue([])
   vi.spyOn(metadataIpc, 'details').mockResolvedValue(details())
   vi.spyOn(playIpc, 'folder').mockResolvedValue('E:\\Shelf\\Combined game')
+  vi.spyOn(launchSettingsIpc, 'get').mockResolvedValue(defaultLaunchSettings)
+  vi.spyOn(extensionIpc, 'actions').mockResolvedValue([])
+}
+
+function open(game: LibraryItem = two) {
+  mocks()
   const close = vi.fn()
   render(
     <QueryClientProvider
@@ -76,8 +106,8 @@ function open(game: LibraryItem = two) {
   return close
 }
 
-describe('Properties (A2)', () => {
-  it('shows the name and the folder, and each store with its id, read only', async () => {
+describe('Properties (A2, design 04 v2)', () => {
+  it('shows the name and the folder, and each store with its id', async () => {
     open()
     const dialog = await screen.findByRole('dialog', {
       name: 'Combined game · Properties',
@@ -105,28 +135,25 @@ describe('Properties (A2)', () => {
       within(dialog).getByRole('tab', { name: 'General' }),
     ).toHaveAttribute('aria-selected', 'true')
     tab('Advanced')
-    const stores = within(dialog).getByRole('heading', {
-      name: 'Stores and ids',
-    }).nextElementSibling as HTMLElement
-    expect(within(stores).getByText('440')).toBeVisible()
-    expect(within(stores).getByText('Installed · owned')).toBeVisible()
-    expect(within(stores).getByText('Not installed · owned')).toBeVisible()
-    // Not a checkbox or a field: ids are read only.
-    expect(within(stores).queryByRole('textbox')).toBeNull()
+    expect(within(dialog).getByText('Installed · 440')).toBeVisible()
+    expect(within(dialog).getByText('Not installed · abc')).toBeVisible()
+    // Switches and buttons: there is no plain checkbox anywhere in the window.
+    for (const name of ['General', 'Launch', 'Advanced']) {
+      tab(name)
+      expect(within(dialog).queryAllByRole('checkbox')).toHaveLength(0)
+    }
   })
 
-  it('saves a name you wrote, and gives the store’s back', async () => {
+  it('saves a name you wrote as you leave the field, and gives the store’s back', async () => {
     const correct = vi.spyOn(metadataIpc, 'correct').mockResolvedValue()
     open()
     const name = await screen.findByLabelText('Game name')
     fireEvent.change(name, { target: { value: 'My name' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+    fireEvent.blur(name)
     await waitFor(() =>
       expect(correct).toHaveBeenCalledWith('game', 'title', '"My name"', 11),
     )
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Use the store’s name' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Use store name' }))
     await waitFor(() =>
       expect(correct).toHaveBeenLastCalledWith('game', 'title', null, 11),
     )
@@ -151,7 +178,7 @@ describe('Properties (A2)', () => {
   })
 
   it('has no Open folder to press when the game has no folder to show', async () => {
-    vi.spyOn(metadataIpc, 'details').mockResolvedValue(details())
+    mocks()
     vi.spyOn(playIpc, 'folder').mockResolvedValue(null)
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -164,11 +191,11 @@ describe('Properties (A2)', () => {
     expect(screen.getByRole('button', { name: 'Open folder' })).toBeDisabled()
   })
 
-  it('hides and shows the game', async () => {
+  it('hides and shows the game with a switch', async () => {
     const save = vi.spyOn(metadataIpc, 'collection').mockResolvedValue()
     open()
     fireEvent.click(
-      await screen.findByRole('checkbox', { name: /Hide this game/ }),
+      await screen.findByRole('switch', { name: 'Hide this game' }),
     )
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
@@ -178,41 +205,121 @@ describe('Properties (A2)', () => {
     )
   })
 
-  it('saves a preferred store without launching anything', async () => {
+  it('saves which store starts the game, from a dropdown, without launching anything', async () => {
     const prefer = vi.spyOn(libraryIpc, 'prefer').mockResolvedValue(undefined)
     open()
     await screen.findByLabelText('Game name')
     tab('Launch')
-    fireEvent.change(await screen.findByLabelText('Starts with'), {
-      target: { value: 'association-1' },
-    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Start with' }))
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'Epic Games Store' }),
+    )
     await waitFor(() =>
       expect(prefer).toHaveBeenCalledWith('game', 'association-1', 11),
     )
   })
 
-  it('splits only after a store is picked and confirmed, and says what stays', async () => {
+  it('saves the launch settings as they are changed', async () => {
+    const save = vi.spyOn(launchSettingsIpc, 'save').mockResolvedValue()
+    open(folderGame)
+    await screen.findByLabelText('Game name')
+    tab('Launch')
+    const options = await screen.findByLabelText('Launch options')
+    fireEvent.change(options, { target: { value: '-dx12 -skipintro' } })
+    fireEvent.blur(options)
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith('game', {
+        launchOptions: '-dx12 -skipintro',
+        startIn: null,
+        runAsAdmin: false,
+        closeToTray: false,
+      }),
+    )
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Run as administrator' }),
+    )
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        'game',
+        expect.objectContaining({ runAsAdmin: true }),
+      ),
+    )
+    fireEvent.click(
+      screen.getByRole('switch', {
+        name: 'Close SHADOW HUB to the tray while playing',
+      }),
+    )
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        'game',
+        expect.objectContaining({ closeToTray: true }),
+      ),
+    )
+  })
+
+  it('leaves the words and the folder alone for a store that starts the game itself', async () => {
+    open()
+    await screen.findByLabelText('Game name')
+    tab('Launch')
+    expect(await screen.findByLabelText('Launch options')).toBeDisabled()
+    expect(
+      screen.getByRole('switch', { name: 'Run as administrator' }),
+    ).toBeDisabled()
+    // Going to the tray does not depend on who starts the game.
+    expect(
+      screen.getByRole('switch', {
+        name: 'Close SHADOW HUB to the tray while playing',
+      }),
+    ).toBeEnabled()
+  })
+
+  it('shows the store’s time and the time tracked here apart', async () => {
+    mocks()
+    vi.spyOn(playIpc, 'time').mockResolvedValue({
+      localMs: 68 * 60_000,
+      correctionsMs: 0,
+      sessions: [],
+      reported: [
+        {
+          gameSourceId: 'association-0',
+          reportedMs: 692 * 60_000,
+          observedAt: 1,
+          provenance: 'steam',
+        },
+      ],
+      corrections: [],
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PropertiesDialog
+          game={{ ...two, playedMs: 760 * 60_000 }}
+          revision={11}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('Game name')
+    tab('Play time')
+    expect(await screen.findByText('12 h 40 m')).toBeVisible()
+    expect(await screen.findByText('11 h 32 m')).toBeVisible()
+    expect(await screen.findByText('1 h 8 m')).toBeVisible()
+    expect(screen.queryByText(/Historical/)).toBeNull()
+  })
+
+  it('splits only after a store is picked and confirmed', async () => {
     const split = vi.spyOn(libraryIpc, 'split').mockResolvedValue('new-game')
     const close = open()
     await screen.findByLabelText('Game name')
     tab('Advanced')
-    fireEvent.click(
-      await screen.findByText('Separate stores into their own game'),
-    )
     expect(
-      screen.getByRole('button', { name: 'Split selected sources' }),
+      screen.getByRole('button', { name: 'Separate selected' }),
     ).toBeDisabled()
-    expect(
-      screen.getByText(
-        /Existing play sessions and archived title conflicts stay with the original record/,
-      ),
-    ).toBeVisible()
-    fireEvent.click(screen.getByLabelText('Separate Epic Games Store abc'))
     fireEvent.click(
-      screen.getByRole('button', { name: 'Split selected sources' }),
+      screen.getByRole('switch', { name: 'Separate Epic Games Store abc' }),
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Separate selected' }))
     expect(split).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm split' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() =>
       expect(split).toHaveBeenCalledWith('game', ['association-1'], 11, true),
     )
@@ -224,8 +331,27 @@ describe('Properties (A2)', () => {
     open(one)
     await screen.findByLabelText('Game name')
     tab('Launch')
-    expect(screen.queryByLabelText('Starts with')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start with' })).toBeDisabled()
     tab('Advanced')
-    expect(screen.queryByText('Separate stores into their own game')).toBeNull()
+    expect(screen.queryByText('Separate a store into its own game')).toBeNull()
+  })
+
+  it('offers Remove from library only when the page that opened it can do it', async () => {
+    mocks()
+    const remove = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PropertiesDialog
+          game={folderGame}
+          revision={11}
+          onClose={vi.fn()}
+          onRemove={remove}
+        />
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('Game name')
+    tab('Advanced')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
+    expect(remove).toHaveBeenCalled()
   })
 })

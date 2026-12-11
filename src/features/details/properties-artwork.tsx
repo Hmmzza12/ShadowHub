@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/feedback/button'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { MediaEditor } from '@/features/library/media-editor'
 import type { LibraryItem } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
+import { Btn, Pane } from './properties-kit'
 
 const KINDS = [
   ['cover', 'Cover', '2 / 3'],
@@ -14,9 +14,9 @@ const KINDS = [
 ] as const
 
 /**
- * D96: the game's four pictures as they are now, with "Change artwork…" (the media editor: a picture of your own
- * or one a store supplied, until the picker of the next round) and "Reset to automatic" (back to what a store or
- * launcher supplied). A line says where the pictures came from.
+ * D96: the game's four pictures as they are now (a click on one changes it), "Change artwork…" (the media editor: a
+ * picture of your own or one a store supplied) and "Reset to automatic" (back to what a store or launcher
+ * supplied). A line says where the pictures came from.
  */
 export function ArtworkTab({
   game,
@@ -46,50 +46,55 @@ export function ArtworkTab({
     : cover.manual
       ? 'Your own picture, with the rest found automatically.'
       : cover.attribution === 'Steam store'
-        ? 'Found automatically on the Steam store · matched by name'
+        ? 'Found automatically on the Steam store'
         : `Found automatically · ${cover.attribution}`
   return (
-    <>
-      <div className="sh-props__art">
+    <Pane
+      title="Artwork"
+      description="Click a picture to change it. Your picks are never replaced by refreshes."
+    >
+      <div className="sh-pw__slots">
         {KINDS.map(([kind, label, ratio]) => {
           const art = picture(kind)
           return (
-            <figure
+            <button
               key={kind}
-              className="sh-props__slot"
+              type="button"
+              className="sh-pw__slot"
               style={{ aspectRatio: ratio }}
+              aria-label={`Change the ${label.toLowerCase()} of ${game.title}`}
+              onClick={() => setEditing(true)}
             >
               {art ? (
                 <CachedArtwork
                   id={art.id}
-                  alt={`${label} of ${game.title}`}
-                  className="sh-props__slot-image"
-                  fallback={<span className="sh-props__empty">None</span>}
+                  alt=""
+                  className="sh-pw__slot-image"
+                  fallback={<span className="sh-pw__empty">None</span>}
                 />
               ) : (
-                <span className="sh-props__empty">None</span>
+                <span className="sh-pw__empty">None</span>
               )}
-              <figcaption>{label.toUpperCase()}</figcaption>
-            </figure>
+              <span className="sh-pw__slot-k">{label.toUpperCase()}</span>
+              <span className="sh-pw__slot-ed">Change</span>
+            </button>
           )
         })}
       </div>
-      <div className="sh-props__row">
-        <Button onClick={() => setEditing(true)}>Change artwork…</Button>
-        <Button
-          variant="secondary"
-          disabled={!own || reset.isPending}
-          onClick={() => reset.mutate()}
-        >
+      <div className="sh-pw__actions">
+        <Btn tone="primary" onClick={() => setEditing(true)}>
+          Change artwork…
+        </Btn>
+        <Btn disabled={!own || reset.isPending} onClick={() => reset.mutate()}>
           Reset to automatic
-        </Button>
+        </Btn>
+        <span className="sh-pw__ok">
+          <i aria-hidden="true" />
+          {source}
+        </span>
       </div>
-      <p className="sh-props__source">
-        <i aria-hidden="true" />
-        {source}
-      </p>
       {reset.isError ? (
-        <p role="alert" className="sh-props__error">
+        <p role="alert" className="sh-pw__error">
           The pictures could not be reset.
         </p>
       ) : null}
@@ -100,6 +105,6 @@ export function ArtworkTab({
           onClose={() => setEditing(false)}
         />
       ) : null}
-    </>
+    </Pane>
   )
 }

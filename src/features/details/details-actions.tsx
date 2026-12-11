@@ -586,6 +586,14 @@ export function MoreMenu({
           game={game}
           revision={revision}
           onClose={() => setProperties(false)}
+          onRemove={
+            own && windowsUninstaller.isSuccess && !windowsUninstaller.data
+              ? () => {
+                  setProperties(false)
+                  setAsking('remove')
+                }
+              : undefined
+          }
         />
       ) : null}
     </>
