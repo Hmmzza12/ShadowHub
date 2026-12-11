@@ -91,7 +91,15 @@ pub fn window_hide_to_tray(app: tauri::AppHandle, window: tauri::Window) -> Resu
     window.hide().map_err(failed)
 }
 
-/// Brings the window back from the tray (the game ended).
+/// The game's session ended: when the window went to the tray for it, it comes back. Decided here, not by the
+/// page: a hidden page may have stopped polling, and would never learn that the game ended.
+pub fn restore_if_in_tray(app: &tauri::AppHandle) {
+    if app.tray_by_id(PLAY_TRAY).is_some() {
+        bring_back(app);
+    }
+}
+
+/// Brings the window back from the tray (the person turned the setting off while the window was hidden).
 #[tauri::command]
 pub fn window_restore_from_tray(app: tauri::AppHandle) {
     bring_back(&app);

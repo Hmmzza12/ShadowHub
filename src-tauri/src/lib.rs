@@ -886,6 +886,19 @@ pub fn run() -> Result<(), StartupError> {
         .setup(move |app| {
             events::install(app.handle().clone());
             create_main_window(app, webview_data, fullscreen)?;
+            // D97: a game with "close to the tray" ends: the window is brought back.
+            let ended = tauri::Manager::state::<application::launch_service::LaunchService>(app)
+                .inner()
+                .subscribe_completed_sessions();
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut ended = ended;
+                while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+                    ended.recv().await
+                {
+                    window_commands::restore_if_in_tray(&handle);
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())
