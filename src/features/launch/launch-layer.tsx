@@ -53,7 +53,7 @@ export function LaunchLayer() {
   })
   const ui = useUiPreferencesQuery()
   const request = useLaunchRequest()
-  const { covers, loaded } = useLaunchCovers()
+  const { covers, settled } = useLaunchCovers()
   const [finished, setFinished] = useState(false)
   // The launch sound follows its setting and the kind of start; the interface sound rules are the engine's.
   const quiet = context.data?.quiet ?? true
@@ -64,8 +64,8 @@ export function LaunchLayer() {
   // "Ready" for Home: the library's first page is here.
   const [ready] = useState(deferred)
   useEffect(() => {
-    if (loaded) ready.resolve()
-  }, [loaded, ready])
+    if (settled) ready.resolve()
+  }, [settled, ready])
   const startup = useMemo(
     // Nothing starts before the interface settings are in (Sound off must be heard as off from the first note).
     () =>
@@ -94,7 +94,7 @@ export function LaunchLayer() {
   // Any key, click or controller button ends a launch animation (the intro has its own Skip); the screen behind never
   // sees it. And whatever happens, an animation that has not ended by itself is ended after a few seconds, so
   // the app is never left covered (a window whose frames are paused, a module that did not load).
-  const splash = shown === 'hexfold' || shown === 'warp'
+  const splash = (shown === 'hexfold' || shown === 'warp') && settled
   useEffect(() => {
     if (!splash) return
     takeInput(() => finish())
@@ -119,6 +119,9 @@ export function LaunchLayer() {
     return startup === null && !coverGone && launchExpected() ? (
       <div className="sh-launch sh-launch--cover" aria-hidden="true" />
     ) : null
+  // The covers are loaded and decoded first (a moment at most), so no tile starts empty.
+  if (!settled && !(reduced && shown !== 'intro'))
+    return <div className="sh-launch sh-launch--cover" aria-hidden="true" />
   if (shown === 'intro')
     return (
       <div

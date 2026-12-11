@@ -1,11 +1,19 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { CachedArtwork } from '@/features/library/cached-artwork'
+import { useQuery } from '@tanstack/react-query'
+import { artworkQuery } from '@/features/library/artwork-query'
+import { coverUrl } from '@/features/library/cover-cache'
 import type { LaunchCover } from './launch-kit'
 
 /** A cover's picture: the real one, or a gradient in its colour. */
 export function CoverArt({ cover }: { cover: LaunchCover }) {
-  return cover.coverId ? (
-    <CachedArtwork id={cover.coverId} alt="" fallback={null} />
+  // The bytes are already in the query cache (they were loaded and decoded before the animation started), and
+  // an address made from them is the one the browser has decoded.
+  const picture = useQuery({
+    ...artworkQuery(cover.coverId),
+    enabled: Boolean(cover.coverId),
+  })
+  return picture.data && picture.data.byteLength > 0 ? (
+    <img src={coverUrl(picture.data)} alt="" decoding="async" />
   ) : (
     <span
       className="sh-launch__fake"

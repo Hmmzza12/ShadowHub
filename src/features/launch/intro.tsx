@@ -379,8 +379,11 @@ export function Intro({
                 <div className="in-tv">
                   <b className="in-tvt">{covers[0]?.title ?? 'Star Drift'}</b>
                   <div className="in-rw">
-                    {covers.slice(1, 7).map((cover) => (
-                      <span key={cover.id} className="in-rc">
+                    {Array.from(
+                      { length: 6 },
+                      (_, index) => covers[(index + 1) % covers.length]!,
+                    ).map((cover, index) => (
+                      <span key={index} className="in-rc">
                         <CoverArt cover={cover} />
                       </span>
                     ))}

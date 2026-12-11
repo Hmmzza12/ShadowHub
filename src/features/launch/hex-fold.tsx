@@ -30,6 +30,9 @@ const WORD = ['S', 'H', 'A', 'D', 'O', 'W', ' ', 'H', 'U', 'B']
 function hexes(covers: LaunchCover[]) {
   const out: { x: number; y: number; d: number; cover: LaunchCover }[] = []
   let n = 0
+  // A step that shares no factor with the number of covers reaches every one of them before it repeats.
+  const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y))
+  const step = gcd(5, covers.length) === 1 ? 5 : 1
   for (let q = -7; q <= 7; q++)
     for (let r = -4; r <= 4; r++) {
       const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r))
@@ -37,7 +40,7 @@ function hexes(covers: LaunchCover[]) {
       const x = 160 * (q + r / 2)
       const y = (172 * 0.75 + 8) * r
       if (Math.abs(x) > 760 || Math.abs(y) > 460) continue
-      out.push({ x, y, d, cover: covers[(n++ * 5) % covers.length]! })
+      out.push({ x, y, d, cover: covers[(n++ * step) % covers.length]! })
     }
   return out
 }
@@ -201,7 +204,7 @@ export function HexFold({
               key={index}
               className="hf-hex"
               data-d={tile.d}
-              style={{ transform: `translate(${tile.x}px, ${tile.y}px)` }}
+              style={{ left: tile.x, top: tile.y }}
             >
               <CoverArt cover={tile.cover} />
               <i>{tile.cover.title}</i>

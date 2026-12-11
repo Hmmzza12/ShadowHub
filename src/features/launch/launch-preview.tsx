@@ -20,7 +20,7 @@ export function LaunchPreview({
   style: LaunchStyle
   tv?: boolean
 }) {
-  const { covers } = useLaunchCovers()
+  const { covers, settled } = useLaunchCovers()
   const [round, setRound] = useState(0)
   const className = tv ? 'sh-lpv sh-lpv--tv' : 'sh-lpv'
   if (style === 'off')
@@ -34,6 +34,14 @@ export function LaunchPreview({
       </div>
     )
   const Splash = style === 'warp' ? StarWarp : HexFold
+  if (!settled)
+    return (
+      <div
+        className={className}
+        role="img"
+        aria-label="A preview of the launch animation"
+      />
+    )
   return (
     <div
       className={className}
