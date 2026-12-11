@@ -377,3 +377,161 @@
 .sh-input--wide {
   min-width: min(520px, 100%);
 }
+
+/* Design 03: the ratings showcase and the avatar picker's grid of icons. */
+.sh-ratings__stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 0 0 18px;
+}
+.sh-ratings__stats > div {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+}
+.sh-ratings__stats dt {
+  color: var(--sh-text-3);
+  font:
+    700 10.5px Consolas,
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.sh-ratings__stats dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 800;
+}
+.sh-shelf {
+  margin-top: 18px;
+}
+.sh-shelf h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.sh-shelf h3 > span {
+  color: var(--sh-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.sh-shelf ul {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+.sh-shelf__game {
+  flex: none;
+  width: 104px;
+}
+.sh-shelf__cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--sh-raise);
+}
+.sh-shelf__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-shelf__score {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgb(10 10 12 / 0.82);
+  color: #fff;
+  font-size: 12px;
+}
+.sh-shelf__title {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-shelf ul.sh-shelf__list {
+  display: grid;
+  gap: 8px;
+  overflow: visible;
+}
+.sh-shelf__list li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+}
+.sh-shelf__thumb {
+  display: block;
+  width: 34px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 5px;
+}
+.sh-shelf__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-shelf__how {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--sh-warning-text, #ffc56e) 14%,
+    transparent
+  );
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.sh-shelf__rate {
+  font-weight: 800;
+}
+.sh-gamepick__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 10px;
+  max-height: 340px;
+  margin: 12px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.sh-gamepick__icon {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 14px;
+  background: var(--sh-raise);
+  cursor: pointer;
+}
+.sh-gamepick__icon:hover,
+.sh-gamepick__icon:focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-gamepick__icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

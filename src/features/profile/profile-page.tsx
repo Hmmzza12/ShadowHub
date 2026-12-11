@@ -13,6 +13,7 @@ import {
 import { GamePicker } from './game-picker'
 import { ProfileAvatar, ProfileBanner } from './profile-avatar'
 import { ProfileNumbers } from './profile-numbers'
+import { ProfileRatings } from './profile-ratings'
 import { RarestAchievements } from './rarest-achievements'
 import { useKeepProfile, useProfile } from './use-profile'
 import './profile.css'
@@ -246,6 +247,8 @@ export function ProfilePage() {
         </ul>
       </div>
 
+      <ProfileRatings hoursMs={view.stats.hoursMs} />
+
       <div className="sh-profile-section">
         <h2>Your numbers</h2>
         <ProfileNumbers stats={view.stats} />
@@ -284,6 +287,7 @@ export function ProfilePage() {
       <GamePicker
         open={picking !== null}
         title={pickTitle}
+        grid={picking?.for === 'avatar-icon' || picking?.for === 'avatar-cover'}
         skip={picking?.for === 'showcase' ? showcaseIds : []}
         onPick={pick}
         onCancel={() => setPicking(null)}

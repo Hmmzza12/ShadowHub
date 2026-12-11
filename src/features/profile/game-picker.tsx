@@ -12,6 +12,7 @@ export function GamePicker({
   title,
   description,
   skip = [],
+  grid = false,
   onPick,
   onCancel,
 }: {
@@ -20,20 +21,22 @@ export function GamePicker({
   description?: string
   /** Games that are already chosen. */
   skip?: string[]
+  /** A grid of pictures (the avatar picker) instead of a list: only games that have art are shown. */
+  grid?: boolean
   onPick: (gameId: string) => void
   onCancel: () => void
 }) {
   const [term, setTerm] = useState('')
   const search = useDeferredValue(term.trim().toLowerCase())
   const games = useQuery({
-    queryKey: ['profile', 'picker', search],
-    queryFn: () => libraryIpc.page(0, 40, 'all', search),
+    queryKey: ['profile', 'picker', grid, search],
+    queryFn: () => libraryIpc.page(0, grid ? 120 : 40, 'all', search),
     enabled: open,
     staleTime: 10_000,
     retry: false,
   })
   const items = (games.data?.items ?? []).filter(
-    (game) => !skip.includes(game.id),
+    (game) => !skip.includes(game.id) && (!grid || game.coverId),
   )
   return (
     <ModalDialog
@@ -57,12 +60,42 @@ export function GamePicker({
           value={term}
           onChange={(event) => setTerm(event.target.value)}
         />
+        {grid ? (
+          <p className="sh-profile-count">
+            Games without an icon or cover are not shown. A square icon is used
+            first, then a crop of the cover.
+          </p>
+        ) : null}
         {games.isPending ? <p role="status">Looking…</p> : null}
         {games.isSuccess && items.length === 0 ? (
           <p role="status">No game matches.</p>
         ) : null}
-        <ul className="sh-gamepick__list" aria-label="Games">
-          {items.map((game) => (
+        {grid ? (
+          <ul className="sh-gamepick__grid" aria-label="Games">
+            {items.map((game) => (
+              <li key={game.id}>
+                <button
+                  type="button"
+                  className="sh-gamepick__icon"
+                  aria-label={game.title}
+                  title={game.title}
+                  onClick={() => {
+                    setTerm('')
+                    onPick(game.id)
+                  }}
+                >
+                  <CachedArtwork id={game.coverId} alt="" fallback={null} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <ul
+          className="sh-gamepick__list"
+          aria-label="Games"
+          hidden={grid || undefined}
+        >
+          {(grid ? [] : items).map((game) => (
             <li key={game.id}>
               <button
                 type="button"

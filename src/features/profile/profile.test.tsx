@@ -97,6 +97,7 @@ function game(id: string, title: string): LibraryItem {
   return {
     id,
     title,
+    coverId: `cover-${id}`,
     sources: [],
     installations: [],
   }
