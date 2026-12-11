@@ -205,7 +205,8 @@
   left: 50%;
   z-index: 12;
   opacity: 0;
-  filter: blur(1px) drop-shadow(0 0 10px #8b7cf6);
+  box-shadow: 0 0 12px 1px #8b7cf6;
+  will-change: transform, opacity;
 }
 .hf-fh,
 .sw-fh {
@@ -346,7 +347,6 @@
     rgb(34 211 238 / 0.12) 45%,
     transparent 70%
   );
-  filter: blur(30px);
   opacity: 0;
 }
 .in-glow--on {
@@ -657,4 +657,31 @@
 }
 .sh-launch-preview > .sh-btn {
   margin-top: 10px;
+}
+
+/* The moving layers of the launch animations are composited on their own: only transform and opacity move. */
+.hf-world,
+.hf-hexes,
+.hf-bloom,
+.sw-bloom,
+.sw-streaks,
+.sw-center,
+.sw-star {
+  will-change: transform, opacity;
+}
+/* From the flare on, nothing blurs: no glows and no text shadows on the tiles. */
+.hf.is-flying .hf-glint,
+.sw.is-flying .sw-star,
+.sw.is-flying .sw-streak > i {
+  filter: none;
+}
+.hf.is-flying .hf-hex i {
+  text-shadow: none;
+}
+
+/* Not quite opaque, so the browser does not skip drawing the app behind the animation (it skips whatever is fully
+   covered): the app is painted, invisible, and the hand-off at the bloom has nothing left to draw. */
+.hf,
+.sw {
+  opacity: 0.999;
 }

@@ -5,6 +5,7 @@ import { ACTION_EVENT, type Action } from '@/features/controller/input'
 import { ACTIVITY_EVENT } from '@/features/controller/input'
 import type { LaunchSoundId } from '@/features/sound/engine'
 import { takeInput } from './launch-store'
+import { motionAllowed, preloadMotion } from '@/features/motion/motion'
 import { all, fromTo, go, useCancelled, type LaunchCover } from './launch-kit'
 import { CoverArt, Stage } from './launch-parts'
 
@@ -91,12 +92,21 @@ export function Intro({
   })
   useEffect(() => {
     if (still) onStart()
+    // Anime.js is loaded before the press, so the scenes never wait for it.
+    else void preloadMotion().catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once
   }, [])
 
   const start = () => {
     if (phaseRef.current !== 'press') return
     onStart()
+    // The soundtrack plays only when the scenes will play. Where motion is off after all (the setting changed under
+    // it), the intro is its last screen and a short sting, never twelve seconds of music over a still logo.
+    if (!motionAllowed(false, true)) {
+      sound('hexfold-out')
+      setPhase('final')
+      return
+    }
     sound('intro-full')
     setPhase('play')
   }
@@ -181,6 +191,17 @@ export function Intro({
       { opacity: 1, scale: 1 },
       { duration: 1600, ease: 'outCubic' },
     )
+    // If nothing is drawn a moment in (a build where the animation did not run), do not play the rest over a blank
+    // screen: the last screen, and the short sting in place of the soundtrack.
+    window.setTimeout(() => {
+      const glow = q('.in-glow')
+      if (cancelled.current || phaseRef.current !== 'play' || !glow) return
+      if (Number(getComputedStyle(glow).opacity) < 0.05) {
+        stopSound()
+        sound('hexfold-out')
+        setPhase('final')
+      }
+    }, 900)
     void fromTo(
       q('.in-skip'),
       { opacity: 0 },

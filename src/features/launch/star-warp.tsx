@@ -24,6 +24,8 @@ export function StarWarp({
   sound,
   onDone,
   preview,
+  flare,
+  reveal,
 }: SplashProps) {
   const root = useRef<HTMLDivElement>(null)
   const cancelled = useCancelled()
@@ -125,6 +127,8 @@ export function StarWarp({
         ])
       if (cancelled.current) return
       sound('starwarp-out')
+      flare?.()
+      element.classList.add('is-flying')
       await wait(150)
       if (cancelled.current) return
       const bloom = one('.sw-bloom')
@@ -140,12 +144,18 @@ export function StarWarp({
           { duration: 350, ease: 'outCubic' },
         ),
       )
-      await wait(200)
+      // The bloom is at its brightest 350 ms in: it fades out while the app fades in (400 ms, ease out).
+      await wait(350)
       if (cancelled.current) return
+      reveal?.()
       void go(one('.sw-center'), { opacity: 0 }, { duration: 200 })
       if (!preview)
-        await go(one('.sw-layer'), { opacity: 0 }, { duration: 450 })
-      else await wait(500)
+        await go(
+          one('.sw-layer'),
+          { opacity: 0 },
+          { duration: 400, ease: 'outCubic' },
+        )
+      else await wait(400)
       if (!cancelled.current) onDone()
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one run per mount

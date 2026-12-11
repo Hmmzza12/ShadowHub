@@ -10,8 +10,9 @@ import {
   placeholderColour,
 } from '@/features/library/cover-cache'
 import {
-  animateFromTo,
   animateTo,
+  applyFinalState,
+  motionAllowed,
   type MotionFinalState,
   type MotionOptions,
 } from '@/features/motion/motion'
@@ -22,30 +23,44 @@ import { metadataIpc } from '@/lib/metadata-ipc'
 /** The launch animations and the intro play in performance mode too, shortened by their own code. */
 const ALWAYS = { duringPerformance: true } as const
 
-/** Animates one element (when it is there) to a state. */
+/**
+ * Animates one element (when it is there) to a state. A delayed animation is not created until it is due: Anime.js
+ * replaces an earlier animation of the same property on the same element the moment a later one is created, even a
+ * delayed one, so "fade in at 0.3 s" and "fade out at 2.5 s" made together left the element at its first value
+ * for ever (the intro's scenes never showed). Created when due, the second starts from where the first ended.
+ */
 export function go(
   element: Element | null | undefined,
   final: MotionFinalState,
   options: MotionOptions = {},
 ) {
-  if (element)
-    return animateTo(element as HTMLElement, final, { ...ALWAYS, ...options })
-  return Promise.resolve()
+  if (!element) return Promise.resolve()
+  const target = element as HTMLElement
+  const { delay = 0, ...rest } = options
+  if (delay <= 0) return animateTo(target, final, { ...ALWAYS, ...rest })
+  return wait(delay).then(() =>
+    target.isConnected
+      ? animateTo(target, final, { ...ALWAYS, ...rest })
+      : undefined,
+  )
 }
 
-/** Starts an element in one state and animates it to another. */
+/** Starts an element in one state and animates it to another (the `from` state is in place at once). */
 export function fromTo(
   element: Element | null | undefined,
   from: MotionFinalState,
   to: MotionFinalState,
   options: MotionOptions = {},
 ) {
-  if (element)
-    return animateFromTo(element as HTMLElement, from, to, {
-      ...ALWAYS,
-      ...options,
-    })
-  return Promise.resolve()
+  if (!element) return Promise.resolve()
+  const target = element as HTMLElement
+  const { delay = 0, ...rest } = options
+  if (!motionAllowed(rest.duringGame, ALWAYS.duringPerformance)) {
+    applyFinalState(target, to)
+    return Promise.resolve()
+  }
+  applyFinalState(target, from)
+  return go(target, to, { ...rest, delay })
 }
 
 export function all(root: ParentNode, selector: string) {
@@ -90,11 +105,11 @@ const PLACEHOLDERS: [string, string][] = [
 
 /** How many pictures are asked for (the animations repeat them), and how long they are given. */
 const PICTURES = 16
-const GIVE_UP_MS = 2200
+const GIVE_UP_MS = 1200
 /** Covers that are enough to start with. */
 const ENOUGH = 12
 /** However the library answers, the animation starts by now with what it has. */
-const LATE_MS = 3200
+const LATE_MS = 1500
 
 interface WantedCover {
   id: string
@@ -142,6 +157,26 @@ async function loadPictures(client: QueryClient, wanted: WantedCover[]) {
   ).then(() => gate.resolve())
   await Promise.race([gate.promise, wait(GIVE_UP_MS)])
   return wanted.filter((game) => isDecoded(game.coverId))
+}
+
+/**
+ * Resolves when the app has gone quiet behind the animation: nothing is being fetched and two frames have painted
+ * without anything new (the library has mounted and laid out), or after `maxMs` whatever is going on. The flare waits
+ * for this, so the heavy work of mounting Home never lands in the middle of the bloom.
+ */
+export async function quiet(client: QueryClient, maxMs: number) {
+  const end = performance.now() + maxMs
+  let still = 0
+  while (performance.now() < end && still < 3) {
+    await wait(100)
+    still = client.isFetching() === 0 ? still + 1 : 0
+  }
+  // Two painted frames (a window nobody can see paints none: never wait more than a moment for one).
+  for (let frame = 0; frame < 2; frame++)
+    await Promise.race([
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      wait(100),
+    ])
 }
 
 function placeholders(): LaunchCover[] {

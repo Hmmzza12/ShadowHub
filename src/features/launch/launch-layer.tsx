@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import logo from '@/assets/brand/logo-icon.png'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { useAppearance } from '@/features/appearance/appearance-context'
@@ -16,7 +24,9 @@ import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { launchIpc } from '@/lib/launch-ipc'
 import { HexFold } from './hex-fold'
 import { Intro } from './intro'
-import { deferred, useLaunchCovers } from './launch-kit'
+import { hideHome, revealHome, showHome } from './launch-handoff'
+import { deferred, quiet as appQuiet, useLaunchCovers } from './launch-kit'
+import { watchFrames } from './launch-probe'
 import { useLaunchPrefs } from './launch-prefs'
 import { Stage } from './launch-parts'
 import {
@@ -66,11 +76,13 @@ export function LaunchLayer() {
   const sound = (id: LaunchSoundId) => {
     if (withSound || request) playLaunchSound(id)
   }
-  // "Ready" for Home: the library's first page is here.
+  // "Ready" for Home: the covers are loaded, and the app behind has gone quiet (its first screen mounted and laid out),
+  // so the heavy work of mounting it never lands in the middle of the bloom.
+  const client = useQueryClient()
   const [ready] = useState(deferred)
   useEffect(() => {
-    if (settled) ready.resolve()
-  }, [settled, ready])
+    if (settled) void appQuiet(client, 2800).then(ready.resolve)
+  }, [settled, ready, client])
   const startup = useMemo(
     // Nothing starts before the interface settings are in (Sound off must be heard as off from the first note).
     () =>
@@ -129,6 +141,20 @@ export function LaunchLayer() {
   // sees it. And whatever happens, an animation that has not ended by itself is ended after a few seconds, so
   // the app is never left covered (a window whose frames are paused, a module that did not load).
   const splash = (shown === 'hexfold' || shown === 'warp') && settled
+  // While a launch animation plays, the app is mounted behind it at opacity 0; the bloom fades it in (launch-handoff).
+  const probe = useRef<ReturnType<typeof watchFrames> | null>(null)
+  useLayoutEffect(() => {
+    if (!splash || reduced) return
+    hideHome()
+    const frames = watchFrames('launch')
+    probe.current = frames
+    return () => {
+      frames.stop()
+      probe.current = null
+      showHome()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per run
+  }, [splash, request?.run])
   useEffect(() => {
     if (!splash) return
     takeInput(() => finish())
@@ -149,15 +175,23 @@ export function LaunchLayer() {
     return () => window.clearTimeout(timer)
   }, [])
 
+  // Drawn on the page itself, outside the app's own root: the app is faded and scaled in as a whole at the end of a
+  // launch animation (launch-handoff), and this must not fade with it.
+  const out = (node: ReactNode) =>
+    node ? createPortal(node, document.body) : null
   if (!shown)
-    return startup === null && !coverGone && launchExpected() ? (
-      <div className="sh-launch sh-launch--cover" aria-hidden="true" />
-    ) : null
+    return out(
+      startup === null && !coverGone && launchExpected() ? (
+        <div className="sh-launch sh-launch--cover" aria-hidden="true" />
+      ) : null,
+    )
   // The covers are loaded and decoded first (a moment at most), so no tile starts empty.
   if (!settled && !(reduced && shown !== 'intro'))
-    return <div className="sh-launch sh-launch--cover" aria-hidden="true" />
+    return out(
+      <div className="sh-launch sh-launch--cover" aria-hidden="true" />,
+    )
   if (shown === 'intro')
-    return (
+    return out(
       <div
         className="sh-launch"
         role="dialog"
@@ -175,20 +209,20 @@ export function LaunchLayer() {
           }}
           onDone={finish}
         />
-      </div>
+      </div>,
     )
   if (reduced)
-    return (
+    return out(
       <div
         className="sh-launch sh-launch--plain"
         aria-hidden="true"
         onAnimationEnd={finish}
       >
         <PlainLogo />
-      </div>
+      </div>,
     )
   const Splash = shown === 'warp' ? StarWarp : HexFold
-  return (
+  return out(
     <div className="sh-launch" aria-hidden="true">
       <Stage>
         <Splash
@@ -197,9 +231,14 @@ export function LaunchLayer() {
           perf={perf}
           ready={ready.promise}
           sound={sound}
+          flare={() => probe.current?.mark('flare')}
+          reveal={() => {
+            probe.current?.mark('reveal')
+            void revealHome()
+          }}
           onDone={finish}
         />
       </Stage>
-    </div>
+    </div>,
   )
 }

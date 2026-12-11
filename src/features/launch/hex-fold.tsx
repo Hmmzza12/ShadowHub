@@ -21,6 +21,10 @@ export interface SplashProps {
   onDone: () => void
   /** A preview in a small frame: nothing to wait for, and no fade at the end. */
   preview?: boolean
+  /** The flare begins (the app behind is ready by now). */
+  flare?: () => void
+  /** The bloom hands the screen over: the app fades in while this animation fades out. */
+  reveal?: () => void
 }
 
 const OPACITY = [0, 0.62, 0.5, 0.4, 0.3, 0.24, 0.2, 0.16]
@@ -58,6 +62,8 @@ export function HexFold({
   sound,
   onDone,
   preview,
+  flare,
+  reveal,
 }: SplashProps) {
   const root = useRef<HTMLDivElement>(null)
   const cancelled = useCancelled()
@@ -149,6 +155,9 @@ export function HexFold({
         ])
       if (cancelled.current) return
       sound('hexfold-out')
+      flare?.()
+      // Only transform and opacity move from here: the glows and text shadows that blur are dropped.
+      element.classList.add('is-flying')
       void fromTo(
         glint,
         { opacity: 0, scale: 0.6, rotate: 45 },
@@ -187,10 +196,17 @@ export function HexFold({
           { duration: 350, ease: 'outCubic' },
         ),
       )
-      await wait(800)
+      // The bloom is at its brightest 950 ms in: it fades out while the app fades in (400 ms, ease out).
+      await wait(950)
       if (cancelled.current) return
+      reveal?.()
       if (!preview)
-        await go(one('.hf-layer'), { opacity: 0 }, { duration: 450 })
+        await go(
+          one('.hf-layer'),
+          { opacity: 0 },
+          { duration: 400, ease: 'outCubic' },
+        )
+      else await wait(400)
       if (!cancelled.current) onDone()
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one run per mount

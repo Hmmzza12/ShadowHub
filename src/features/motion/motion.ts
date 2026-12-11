@@ -167,6 +167,11 @@ function easing(module: AnimeModule, ease: string | undefined) {
   return module.cubicBezier(a, b, c, d)
 }
 
+/** Starts loading Anime.js now (a screen that is about to animate a lot asks for it early). */
+export function preloadMotion() {
+  return (anime ??= import('animejs'))
+}
+
 /**
  * Animates `element` to `final`, or applies `final` at once when motion is off.
  * Resolves when the element shows its final state.
