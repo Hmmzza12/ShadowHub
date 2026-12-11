@@ -1356,6 +1356,7 @@ describe('Shadow Mode settings (Batch E-TV)', () => {
     ).toEqual([
       'Appearance',
       'Home layout',
+      'Top bar',
       'Library style',
       'Controllers',
       'Sound',

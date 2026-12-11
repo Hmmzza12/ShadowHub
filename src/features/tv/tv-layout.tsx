@@ -51,7 +51,12 @@ import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { PropertiesDialog } from '@/features/details/properties-dialog'
 import { TvCanvas } from './tv-canvas'
-import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
+import {
+  useClock,
+  useSavesBadge,
+  useToggleFavorite,
+  useTvSettings,
+} from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
 import { ArtworkHost } from '@/features/artwork/artwork-host'
@@ -61,6 +66,8 @@ import {
 } from '@/features/artwork/artwork-store'
 import { RateHost } from '@/features/rating/rate-host'
 import { rateSheet, useRateGame } from '@/features/rating/rate-store'
+import { TvDock } from './tv-dock'
+import { tvDock } from './tv-dock-store'
 import { PowerMenu } from './tv-menus'
 import { tvProperties, useTvProperties } from './tv-properties'
 import { QuickMenu } from './tv-quick-menu'
@@ -110,6 +117,7 @@ export function TvLayout() {
   const { pads, active, settings } = useController()
   const toggleFavorite = useToggleFavorite()
   const hintStyle = useHintStyle()
+  const { topBar } = useTvSettings()
   const detected = pads.find((candidate) => candidate.index === active)
   const glyphs = hintGlyphs(detected, hintStyle)
   const pad = glyphs.showPad ? detected : undefined
@@ -175,6 +183,9 @@ export function TvLayout() {
       const element = art(event.target)
       const next = tile(event.target)
       if (previous && next && previous !== next) void glideRing(previous, next)
+      // D103: the icon bar folds away while focus moves between games, and shows when focus goes up to it.
+      if (previous && next && previous !== next) tvDock.hide()
+      if ((event.target as HTMLElement).closest?.('.tv-dock')) tvDock.show()
       // D75: the covers 1–2 rows ahead are asked for and decoded now, so they are there when the grid scrolls.
       if (next) warmCovers(queryClient, coversAhead(next))
       // D67: along a row the tock's pitch follows the game; to another row it is lower and rounder;
@@ -500,6 +511,7 @@ export function TvLayout() {
       // TV screen.
       if (action === 'pageUp' || action === 'pageDown') {
         playSound('tab')
+        tvDock.show()
         const step = action === 'pageDown' ? 1 : -1
         const next = (tabOf(path) + step + TABS.length) % TABS.length
         void navigate({ to: TABS[next]![0] })
@@ -644,10 +656,10 @@ export function TvLayout() {
     const nav = tabs.current
     const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]') ?? null
     const before = lastTab.current
-    if (onTab && before && before.index !== current && nav && tab) {
+    if (onTab && before && before.index !== current) {
       const direction = current > before.index ? 1 : -1
       slideTab(null, document.querySelector<HTMLElement>('.tv-main'), direction)
-      if (before.tab?.isConnected)
+      if (nav && tab && before.tab?.isConnected)
         void glidePill(nav, rectOfElement(before.tab), rectOfElement(tab), tab)
     }
     // The previous tab's rectangle is read now, before the next change moves things.
@@ -661,7 +673,7 @@ export function TvLayout() {
       <TvCanvas>
         <div className="tv-shell" data-couch-scope data-tv-scope>
           <header
-            className="tv-top"
+            className={topBar === 'icons' ? 'tv-top tv-top--dock' : 'tv-top'}
             inert={
               menu !== null ||
               properties !== null ||
@@ -678,6 +690,20 @@ export function TvLayout() {
                 )}
                 Back
               </span>
+            ) : topBar === 'icons' ? (
+              <TvDock
+                tabs={[
+                  ...TABS.map(([to, label]) => ({ to, label })),
+                  { to: '/tv/search', label: 'Search' },
+                ]}
+                current={
+                  path === '/tv/search'
+                    ? TABS.length
+                    : path.startsWith('/tv/game/') || path === '/tv/profile'
+                      ? -1
+                      : current
+                }
+              />
             ) : (
               <nav className="tv-tabs" aria-label="TV" ref={tabs}>
                 {TABS.map(([to, label], index) => (

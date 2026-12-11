@@ -6,7 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import type { CouchSettings, TvLayout, TvLibraryStyle } from '@/lib/couch-ipc'
+import type {
+  CouchSettings,
+  TvLayout,
+  TvLibraryStyle,
+  TvTopBar,
+} from '@/lib/couch-ipc'
 import { libraryIpc, playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { emitAction } from '@/features/controller/input'
@@ -51,14 +56,21 @@ export function cycleLayout(layout: TvLayout, step: 1 | -1): TvLayout {
 export function useTvDefaults(): {
   layout: TvLayout
   libraryStyle: TvLibraryStyle
+  topBar: TvTopBar
 } {
   const { appearance } = useAppearance()
+  // D103: Glass and Studio open with the centred icon bar; Obsidian and Aurora keep their text tabs.
+  const topBar: TvTopBar =
+    appearance.resolvedThemeId === 'glass' ||
+    appearance.resolvedThemeId === 'studio'
+      ? 'icons'
+      : 'tabs'
   // Studio's TV Home is the big typographic list beside the art (STV1): the Inspector template.
   if (appearance.resolvedThemeId === 'studio')
-    return { layout: 'inspector', libraryStyle: 'portrait' }
+    return { layout: 'inspector', libraryStyle: 'portrait', topBar }
   return appearance.resolvedThemeId === 'aurora'
-    ? { layout: 'rows', libraryStyle: 'landscape' }
-    : { layout: 'spotlight', libraryStyle: 'portrait' }
+    ? { layout: 'rows', libraryStyle: 'landscape', topBar }
+    : { layout: 'spotlight', libraryStyle: 'portrait', topBar }
 }
 
 /** The stored TV choices with the theme's defaults filled in, and a way to change them. */
@@ -69,6 +81,8 @@ export function useTvSettings() {
     settings,
     layout: settings.tvLayout ?? defaults.layout,
     libraryStyle: settings.tvLibraryStyle ?? defaults.libraryStyle,
+    topBar: settings.tvTopBar ?? defaults.topBar,
+    landscapeFocus: settings.tvLandscapeFocus,
     save: (changes: Partial<CouchSettings>) =>
       save({ ...settings, ...changes }),
   }

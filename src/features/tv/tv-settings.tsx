@@ -132,6 +132,8 @@ function useCategories(
   const saveTv = (changes: {
     tvLayout?: TvLayout
     tvLibraryStyle?: 'portrait' | 'landscape'
+    tvTopBar?: 'icons' | 'tabs'
+    tvLandscapeFocus?: boolean
   }) => {
     onError(null)
     tv.save(changes).catch(fail('That setting could not be saved. Try again.'))
@@ -355,14 +357,68 @@ function useCategories(
       label: 'Home layout',
       icon: '▦',
       summary: layoutName,
-      rows: TV_LAYOUTS.map(([id, name]) => ({
-        id: `layout-${id}`,
-        title: name,
+      rows: TV_LAYOUTS.flatMap(([id, name]): TvRow[] =>
+        id === 'spotlight'
+          ? [
+              {
+                id: 'layout-spotlight',
+                title: name,
+                description: 'Every game stays a portrait cover.',
+                control: {
+                  kind: 'pick' as const,
+                  chosen: tv.layout === 'spotlight' && !tv.landscapeFocus,
+                  select: () =>
+                    saveTv({ tvLayout: 'spotlight', tvLandscapeFocus: false }),
+                },
+              },
+              {
+                id: 'layout-spotlight-landscape',
+                title: 'Spotlight · landscape focus',
+                description:
+                  'The focused game opens to a landscape picture of its own background.',
+                control: {
+                  kind: 'pick' as const,
+                  chosen: tv.layout === 'spotlight' && tv.landscapeFocus,
+                  note: defaults.layout === 'spotlight' ? 'default' : undefined,
+                  select: () =>
+                    saveTv({ tvLayout: 'spotlight', tvLandscapeFocus: true }),
+                },
+              },
+            ]
+          : [
+              {
+                id: `layout-${id}`,
+                title: name,
+                control: {
+                  kind: 'pick' as const,
+                  chosen: id === tv.layout,
+                  note: id === defaults.layout ? 'default' : undefined,
+                  select: () => saveTv({ tvLayout: id }),
+                },
+              },
+            ],
+      ),
+    },
+    {
+      id: 'topbar',
+      label: 'Top bar',
+      icon: '▭',
+      summary: tv.topBar === 'icons' ? 'Centred icon bar' : 'Text tabs',
+      rows: [
+        ['icons', 'Centred icon bar'],
+        ['tabs', 'Text tabs'],
+      ].map(([id, name]) => ({
+        id: `topbar-${id}`,
+        title: name!,
+        description:
+          id === 'icons'
+            ? 'A row of icons in the middle of the screen. L2 and R2 bring it in; it folds away while you move between games.'
+            : 'The tabs along the top, always there.',
         control: {
-          kind: 'pick',
-          chosen: id === tv.layout,
-          note: id === defaults.layout ? 'default' : undefined,
-          select: () => saveTv({ tvLayout: id }),
+          kind: 'pick' as const,
+          chosen: id === tv.topBar,
+          note: id === defaults.topBar ? 'default' : undefined,
+          select: () => saveTv({ tvTopBar: id as 'icons' | 'tabs' }),
         },
       })),
     },

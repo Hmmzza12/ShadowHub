@@ -47,6 +47,9 @@ it('only the person’s own choices write the TV layout or library style', () =>
     // The TV quick menu's Home layout row (A or the D-pad: the next or previous layout).
     'features/tv/tv-quick-menu.tsx: tvLayout: cycleLayout(layout',
     // The TV Settings page (a layout card chosen).
+    // The Spotlight cards (with and without landscape focus).
+    "features/tv/tv-settings.tsx: tvLayout: 'spotlight'",
+    "features/tv/tv-settings.tsx: tvLayout: 'spotlight'",
     'features/tv/tv-settings.tsx: tvLayout: id',
     'features/tv/tv-settings.tsx: tvLayout: id as TvLayout',
   ])

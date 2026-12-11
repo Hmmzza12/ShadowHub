@@ -1,0 +1,104 @@
+/* Shadow Mode's top bar as an icon dock (design 07, D103): a centred row on a dark blurred strip, the label under the
+   active icon, a white pill behind it. The motion is in tv-dock.tsx; with motion off it fades. */
+.tv-dock {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+.tv-dock[data-shown='false'] {
+  pointer-events: none;
+}
+.tv-dock__bar {
+  position: absolute;
+  inset: -6px -10px;
+  border-radius: 20px;
+  background: rgb(10 10 14 / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(14px);
+}
+.tv-dock__pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+.tv-dock__item {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 14px;
+  color: #cfcfcf;
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.tv-dock__item svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tv-dock__item[aria-current='page'] {
+  color: #0b0c0e;
+}
+.tv-dock__label {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.7);
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.tv-dock__item[aria-current='page'] .tv-dock__label {
+  opacity: 1;
+}
+.tv-shell .tv-dock__item:focus-visible,
+.tv-shell .tv-dock__item:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px #fff;
+}
+.tv-dock__peek {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 5;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.45);
+  color: #d0d0d0;
+  font-size: 12px;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.3s 0.3s;
+  pointer-events: none;
+}
+.tv-dock__peek[data-shown='true'] {
+  opacity: 1;
+}
+/* Motion off: nothing flies; the bar fades. */
+.tv-dock[data-plain] .tv-dock__item,
+.tv-dock[data-plain] .tv-dock__bar,
+.tv-dock[data-plain] .tv-dock__pill {
+  transition: opacity 0.2s;
+}
+.tv-top--dock .tv-top__search {
+  display: none;
+}
