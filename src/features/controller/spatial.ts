@@ -46,9 +46,10 @@ export function focusables(scope: Element): HTMLElement[] {
   )
 }
 export function focusScope(): Element | null {
+  // The last open dialog is the topmost: a picker opened over a window is the one the D-pad is scoped to.
+  const dialogs = document.querySelectorAll('dialog[open]')
   return (
-    document.querySelector('dialog[open]') ??
-    document.querySelector('[data-couch-scope]')
+    dialogs[dialogs.length - 1] ?? document.querySelector('[data-couch-scope]')
   )
 }
 /**

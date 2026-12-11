@@ -54,6 +54,11 @@ import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
+import { ArtworkHost } from '@/features/artwork/artwork-host'
+import {
+  artworkPicker,
+  useArtworkAsked,
+} from '@/features/artwork/artwork-store'
 import { RateHost } from '@/features/rating/rate-host'
 import { rateSheet, useRateGame } from '@/features/rating/rate-store'
 import { PowerMenu } from './tv-menus'
@@ -126,9 +131,11 @@ export function TvLayout() {
   // Game properties, full screen over the screen (opened from the quick menu or a game's page).
   const properties = useTvProperties()
   const rating = useRateGame()
+  const picking = useArtworkAsked()
   useEffect(() => {
     tvProperties.close()
     rateSheet.close()
+    artworkPicker.close()
   }, [path])
   const [holdRing, setHoldRing] = useState<HoldRingState>('idle')
   const holdSound = useRef(0)
@@ -655,7 +662,12 @@ export function TvLayout() {
         <div className="tv-shell" data-couch-scope data-tv-scope>
           <header
             className="tv-top"
-            inert={menu !== null || properties !== null || rating !== null}
+            inert={
+              menu !== null ||
+              properties !== null ||
+              rating !== null ||
+              picking !== null
+            }
           >
             {path.startsWith('/tv/game/') ? (
               <span className="tv-top__back">
@@ -754,11 +766,17 @@ export function TvLayout() {
           ) : null}
           <main
             className="tv-main"
-            inert={menu !== null || properties !== null || rating !== null}
+            inert={
+              menu !== null ||
+              properties !== null ||
+              rating !== null ||
+              picking !== null
+            }
           >
             <Outlet />
           </main>
           <RateHost tv />
+          <ArtworkHost tv />
           {properties ? (
             <PropertiesDialog
               tv

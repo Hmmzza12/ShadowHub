@@ -10,6 +10,7 @@ import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { riseIn } from '@/features/motion/moments'
 import { LibraryRoute } from '@/features/library/library-route'
+import { ArtworkHost } from '@/features/artwork/artwork-host'
 import { RateHost } from '@/features/rating/rate-host'
 import {
   LibrarySearchContext,
@@ -128,6 +129,7 @@ export function Shell() {
       {player ? <StudioPlayerBar /> : null}
       <CommandPalette />
       <RateHost />
+      <ArtworkHost />
     </div>
   )
 }

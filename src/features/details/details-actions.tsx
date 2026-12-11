@@ -14,7 +14,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { rateSheet } from '@/features/rating/rate-store'
 import { PropertiesDialog } from './properties-dialog'
 import { useOpenFolder } from './open-folder'
-import { MediaEditor } from '@/features/library/media-editor'
+import { artworkPicker } from '@/features/artwork/artwork-store'
 import { librarySelection } from '@/features/library/selection'
 import { useCollections } from '@/features/shell/shell-data'
 import {
@@ -300,7 +300,6 @@ export function MoreMenu({
   }
   const [properties, setProperties] = useState(false)
   const openFolder = useOpenFolder(game)
-  const [artwork, setArtwork] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const installed = isInstalled(game)
   const uninstall = useQuery({
@@ -339,7 +338,7 @@ export function MoreMenu({
             <MenuItem
               onSelect={() => {
                 close()
-                setArtwork(true)
+                artworkPicker.open(game)
               }}
             >
               Artwork…
@@ -581,13 +580,6 @@ export function MoreMenu({
               </Button>
             </>
           }
-        />
-      ) : null}
-      {artwork ? (
-        <MediaEditor
-          gameId={game.id}
-          title={game.title}
-          onClose={() => setArtwork(false)}
         />
       ) : null}
       {properties ? (

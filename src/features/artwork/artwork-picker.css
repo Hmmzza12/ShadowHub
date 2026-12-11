@@ -1,0 +1,296 @@
+/* The artwork picker (design 05, D102): one solid window in every theme, through the theme's own tokens. */
+.sh-ap {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  margin: auto;
+  padding: 20px 22px;
+  overflow: hidden;
+  border: none;
+  border-radius: 18px;
+  background: var(--sh-raise);
+  color: var(--sh-foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--sh-line-2, var(--sh-line)),
+    0 40px 100px rgb(0 0 0 / 0.6);
+}
+.sh-ap::backdrop {
+  background: rgb(0 0 0 / 0.62);
+}
+.sh-ap:not([open]) {
+  display: none;
+}
+.sh-ap button {
+  font: inherit;
+  color: inherit;
+}
+.sh-ap :focus-visible {
+  outline: none;
+  box-shadow: var(--sh-focus-ring);
+}
+.sh-ap__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sh-ap__top h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.sh-ap__top span {
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ap__mini {
+  display: block;
+  width: 34px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sh-sunk);
+}
+.sh-ap__mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-ap__x {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  cursor: pointer;
+}
+.sh-ap__kinds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+.sh-ap__kinds button {
+  padding: 7px 13px;
+  border: none;
+  border-radius: 9px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.sh-ap__kinds button[aria-selected='true'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+  font-weight: 700;
+}
+.sh-ap__kbd {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--sh-line-2, #26272d);
+  font:
+    700 11px Consolas,
+    monospace;
+}
+.sh-ap__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sh-ap__bar .sh-pw__inp {
+  flex: 1;
+  width: auto;
+}
+.sh-ap__srcs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+}
+.sh-ap__srcs > span {
+  color: var(--sh-text-3);
+  font:
+    700 10.5px Consolas,
+    monospace;
+  letter-spacing: 0.14em;
+}
+.sh-ap__srcs b,
+.sh-ap__srcs i {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  font-style: normal;
+  font-weight: 400;
+}
+.sh-ap__srcs b {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+  font-weight: 700;
+}
+.sh-ap__note {
+  margin: 12px 0 0;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+}
+.sh-ap__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  min-height: 0;
+  max-height: 360px;
+  margin-top: 14px;
+  padding: 4px;
+  overflow-y: auto;
+}
+.sh-ap__grid[data-kind='cover'] {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.sh-ap__grid[data-kind='icon'] {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+.sh-ap__opt {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 10px;
+  background: var(--sh-sunk);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.sh-ap__grid[data-kind='logo'] .sh-ap__opt {
+  background: repeating-conic-gradient(#1b1c20 0 25%, #141518 0 50%) 0 0 / 16px
+    16px;
+}
+.sh-ap__opt:hover {
+  transform: translateY(-2px);
+}
+.sh-ap__opt[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--sh-raise),
+    0 0 0 4px var(--sh-accent);
+}
+.sh-ap__image,
+.sh-ap__image > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sh-ap__grid[data-kind='logo'] .sh-ap__image > img {
+  object-fit: contain;
+}
+.sh-ap__none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ap__meta {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 16px 8px 6px;
+  overflow: hidden;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+  color: #fff;
+  font-size: 10.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-ap__cur {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+  font:
+    800 9px 'Segoe UI',
+    sans-serif;
+}
+.sh-ap__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sh-line);
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+.sh-ap__r {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.sh-ap__ask {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(0 0 0 / 0.7);
+  backdrop-filter: blur(6px);
+}
+.sh-ap__ask > div {
+  display: grid;
+  gap: 16px;
+  max-width: 420px;
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--sh-raise);
+  box-shadow: inset 0 0 0 1px var(--sh-line-2, var(--sh-line));
+  font-size: 15px;
+}
+.sh-ap__ask .sh-ap__r {
+  margin-left: 0;
+  justify-content: flex-end;
+}
+
+/* Shadow Mode: the whole screen, inside the canvas. */
+.sh-ap-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: var(--sh-background);
+}
+.sh-ap--tv {
+  position: absolute;
+  inset: 0;
+  z-index: 51;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.sh-ap--tv .sh-ap__grid {
+  flex: 1;
+  max-height: none;
+}
+.sh-ap__hints .tv-hints {
+  position: static;
+  justify-content: flex-end;
+  margin-top: 8px;
+}

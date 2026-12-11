@@ -1,7 +1,6 @@
-import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CachedArtwork } from '@/features/library/cached-artwork'
-import { MediaEditor } from '@/features/library/media-editor'
+import { artworkPicker } from '@/features/artwork/artwork-store'
 import type { LibraryItem } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
 import { Btn, Pane } from './properties-kit'
@@ -26,7 +25,6 @@ export function ArtworkTab({
   details: GameDetails | undefined
 }) {
   const client = useQueryClient()
-  const [editing, setEditing] = useState(false)
   const picture = (kind: string) =>
     details?.artwork.find((art) => art.kind === kind && art.selected)
   const refresh = () => {
@@ -63,7 +61,7 @@ export function ArtworkTab({
               className="sh-pw__slot"
               style={{ aspectRatio: ratio }}
               aria-label={`Change the ${label.toLowerCase()} of ${game.title}`}
-              onClick={() => setEditing(true)}
+              onClick={() => artworkPicker.open(game, kind)}
             >
               {art ? (
                 <CachedArtwork
@@ -82,7 +80,7 @@ export function ArtworkTab({
         })}
       </div>
       <div className="sh-pw__actions">
-        <Btn tone="primary" onClick={() => setEditing(true)}>
+        <Btn tone="primary" onClick={() => artworkPicker.open(game)}>
           Change artwork…
         </Btn>
         <Btn disabled={!own || reset.isPending} onClick={() => reset.mutate()}>
@@ -97,13 +95,6 @@ export function ArtworkTab({
         <p role="alert" className="sh-pw__error">
           The pictures could not be reset.
         </p>
-      ) : null}
-      {editing ? (
-        <MediaEditor
-          gameId={game.id}
-          title={game.title}
-          onClose={() => setEditing(false)}
-        />
       ) : null}
     </Pane>
   )
