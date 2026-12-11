@@ -2010,8 +2010,7 @@
   box-sizing: border-box;
 }
 .tv-spotlight > .tv-row,
-.tv-rows > .tv-row,
-.tv-shelf > .tv-row {
+.tv-pan > .tv-row {
   position: relative;
   top: auto;
   right: auto;
@@ -2037,8 +2036,12 @@
   justify-content: flex-end;
   padding-bottom: 12px;
 }
+/* D98: the hero has one height whatever its title is (a logo, one line, two lines, a game with no art), so the
+   rows below it never move from game to game. The text sits at its bottom. */
 .tv-rows__hero {
-  flex: 0 1 auto;
+  flex: none;
+  height: 236px;
+  justify-content: flex-end;
   padding-bottom: 8px;
 }
 .tv-hero-title {
@@ -2061,15 +2064,40 @@
 .tv-spotlight .tv-cover:focus {
   width: 124px;
 }
-/* The last row takes what is left and clips, so it peeks without reaching the hints. */
-.tv-rows > .tv-rows__favorites,
-.tv-shelf > .tv-shelf__favorites {
-  flex: 1 1 0;
-  min-height: 0;
-  /* D92: the last row peeks (it is cut below), but not at its left: its tiles fade out in the margin and a
-     focused tile's ring at the margin is not cut. `clip` does not make the other axis scroll as `hidden` does. */
-  overflow-x: visible;
-  overflow-y: clip;
+/* D98: the page scrolls with the focus. The rows are as tall as they are; the next row peeks under the first
+   screenful, and a row that takes focus is brought up until it is whole above the hint bar. The padding below is
+   what keeps the last row clear of the hints, and the scroll padding what a focused tile is kept away from. */
+.tv-rows,
+.tv-shelf {
+  display: block;
+  padding: 0;
+}
+.tv-pan {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 100px 0 96px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  scroll-padding: 96px 0 84px;
+  scrollbar-width: none;
+  /* Whatever scrolls up under the top bar fades out there. */
+  mask-image: linear-gradient(180deg, transparent 0, #000 92px);
+}
+:root[data-motion='off'] .tv-pan {
+  scroll-behavior: auto;
+}
+.tv-pan > .tv-rows__favorites,
+.tv-pan > .tv-shelf__favorites {
+  flex: none;
+}
+/* The tiles of the landscape row stand apart enough for a focused one (and its ring) not to touch its neighbours. */
+.tv-rows__continue .tv-row__items {
+  gap: 26px;
 }
 .tv-shelf__middle {
   display: flex;

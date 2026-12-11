@@ -27,6 +27,7 @@ import {
 import { TvStatCard } from './tv-details'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
+import { TvPan } from './tv-pan'
 import { TvCover } from './tv-tiles'
 import './tv.css'
 
@@ -310,68 +311,70 @@ export function Shelf({
   const saves = useSaveSummary(game?.id ?? '')
   return (
     <section className="tv-screen tv-home tv-shelf" aria-label="Home">
-      <div className="tv-row tv-shelf__row">
-        <div className="tv-shelf__label">{continuingLabel}</div>
-        <div className="tv-row__items tv-shelf__items">
-          {continuing.map((item, index) => (
-            <TvCover
-              key={item.id}
-              game={item}
-              first={index === 0}
-              caption={false}
-              className={item.id === game?.id ? 'tv-cover--focus' : undefined}
-              onFocusGame={onFocusGame}
-              onOpen={() => open(item)}
-            />
-          ))}
-        </div>
-        <div className="tv-shelf__board" aria-hidden="true" />
-      </div>
-      {game ? (
-        <div className="tv-shelf__middle">
-          <div className="tv-shelf__info">
-            <div className="tv-inspector__name">{game.title}</div>
-            <div className="tv-hero-meta">{meta}</div>
-            <div className="tv-hero-chips">
-              <span className="tv-chip">
-                <SaveStatus status={game.saveStatus ?? 'local'} />
-                {saves.lastBackupAt
-                  ? ` · backed up ${ago(saves.lastBackupAt)}`
-                  : ''}
-              </span>
-            </div>
-            <div className="tv-hero-actions">
-              <PlayAction game={game} size="hero" />
-              <button
-                type="button"
-                className="tv-button"
-                onClick={() => open(game)}
-              >
-                Details
-              </button>
-            </div>
-          </div>
-          <div className="tv-shelf__stats">
-            <Stats game={game} playtime={false} />
-          </div>
-        </div>
-      ) : null}
-      {favorites.length ? (
-        <div className="tv-row tv-shelf__favorites">
-          <div className="tv-shelf__label">Favorites</div>
-          <div className="tv-row__items">
-            {favorites.map((item) => (
+      <TvPan>
+        <div className="tv-row tv-shelf__row">
+          <div className="tv-shelf__label">{continuingLabel}</div>
+          <div className="tv-row__items tv-shelf__items">
+            {continuing.map((item, index) => (
               <TvCover
                 key={item.id}
                 game={item}
+                first={index === 0}
                 caption={false}
+                className={item.id === game?.id ? 'tv-cover--focus' : undefined}
                 onFocusGame={onFocusGame}
                 onOpen={() => open(item)}
               />
             ))}
           </div>
+          <div className="tv-shelf__board" aria-hidden="true" />
         </div>
-      ) : null}
+        {game ? (
+          <div className="tv-shelf__middle">
+            <div className="tv-shelf__info">
+              <div className="tv-inspector__name">{game.title}</div>
+              <div className="tv-hero-meta">{meta}</div>
+              <div className="tv-hero-chips">
+                <span className="tv-chip">
+                  <SaveStatus status={game.saveStatus ?? 'local'} />
+                  {saves.lastBackupAt
+                    ? ` · backed up ${ago(saves.lastBackupAt)}`
+                    : ''}
+                </span>
+              </div>
+              <div className="tv-hero-actions">
+                <PlayAction game={game} size="hero" />
+                <button
+                  type="button"
+                  className="tv-button"
+                  onClick={() => open(game)}
+                >
+                  Details
+                </button>
+              </div>
+            </div>
+            <div className="tv-shelf__stats">
+              <Stats game={game} playtime={false} />
+            </div>
+          </div>
+        ) : null}
+        {favorites.length ? (
+          <div className="tv-row tv-shelf__favorites">
+            <div className="tv-shelf__label">Favorites</div>
+            <div className="tv-row__items">
+              {favorites.map((item) => (
+                <TvCover
+                  key={item.id}
+                  game={item}
+                  caption={false}
+                  onFocusGame={onFocusGame}
+                  onOpen={() => open(item)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </TvPan>
       <TvHints
         hints={[
           { action: 'confirm', label: 'Details' },

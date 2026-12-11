@@ -22,6 +22,7 @@ import {
   useTvSettings,
 } from './tv-data'
 import { Inspector, Shelf, Wall } from './tv-home-layouts'
+import { TvPan } from './tv-pan'
 import { TvHints, type TvHint } from './tv-hints'
 import { TvCover, TvLandscape } from './tv-tiles'
 import './tv.css'
@@ -267,67 +268,69 @@ function Rows({
   return (
     <section className="tv-screen tv-home tv-rows" aria-label="Home">
       <Backdrop game={game} />
-      {game ? (
-        <div className="tv-rows__hero">
-          <Title game={game} size="rows" />
-          <div className="tv-hero-meta">
-            {meta}
-            <span className="tv-chip">
-              <SaveStatus status={game.saveStatus ?? 'local'} />
-            </span>
+      <TvPan>
+        {game ? (
+          <div className="tv-rows__hero">
+            <Title game={game} size="rows" />
+            <div className="tv-hero-meta">
+              {meta}
+              <span className="tv-chip">
+                <SaveStatus status={game.saveStatus ?? 'local'} />
+              </span>
+            </div>
+            <div className="tv-hero-actions">
+              <PlayAction game={game} size="hero" />
+              <button
+                type="button"
+                className="tv-button"
+                onClick={() => open(game)}
+              >
+                Details
+              </button>
+            </div>
           </div>
-          <div className="tv-hero-actions">
-            <PlayAction game={game} size="hero" />
+        ) : null}
+        <div className="tv-row tv-rows__continue">
+          <div className="tv-row__head">
+            <span className="tv-row__label">{continuingLabel}</span>
             <button
               type="button"
-              className="tv-button"
-              onClick={() => open(game)}
+              className="tv-link"
+              onClick={() => void navigate({ to: '/tv/library' })}
             >
-              Details
+              See all
             </button>
           </div>
-        </div>
-      ) : null}
-      <div className="tv-row tv-rows__continue">
-        <div className="tv-row__head">
-          <span className="tv-row__label">{continuingLabel}</span>
-          <button
-            type="button"
-            className="tv-link"
-            onClick={() => void navigate({ to: '/tv/library' })}
-          >
-            See all
-          </button>
-        </div>
-        <div className="tv-row__items">
-          {continuing.map((item, index) => (
-            <ContinueCard
-              key={item.id}
-              game={item}
-              first={index === 0}
-              focused={item.id === game?.id}
-              onFocusGame={onFocusGame}
-              open={open}
-            />
-          ))}
-        </div>
-      </div>
-      {favorites.length ? (
-        <div className="tv-row tv-rows__favorites">
-          <div className="tv-row__label">Favorites</div>
           <div className="tv-row__items">
-            {favorites.map((item) => (
-              <TvCover
+            {continuing.map((item, index) => (
+              <ContinueCard
                 key={item.id}
                 game={item}
-                caption={false}
+                first={index === 0}
+                focused={item.id === game?.id}
                 onFocusGame={onFocusGame}
-                onOpen={() => open(item)}
+                open={open}
               />
             ))}
           </div>
         </div>
-      ) : null}
+        {favorites.length ? (
+          <div className="tv-row tv-rows__favorites">
+            <div className="tv-row__label">Favorites</div>
+            <div className="tv-row__items">
+              {favorites.map((item) => (
+                <TvCover
+                  key={item.id}
+                  game={item}
+                  caption={false}
+                  onFocusGame={onFocusGame}
+                  onOpen={() => open(item)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </TvPan>
       <TvHints hints={HINTS} />
     </section>
   )
