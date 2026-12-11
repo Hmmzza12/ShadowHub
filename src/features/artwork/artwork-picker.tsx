@@ -12,6 +12,7 @@ import { Btn, Field } from '@/features/details/properties-kit'
 import { focusables } from '@/features/controller/spatial'
 import { ACTION_EVENT } from '@/features/controller/input'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { usePictureCounts } from '@/features/library/picture-counts'
 import { scaleIn } from '@/features/motion/moments'
 import { playSound } from '@/features/sound/engine'
 import { TvHints } from '@/features/tv/tv-hints'
@@ -63,6 +64,10 @@ export function ArtworkPicker({
     retry: false,
   })
   const items: PickerCandidate[] = found.data ?? []
+  usePictureCounts(
+    'artwork-picker',
+    items.map((item) => item.url),
+  )
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['metadata'] })
     void client.invalidateQueries({ queryKey: ['library'] })
@@ -307,6 +312,7 @@ export function ArtworkPicker({
                 preview={item.url}
                 alt=""
                 className="sh-ap__image"
+                skeleton
                 fallback={<span className="sh-ap__none">No picture</span>}
               />
               <span className="sh-ap__meta">{item.title}</span>

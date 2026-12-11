@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unlinked } from '@/components/library/game-text'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { usePictureCounts } from '@/features/library/picture-counts'
 import { artMatchIpc, type StoreCandidate } from '@/lib/art-match-ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { Btn, Field, Pane, Row, Section, Toggle } from './properties-kit'
@@ -75,6 +76,12 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
       void client.invalidateQueries({ queryKey: ['library'] })
     },
   })
+  const kept = match.data?.candidates ?? []
+  const results = (asked !== null ? (found.data ?? []) : kept).slice(0, 8)
+  usePictureCounts(
+    'store-match',
+    results.map((candidate) => candidate.image ?? null),
+  )
   const description =
     'Used for artwork, details, trailers and achievements. Nothing is bought or installed.'
   if (!unmanaged)
@@ -89,8 +96,6 @@ export function StoreMatchTab({ game }: { game: LibraryItem }) {
       </Pane>
     )
   const linked = match.data?.linked ?? null
-  const kept = match.data?.candidates ?? []
-  const results = (asked !== null ? (found.data ?? []) : kept).slice(0, 8)
   return (
     <Pane title="Store match" description={description}>
       <Section label="Matched game">

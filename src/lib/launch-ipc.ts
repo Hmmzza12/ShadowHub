@@ -17,5 +17,8 @@ export const launchIpc = {
     invoke<void>('launch_prefs_save', { style, sound }),
   introSeen: () => invoke<void>('launch_intro_seen'),
   /** `quiet`: started minimized or by Windows' start-up, so the launch animation makes no sound. */
+  /** How many pictures a screen asked for were loaded (a log line in the program, numbers only). */
+  trace: (what: string, loaded: number, total: number) =>
+    invoke<void>('picture_trace', { what, loaded, total }),
   context: () => invoke<{ quiet: boolean }>('launch_context'),
 }

@@ -779,6 +779,7 @@ pub fn run() -> Result<(), StartupError> {
             launch_prefs_commands::launch_prefs_save,
             launch_prefs_commands::launch_intro_seen,
             launch_prefs_commands::launch_context,
+            launch_prefs_commands::picture_trace,
             progress_commands::progress_get,
             progress_commands::progress_save,
             progress_commands::progress_clear,

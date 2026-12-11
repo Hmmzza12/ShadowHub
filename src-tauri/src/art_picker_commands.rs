@@ -1,8 +1,11 @@
 use crate::application::{
-    media_editor::MediaEditor, steam_art::cdn_url, store_service::valid_id,
+    media_editor::MediaEditor,
+    steam_art::cdn_url,
+    store_service::{valid_id, HttpStoreFeed, StoreFeed},
     title_art::TitleArtService,
 };
 use serde::Serialize;
+use std::collections::HashMap;
 use tauri::State;
 
 /// One picture the artwork picker offers for a kind.
@@ -68,14 +71,31 @@ pub async fn art_picker_candidates(
             }
         }
     }
+    // Newer games keep each picture in a folder named by a hash, which only Steam's browse service tells; the plain
+    // address is the fallback (and what older games use).
+    let ids: Vec<String> = apps.iter().map(|(id, _)| id.clone()).collect();
+    let assets = match HttpStoreFeed::new() {
+        Ok(feed) => feed.assets(&ids).await.unwrap_or_default(),
+        Err(_) => HashMap::new(),
+    };
     Ok(apps
         .into_iter()
         .filter_map(|(app_id, title)| {
-            let url = cdn_url(&app_id, &kind)?;
+            let plain = cdn_url(&app_id, &kind)?;
+            let url = assets
+                .get(&app_id)
+                .and_then(|found| match kind.as_str() {
+                    "cover" => found.portrait.clone(),
+                    "hero" => found.hero.clone(),
+                    "logo" => found.logo.clone(),
+                    _ => found.icon.clone(),
+                })
+                .unwrap_or_else(|| plain.clone());
             Some(PickerCandidate {
                 source: "steam",
                 title,
-                current: current.as_deref() == Some(url.as_str()),
+                current: current.as_deref() == Some(url.as_str())
+                    || current.as_deref() == Some(plain.as_str()),
                 url,
             })
         })

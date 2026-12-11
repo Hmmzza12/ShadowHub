@@ -140,12 +140,7 @@ impl ArtworkCache {
         if let Some(relative) = self.remembered(url) {
             return Ok(relative);
         }
-        let mut response = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|_| "Artwork download unavailable.")?;
+        let mut response = self.fetch(url).await?;
         if !response.status().is_success() {
             return Err("Artwork server rejected the request.".into());
         }
@@ -189,6 +184,33 @@ impl ArtworkCache {
             .insert(url.to_owned(), relative.clone());
         self.save_soon();
         Ok(relative)
+    }
+    /// One picture's response. Steam's picture hosts answer some addresses with a redirect to another of
+    /// their own hosts (`shared.cloudflare.steamstatic.com` now sends everything on to `shared.steamstatic.com`),
+    /// so up to two redirects are followed, each one only to an address the cache would have accepted itself.
+    async fn fetch(&self, url: &str) -> Result<reqwest::Response, String> {
+        let mut next = url.to_owned();
+        for _ in 0..3 {
+            let response = self
+                .client
+                .get(&next)
+                .send()
+                .await
+                .map_err(|_| "Artwork download unavailable.")?;
+            if !response.status().is_redirection() {
+                return Ok(response);
+            }
+            let target = response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|location| reqwest::Url::parse(&next).ok()?.join(location).ok())
+                .map(|joined| joined.to_string())
+                .ok_or("Artwork server rejected the request.")?;
+            validate_artwork_url(&target).map_err(|_| "Artwork server rejected the request.")?;
+            next = target;
+        }
+        Err("Artwork server rejected the request.".into())
     }
     /// Writes the remembered addresses a moment from now, so a burst of downloads is written once. A
     /// write that fails only means the next run asks again.

@@ -201,7 +201,11 @@ pub fn parse_assets(value: &serde_json::Value) -> HashMap<String, Assets> {
                     &["library_hero_2x", "library_hero"],
                     &["library_hero_2x.jpg", "library_hero.jpg"],
                 ),
-                logo: Some(format!("{PICTURES}/{id}/logo.png")),
+                logo: pick(
+                    &["library_logo_2x", "library_logo"],
+                    &["logo_2x.png", "logo.png"],
+                )
+                .or_else(|| Some(format!("{PICTURES}/{id}/logo.png"))),
                 icon: assets
                     .get("community_icon")
                     .and_then(|hash| hash.as_str())

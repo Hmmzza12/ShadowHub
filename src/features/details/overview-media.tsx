@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { usePictureCounts } from '@/features/library/picture-counts'
 import type { GameOverview, Trailer } from '@/lib/overview-ipc'
 import './overview.css'
 
@@ -53,6 +54,10 @@ export function OverviewMedia({
 }) {
   const [at, setAt] = useState(0)
   const [playing, setPlaying] = useState(false)
+  usePictureCounts('screenshots', [
+    ...(overview?.trailers.map((trailer) => trailer.poster ?? null) ?? []),
+    ...(overview?.screenshots.map((shot) => shot.thumb) ?? []),
+  ])
   if (!overview) return null
   const items = [
     ...overview.trailers.map((trailer) => ({

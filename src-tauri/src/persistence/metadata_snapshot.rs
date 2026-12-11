@@ -535,8 +535,11 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
                     | "cdn.akamai.steamstatic.com"
                     | "shared.akamai.steamstatic.com"
                     | "shared.cloudflare.steamstatic.com"
+                    | "shared.steamstatic.com"
             )
-        )
+        ) && !url
+            .host_str()
+            .is_some_and(|host| host.ends_with(".steamstatic.com"))
     {
         return Err("artwork URL host or scheme");
     }
