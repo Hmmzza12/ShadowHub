@@ -81,6 +81,74 @@ export function setSoundSituation(next: SoundSituation) {
 export function silenceNow() {
   silences += 1
   pack?.stop()
+  launchPack?.stop()
+}
+
+/**
+ * D104: the launch and intro sounds, a second sprite beside the interface one. They play before the first click
+ * (the window allows its own sound to start without one), so they do not wait to be armed; they obey Settings ›
+ * Sound (off, volume), stay silent while a game runs or when the page is hidden, and the caller says whether the
+ * launch sound is on and whether this start was a quiet one (minimized, Windows start-up).
+ */
+const LAUNCH_SPRITE = {
+  'hexfold-in': [0, 3200],
+  'hexfold-out': [3500, 2200],
+  'starwarp-in': [6000, 3000],
+  'starwarp-out': [9300, 1916],
+  'intro-full': [11516, 12078],
+} as const
+export type LaunchSoundId = keyof typeof LAUNCH_SPRITE
+let launchPack: Howl | null = null
+let launchOpening: Promise<Howl | null> | null = null
+
+async function openLaunch(): Promise<Howl | null> {
+  launchOpening ??= (async () => {
+    try {
+      const [{ default: webm }, { default: mp3 }] = await Promise.all([
+        import('@/assets/sounds/launch-sprite.webm?inline'),
+        import('@/assets/sounds/launch-sprite.mp3?url'),
+      ])
+      const howl = new Howl({
+        src: [webm, mp3],
+        format: ['webm', 'mp3'],
+        sprite: LAUNCH_SPRITE as unknown as Record<string, [number, number]>,
+        preload: true,
+      })
+      Howler.volume(level())
+      launchPack = howl
+      return howl
+    } catch {
+      launchOpening = null
+      return null
+    }
+  })()
+  return launchOpening
+}
+
+export function launchSoundAllowed() {
+  return (
+    settings.enabled &&
+    settings.volume > 0 &&
+    !situation.gameRunning &&
+    typeof document !== 'undefined' &&
+    document.visibilityState !== 'hidden'
+  )
+}
+
+/** Plays one launch or intro sound (when the rules above allow it). */
+export function playLaunchSound(id: LaunchSoundId) {
+  if (!launchSoundAllowed()) return
+  void openLaunch().then((howl) => {
+    if (howl && launchSoundAllowed()) {
+      Howler.volume(level())
+      howl.play(id)
+    }
+  })
+}
+
+/** Stops the launch and intro sounds (a skip, a replay, a game starting). */
+export function stopLaunchSound() {
+  launchPack?.stop()
 }
 
 /** Whether a sound may be heard now: the one place that holds every rule. */

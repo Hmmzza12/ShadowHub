@@ -23,11 +23,14 @@ export interface MotionFinalState {
   translateY?: number | string
   scale?: number
   scaleX?: number
+  scaleY?: number
   rotate?: number | string
   rotateX?: number
   rotateY?: number
   /** An SVG line drawing itself: the dash offset runs to 0. */
   strokeDashoffset?: number
+  /** A CSS filter, such as `blur(8px)`; the same shape at both ends, so it can be animated. */
+  filter?: string
   /** A reveal: `inset(...)` of the same shape at both ends, so it can be animated. */
   clipPath?: string
 }
@@ -44,6 +47,11 @@ export interface MotionOptions {
    * performance mode and a key press), and it starts even if the game is already known to be running.
    */
   duringGame?: boolean
+  /**
+   * D104: the launch animations and the intro play in performance mode too (shortened by their own code); they are
+   * still replaced by their plain version when Reduce motion is on.
+   */
+  duringPerformance?: boolean
 }
 
 type AnimeModule = typeof import('animejs')
@@ -97,10 +105,10 @@ function prefersReducedMotion() {
 }
 
 /** `ignoreGame`: whether motion is allowed apart from a running game (the launch splash's own question). */
-export function motionAllowed(ignoreGame = false) {
+export function motionAllowed(ignoreGame = false, ignorePerformance = false) {
   return !(
     conditions.reduceMotion ||
-    conditions.performanceMode ||
+    (conditions.performanceMode && !ignorePerformance) ||
     (conditions.gameRunning && !ignoreGame) ||
     (!conditions.ignoreSystem && prefersReducedMotion())
   )
@@ -117,6 +125,7 @@ export function applyFinalState(
 ) {
   if (final.opacity !== undefined) element.style.opacity = String(final.opacity)
   if (final.clipPath !== undefined) element.style.clipPath = final.clipPath
+  if (final.filter !== undefined) element.style.filter = final.filter
   if (final.strokeDashoffset !== undefined)
     element.style.strokeDashoffset = String(final.strokeDashoffset)
   const transforms = [
@@ -128,6 +137,7 @@ export function applyFinalState(
       : `translateY(${length(final.translateY, 'px')})`,
     final.scale === undefined ? null : `scale(${final.scale})`,
     final.scaleX === undefined ? null : `scaleX(${final.scaleX})`,
+    final.scaleY === undefined ? null : `scaleY(${final.scaleY})`,
     final.rotate === undefined
       ? null
       : `rotate(${length(final.rotate, 'deg')})`,
@@ -166,14 +176,14 @@ export async function animateTo(
   final: MotionFinalState,
   options: MotionOptions = {},
 ): Promise<void> {
-  if (!motionAllowed(options.duringGame)) {
+  if (!motionAllowed(options.duringGame, options.duringPerformance)) {
     applyFinalState(element, final)
     return
   }
   const module = await (anime ??= import('animejs'))
   const { animate } = module
   // Conditions may have changed while the module loaded (a game started, for example).
-  if (!motionAllowed(options.duringGame)) {
+  if (!motionAllowed(options.duringGame, options.duringPerformance)) {
     applyFinalState(element, final)
     return
   }
@@ -203,7 +213,7 @@ export async function animateFromTo(
   to: MotionFinalState,
   options: MotionOptions = {},
 ): Promise<void> {
-  if (!motionAllowed(options.duringGame)) {
+  if (!motionAllowed(options.duringGame, options.duringPerformance)) {
     applyFinalState(element, to)
     return
   }
