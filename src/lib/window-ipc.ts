@@ -19,6 +19,10 @@ export const windowIpc = {
    * from. Kept by the app until the wallpaper changes.
    */
   wallpaperTint: () => invoke<string | null>('wallpaper_tint'),
+  /** D97: the window goes to a tray icon while a game with "close to the tray" runs. */
+  hideToTray: () => invoke<void>('window_hide_to_tray'),
+  /** The game ended: the window comes back and the tray icon goes. */
+  restoreFromTray: () => invoke<void>('window_restore_from_tray'),
   /** TV power menu (D2): sleep, or restart / shut down after asking again. */
   power: (action: 'sleep' | 'restart' | 'shutdown') =>
     invoke<void>('power_action', { action }),

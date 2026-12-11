@@ -7,6 +7,7 @@ import { subscribeAppEvents } from '@/lib/app-events'
 import { AppearanceProvider } from '@/features/appearance/appearance-provider'
 import { ControllerProvider } from '@/features/controller/controller-provider'
 import { LiveRegion } from '@/features/feedback/live-region'
+import { CloseToTray } from '@/features/shell/close-to-tray'
 
 export function App({ history }: { history?: RouterHistory }) {
   const [queryClient] = useState(
@@ -30,6 +31,7 @@ export function App({ history }: { history?: RouterHistory }) {
         <ControllerProvider>
           <RouterProvider router={router} />
           <LiveRegion />
+          <CloseToTray />
         </ControllerProvider>
       </AppearanceProvider>
     </QueryClientProvider>
