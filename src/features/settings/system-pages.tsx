@@ -4,6 +4,7 @@ import { Button } from '@/components/feedback/button'
 import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import { appIpc } from '@/lib/app-ipc'
 import { MotionSoundLab } from '@/features/dev/motion-sound-lab'
+import { launchPlayer } from '@/features/launch/launch-store'
 import { RecoveryPanel } from './recovery-panel'
 import { LaterUpdate, SettingRow, SettingsSection } from './settings-controls'
 
@@ -85,6 +86,14 @@ function ShowWelcome() {
   )
 }
 
+function ReplayIntro() {
+  return (
+    <Button variant="secondary" onClick={() => launchPlayer.play('intro')}>
+      Replay intro
+    </Button>
+  )
+}
+
 /** About (W-E4). */
 export function AboutPage() {
   const about = useAbout()
@@ -104,6 +113,12 @@ export function AboutPage() {
           description="The first-launch steps: find your games, theme and start-up."
         >
           <ShowWelcome />
+        </SettingRow>
+        <SettingRow
+          title="Replay intro"
+          description="The first-launch intro, from the beginning. Esc skips it."
+        >
+          <ReplayIntro />
         </SettingRow>
         <SettingRow
           title="Open-source licences"

@@ -5,7 +5,13 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { LaunchPreview } from '@/features/launch/launch-preview'
+import {
+  LAUNCH_PREFS_KEY,
+  useLaunchPrefs,
+} from '@/features/launch/launch-prefs'
+import { launchIpc, type LaunchStyle } from '@/lib/launch-ipc'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import {
@@ -72,8 +78,31 @@ const BLURB: Record<string, string> = {
 type Motion = 'system' | 'on' | 'off'
 
 /** Appearance (Batch E1 / E2): themes, TV mode's layouts, motion and performance. */
+const LAUNCH_OPTIONS: readonly (readonly [LaunchStyle, string])[] = [
+  ['hexfold', 'Hex Fold → Star Bloom'],
+  ['warp', 'Star Warp'],
+  ['off', 'Off'],
+]
+
 export function AppearancePage() {
   const { appearance, isError, replace } = useAppearance()
+  const queryClient = useQueryClient()
+  const launch = useLaunchPrefs()
+  const launchStyle: LaunchStyle = launch.data?.style ?? 'hexfold'
+  const launchSound = launch.data?.sound ?? true
+  // The preview plays the option the pointer or focus is on, before it is chosen.
+  const [launchPeek, setLaunchPeek] = useState<LaunchStyle | null>(null)
+  const peekLaunch = (target: EventTarget) => {
+    const label = (target as HTMLElement).closest?.(
+      '[role="radio"]',
+    )?.textContent
+    const found = LAUNCH_OPTIONS.find(([, name]) => name === label?.trim())
+    setLaunchPeek(found ? found[0] : null)
+  }
+  const saveLaunch = (changes: { style?: LaunchStyle; sound?: boolean }) =>
+    void launchIpc
+      .save(changes.style ?? launchStyle, changes.sound ?? launchSound)
+      .then(() => queryClient.invalidateQueries({ queryKey: LAUNCH_PREFS_KEY }))
   const ui = useUiPreferences()
   const tv = useTvSettings()
   const [importing, setImporting] = useState(false)
@@ -383,20 +412,38 @@ export function AppearancePage() {
           />
         </SettingRow>
         <SettingRow
-          id="startup-animation"
-          title="Start-up animation"
-          description="A short SHADOW HUB logo (under a second) every time the app starts. It never holds anything up, and any key skips it. Not shown with Reduce motion or Performance mode."
+          id="launch-animation"
+          title="Launch animation"
+          description="What plays when SHADOW HUB starts, with your own covers. Any key or click skips it. Reduce motion shows the logo only; Performance mode a lighter one. The first launch of all plays the intro."
         >
-          <Segmented
-            label="Start-up animation"
-            value={ui.preferences.startupAnimation ? 'on' : 'off'}
-            options={[
-              ['on', 'On'],
-              ['off', 'Off'],
-            ]}
-            onChange={(value) =>
-              ui.update({ startupAnimation: value === 'on' })
-            }
+          <div
+            className="sh-launch-pick"
+            onFocusCapture={(event) => peekLaunch(event.target)}
+            onMouseOver={(event) => peekLaunch(event.target)}
+            onMouseLeave={() => setLaunchPeek(null)}
+            onBlurCapture={() => setLaunchPeek(null)}
+          >
+            <Segmented
+              label="Launch animation"
+              value={launchStyle}
+              options={LAUNCH_OPTIONS}
+              onChange={(value) => saveLaunch({ style: value })}
+            />
+          </div>
+        </SettingRow>
+        <div className="sh-launch-preview">
+          <LaunchPreview style={launchPeek ?? launchStyle} />
+        </div>
+        <SettingRow
+          id="launch-sound"
+          title="Launch sound"
+          description="A short sound with the launch animation. Off when Sound is off, while a game runs, when the app starts minimized or with Windows, and when the launch animation is off."
+        >
+          <Toggle
+            label="Launch sound"
+            checked={launchSound}
+            disabled={launchStyle === 'off'}
+            onChange={(on) => saveLaunch({ sound: on })}
           />
         </SettingRow>
         <SettingRow

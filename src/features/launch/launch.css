@@ -1,0 +1,620 @@
+/* The launch animations and the first-launch intro (launch-splash and intro-prototype designs, D104). Everything is
+   drawn on a 1280 x 720 stage that is scaled to the room it has. */
+.sh-launch {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: #04040a;
+  color: #fff;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+}
+.sh-launch__box {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.sh-launch__stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+}
+.sh-launch__scene {
+  position: absolute;
+  inset: 0;
+}
+.sh-launch__fake {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.sh-launch img {
+  user-select: none;
+}
+.sh-launch--plain {
+  display: grid;
+  place-items: center;
+}
+.sh-launch__plain {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  opacity: 0;
+  animation: sh-launch-plain 1.1s ease both;
+}
+@keyframes sh-launch-plain {
+  0% {
+    opacity: 0;
+  }
+  35%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Hex Fold → Star Bloom */
+.hf {
+  background: radial-gradient(
+    700px 440px at 50% 46%,
+    #16133a,
+    #07071a 60%,
+    #030308
+  );
+}
+.hf-world,
+.hf-center {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 46%;
+}
+.hf-hexes {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+.hf-hex {
+  position: absolute;
+  width: 150px;
+  height: 172px;
+  margin: -86px 0 0 -75px;
+  overflow: hidden;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  opacity: 0;
+}
+.hf-hex img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hf-hex i {
+  position: absolute;
+  right: 0;
+  bottom: 30px;
+  left: 0;
+  font:
+    800 11px 'Segoe UI',
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-shadow: 0 1px 6px #000;
+  text-transform: uppercase;
+}
+.hf-vig {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    330px 230px at 50% 46%,
+    rgb(7 7 26 / 0.92),
+    rgb(7 7 26 / 0.55) 60%,
+    rgb(3 3 8 / 0.2) 100%
+  );
+  opacity: 0;
+}
+.hf-center {
+  inset: auto;
+  top: 46%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -50%);
+}
+.hf-logo,
+.sw-logo {
+  position: relative;
+  width: 170px;
+  height: 170px;
+}
+.hf-slice {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  opacity: 0;
+}
+.hf-s1 {
+  clip-path: inset(0 0 64% 0);
+}
+.hf-s2 {
+  clip-path: inset(34% 0 34% 0);
+}
+.hf-s3 {
+  clip-path: inset(64% 0 0 0);
+}
+.hf-outline {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 250px;
+  height: 250px;
+  margin: -125px;
+  overflow: visible;
+}
+.hf-glint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 70px;
+  height: 70px;
+  margin: -35px;
+  opacity: 0;
+  filter: drop-shadow(0 0 16px #fff) drop-shadow(0 0 30px #22d3ee);
+}
+.hf-word,
+.sw-word {
+  display: flex;
+  margin-top: 34px;
+  padding-left: 0.42em;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.42em;
+  white-space: nowrap;
+}
+.hf-word span,
+.sw-word span {
+  display: inline-block;
+  opacity: 0;
+}
+.hf-word .hub,
+.sw-word .hub {
+  background: linear-gradient(90deg, #8b7cf6, #22d3ee);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hf-fh,
+.hf-fv,
+.sw-fh,
+.sw-fv {
+  position: absolute;
+  top: calc(46% - 17px);
+  left: 50%;
+  z-index: 12;
+  opacity: 0;
+  filter: blur(1px) drop-shadow(0 0 10px #8b7cf6);
+}
+.hf-fh,
+.sw-fh {
+  width: 1500px;
+  height: 3px;
+  margin: -1.5px 0 0 -750px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #8b7cf6 30%,
+    #fff 50%,
+    #22d3ee 70%,
+    transparent
+  );
+}
+.hf-fv,
+.sw-fv {
+  width: 3px;
+  height: 1000px;
+  margin: -500px 0 0 -1.5px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    #8b7cf6 30%,
+    #fff 50%,
+    #22d3ee 70%,
+    transparent
+  );
+}
+.hf-bloom,
+.sw-bloom {
+  position: absolute;
+  top: calc(46% - 17px);
+  left: 50%;
+  z-index: 15;
+  width: 40px;
+  height: 40px;
+  margin: -20px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff,
+    rgb(139 124 246 / 0.7) 40%,
+    transparent 70%
+  );
+  opacity: 0;
+}
+
+/* Star Warp */
+.sw {
+  background: #000;
+}
+.sw-streaks {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+.sw-streak {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+.sw-streak > i {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 120px;
+  height: 2px;
+  border-radius: 2px;
+  opacity: 0;
+  transform-origin: 0 50%;
+}
+.sw-star {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  width: 80px;
+  height: 80px;
+  margin: -40px;
+  opacity: 0;
+  filter: drop-shadow(0 0 18px #fff) drop-shadow(0 0 40px #8b7cf6);
+}
+.sw-center {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -50%);
+}
+.sw-logo {
+  width: 150px;
+  height: 150px;
+  opacity: 0;
+}
+.sw-logo img {
+  width: 100%;
+  height: 100%;
+}
+.sw-word {
+  margin-top: 28px;
+}
+.sw-fh,
+.sw-fv {
+  top: 46%;
+}
+.sw-fh {
+  width: 1400px;
+  margin-left: -700px;
+}
+
+/* The intro */
+.in-root {
+  position: absolute;
+  inset: 0;
+}
+.in-cv {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #04040a;
+}
+.in-glow {
+  position: absolute;
+  top: -90px;
+  left: 190px;
+  width: 900px;
+  height: 900px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgb(124 58 237 / 0.35),
+    rgb(34 211 238 / 0.12) 45%,
+    transparent 70%
+  );
+  filter: blur(30px);
+  opacity: 0;
+}
+.in-glow--on {
+  opacity: 1;
+}
+.in-scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  perspective: 1200px;
+}
+.in-line {
+  position: absolute;
+  right: 0;
+  bottom: 120px;
+  left: 0;
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+.in-line .w {
+  display: inline-block;
+  margin: 0 0.14em;
+  opacity: 0;
+}
+.in-line .hl {
+  background: linear-gradient(90deg, #a78bfa, #22d3ee);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.in-grid {
+  position: absolute;
+  top: 70px;
+  left: 290px;
+  display: grid;
+  width: 700px;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 12px;
+  transform: rotateX(28deg) rotateZ(-8deg);
+}
+.in-c,
+.in-rc {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.6);
+  background: #12131a;
+}
+.in-c img,
+.in-rc img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.in-tiles {
+  position: absolute;
+  top: 170px;
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+.in-tile {
+  display: grid;
+  width: 110px;
+  height: 110px;
+  place-items: center;
+  border-radius: 24px;
+  background: #12131a;
+  box-shadow:
+    inset 0 0 0 1px #2a2b36,
+    0 20px 50px rgb(0 0 0 / 0.5);
+  opacity: 0;
+}
+.in-tile .sh-storemark {
+  width: 52px;
+  height: 52px;
+  color: #fff;
+}
+.in-tile .sh-storemark svg {
+  width: 100%;
+  height: 100%;
+}
+.in-shield {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  margin-left: -90px;
+}
+.in-tv {
+  position: absolute;
+  top: 70px;
+  left: 240px;
+  width: 800px;
+  height: 420px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(170deg, #1e1b4b, #0e7490 60%, #03050a);
+  box-shadow:
+    0 0 0 10px #101018,
+    0 40px 90px rgb(0 0 0 / 0.7);
+}
+.in-tvt {
+  position: absolute;
+  top: 40px;
+  left: 40px;
+  font-size: 40px;
+  font-weight: 800;
+}
+.in-rw {
+  position: absolute;
+  bottom: 40px;
+  left: 40px;
+  display: flex;
+  gap: 16px;
+}
+.in-rc {
+  width: 92px;
+  height: 136px;
+  aspect-ratio: auto;
+  border-radius: 10px;
+}
+.in-ring {
+  position: absolute;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 4px #04040a,
+    0 0 0 8px #fff,
+    0 0 30px rgb(255 255 255 / 0.5);
+  transition: left 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.in-logo {
+  position: absolute;
+  top: 200px;
+  left: 50%;
+  width: 200px;
+  height: 200px;
+  margin-left: -100px;
+  opacity: 0;
+}
+.in-logo--on {
+  opacity: 1;
+}
+.in-word {
+  position: absolute;
+  top: 430px;
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  font-size: 56px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+.in-word span {
+  display: inline-block;
+  opacity: 0;
+}
+.in-word--on span {
+  opacity: 1;
+}
+.in-tag {
+  position: absolute;
+  top: 510px;
+  right: 0;
+  left: 0;
+  color: #a9b1c7;
+  font-size: 18px;
+  text-align: center;
+  opacity: 0;
+}
+.in-go {
+  position: absolute;
+  top: 570px;
+  left: 50%;
+  display: grid;
+  width: 260px;
+  height: 54px;
+  margin-left: -130px;
+  place-items: center;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #7c3aed, #22d3ee);
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  opacity: 0;
+  cursor: pointer;
+}
+.in-go:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+.in-final .in-tag,
+.in-final .in-go {
+  opacity: 1;
+}
+.in-final--in .in-logo,
+.in-final--in .in-word,
+.in-final--in .in-tag,
+.in-final--in .in-go {
+  animation: in-final-in 0.5s ease both;
+}
+@keyframes in-final-in {
+  from {
+    opacity: 0;
+  }
+}
+.in-skip {
+  position: absolute;
+  right: 26px;
+  bottom: 22px;
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  color: #8e95a8;
+  font: inherit;
+  font-size: 13px;
+  opacity: 0;
+  cursor: pointer;
+}
+.in-press {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  border: none;
+  background: none;
+  color: #a9b1c7;
+  font: inherit;
+  font-size: 15px;
+  letter-spacing: 0.3em;
+  cursor: pointer;
+}
+.in-press img {
+  width: 90px;
+  opacity: 0.9;
+}
+
+/* Settings and the lab: a launch animation in a small 16:9 frame. */
+.sh-lpv {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000;
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+}
+.sh-lpv .sh-launch__box {
+  position: absolute;
+  inset: 0;
+}
+.sh-lpv--tv {
+  max-width: 520px;
+}
+.sh-lpv--off {
+  display: grid;
+  place-items: center;
+  color: var(--sh-text-3);
+  font-size: 13px;
+}
+.sh-launch-preview {
+  margin: 4px 0 12px;
+  padding: 0 16px;
+}

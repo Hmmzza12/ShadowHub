@@ -37,9 +37,15 @@ import {
   slideSettingsPage,
 } from '@/features/motion/pack-3'
 import { splashThen } from '@/features/motion/play-splash'
+import { launchPlayer } from '@/features/launch/launch-store'
 import { SettingsSection } from '@/features/settings/settings-controls'
 import { useUiPreferences } from '@/features/settings/ui-preferences'
-import { playSound, silenceNow } from '@/features/sound/engine'
+import {
+  playLaunchSound,
+  playSound,
+  silenceNow,
+  type LaunchSoundId,
+} from '@/features/sound/engine'
 import { SOUND_IDS, SOUNDS, SPRITE } from '@/features/sound/sounds'
 import './motion-sound-lab.css'
 
@@ -562,6 +568,43 @@ const DEMOS: Demo[] = [
   },
 ]
 
+const LAUNCH_DEMOS = [
+  [
+    'intro',
+    'First-launch intro',
+    'Press any key, your covers, the stores, the save shield, the couch, the logo (about 12 s).',
+  ],
+  [
+    'hexfold',
+    'Hex Fold → Star Bloom',
+    'The default launch animation: your games as hexagons, then the star flares and Home blooms.',
+  ],
+  [
+    'warp',
+    'Star Warp',
+    'The other launch animation: a jump to light speed in your games’ colours.',
+  ],
+] as const
+const LAUNCH_TRACKS: readonly (readonly [LaunchSoundId, string, string])[] = [
+  [
+    'hexfold-in',
+    'Hex Fold · in',
+    'Plays as the launch animation starts, and ends on a soft held pad.',
+  ],
+  [
+    'hexfold-out',
+    'Hex Fold · out',
+    'Plays when the star flare starts (Home is ready), and when the intro is skipped.',
+  ],
+  ['starwarp-in', 'Star Warp · in', 'Plays as Star Warp starts.'],
+  ['starwarp-out', 'Star Warp · out', 'Plays just before the bloom.'],
+  [
+    'intro-full',
+    'First-launch intro',
+    'The whole intro, timed to its scenes (about 12 s).',
+  ],
+]
+
 export function MotionSoundLab() {
   const stage = useRef<HTMLDivElement>(null)
   const ui = useUiPreferences().preferences
@@ -669,6 +712,42 @@ export function MotionSoundLab() {
                   Play
                 </Button>
               ) : null}
+            </li>
+          ))}
+        </ul>
+
+        <h3 className="sh-lab__h">Launch and intro</h3>
+        <ul className="sh-lab__items">
+          {LAUNCH_DEMOS.map(([kind, name, about]) => (
+            <li key={kind} className="sh-lab__item">
+              <span className="sh-lab__no">Lau</span>
+              <span className="sh-lab__text">
+                <b>{name}</b>
+                <span>{about}</span>
+              </span>
+              <Button
+                variant="secondary"
+                aria-label={`Play ${name}`}
+                onClick={() => launchPlayer.play(kind)}
+              >
+                Play
+              </Button>
+            </li>
+          ))}
+          {LAUNCH_TRACKS.map(([id, name, about]) => (
+            <li key={id} className="sh-lab__item">
+              <span className="sh-lab__no">Lau</span>
+              <span className="sh-lab__text">
+                <b>{name}</b>
+                <span>{about}</span>
+              </span>
+              <Button
+                variant="secondary"
+                aria-label={`Play ${name}`}
+                onClick={() => playLaunchSound(id)}
+              >
+                Play
+              </Button>
             </li>
           ))}
         </ul>

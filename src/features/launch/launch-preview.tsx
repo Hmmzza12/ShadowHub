@@ -1,0 +1,58 @@
+import { useState } from 'react'
+import type { LaunchStyle } from '@/lib/launch-ipc'
+import { HexFold } from './hex-fold'
+import { useLaunchCovers } from './launch-kit'
+import { Stage } from './launch-parts'
+import { StarWarp } from './star-warp'
+import './launch.css'
+
+const READY = Promise.resolve()
+const NOTHING = () => {}
+
+/**
+ * A launch animation played in a small 16:9 frame (Settings, Shadow Mode's settings and the lab): the chosen style,
+ * with your own covers, over and over; with "Off" the frame says so. It makes no sound and never waits for Home.
+ */
+export function LaunchPreview({
+  style,
+  tv = false,
+}: {
+  style: LaunchStyle
+  tv?: boolean
+}) {
+  const { covers } = useLaunchCovers()
+  const [round, setRound] = useState(0)
+  const className = tv ? 'sh-lpv sh-lpv--tv' : 'sh-lpv'
+  if (style === 'off')
+    return (
+      <div
+        className={`${className} sh-lpv--off`}
+        role="img"
+        aria-label="No launch animation"
+      >
+        <span>No launch animation</span>
+      </div>
+    )
+  const Splash = style === 'warp' ? StarWarp : HexFold
+  return (
+    <div
+      className={className}
+      role="img"
+      aria-label="A preview of the launch animation"
+    >
+      <Stage>
+        <Splash
+          key={`${style}-${round}`}
+          covers={covers}
+          perf={false}
+          ready={READY}
+          sound={NOTHING}
+          preview
+          onDone={() =>
+            window.setTimeout(() => setRound((now) => now + 1), 900)
+          }
+        />
+      </Stage>
+    </div>
+  )
+}

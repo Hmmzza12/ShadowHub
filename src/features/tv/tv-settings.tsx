@@ -8,7 +8,7 @@ import {
 } from 'react'
 import { slideSettingsPage } from '@/features/motion/pack-3'
 import { playSound } from '@/features/sound/engine'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PadKey } from '@/components/controller/pad-key'
 import {
   orderedThemes,
@@ -39,6 +39,11 @@ import {
   useWindowsAnimationsOff,
 } from '@/features/motion/windows-animations'
 import { TvHints, type TvHint } from './tv-hints'
+import {
+  LAUNCH_PREFS_KEY,
+  useLaunchPrefs,
+} from '@/features/launch/launch-prefs'
+import { launchIpc, type LaunchStyle } from '@/lib/launch-ipc'
 import { FullPreview, PreviewCard } from './tv-preview-card'
 import { PREVIEW_CATEGORIES, previewedFor } from './tv-preview-model'
 import './tv-settings.css'
@@ -125,6 +130,17 @@ function useCategories(
     retry: false,
   })
   const fail = (message: string) => () => onError(message)
+  const queryClient = useQueryClient()
+  const launch = useLaunchPrefs()
+  const launchStyle: LaunchStyle = launch.data?.style ?? 'hexfold'
+  const launchSound = launch.data?.sound ?? true
+  const saveLaunch = (changes: { style?: LaunchStyle; sound?: boolean }) => {
+    onError(null)
+    launchIpc
+      .save(changes.style ?? launchStyle, changes.sound ?? launchSound)
+      .then(() => queryClient.invalidateQueries({ queryKey: LAUNCH_PREFS_KEY }))
+      .catch(fail('That setting could not be saved. Try again.'))
+  }
   const saveCouch = (changes: Partial<typeof settings>) => {
     onError(null)
     save({ ...settings, ...changes }).catch(
@@ -353,6 +369,49 @@ function useCategories(
       icon: '◐',
       summary: `${themeName} · ${layoutName}`,
       rows: appearanceRows,
+    },
+    {
+      id: 'theme',
+      label: 'Theme',
+      icon: '◑',
+      summary: themeName,
+      rows: themes.map(([id, name]) => ({
+        id: `theme-${id}`,
+        title: name,
+        control: {
+          kind: 'pick' as const,
+          chosen: id === appearance.resolvedThemeId,
+          select: () => updateAppearance({ themeId: id }),
+        },
+      })),
+    },
+    {
+      id: 'launch',
+      label: 'Launch animation',
+      icon: '✦',
+      summary: LAUNCH_NAMES[launchStyle],
+      rows: [
+        ...LAUNCH_STYLES.map(([id, name]) => ({
+          id: `launch-${id}`,
+          title: name,
+          control: {
+            kind: 'pick' as const,
+            chosen: id === launchStyle,
+            note: id === 'hexfold' ? 'default' : undefined,
+            select: () => saveLaunch({ style: id }),
+          },
+        })),
+        {
+          id: 'launch-sound',
+          title: 'Launch sound',
+          description: 'The sound that plays with the launch animation.',
+          control: {
+            kind: 'switch' as const,
+            on: launchSound,
+            set: (on: boolean) => saveLaunch({ sound: on }),
+          },
+        },
+      ],
     },
     {
       id: 'layout',
@@ -791,6 +850,17 @@ function Row({ row, variant }: { row: TvRow; variant: 'list' | 'pill' }) {
   )
 }
 
+const LAUNCH_STYLES: readonly (readonly [LaunchStyle, string])[] = [
+  ['hexfold', 'Hex Fold → Star Bloom'],
+  ['warp', 'Star Warp'],
+  ['off', 'Off'],
+]
+const LAUNCH_NAMES: Record<LaunchStyle, string> = {
+  hexfold: 'Hex Fold → Star Bloom',
+  warp: 'Star Warp',
+  off: 'Off',
+}
+
 const SELECT_HINTS: TvHint[] = [
   { action: 'confirm', label: 'Select' },
   { action: 'favorite', label: 'Preview' },
@@ -810,6 +880,7 @@ const SELECT_HINTS: TvHint[] = [
 export function TvSettings() {
   const { appearance } = useAppearance()
   const chosenTv = useTvSettings()
+  const launchChosen = useLaunchPrefs().data?.style ?? 'hexfold'
   // D103: the preview shows what the row with focus would choose, before it is chosen; Y opens it full screen.
   const [peek, setPeek] = useState<string | null>(null)
   const [fullPreview, setFullPreview] = useState(false)
@@ -916,6 +987,10 @@ export function TvSettings() {
     }
   }, [open])
 
+  const launchPeek = /^launch-(hexfold|warp|off)$/.exec(peek ?? '')?.[1] as
+    LaunchStyle | undefined
+  const launchShown: LaunchStyle | null =
+    current === 'launch' ? (launchPeek ?? launchChosen) : null
   useEffect(() => {
     const onAction = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== 'favorite') return
@@ -990,7 +1065,7 @@ export function TvSettings() {
         <h1 className="tv-set__heading">{category.label}</h1>
         {category.extra}
         {PREVIEW_CATEGORIES.has(category.id) ? (
-          <PreviewCard previewed={previewed} />
+          <PreviewCard previewed={previewed} launch={launchShown} />
         ) : null}
         <div className="tv-set__opts" data-nav="vertical">
           {category.rows.map((row) => (
@@ -1001,12 +1076,14 @@ export function TvSettings() {
         {fullPreview ? (
           <FullPreview
             previewed={previewed}
+            launch={launchShown}
             onClose={() => setFullPreview(false)}
           />
         ) : null}
         {fullPreview ? (
           <FullPreview
             previewed={previewed}
+            launch={launchShown}
             onClose={() => setFullPreview(false)}
           />
         ) : null}
@@ -1055,7 +1132,7 @@ export function TvSettings() {
         <h1 className="tv-set__title">{category.label}</h1>
         {category.extra}
         {PREVIEW_CATEGORIES.has(category.id) ? (
-          <PreviewCard previewed={previewed} />
+          <PreviewCard previewed={previewed} launch={launchShown} />
         ) : null}
         <div className="tv-set__group" data-nav="vertical">
           {category.rows.map((row) => (
@@ -1067,6 +1144,7 @@ export function TvSettings() {
       {fullPreview ? (
         <FullPreview
           previewed={previewed}
+          launch={launchShown}
           onClose={() => setFullPreview(false)}
         />
       ) : null}

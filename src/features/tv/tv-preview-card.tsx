@@ -1,16 +1,29 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { TvHints } from './tv-hints'
+import { LaunchPreview } from '@/features/launch/launch-preview'
+import type { LaunchStyle } from '@/lib/launch-ipc'
 import { TvPreview, type Previewed } from './tv-preview'
 
 /** The small live preview in the panel, with the button that opens it full screen. */
-export function PreviewCard({ previewed }: { previewed: Previewed }) {
+export function PreviewCard({
+  previewed,
+  launch,
+}: {
+  previewed: Previewed
+  /** Draws the launch animation of this style instead of Home. */
+  launch?: LaunchStyle | null
+}) {
   return (
     <div className="tv-set__preview">
       <div className="tv-set__preview-tag">
         <span>LIVE PREVIEW</span>
         <span>Y · Full screen</span>
       </div>
-      <TvPreview previewed={previewed} />
+      {launch ? (
+        <LaunchPreview style={launch} tv />
+      ) : (
+        <TvPreview previewed={previewed} />
+      )}
     </div>
   )
 }
@@ -18,9 +31,11 @@ export function PreviewCard({ previewed }: { previewed: Previewed }) {
 /** The preview over the whole screen (Y); B closes it. */
 export function FullPreview({
   previewed,
+  launch,
   onClose,
 }: {
   previewed: Previewed
+  launch?: LaunchStyle | null
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -57,7 +72,11 @@ export function FullPreview({
         onClose()
       }}
     >
-      <TvPreview previewed={previewed} />
+      {launch ? (
+        <LaunchPreview style={launch} tv />
+      ) : (
+        <TvPreview previewed={previewed} />
+      )}
       <button
         type="button"
         className="tv-pvfull__hint"

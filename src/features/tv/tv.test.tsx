@@ -1355,6 +1355,8 @@ describe('Shadow Mode settings (Batch E-TV)', () => {
         .map((button) => button.textContent?.replace('›', '')),
     ).toEqual([
       'Appearance',
+      'Theme',
+      'Launch animation',
       'Home layout',
       'Top bar',
       'Library style',
