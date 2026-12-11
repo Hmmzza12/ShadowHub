@@ -69,7 +69,7 @@ describe('D25: where lime text is allowed', () => {
       // focused row, and the Shadow Mode icon in its header (icons, not text; active and on states).
       'features/tv/tv-quick-menu.css: .tv-quick__mode-icon',
       'features/tv/tv-quick-menu.css: .tv-quick__row:focus-visible svg',
-      'features/tv/tv-quick-menu.css: .tv-quick__tile[data-on] svg',
+      'features/tv/tv-quick-menu.css: .tv-quick__row[data-on] svg',
       'features/tv/tv-settings.css: .tv-set__icon',
       // D63: the heart of a game that is on the wishlist (a selected state).
       'features/tv/tv-store-studio.css: .tv-srow__heart',
