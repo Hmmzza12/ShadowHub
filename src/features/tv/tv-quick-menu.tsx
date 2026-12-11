@@ -31,6 +31,7 @@ import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { CollectionPicker, Sheet } from './tv-menus'
+import { tvProperties } from './tv-properties'
 import {
   cycleLayout,
   layoutName,
@@ -218,7 +219,7 @@ function PlayRow({
   )
 }
 
-/** Favorite, Collection, Saves, Details: four tiles in one row; left and right move between them. */
+/** Favorite, Collection, Saves, Details, Properties: five tiles in one row; left and right move between them. */
 function Tiles({
   game,
   favorite,
@@ -286,6 +287,10 @@ function Tiles({
       {tile('stack', 'Collection', onCollection)}
       {tile('restore', 'Saves', () => open('saves'))}
       {tile('info', 'Details', () => open())}
+      {tile('gear', 'Properties', () => {
+        onClose()
+        tvProperties.open(game)
+      })}
     </div>
   )
 }

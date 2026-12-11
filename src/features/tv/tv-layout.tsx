@@ -47,11 +47,13 @@ import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { ProfileAvatar } from '@/features/profile/profile-avatar'
 import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
+import { PropertiesDialog } from '@/features/details/properties-dialog'
 import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
 import { PowerMenu } from './tv-menus'
+import { tvProperties, useTvProperties } from './tv-properties'
 import { QuickMenu } from './tv-quick-menu'
 import { configureRumble, pulse } from './rumble'
 import './tv.css'
@@ -105,6 +107,11 @@ export function TvLayout() {
     tvFocus.set(null)
   }, [path])
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
+  // Game properties, full screen over the screen (opened from the quick menu or a game's page).
+  const properties = useTvProperties()
+  useEffect(() => {
+    tvProperties.close()
+  }, [path])
   const [holdRing, setHoldRing] = useState<HoldRingState>('idle')
   const holdSound = useRef(0)
   // D67: the quick menu's sheet slides in and out with a sound of its own.
@@ -542,7 +549,10 @@ export function TvLayout() {
       <GlassBackdrop tv />
       <TvCanvas>
         <div className="tv-shell" data-couch-scope data-tv-scope>
-          <header className="tv-top" inert={menu !== null}>
+          <header
+            className="tv-top"
+            inert={menu !== null || properties !== null}
+          >
             {path.startsWith('/tv/game/') ? (
               <span className="tv-top__back">
                 {pad ? (
@@ -638,9 +648,20 @@ export function TvLayout() {
               ) : null}
             </div>
           ) : null}
-          <main className="tv-main" inert={menu !== null}>
+          <main
+            className="tv-main"
+            inert={menu !== null || properties !== null}
+          >
             <Outlet />
           </main>
+          {properties ? (
+            <PropertiesDialog
+              tv
+              game={properties}
+              revision={0}
+              onClose={() => tvProperties.close()}
+            />
+          ) : null}
           <PadGoneCard />
           <HoldRing
             state={holdRing}

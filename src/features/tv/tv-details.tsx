@@ -32,6 +32,7 @@ import { PlayAction } from '@/features/details/play-action'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { saveIpc } from '@/lib/save-ipc'
 import { FAVORITE_HINT, SEARCH_HINT, openQuickMenu, useArt } from './tv-data'
+import { tvProperties } from './tv-properties'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
 import { Bumper } from './tv-library'
@@ -253,6 +254,13 @@ export function TvDetails() {
             onClick={() => toggleFavorite.mutate()}
           >
             {favorite ? '★ Favorite' : '☆ Favorite'}
+          </button>
+          <button
+            type="button"
+            className="tv-button"
+            onClick={() => tvProperties.open(item)}
+          >
+            Properties
           </button>
           <button
             type="button"
