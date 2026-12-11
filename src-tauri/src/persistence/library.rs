@@ -240,7 +240,8 @@ impl LibraryStore {
               + (SELECT COALESCE(SUM(delta_ms),0) FROM playtime_corrections pc WHERE pc.game_id=games.id), \
                  (SELECT COALESCE(SUM(r.reported_ms),0) FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=games.id)) AS played_ms, ",
         );
-        page.push(SAVE_STATUS)
+        page.push("(SELECT rating FROM game_progress gp WHERE gp.game_id=games.id) AS rating, ")
+            .push(SAVE_STATUS)
             .push(" AS save_status FROM games WHERE ");
         let (ordering, outer_ordering) = request.sort.ordering();
         push_filter(&mut page, &request.filter);
@@ -788,6 +789,8 @@ pub enum LibrarySort {
     Added,
     /// Most played first (sessions plus corrections).
     Playtime,
+    /// The person's own score first, best first; games they have not rated follow by name.
+    Rating,
 }
 
 impl LibrarySort {
@@ -797,6 +800,7 @@ impl LibrarySort {
             "recent" => Some(Self::Recent),
             "added" => Some(Self::Added),
             "playtime" => Some(Self::Playtime),
+            "rating" => Some(Self::Rating),
             _ => None,
         }
     }
@@ -807,6 +811,7 @@ impl LibrarySort {
             Self::Recent => "recent",
             Self::Added => "added",
             Self::Playtime => "playtime",
+            Self::Rating => "rating",
         }
     }
 
@@ -825,6 +830,10 @@ impl LibrarySort {
             Self::Playtime => (
                 "played_ms DESC,title_sort,id",
                 "g.played_ms DESC, g.title_sort, g.id",
+            ),
+            Self::Rating => (
+                "rating IS NULL,rating DESC,title_sort,id",
+                "g.rating IS NULL, g.rating DESC, g.title_sort, g.id",
             ),
         }
     }

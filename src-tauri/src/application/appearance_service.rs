@@ -236,6 +236,7 @@ impl AppearanceService {
         sort: &str,
         installed_only: bool,
     ) -> Result<AppearanceState, String> {
+        // "rating" (Your rating) is a sort for the session: the column that remembers the sort cannot hold it.
         if !matches!(sort, "name" | "recent" | "added" | "playtime") {
             return Err("That library sort is not available.".into());
         }

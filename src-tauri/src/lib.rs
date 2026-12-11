@@ -33,6 +33,7 @@ mod metadata_commands;
 pub mod persistence;
 pub mod plugins;
 mod profile_commands;
+mod progress_commands;
 pub mod providers;
 mod save_commands;
 pub mod saves;
@@ -357,6 +358,8 @@ pub fn run() -> Result<(), StartupError> {
         application::media_editor::MediaEditor::new(database.pool().clone(), cache.clone());
     // The programs a folder game could start, and the one picked (D80).
     let executables = application::executables::ExecutableService::new(database.pool().clone());
+    // What the person thinks of each game and how far they got (D99).
+    let progress = application::progress::ProgressService::new(database.pool().clone());
     // How each game is started: added words, start folder, administrator, tray (D97).
     let launch_settings =
         application::launch_settings::LaunchSettingsService::new(database.pool().clone());
@@ -663,6 +666,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(playtime)
         .manage(launches)
         .manage(launch_settings)
+        .manage(progress)
         .manage(metadata)
         .manage(achievements)
         .manage(metadata_settings)
@@ -766,6 +770,12 @@ pub fn run() -> Result<(), StartupError> {
             window_commands::window_restore_from_tray,
             launch_settings_commands::launch_settings_get,
             launch_settings_commands::launch_settings_save,
+            progress_commands::progress_get,
+            progress_commands::progress_save,
+            progress_commands::progress_clear,
+            progress_commands::progress_shelves,
+            progress_commands::progress_first_play,
+            progress_commands::progress_set_first_play,
             window_commands::window_set_backdrop,
             window_commands::wallpaper_tint,
             art_match_commands::art_match_candidates,
