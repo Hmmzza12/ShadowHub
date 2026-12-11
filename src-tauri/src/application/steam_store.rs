@@ -12,6 +12,8 @@ use tokio::sync::Mutex;
 
 pub const NEWS_TTL_MS: i64 = 4 * 3_600_000;
 pub const REVIEWS_TTL_MS: i64 = 24 * 3_600_000;
+/// How long the Overview data of a game is kept before Steam is asked again.
+const OVERVIEW_TTL_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 /// What Steam says about a game (its description, makers, release, genres) is kept a week.
 pub const INFO_TTL_MS: i64 = 7 * 24 * 3_600_000;
 const MAX_NEWS: usize = 10;
@@ -65,7 +67,7 @@ impl GameInfo {
     }
 }
 
-fn plain_text(raw: &str, limit: usize) -> Option<String> {
+pub(super) fn plain_text(raw: &str, limit: usize) -> Option<String> {
     // The store writes plain text with character references; a stray tag is dropped, not shown.
     let mut text = String::with_capacity(raw.len());
     let mut in_tag = false;
@@ -159,6 +161,13 @@ pub trait SteamStoreClient: Send + Sync {
     async fn info(&self, _app_id: &str) -> Result<Option<GameInfo>, String> {
         Ok(None)
     }
+    /// The store page's trailers, screenshots, requirements and languages; none when it has no page for the game.
+    async fn overview(
+        &self,
+        _app_id: &str,
+    ) -> Result<Option<super::steam_overview::Overview>, String> {
+        Ok(None)
+    }
 }
 
 pub struct HttpSteamStore {
@@ -211,6 +220,19 @@ impl SteamStoreClient for HttpSteamStore {
             .await
             .map_err(|_| "Steam game information could not be read.")?;
         Ok(parse_info(&value, app_id))
+    }
+    async fn overview(
+        &self,
+        app_id: &str,
+    ) -> Result<Option<super::steam_overview::Overview>, String> {
+        let url = info_url(app_id, self.country.as_deref(), self.language)
+            .ok_or("Steam game information could not be read.")?;
+        let value: serde_json::Value = self
+            .http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| "Steam game information could not be read.")?;
+        Ok(super::steam_overview::parse_overview(&value, app_id))
     }
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String> {
         let url = format!(
@@ -468,6 +490,68 @@ impl SteamStoreService {
             return Ok(cached.and_then(|(info, _)| info));
         }
         Ok(self.epic_info(game_id).await)
+    }
+
+    /// The Steam page's trailers, screenshots, requirements and languages for the game's page (D101): for a Steam
+    /// game, or a game matched to one by name. Kept for three days; with `network` false (a game is running) only
+    /// what is kept answers.
+    pub async fn overview(
+        &self,
+        game_id: &str,
+        network: bool,
+    ) -> Result<Option<super::steam_overview::Overview>, String> {
+        let app_id = match self.app_id(game_id).await? {
+            Some(id) => id,
+            None => {
+                let linked: Option<String> = sqlx::query_scalar(
+                    "SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1",
+                )
+                .bind(game_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| "The game's Steam id could not be read.")?;
+                match linked.filter(|id| {
+                    (1..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+                }) {
+                    Some(id) => id,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let now = (self.clock)();
+        let cached: Option<(String, i64)> = sqlx::query_as(
+            "SELECT payload_json, fetched_at FROM game_overview_cache WHERE app_id=?",
+        )
+        .bind(&app_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let kept = cached
+            .as_ref()
+            .and_then(|(json, _)| serde_json::from_str(json).ok());
+        if let Some((_, at)) = &cached {
+            if now >= *at && now - *at < OVERVIEW_TTL_MS {
+                return Ok(kept);
+            }
+        }
+        if network {
+            let _turn = self.single.lock().await;
+            if let Ok(fresh) = self.client.overview(&app_id).await {
+                let json = serde_json::to_string(&fresh).unwrap_or_else(|_| "null".into());
+                let _ = sqlx::query(
+                    "INSERT INTO game_overview_cache(app_id,payload_json,fetched_at) VALUES(?,?,?) \
+                     ON CONFLICT(app_id) DO UPDATE SET payload_json=excluded.payload_json, fetched_at=excluded.fetched_at",
+                )
+                .bind(&app_id)
+                .bind(json)
+                .bind(now)
+                .execute(&self.pool)
+                .await;
+                return Ok(fresh);
+            }
+        }
+        Ok(kept)
     }
 
     async fn epic_info(&self, game_id: &str) -> Option<GameInfo> {

@@ -12,6 +12,7 @@ mod app_info;
 mod appearance_commands;
 pub mod application;
 mod art_match_commands;
+mod art_picker_commands;
 pub mod cloud;
 mod cloud_commands;
 mod commands;
@@ -781,6 +782,9 @@ pub fn run() -> Result<(), StartupError> {
             art_match_commands::art_match_candidates,
             art_match_commands::art_match_search,
             art_match_commands::art_match_link,
+            art_picker_commands::art_picker_candidates,
+            art_picker_commands::art_picker_apply_url,
+            art_picker_commands::art_picker_apply_bytes,
             art_match_commands::art_match_skipped,
             art_match_commands::art_match_set_skipped,
             art_match_commands::art_match_open_store_page,
@@ -838,6 +842,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::game_folder,
             commands::game_extras,
             commands::game_info,
+            commands::game_overview,
             commands::open_steam_news,
             commands::store_browse,
             commands::stats_view,

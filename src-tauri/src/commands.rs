@@ -100,6 +100,21 @@ pub async fn game_info(
         .any(|status| status.state == "running");
     steam.info(&game_id, !playing).await
 }
+/// The Steam page's trailers, screenshots, system requirements and languages (D101), for the game page's Overview.
+/// Never asks Steam while a game runs.
+#[tauri::command]
+pub async fn game_overview(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    steam: State<'_, crate::application::steam_store::SteamStoreService>,
+) -> Result<Option<crate::application::steam_overview::Overview>, String> {
+    let playing = launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running");
+    steam.overview(&game_id, !playing).await
+}
 /// Steam reviews and news for one game's details (D30). Never asks Steam while a game runs.
 #[tauri::command]
 pub async fn game_extras(

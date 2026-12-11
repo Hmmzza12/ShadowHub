@@ -26,6 +26,7 @@
     "@tauri-apps/api": "^2.11.1",
     "animejs": "4.5.0",
     "cn": "0.4.0",
+    "hls.js": "1.7.4",
     "howler": "2.2.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",

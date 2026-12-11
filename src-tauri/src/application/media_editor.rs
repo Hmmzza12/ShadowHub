@@ -6,7 +6,10 @@
 //! resetting simply puts the best supplied image back (or the generated title tile when there is
 //! none, and then the automatic providers are allowed to try again).
 
-use crate::{application::manual_games::read_cover, infrastructure::artwork::ArtworkCache};
+use crate::{
+    application::manual_games::{read_cover, read_cover_bytes},
+    infrastructure::artwork::ArtworkCache,
+};
 use sqlx::SqlitePool;
 use std::path::Path;
 
@@ -67,6 +70,62 @@ impl MediaEditor {
             .await
             .map_err(|_| "This image could not be opened.".to_owned())??;
         let relative = self.cache.store_converted(bytes)?;
+        self.adopt(game_id, kind, relative, None, "Your image")
+            .await
+    }
+
+    /// Uses a picture from one of the sources the artwork picker lists (Steam's store, a link on Steam's or
+    /// SteamGridDB's own hosts), checked and converted like any other picture, for one kind.
+    pub async fn set_from_url(&self, game_id: &str, kind: &str, url: &str) -> Result<(), String> {
+        Self::check(kind)?;
+        self.game_exists(game_id).await?;
+        let relative = self.cache.download_for_page(url).await?;
+        let attribution = if url.contains("steamgriddb") {
+            "SteamGridDB"
+        } else {
+            "Steam store"
+        };
+        self.adopt(game_id, kind, relative, Some(url), attribution)
+            .await
+    }
+
+    /// Uses a picture pasted from the clipboard for one kind: checked and converted like a file.
+    pub async fn set_from_bytes(
+        &self,
+        game_id: &str,
+        kind: &str,
+        bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        Self::check(kind)?;
+        self.game_exists(game_id).await?;
+        let converted = tokio::task::spawn_blocking(move || read_cover_bytes(&bytes))
+            .await
+            .map_err(|_| "This image could not be opened.".to_owned())??;
+        let relative = self.cache.store_converted(converted)?;
+        self.adopt(game_id, kind, relative, None, "Your image")
+            .await
+    }
+
+    async fn game_exists(&self, game_id: &str) -> Result<(), String> {
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM games WHERE id=?)")
+            .bind(game_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db)?;
+        exists
+            .then_some(())
+            .ok_or_else(|| "That game is not in the library.".to_owned())
+    }
+
+    /// Makes a stored picture the one in use for a kind; it is the person's pick, so refreshes never replace it.
+    async fn adopt(
+        &self,
+        game_id: &str,
+        kind: &str,
+        relative: String,
+        source: Option<&str>,
+        attribution: &str,
+    ) -> Result<(), String> {
         let id = uuid::Uuid::new_v4().to_string();
         let now = crate::persistence::playtime::now_ms().unwrap_or(0);
         let mut tx = self.pool.begin().await.map_err(db)?;
@@ -80,13 +139,14 @@ impl MediaEditor {
         .map_err(db)?;
         sqlx::query(
             "INSERT INTO artwork_assets(id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) \
-             VALUES(?,?,'manual',?,?,?,'Your image',1,1,?)",
+             VALUES(?,?,'manual',?,?,?,?,1,1,?)",
         )
         .bind(&id)
         .bind(game_id)
         .bind(kind)
-        .bind(format!("local://file/{id}"))
+        .bind(source.map(str::to_owned).unwrap_or_else(|| format!("local://file/{id}")))
         .bind(&relative)
+        .bind(attribution)
         .bind(now)
         .execute(&mut *tx)
         .await

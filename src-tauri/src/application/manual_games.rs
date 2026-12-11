@@ -330,7 +330,13 @@ pub fn read_cover(path: &Path) -> Result<Vec<u8>, String> {
         return Err(too_big());
     }
     let bytes = std::fs::read(path).map_err(|_| unreadable())?;
-    if bytes.len() > MAX_COVER {
+    read_cover_bytes(&bytes)
+}
+
+/// The same checks and conversion for an image that is already in memory (a picture pasted from the clipboard).
+pub fn read_cover_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let too_big = || "This image is larger than 20 MB. Choose a smaller one.".to_owned();
+    if bytes.is_empty() || bytes.len() > MAX_COVER {
         return Err(too_big());
     }
     image::ImageReader::new(std::io::Cursor::new(&bytes))
@@ -344,7 +350,7 @@ pub fn read_cover(path: &Path) -> Result<Vec<u8>, String> {
             )
         })
         .ok_or("Choose a PNG, JPEG or WebP image.")?;
-    convert(&bytes, MAX_COVER).map_err(|_| {
+    convert(bytes, MAX_COVER).map_err(|_| {
         "This image is damaged or has too many pixels to open. Choose another one.".to_owned()
     })
 }

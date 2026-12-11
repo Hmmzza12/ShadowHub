@@ -28,6 +28,7 @@ pub mod progress;
 pub mod stats_service;
 pub mod steam_art;
 pub mod steam_catalog;
+pub mod steam_overview;
 pub mod steam_play;
 pub mod steam_played;
 pub mod steam_store;
