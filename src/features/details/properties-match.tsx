@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unlinked } from '@/components/library/game-text'
+import { closeness } from '@/features/library/match-words'
 import {
-  closeness,
   MatchPicture,
   StoreMatchStep,
 } from '@/features/library/store-match-step'

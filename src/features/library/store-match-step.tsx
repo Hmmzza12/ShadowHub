@@ -7,15 +7,9 @@ import { artMatchIpc, type StoreCandidate } from '@/lib/art-match-ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { CachedArtwork } from './cached-artwork'
+import { closeness } from './match-words'
 import { usePictureCounts } from './picture-counts'
 import './store-match-step.css'
-
-/** How alike a result's title is to the game's, in a word. */
-export function closeness(score: number) {
-  if (score >= 0.9) return 'Same title'
-  if (score >= 0.6) return 'Close'
-  return 'Possible'
-}
 
 /** A candidate's picture, through the app's own picture cache (never straight from the web). */
 export function MatchPicture({ candidate }: { candidate: StoreCandidate }) {
