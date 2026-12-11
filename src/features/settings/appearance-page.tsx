@@ -303,9 +303,11 @@ export function AppearancePage() {
           </SettingRow>
           {ui.preferences.glassBackground === 'desktop' ? (
             <p className="sh-set-note" role="note">
-              My desktop shows your wallpaper through the window (Acrylic). Calm
-              keeps its colour quiet, Strong lets much more through. Where
-              Windows refuses it, or in performance mode, it is a solid tint.
+              My desktop shows your wallpaper through the window. Calm is Mica
+              Alt: the wallpaper’s colour only. Strong is Acrylic: more colour,
+              and the windows behind it show, blurred. When the window is not
+              the active one, the wallpaper’s own colour stays. Where Windows
+              refuses it, or in performance mode, it is a solid tint.
             </p>
           ) : null}
         </SettingsSection>
