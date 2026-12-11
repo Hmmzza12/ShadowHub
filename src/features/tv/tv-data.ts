@@ -59,12 +59,9 @@ export function useTvDefaults(): {
   topBar: TvTopBar
 } {
   const { appearance } = useAppearance()
-  // D103: Glass and Studio open with the centred icon bar; Obsidian and Aurora keep their text tabs.
-  const topBar: TvTopBar =
-    appearance.resolvedThemeId === 'glass' ||
-    appearance.resolvedThemeId === 'studio'
-      ? 'icons'
-      : 'tabs'
+  // D103: every theme opens with the centred icon bar (Obsidian, Aurora Graphite and Silver, Studio and Glass). Whoever
+  // chose text tabs by hand keeps them: only an untouched (empty) choice follows this.
+  const topBar: TvTopBar = 'icons'
   // Studio's TV Home is the big typographic list beside the art (STV1): the Inspector template.
   if (appearance.resolvedThemeId === 'studio')
     return { layout: 'inspector', libraryStyle: 'portrait', topBar }

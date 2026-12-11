@@ -473,8 +473,8 @@ function useCategories(
         title: name!,
         description:
           id === 'icons'
-            ? 'A row of icons in the middle of the screen. L2 and R2 bring it in; it folds away while you move between games.'
-            : 'The tabs along the top, always there.',
+            ? 'The default for every theme. A row of icons in the middle of the screen. L2 and R2 bring it in; it folds away while you move between games.'
+            : 'The tabs along the top, always there, with their names.',
         control: {
           kind: 'pick' as const,
           chosen: id === tv.topBar,

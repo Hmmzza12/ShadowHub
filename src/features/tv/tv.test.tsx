@@ -81,7 +81,8 @@ function configure(
     total?: number
   } = {},
 ) {
-  settings = { ...defaultCouchSettings, ...options.settings }
+  // The screens under test are the ones with text tabs; the centred icon bar (the default) is chosen where it is tested.
+  settings = { ...defaultCouchSettings, tvTopBar: 'tabs', ...options.settings }
   vi.spyOn(appearanceIpc, 'state').mockResolvedValue({
     ...fallbackAppearance,
     activeThemeId: options.theme ?? 'obsidian',
@@ -153,15 +154,27 @@ describe('TV shell', () => {
     configure()
     open('/couch')
     const nav = await screen.findByRole('navigation', { name: 'TV' })
-    expect(
-      within(nav)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(['Home', 'Library', 'Store', 'Wishlist', 'Collections', 'Saves'])
-    expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    // The saved choice (text tabs) arrives a moment after the first draw, which has the default icon bar.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('navigation', { name: 'TV' }))
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual([
+        'Home',
+        'Library',
+        'Store',
+        'Wishlist',
+        'Collections',
+        'Saves',
+      ]),
     )
+    expect(
+      within(screen.getByRole('navigation', { name: 'TV' })).getByRole('link', {
+        name: 'Home',
+      }),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(nav).toBeTruthy()
     expect(screen.getByText('Saves safe')).toBeVisible()
   })
 
