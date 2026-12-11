@@ -53,9 +53,9 @@ const LIST_TITLES: Record<string, string> = {
   installed: 'Installed',
   owned: 'Owned',
   wanted: 'Wanted',
-  backlog: 'Backlog',
+  backlog: 'Want to play',
   playing: 'Playing',
-  completed: 'Completed',
+  completed: 'Beaten',
   hidden: 'Hidden games',
 }
 
@@ -216,6 +216,8 @@ export function LibraryPage({
       librarySort: nextSort,
       libraryInstalledOnly: nextInstalled,
     })
+    // "Your rating" is a sort for the session: the setting that remembers the sort cannot hold it.
+    if (nextSort === 'rating') return
     appearanceIpc
       .setLibraryView(nextSort, nextInstalled)
       .then(replace)

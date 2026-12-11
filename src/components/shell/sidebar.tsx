@@ -407,7 +407,7 @@ function SidebarPanel({
           {/* Wanted is part of the Wishlist now (D52). */}
           <NavItem
             filter="backlog"
-            label="Backlog"
+            label="Want to play"
             icon={<Icon name="list" />}
             value={count(c?.backlog)}
           />
@@ -419,7 +419,7 @@ function SidebarPanel({
           />
           <NavItem
             filter="completed"
-            label="Completed"
+            label="Beaten"
             icon={<Icon name="check" />}
             value={count(c?.completed)}
           />

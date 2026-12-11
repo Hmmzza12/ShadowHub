@@ -11,6 +11,7 @@ import { isInstalled, unlinked } from '@/components/library/game-text'
 import { banners } from '@/features/feedback/banners'
 import { popStar } from '@/features/motion/moments'
 import { toasts } from '@/features/feedback/toast-queue'
+import { rateSheet } from '@/features/rating/rate-store'
 import { PropertiesDialog } from './properties-dialog'
 import { useOpenFolder } from './open-folder'
 import { MediaEditor } from '@/features/library/media-editor'
@@ -353,6 +354,14 @@ export function MoreMenu({
                 Open folder
               </MenuItem>
             ) : null}
+            <MenuItem
+              onSelect={() => {
+                close()
+                rateSheet.open(game)
+              }}
+            >
+              Rate…
+            </MenuItem>
             <MenuItem
               onSelect={() => {
                 close()

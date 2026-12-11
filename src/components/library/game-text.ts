@@ -10,6 +10,7 @@ export const SORT_LABELS: Record<LibrarySort, string> = {
   name: 'Name',
   added: 'Recently added',
   playtime: 'Most played',
+  rating: 'Your rating',
 }
 
 const SAVE_WORDS: Record<SaveStatus, string> = {

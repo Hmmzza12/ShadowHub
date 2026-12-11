@@ -18,6 +18,7 @@ import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { GameSaves } from '@/features/saves/game-saves'
 import { libraryIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
+import { rateSheet } from '@/features/rating/rate-store'
 import { CollectionsMenu, FavoriteButton, MoreMenu } from './details-actions'
 import { InformationCard, ProgressCard, SavesCard } from './details-cards'
 import { NewsCard } from './news-card'
@@ -106,6 +107,13 @@ export function DetailsPage() {
           <>
             <PlayAction game={item} size="hero" />
             <FavoriteButton game={item} details={metadata.data} />
+            <button
+              type="button"
+              className="sh-hero-btn"
+              onClick={() => rateSheet.open(item)}
+            >
+              Rate
+            </button>
             <CollectionsMenu game={item} />
             <MoreMenu
               game={item}

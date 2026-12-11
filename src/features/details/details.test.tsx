@@ -309,6 +309,7 @@ describe('details hero', () => {
     ).toEqual([
       'Artwork…',
       'Open folder',
+      'Rate…',
       'Properties…',
       'Hide from library',
       'Uninstall in Steam ↗',

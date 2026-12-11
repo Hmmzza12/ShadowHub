@@ -200,7 +200,7 @@ describe('sidebar', () => {
     // Statuses are their own group; a collection called "Completed" stays a collection.
     const status = within(nav).getByRole('region', { name: 'Status' })
     expect(
-      within(status).getByRole('link', { name: 'Completed, 41' }),
+      within(status).getByRole('link', { name: 'Beaten, 41' }),
     ).toBeVisible()
     const own = within(nav).getByRole('region', { name: 'Collections' })
     expect(
@@ -657,9 +657,9 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     await within(rail).findByRole('link', { name: 'All games, 1,248' })
     // Backlog, Playing and Completed are the list, play and check icons: no more B, P, C.
     for (const name of [
-      /^Backlog, /,
+      /^Want to play, /,
       /^Playing, /,
-      /^Completed, /,
+      /^Beaten, /,
       /^Favorites, /,
     ]) {
       // The first match is the library's own entry (a collection may share a name).
@@ -718,9 +718,9 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     expect(countOf('Epic Games, 412')).toBe('412')
     expect(countOf('Favorites, 29')).toBe('29')
     expect(countOf('Playing, 999')).toBe('999')
-    expect(countOf('Completed, 1,000')).toBe('999+')
+    expect(countOf('Beaten, 1,000')).toBe('999+')
     expect(countOf('All games, 1,248')).toBe('999+')
-    expect(countOf('Backlog, 0')).toBe('0')
+    expect(countOf('Want to play, 0')).toBe('0')
   })
 
   it('opens on click, keeps the keyboard inside, and Esc closes it and returns to the button', async () => {

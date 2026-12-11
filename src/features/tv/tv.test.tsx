@@ -1009,6 +1009,7 @@ describe('TV quick menu (D60)', () => {
       'Collection',
       'Saves',
       'Details',
+      'Rate',
       'Properties',
     ])
   })

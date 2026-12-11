@@ -112,7 +112,7 @@ export interface LibraryInstallation {
 /** Where a game's saves stand: one status line everywhere (SaveStatus). */
 export type SaveStatus = 'conflict' | 'cloud' | 'backed_up' | 'local'
 
-export type LibrarySort = 'name' | 'recent' | 'added' | 'playtime'
+export type LibrarySort = 'name' | 'recent' | 'added' | 'playtime' | 'rating'
 
 export interface LibraryItem {
   /** Unix ms of the latest session start. */

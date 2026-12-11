@@ -54,6 +54,8 @@ import { TvCanvas } from './tv-canvas'
 import { useClock, useSavesBadge, useToggleFavorite } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
+import { RateHost } from '@/features/rating/rate-host'
+import { rateSheet, useRateGame } from '@/features/rating/rate-store'
 import { PowerMenu } from './tv-menus'
 import { tvProperties, useTvProperties } from './tv-properties'
 import { QuickMenu } from './tv-quick-menu'
@@ -123,8 +125,10 @@ export function TvLayout() {
   const [menu, setMenu] = useState<null | 'quick' | 'power'>(null)
   // Game properties, full screen over the screen (opened from the quick menu or a game's page).
   const properties = useTvProperties()
+  const rating = useRateGame()
   useEffect(() => {
     tvProperties.close()
+    rateSheet.close()
   }, [path])
   const [holdRing, setHoldRing] = useState<HoldRingState>('idle')
   const holdSound = useRef(0)
@@ -651,7 +655,7 @@ export function TvLayout() {
         <div className="tv-shell" data-couch-scope data-tv-scope>
           <header
             className="tv-top"
-            inert={menu !== null || properties !== null}
+            inert={menu !== null || properties !== null || rating !== null}
           >
             {path.startsWith('/tv/game/') ? (
               <span className="tv-top__back">
@@ -750,10 +754,11 @@ export function TvLayout() {
           ) : null}
           <main
             className="tv-main"
-            inert={menu !== null || properties !== null}
+            inert={menu !== null || properties !== null || rating !== null}
           >
             <Outlet />
           </main>
+          <RateHost tv />
           {properties ? (
             <PropertiesDialog
               tv

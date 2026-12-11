@@ -1,8 +1,11 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { progressIpc } from '@/lib/progress-ipc'
 import {
   LaterUpdate,
   Segmented,
   SettingRow,
   SettingsSection,
+  Toggle,
 } from './settings-controls'
 import { useUiPreferences } from './ui-preferences'
 
@@ -14,6 +17,12 @@ const WINDOW = [
 /** Games & launching (Batch E4): D39 window behaviour, start-up options and the close button. */
 export function GamesPage() {
   const ui = useUiPreferences()
+  const client = useQueryClient()
+  const firstPlay = useQuery({
+    queryKey: ['progress', 'first-play'],
+    queryFn: progressIpc.firstPlay,
+    retry: false,
+  })
   return (
     <>
       <SettingsSection title="When a game starts">
@@ -37,6 +46,22 @@ export function GamesPage() {
             value={ui.preferences.launchWindowTv}
             options={WINDOW}
             onChange={(value) => ui.update({ launchWindowTv: value })}
+          />
+        </SettingRow>
+        <SettingRow
+          title="First launch"
+          description="The first time you play a game it moves to Playing in your library."
+        >
+          <Toggle
+            label="First launch moves a game to Playing"
+            checked={firstPlay.data ?? true}
+            onChange={(on) =>
+              void progressIpc.setFirstPlay(on).then(() =>
+                client.invalidateQueries({
+                  queryKey: ['progress', 'first-play'],
+                }),
+              )
+            }
           />
         </SettingRow>
         <SettingRow

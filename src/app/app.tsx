@@ -7,6 +7,7 @@ import { subscribeAppEvents } from '@/lib/app-events'
 import { AppearanceProvider } from '@/features/appearance/appearance-provider'
 import { ControllerProvider } from '@/features/controller/controller-provider'
 import { LiveRegion } from '@/features/feedback/live-region'
+import { FirstPlay } from '@/features/rating/first-play'
 import { CloseToTray } from '@/features/shell/close-to-tray'
 
 export function App({ history }: { history?: RouterHistory }) {
@@ -32,6 +33,7 @@ export function App({ history }: { history?: RouterHistory }) {
           <RouterProvider router={router} />
           <LiveRegion />
           <CloseToTray />
+          <FirstPlay />
         </ControllerProvider>
       </AppearanceProvider>
     </QueryClientProvider>

@@ -31,6 +31,7 @@ import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { CollectionPicker, Sheet } from './tv-menus'
+import { rateSheet } from '@/features/rating/rate-store'
 import { tvProperties } from './tv-properties'
 import {
   cycleLayout,
@@ -268,6 +269,10 @@ function Tiles({
       {tile('stack', 'Collection', onCollection)}
       {tile('restore', 'Saves', () => open('saves'))}
       {tile('info', 'Details', () => open())}
+      {tile('star', 'Rate', () => {
+        onClose()
+        rateSheet.open(game)
+      })}
       {tile('gear', 'Properties', () => {
         onClose()
         tvProperties.open(game)
