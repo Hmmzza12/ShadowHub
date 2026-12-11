@@ -1,11 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { playSound } from '@/features/sound/engine'
 import { popHints } from '@/features/motion/pack-2'
+import { toasts } from '@/features/feedback/toast-queue'
 import { useController } from '@/features/controller/controller-context'
 import type { Action } from '@/features/controller/input'
 import { PadKey } from '@/components/controller/pad-key'
 import {
   buttonRole,
+  padName,
   type PadButton,
   type PadModel,
 } from '@/features/controller/pad-info'
@@ -77,7 +79,15 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
   const bar = useRef<HTMLDivElement>(null)
   const wasPad = useRef(!!pad)
   useEffect(() => {
-    if (pad && !wasPad.current && bar.current) playSound('connected')
+    if (pad && !wasPad.current && bar.current) {
+      playSound('connected')
+      // Shadow Mode tells it as a toast too (design 10); the sound is the one above.
+      toasts.done({
+        kind: 'controller',
+        title: 'Controller connected',
+        detail: padName(pad) ?? undefined,
+      })
+    }
     if (pad && !wasPad.current && bar.current)
       popHints(bar.current.querySelectorAll<HTMLElement>('.tv-hint'))
     wasPad.current = !!pad
