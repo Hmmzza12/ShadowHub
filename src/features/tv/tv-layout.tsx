@@ -679,7 +679,12 @@ export function TvLayout() {
     <>
       <GlassBackdrop tv />
       <TvCanvas>
-        <div className="tv-shell" data-couch-scope data-tv-scope>
+        <div
+          className="tv-shell"
+          data-couch-scope
+          data-tv-scope
+          data-topbar={topBar}
+        >
           <header
             className={topBar === 'icons' ? 'tv-top tv-top--dock' : 'tv-top'}
             inert={

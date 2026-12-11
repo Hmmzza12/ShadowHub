@@ -1,7 +1,7 @@
 /* TV Store and Wishlist (StoreWishlistTV ST1-ST4): the same screens as the desktop, big enough for the couch. */
 .tv-store__grid {
   position: absolute;
-  top: 150px;
+  top: calc(150px + var(--tv-dock-shift, 0px));
   right: 0;
   bottom: 80px;
   left: 0;
@@ -58,7 +58,7 @@
    lists, never on top of them. */
 .tv-store__note {
   position: absolute;
-  top: 164px;
+  top: calc(164px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   margin: 0;
@@ -69,7 +69,7 @@
 }
 .tv-wishlist__head {
   position: absolute;
-  top: 96px;
+  top: calc(96px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   display: flex;
@@ -86,7 +86,7 @@
 }
 .tv-wishlist__list {
   position: absolute;
-  top: 156px;
+  top: calc(156px + var(--tv-dock-shift, 0px));
   right: 0;
   bottom: 80px;
   left: 0;
@@ -145,7 +145,7 @@
 
 /* The Wishlist's own heading sits at the top: its notes go under it, above the list. */
 .tv-wishlist .tv-store__note {
-  top: 160px;
+  top: calc(160px + var(--tv-dock-shift, 0px));
 }
 
 /* Search over the Store: the keyboard on the left, Store cards on the right (the library's search

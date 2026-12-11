@@ -26,6 +26,14 @@
   position: relative;
   width: 100%;
   height: 100%;
+  /* How far a screen's content starts lower when the top bar is the centred icon bar: the bar and the label under its
+     active icon reach about 120 px (the text tabs about 76 px). */
+  --tv-dock-shift: 0px;
+  /* The hint bar's height: nothing a screen shows ends under it. */
+  --tv-hints-h: 56px;
+}
+.tv-shell[data-topbar='icons'] {
+  --tv-dock-shift: 28px;
 }
 
 /* Top bar */
@@ -533,7 +541,7 @@
 /* Home: Rows */
 .tv-rows__hero {
   position: absolute;
-  top: 112px;
+  top: calc(112px + var(--tv-dock-shift, 0px));
   left: var(--sh-tv-gutter);
   z-index: 1;
   width: 600px;
@@ -558,7 +566,7 @@
 /* Library */
 .tv-filters {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   left: var(--sh-tv-gutter);
   z-index: 2;
   display: flex;
@@ -591,7 +599,7 @@
 }
 .tv-library__scroller {
   position: absolute;
-  top: 150px;
+  top: calc(150px + var(--tv-dock-shift, 0px));
   right: 0;
   bottom: 80px;
   left: 0;
@@ -617,7 +625,7 @@
 }
 .tv-library__rows {
   position: absolute;
-  top: 150px;
+  top: calc(150px + var(--tv-dock-shift, 0px));
   right: 0;
   bottom: 80px;
   left: 0;
@@ -1148,14 +1156,14 @@
 /* Search (D3): keyboard left, live results right */
 .tv-search__keyboard {
   position: absolute;
-  top: 112px;
+  top: calc(112px + var(--tv-dock-shift, 0px));
   left: var(--sh-tv-gutter);
   z-index: 1;
   width: 494px;
 }
 .tv-search__results {
   position: absolute;
-  top: 112px;
+  top: calc(112px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   bottom: 80px;
   left: 600px;
@@ -1246,7 +1254,7 @@
 /* Collections (D4): Obsidian a list, the open one as a grid */
 .tv-collections__lists {
   position: absolute;
-  top: 112px;
+  top: calc(112px + var(--tv-dock-shift, 0px));
   bottom: 80px;
   left: var(--sh-tv-gutter);
   z-index: 1;
@@ -1260,7 +1268,7 @@
 }
 .tv-collections__open {
   position: absolute;
-  top: 112px;
+  top: calc(112px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   bottom: 80px;
   left: 388px;
@@ -1312,7 +1320,7 @@
 /* Saves (D5): Obsidian games left, a vertical timeline right */
 .tv-saves__games {
   position: absolute;
-  top: 104px;
+  top: calc(104px + var(--tv-dock-shift, 0px));
   bottom: 80px;
   left: calc(var(--sh-tv-gutter) - 12px);
   z-index: 1;
@@ -1336,7 +1344,7 @@
 }
 .tv-saves__detail {
   position: absolute;
-  top: 104px;
+  top: calc(104px + var(--tv-dock-shift, 0px));
   right: calc(var(--sh-tv-gutter) - 12px);
   bottom: 80px;
   left: 440px;
@@ -1427,7 +1435,7 @@
 /* Home: Inspector — a list left, the focused game right */
 .tv-inspector__list {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   bottom: 80px;
   left: var(--sh-tv-gutter);
   z-index: 1;
@@ -1478,7 +1486,7 @@
 }
 .tv-inspector__preview {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: 508px;
   z-index: 1;
@@ -1564,7 +1572,7 @@
   text-transform: uppercase;
 }
 .tv-shelf__row {
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
 }
 .tv-shelf__items {
   align-items: flex-end;
@@ -1623,7 +1631,7 @@
 /* Home: Wall — every cover at once */
 .tv-wall__bar {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   z-index: 2;
@@ -1637,7 +1645,7 @@
 }
 .tv-wall__grid {
   position: absolute;
-  top: 144px;
+  top: calc(144px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   bottom: 164px;
   left: var(--sh-tv-gutter);
@@ -1711,7 +1719,7 @@
 /* Aurora collections (D4): heading, a carousel of fanned cover stacks, the open one as chips */
 .tv-collections__title {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   z-index: 1;
@@ -1733,7 +1741,7 @@
   margin-top: 0;
 }
 .tv-collections--carousel .tv-collections__lists {
-  top: 176px;
+  top: calc(176px + var(--tv-dock-shift, 0px));
   right: 0;
   bottom: auto;
   width: auto;
@@ -1924,7 +1932,7 @@
   line-height: 1.1;
 }
 .tv-saves--timeline .tv-saves__detail {
-  top: 128px;
+  top: calc(128px + var(--tv-dock-shift, 0px));
 }
 .tv-saves--timeline .tv-saves__detail .tv-hero-meta {
   margin-top: 8px;
@@ -2375,4 +2383,36 @@
   .tv-cover--focus:has(.tv-cover__land)
   .tv-cover__image {
   opacity: 0;
+}
+
+/* The hint bar of a screen is one solid bar on the bottom edge, in every theme: never over the content, which ends
+   above it. (The hints inside a sheet, a window or the quick menu keep their own places.) */
+:root .tv-shell .tv-main .tv-hints {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  height: var(--tv-hints-h, 56px);
+  margin: 0;
+  padding: 0 var(--sh-tv-gutter);
+  border: none;
+  border-top: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: 0;
+  background: var(--sh-background);
+  transform: none;
+}
+
+/* Shadow Mode has no native scrollbars: everything still scrolls. */
+.tv-canvas,
+.tv-canvas * {
+  scrollbar-width: none;
+}
+.tv-canvas::-webkit-scrollbar,
+.tv-canvas *::-webkit-scrollbar {
+  display: none;
 }

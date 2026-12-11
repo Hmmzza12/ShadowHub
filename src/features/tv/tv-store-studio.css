@@ -3,7 +3,7 @@
    cover large on the right; underlined tabs; one blue accent. */
 
 :root[data-theme='studio'] .tv-store--studio .tv-filters {
-  top: 124px;
+  top: calc(124px + var(--tv-dock-shift, 0px));
   gap: 22px;
 }
 :root[data-theme='studio'] .tv-store--studio .tv-filter {
@@ -35,7 +35,7 @@
 }
 .tv-studio-eyebrow {
   position: absolute;
-  top: 92px;
+  top: calc(92px + var(--tv-dock-shift, 0px));
   left: var(--sh-tv-gutter);
   margin: 0;
   color: var(--sh-text-3);
@@ -48,7 +48,7 @@
 /* The list on the left, the focused game on the right. */
 .tv-sstore {
   position: absolute;
-  top: 172px;
+  top: calc(172px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   bottom: 80px;
   left: var(--sh-tv-gutter);
@@ -224,7 +224,7 @@
 
 /* The Wishlist's heading above its list. */
 .tv-wishlist--studio .tv-wishlist__head {
-  top: 92px;
+  top: calc(92px + var(--tv-dock-shift, 0px));
 }
 .tv-wishlist--studio .tv-wishlist__head h1 {
   font-size: 40px;

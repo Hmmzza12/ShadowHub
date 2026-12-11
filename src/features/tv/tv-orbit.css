@@ -24,7 +24,7 @@
 }
 .tv-orbit__hero {
   position: absolute;
-  top: 96px;
+  top: calc(96px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter);
   left: var(--sh-tv-gutter);
   z-index: 2;
@@ -51,7 +51,7 @@
   font-size: var(--sh-tv-size-meta);
 }
 .tv-library--orbit .tv-filters {
-  top: 228px;
+  top: calc(228px + var(--tv-dock-shift, 0px));
 }
 .tv-library--orbit .tv-filter {
   background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
@@ -65,7 +65,7 @@
   color: inherit;
 }
 .tv-library--orbit .tv-library__scroller {
-  top: 280px;
+  top: calc(280px + var(--tv-dock-shift, 0px));
 }
 .tv-library--orbit .tv-library__row {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -115,7 +115,7 @@
 }
 .tv-orbit__rings {
   position: absolute;
-  top: 100px;
+  top: calc(100px + var(--tv-dock-shift, 0px));
   right: var(--sh-tv-gutter-details);
   z-index: 2;
   width: 400px;

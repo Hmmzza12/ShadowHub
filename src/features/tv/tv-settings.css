@@ -6,12 +6,17 @@
 }
 .tv-set__cats {
   position: absolute;
-  top: 110px;
+  top: calc(110px + var(--tv-dock-shift, 0px));
+  bottom: calc(var(--tv-hints-h, 56px) + 8px);
   left: 56px;
   width: 280px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* The list scrolls above the hint bar when the categories are more than fit (the icon bar takes room). */
+  overflow-y: auto;
+  scroll-padding: 12px;
+  padding: 0 0 6px;
 }
 .tv-set__label {
   margin: 0 0 8px 16px;
@@ -47,7 +52,7 @@
 }
 .tv-set__divider {
   position: absolute;
-  top: 110px;
+  top: calc(110px + var(--tv-dock-shift, 0px));
   bottom: 0;
   left: 360px;
   width: 1px;
@@ -55,7 +60,7 @@
 }
 .tv-set__panel {
   position: absolute;
-  top: 110px;
+  top: calc(110px + var(--tv-dock-shift, 0px));
   right: 56px;
   bottom: 80px;
   left: 392px;
@@ -181,11 +186,6 @@
   font-size: var(--sh-tv-size-meta);
   color: var(--sh-problems-text);
 }
-/* The hint bar positions itself (tv.css); here it sits where the board puts it. */
-.tv-set .tv-hints {
-  right: auto;
-  left: 56px;
-}
 
 /* Focus (TV ring, D27 canvas) */
 .tv-set__cat:focus-visible,
@@ -249,13 +249,16 @@
 
 /* Aurora: cards (T3) and centred options (T4) */
 .tv-set--aurora {
+  /* Between the top bar (and its label) and the hint bar: the page scrolls inside this, never under them. */
+  top: calc(96px + var(--tv-dock-shift, 0px));
+  bottom: var(--tv-hints-h, 56px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 110px 120px 96px;
+  padding: 8px 120px 24px;
   box-sizing: border-box;
-  /* A focused option scrolls in with its 6 px ring clear of the top and of the hint bar. */
-  scroll-padding: 24px 12px 96px;
+  /* A focused option scrolls in with its 6 px ring clear of both edges. */
+  scroll-padding: 12px;
   overflow-y: auto;
 }
 .tv-set__pad > .tv-set__pad-note:last-child {
@@ -336,8 +339,4 @@
   width: 760px;
   box-sizing: border-box;
   border-radius: 22px;
-}
-.tv-set--aurora .tv-hints {
-  left: 50%;
-  transform: translateX(-50%);
 }

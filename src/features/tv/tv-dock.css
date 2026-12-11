@@ -102,3 +102,11 @@
 .tv-top--dock .tv-top__search {
   display: none;
 }
+
+/* Aurora Silver is a light page: the dock's strip is dark enough for its light icons, and the label is dark. */
+:root[data-theme='aurora'][data-palette='silver'] .tv-dock__bar {
+  background: rgb(18 18 24 / 0.82);
+}
+:root[data-theme='aurora'][data-palette='silver'] .tv-dock__label {
+  color: var(--sh-foreground);
+}

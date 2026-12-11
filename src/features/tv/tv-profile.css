@@ -1,7 +1,7 @@
 /* The profile on the TV (round 2, part 3). Room is left around every focusable item for its 6 px ring. */
 .tv-profile {
   position: absolute;
-  top: 104px;
+  top: calc(104px + var(--tv-dock-shift, 0px));
   right: calc(var(--sh-tv-gutter) - 12px);
   bottom: 80px;
   left: calc(var(--sh-tv-gutter) - 12px);
