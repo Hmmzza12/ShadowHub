@@ -1,4 +1,5 @@
 import { access, authenticate, entitled, level } from './auth.ts'
+import { publicAccount } from './entitlement.ts'
 import {
   bytes,
   digest,
@@ -114,12 +115,13 @@ async function transfer(
   // Publish only while the account/device remains authorized. A deletion tombstone
   // is swept repeatedly, including late objects left by interrupted in-flight puts.
   const result = await env.DB.prepare(
-    "UPDATE objects SET state='ready' WHERE account_id=? AND id=? AND state IN ('reserved','ready') AND EXISTS(SELECT 1 FROM accounts a JOIN devices d ON d.account_id=a.id JOIN sessions s ON s.account_id=a.id AND s.device_id=d.id WHERE a.id=? AND a.status='active' AND a.entitlement IN ('active','cancelled') AND a.period_end>? AND d.id=? AND d.revoked=0 AND s.token_hash=? AND s.revoked=0 AND s.expires_at>?)",
+    "UPDATE objects SET state='ready' WHERE account_id=? AND id=? AND state IN ('reserved','ready') AND EXISTS(SELECT 1 FROM accounts a JOIN devices d ON d.account_id=a.id JOIN sessions s ON s.account_id=a.id AND s.device_id=d.id WHERE a.id=? AND a.status='active' AND ((a.entitlement IN ('active','cancelled') AND a.period_end>?) OR a.grant_until>?) AND d.id=? AND d.revoked=0 AND s.token_hash=? AND s.revoked=0 AND s.expires_at>?)",
   )
     .bind(
       actor.account.id,
       objectId,
       actor.account.id,
+      Date.now(),
       Date.now(),
       actor.device,
       actor.tokenHash,
@@ -247,18 +249,24 @@ export async function api(
       .bind(account)
       .first()
     return reply({
-      ...actor.account,
+      ...publicAccount(actor.account),
       ...(identity ? { wrapped_key: null } : {}),
       identity,
       access_state: access(actor.account),
       level: level(actor.account),
+      // A granted plan is in force (shown as "Plus (granted)"); never an account of the person's own paying.
+      granted: actor.account.granted === true,
+      grant_ends_at: actor.account.grant_ends_at ?? null,
       download_only: access(actor.account) === 'grace',
       devices_in_use: await devicesInUse(env, account),
     })
   }
   if (method === 'GET' && path === '/v1/key') {
     await requireRecent(request, env, actor, identityProvider)
-    return reply({ ...actor.account, access_state: access(actor.account) })
+    return reply({
+      ...publicAccount(actor.account),
+      access_state: access(actor.account),
+    })
   }
   if (method === 'POST' && path === '/v1/auth/security/refresh') {
     const identity = await requireRecent(request, env, actor, identityProvider)

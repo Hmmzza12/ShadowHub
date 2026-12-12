@@ -388,6 +388,21 @@ it('a free account sees no PC or history limits and no trim action', async () =>
     screen.queryByRole('button', { name: 'Trim Cloud history to my plan' }),
   ).toBeNull()
 })
+it('a plan an administrator granted is named as granted, with the date it ends', async () => {
+  show(connected, false, local, {
+    level: 'plus',
+    tier: 'plus',
+    granted: true,
+    grant_ends_at: Date.UTC(2027, 5, 1, 12),
+    device_limit: 5,
+    devices_in_use: 1,
+    history_days: 365,
+  })
+  expect(
+    await screen.findByText(/Plan: Plus \(granted\) until .*\. Entitlement/),
+  ).toBeInTheDocument()
+  expect(screen.getByText('Plus (granted)')).toBeInTheDocument()
+})
 
 const reauth = 'identity_reauthentication_required'
 const signedInAgain = () =>

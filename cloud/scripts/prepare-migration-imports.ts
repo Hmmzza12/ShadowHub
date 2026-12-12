@@ -12,6 +12,7 @@ export const migrationNames = [
   '0004_cloud_tiers.sql',
   '0005_library_sync.sql',
   '0006_restore_points.sql',
+  '0007_granted_plans.sql',
 ] as const
 
 export function migrationImport(name: string, original: Buffer): Buffer {

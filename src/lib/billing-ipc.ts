@@ -114,7 +114,9 @@ export function planName(plan: string): string {
     return `${TIER_NAMES[tier]} ${interval}`
   return plan === 'free' ? 'Free account' : plan
 }
-export function levelName(level: Level | undefined): string {
+export function levelName(level: Level | undefined, granted = false): string {
+  if (granted && (level === 'cloud' || level === 'plus'))
+    return `${level === 'plus' ? 'Plus' : 'Cloud'} (granted)`
   return level === 'cloud' || level === 'plus'
     ? TIER_NAMES[level]
     : 'Free account'

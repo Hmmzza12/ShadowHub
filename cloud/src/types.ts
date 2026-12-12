@@ -47,6 +47,13 @@ export interface Account {
   history_days: number
   // Snapshots created before this time are kept after a downgrade until trimmed.
   history_protect_before: number
+  // Derived by src/entitlement.ts from account_grants; the database triggers read them.
+  grant_until: number
+  grant_quota_bytes: number
+  grant_settled_at: number
+  // Set on the effective account (never stored): a granted plan is in force.
+  granted?: boolean
+  grant_ends_at?: number | null
 }
 
 export interface Actor {
