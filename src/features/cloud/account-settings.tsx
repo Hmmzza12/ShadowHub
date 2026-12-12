@@ -30,7 +30,7 @@ export function AccountSettings({
     retry: false,
     refetchInterval: 2000,
   })
-  const [configuredEndpoint, setEndpoint] = useState('')
+  const [configuredEndpoint, setEndpoint] = useState(__CLOUD_ENDPOINT__)
   const endpoint = account?.endpoint ?? configuredEndpoint
   const [name, setName] = useState('My PC')
   const [email, setEmail] = useState('')
