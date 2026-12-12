@@ -20,9 +20,6 @@
     0 40px 120px rgb(0 0 0 / 0.7);
   font-size: 14px;
 }
-.sh-pw::backdrop {
-  background: rgb(0 0 0 / 0.62);
-}
 .sh-pw:not([open]) {
   display: none;
 }

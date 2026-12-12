@@ -948,3 +948,34 @@ figcaption {
 :root[data-input='pad'] * {
   cursor: none !important;
 }
+
+/*
+ * Every modal dialog (Add a game, Rate & progress, Properties, the artwork picker, confirmations, the command palette,
+ * any dialog opened with showModal): the page behind blurs (about 12 px) and darkens (about 55 %), fading in over about
+ * 200 ms. It is the dialog's own ::backdrop, so a new dialog gets it with no class. Performance mode and software
+ * rendering dim only, and Reduce motion shows it at once. (Shadow Mode's sheets are not top-layer dialogs and have
+ * their own scrim.)
+ */
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  animation: sh-backdrop-in 200ms ease-out both;
+}
+@keyframes sh-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+:root[data-performance='on'] dialog::backdrop,
+:root[data-glass='solid'] dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-motion='off'] dialog::backdrop,
+:root[data-reduce-motion='true'] dialog::backdrop {
+  animation: none;
+}

@@ -349,7 +349,11 @@ function GameCard({
 
   // D66 (14): the cover that was pressed is remembered, to fly into the game page and back.
   const open = (card: HTMLElement) => {
-    rememberCover(item.id, card.querySelector<HTMLElement>('.sh-art'))
+    // A portrait tile's cover is its `.sh-art`; a landscape tile (Aurora) has `.sh-landscape`: the pressed tile's own picture.
+    rememberCover(
+      item.id,
+      card.querySelector<HTMLElement>('.sh-art, .sh-landscape'),
+    )
     onOpen?.(item)
   }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

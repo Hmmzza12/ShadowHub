@@ -16,9 +16,6 @@
     inset 0 0 0 1px var(--sh-line-2, var(--sh-line)),
     0 40px 100px rgb(0 0 0 / 0.6);
 }
-.sh-ap::backdrop {
-  background: rgb(0 0 0 / 0.62);
-}
 .sh-ap:not([open]) {
   display: none;
 }

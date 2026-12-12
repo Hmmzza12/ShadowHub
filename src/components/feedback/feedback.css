@@ -383,9 +383,6 @@
   color: var(--sh-foreground);
   box-shadow: var(--sh-shadow-overlay);
 }
-.sh-dialog::backdrop {
-  background: rgb(0 0 0 / 55%);
-}
 .sh-dialog--wide {
   width: min(680px, calc(100vw - 48px));
 }

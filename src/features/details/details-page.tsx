@@ -1,7 +1,19 @@
 import { HeroFallback } from '@/components/library/game-art'
 import { flyCoverHome, flyCoverIn } from '@/features/motion/pack-2'
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useSourceDescriptors } from '@/features/library/library-data'
+import { useCollections } from '@/features/shell/shell-data'
+import {
+  backLocation,
+  gameOrigin,
+  originLabel,
+} from '@/features/navigation/game-origin'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { useGlassGame } from '@/features/appearance/glass/glass-store'
@@ -81,7 +93,36 @@ export function DetailsPage() {
     queryFn: libraryIpc.revision,
     retry: false,
   })
-  const back = () => void navigate({ to: '/library' })
+  // Back goes to the view the game was opened from (its list, filter and search), and names it.
+  const collections = useCollections()
+  const sources = useSourceDescriptors()
+  const target = backLocation(gameOrigin.get())
+  const backLabel = originLabel(target, {
+    collections: new Map(
+      (collections.data ?? []).map((one) => [one.id, one.name]),
+    ),
+    sources: new Map(
+      (sources.data ?? []).map((one) => [
+        one.sourceInstanceId,
+        one.displayName,
+      ]),
+    ),
+  })
+  const back = () => {
+    void navigate({
+      to: target.pathname as never,
+      search: target.search as never,
+    })
+    // The game is the one in focus again in the list it came from.
+    if (target.pathname === '/library')
+      window.setTimeout(() => {
+        const tile = document.querySelector<HTMLElement>(
+          `.sh-shell__main [data-flip="${CSS.escape(gameId)}"]`,
+        )
+        tile?.focus({ preventScroll: true })
+        tile?.scrollIntoView({ block: 'nearest' })
+      }, 60)
+  }
 
   if (game.isPending)
     return (
@@ -97,7 +138,7 @@ export function DetailsPage() {
           It may have been merged with another entry or removed by a store scan.
         </p>
         <Button variant="secondary" onClick={back}>
-          Back to the library
+          Back to {backLabel === 'Library' ? 'the library' : backLabel}
         </Button>
       </div>
     )
@@ -112,6 +153,8 @@ export function DetailsPage() {
         facts={facts}
         extras={extras.data}
         onBack={back}
+        backLabel={backLabel}
+        flyHome={target.pathname === '/library'}
         actions={
           <>
             <PlayAction game={item} size="hero" />
@@ -192,12 +235,17 @@ function Hero({
   facts,
   extras,
   onBack,
+  backLabel,
+  flyHome,
   actions,
 }: {
   game: LibraryItem
   facts: GameFacts
   extras: GameExtras | undefined
   onBack: () => void
+  backLabel: string
+  /** The cover shrinks back into its tile (only where the view it returns to has the tile). */
+  flyHome: boolean
   actions: ReactNode
 }) {
   const store = storeLabel(game)
@@ -219,7 +267,8 @@ function Hero({
   const art = facts.heroId ?? facts.coverId ?? game.coverId
   // D66 (14): the cover pressed on the library flies into the page; Back flies it home again.
   const heroArt = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  // Before the first paint, so the page is never drawn once at full opacity before its fade starts.
+  useLayoutEffect(() => {
     if (heroArt.current) void flyCoverIn(game.id, heroArt.current)
     // Once, when the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -248,7 +297,8 @@ function Hero({
         type="button"
         className="sh-hero__back"
         onClick={() => {
-          if (heroArt.current) void flyCoverHome(game.id, heroArt.current)
+          if (flyHome && heroArt.current)
+            void flyCoverHome(game.id, heroArt.current)
           onBack()
         }}
       >
@@ -264,7 +314,7 @@ function Hero({
         >
           <path d="M15 6l-6 6 6 6" />
         </svg>
-        Library
+        {backLabel}
       </button>
       <div className="sh-hero__content">
         {eyebrow.length ? (

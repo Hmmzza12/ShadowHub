@@ -52,6 +52,12 @@ export interface MotionOptions {
    * still replaced by their plain version when Reduce motion is on.
    */
   duringPerformance?: boolean
+  /**
+   * Anime.js replaces an earlier animation of a property on the same element the moment a later one is created, even
+   * a delayed one. 'none' keeps both (the later one reads the value as it is when it is created); the default stays
+   * 'replace'. Prefer creating a delayed animation when it is due.
+   */
+  composition?: 'replace' | 'none' | 'blend'
 }
 
 type AnimeModule = typeof import('animejs')
@@ -199,6 +205,7 @@ export async function animateTo(
       duration: options.duration ?? 180,
       delay: options.delay ?? 0,
       ease: easing(module, options.ease),
+      ...(options.composition ? { composition: options.composition } : {}),
       onComplete: () => {
         finished = true
         running.delete(animation)

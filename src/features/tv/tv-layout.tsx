@@ -8,6 +8,9 @@ import { TvModalHost } from './tv-modal'
 import { useTvModalOpen } from './tv-modal-store'
 import { removeFromLibraryTv } from './tv-remove'
 import { useNoTipsOrContextMenu } from './tv-quiet'
+import { HintSlotContext } from './tv-hint-slot'
+import { keepFocusClear } from './tv-clearance'
+import { restoreTvView } from './tv-return'
 import { TvToasts } from './tv-toasts'
 import { openShadowMode } from '@/features/motion/pack-3'
 import {
@@ -147,6 +150,17 @@ export function TvLayout() {
   const rating = useRateGame()
   const picking = useArtworkAsked()
   const asking = useTvModalOpen()
+  // B from a game's page: the screen it was opened from comes back with its lists where they were, and the game's tile
+  // takes focus again.
+  const cameFrom = useRef(path)
+  useEffect(() => {
+    const before = cameFrom.current
+    cameFrom.current = path
+    if (before.startsWith('/tv/game/') && !path.startsWith('/tv/game/'))
+      restoreTvView()
+  }, [path])
+  // The one hint bar of the shell: every screen's hints are drawn in it.
+  const [hintBar, setHintBar] = useState<HTMLElement | null>(null)
   useNoTipsOrContextMenu()
   useEffect(() => {
     tvProperties.close()
@@ -365,10 +379,16 @@ export function TvLayout() {
         attributeFilter: ['inert', 'hidden', 'disabled'],
       })
     document.addEventListener('focusin', remember)
+    // Whatever takes focus stays fully visible between the top bar and the hint bar, never under either.
+    const clear = (event: Event) => {
+      if (event.target instanceof HTMLElement) keepFocusClear(event.target)
+    }
+    document.addEventListener('focusin', clear)
     return () => {
       cancelAnimationFrame(frame)
       watch.disconnect()
       document.removeEventListener('focusin', remember)
+      document.removeEventListener('focusin', clear)
     }
   }, [])
 
@@ -814,8 +834,11 @@ export function TvLayout() {
               asking
             }
           >
-            <Outlet />
+            <HintSlotContext.Provider value={hintBar}>
+              <Outlet />
+            </HintSlotContext.Provider>
           </main>
+          <div className="tv-hintbar" ref={setHintBar} />
           <RateHost tv />
           <ArtworkHost tv />
           {properties ? (

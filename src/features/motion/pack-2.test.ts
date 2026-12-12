@@ -67,7 +67,8 @@ describe('motion pack 2 (D66, moments 14 to 24)', () => {
       const box = div()
       pack.rememberCover('g', a)
 
-      await pack.flyCoverIn('g', b)
+      // Performance mode keeps the plain fade of the page (not the flight): it is checked on its own below.
+      if (!('performanceMode' in conditions)) await pack.flyCoverIn('g', b)
       await pack.flyCoverHome('g', b)
       pack.fillHoldRing(c, 650)
       await pack.releaseHoldRing(c)
@@ -91,6 +92,18 @@ describe('motion pack 2 (D66, moments 14 to 24)', () => {
       expect(b.style.opacity).toBe('1')
       expect(anime.targets).toBe(0)
     })
+  })
+
+  it('opens a game page with the plain fade, and no flying copy, in performance mode', async () => {
+    const { motion, pack } = await fresh()
+    motion.setMotionConditions({ performanceMode: true })
+    const cover = div()
+    const page = div()
+    pack.rememberCover('g', cover)
+    await pack.flyCoverIn('g', page)
+    // One fade of the page; no canvas copy of the cover was ever put on the screen.
+    expect(anime.targets).toBe(1)
+    expect(document.body.querySelector('[data-cover-ghost]')).toBeNull()
   })
 
   it('counts a discount up to the real value', async () => {

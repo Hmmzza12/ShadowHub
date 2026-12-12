@@ -2385,26 +2385,52 @@
   opacity: 0;
 }
 
-/* The hint bar of a screen is one solid bar on the bottom edge, in every theme: never over the content, which ends
-   above it. (The hints inside a sheet, a window or the quick menu keep their own places.) */
-:root .tv-shell .tv-main .tv-hints {
+/* The hint bar is one bar for the whole of Shadow Mode, in the shell and outside every scrolling page (the screens'
+   hints are drawn in it, tv-hints.tsx): fixed to the bottom of the window, full width, solid, a little lighter or darker
+   than the page so it reads as a bar in every theme, 56 px, 1 px edge on top. */
+.tv-hintbar {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
   z-index: 8;
   box-sizing: border-box;
+  display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: nowrap;
   height: var(--tv-hints-h, 56px);
-  margin: 0;
   padding: 0 var(--sh-tv-gutter);
-  border: none;
   border-top: 1px solid var(--sh-line-2, var(--sh-line));
+  background: color-mix(in srgb, var(--sh-foreground) 6%, var(--sh-background));
+  color: var(--sh-text-2);
+}
+.tv-hintbar:empty {
+  display: none;
+}
+/* Only the newest screen's hints show (two screens overlap for a moment while one replaces the other). */
+.tv-hintbar > .tv-hints:not(:last-child) {
+  display: none;
+}
+:root .tv-hintbar .tv-hints {
+  position: static;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0;
+  border: none;
   border-radius: 0;
-  background: var(--sh-background);
+  background: none;
+  color: inherit;
   transform: none;
+}
+/* The pages sit under the top bar and the hint bar in the stack: nothing in a page (a raised focused tile, a glow)
+   draws over either, however it is raised inside its own page. */
+.tv-main {
+  z-index: 1;
+  isolation: isolate;
 }
 
 /* Shadow Mode has no native scrollbars: everything still scrolls. */

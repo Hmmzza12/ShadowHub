@@ -15,9 +15,6 @@
     0 30px 80px rgb(0 0 0 / 0.5);
   scrollbar-width: none;
 }
-.sh-rate::backdrop {
-  background: rgb(0 0 0 / 0.62);
-}
 .sh-rate:not([open]) {
   display: none;
 }

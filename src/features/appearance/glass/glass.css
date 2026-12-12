@@ -162,6 +162,9 @@
    below 1, a mask or a clip-path would turn the blur off): see glass-layers.test.ts. */
 :root[data-theme='glass'] .sh-menu,
 :root[data-theme='glass'] .sh-dialog,
+:root[data-theme='glass'] .sh-ap,
+:root[data-theme='glass'] .sh-ag,
+:root[data-theme='glass'] .sh-rate,
 :root[data-theme='glass'] .sh-palette,
 :root[data-theme='glass'] .sh-toast,
 :root[data-theme='glass'] .sh-session,
@@ -180,9 +183,6 @@
     -webkit-backdrop-filter: var(--glass-live-blur);
     backdrop-filter: var(--glass-live-blur);
   }
-}
-:root[data-theme='glass'] .sh-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
 }
 
 /* The white primary button, the white focus ring. */

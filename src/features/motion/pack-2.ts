@@ -38,7 +38,11 @@ let lastCover: {
  * the tile has no decoded cover (a title tile, or a cover still on its way); the page then crossfades.
  */
 function coverPicture(art: HTMLElement, rect: Rect): HTMLCanvasElement | null {
-  const img = art.querySelector('img')
+  // A landscape tile draws its picture in `.sh-landscape__image` (or a cover over a blurred copy): never the blurred one.
+  const img =
+    art.querySelector<HTMLImageElement>(
+      '.sh-landscape__image img, .sh-landscape__cover img',
+    ) ?? art.querySelector('img')
   if (!img || !img.complete || img.naturalWidth === 0) return null
   try {
     const canvas = document.createElement('canvas')
@@ -141,14 +145,15 @@ function pageGhost(route: HTMLElement) {
 }
 
 /** No cover to fly: the page's art fades in instead (the cover is not ready, or there is none). */
-async function crossfade(page: Element) {
+async function crossfade(page: Element, simple = false) {
   const element = page as HTMLElement
   try {
     await animateFromTo(
       element,
       { opacity: 0 },
       { opacity: 1 },
-      { duration: 260, ease: 'outQuad' },
+      // Performance mode keeps this plain fade (it is not the flight).
+      { duration: 260, ease: 'outQuad', duringPerformance: simple },
     )
   } finally {
     element.style.opacity = ''
@@ -158,8 +163,12 @@ async function crossfade(page: Element) {
 export async function flyCoverIn(gameId: string, page: Element) {
   // Only for a page opened from the cover just pressed, not one reached some other way later. Reduced motion,
   // performance mode and a running game: the page just opens (the library under it is already drawn).
-  if (!motionAllowed() || lastCover?.gameId !== gameId) return
-  if (Date.now() - lastCover.at > 3000) return
+  if (lastCover?.gameId !== gameId || Date.now() - lastCover.at > 3000) return
+  // Performance mode: the plain fade only, no flying copy. Reduce motion, or a running game: the page just opens.
+  if (!motionAllowed()) {
+    if (motionAllowed(false, true)) return crossfade(page, true)
+    return
+  }
   sweepGhosts()
   const { rect, picture, radius } = lastCover
   if (!picture) return crossfade(page)
@@ -198,7 +207,7 @@ export async function flyCoverHome(gameId: string, page: Element) {
   const tile = Array.from(
     document.querySelectorAll<HTMLElement>('.sh-shell__body [data-flip]'),
   ).find((element) => element.dataset.flip === gameId)
-  const art = tile?.querySelector<HTMLElement>('.sh-art')
+  const art = tile?.querySelector<HTMLElement>('.sh-art, .sh-landscape')
   const target = art ? rectOf(art) : rect
   const copy = picture ? coverCopy(target, picture, radius) : null
   const pose = heroPose(page, target)

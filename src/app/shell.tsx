@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { BannerArea } from '@/components/feedback/banner'
 import { CommandPalette } from '@/components/shell/command-palette'
@@ -9,6 +9,10 @@ import { TitleBar } from '@/components/shell/title-bar'
 import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { riseIn } from '@/features/motion/moments'
+import {
+  noteLocation,
+  type GameOrigin,
+} from '@/features/navigation/game-origin'
 import { LibraryRoute } from '@/features/library/library-route'
 import { ArtworkHost } from '@/features/artwork/artwork-host'
 import { RateHost } from '@/features/rating/rate-host'
@@ -29,7 +33,8 @@ function RouteTransition() {
   const path = useRouterState({ select: (state) => state.location.pathname })
   const box = useRef<HTMLDivElement>(null)
   const previous = useRef(path)
-  useEffect(() => {
+  // Before the first paint: the new page is never drawn once at full opacity (a flash) before its fade starts.
+  useLayoutEffect(() => {
     if (previous.current !== path && box.current) void riseIn(box.current)
     previous.current = path
   }, [path])
@@ -73,6 +78,13 @@ export function Shell() {
     select: (state) => state.location.search,
   }) as KeptLibrarySearch
   const library = path === '/library'
+  // Back from a game's page returns to the view the game was opened from: the address it came from is kept.
+  const lastLocation = useRef<GameOrigin | null>(null)
+  useEffect(() => {
+    const here = { pathname: path, search: search as Record<string, unknown> }
+    noteLocation(lastLocation.current, here)
+    lastLocation.current = here
+  }, [path, search])
   // DISCOVER pages keep the sidebar (OB1).
   const discover = path.startsWith('/discover/')
   // D94: the library, with its scroll, its selection and its decoded covers, stays mounted under a game's page

@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react'
 import { playSound } from '@/features/sound/engine'
+import { rememberTvView } from './tv-return'
 import {
   animateTo,
   getMotionConditions,
@@ -145,6 +146,8 @@ function overlayFor(art: Rect, picture: HTMLCanvasElement | null) {
 export function openGame(card: HTMLElement, gameId: string, go: () => void) {
   if (openLocked()) return
   playSound('openGame')
+  // B comes back to this screen, row and tile.
+  rememberTvView(gameId)
   const how = mode()
   if (how !== 'full') {
     record = {
@@ -334,7 +337,8 @@ function arrive(page: HTMLElement, open: OpenRecord): (() => void) | undefined {
     void animateTo(
       open.overlay,
       { opacity: 0 },
-      { duration: 160, delay: landed },
+      // A portrait cover is already fading (it lifts and fades on its own): both fades are kept.
+      { duration: 160, delay: landed, composition: 'none' },
     ).then(() => open.overlay?.remove())
   // Focus lands on Play at 800 ms with a short spring; only now does A start the game.
   if (play) {

@@ -525,9 +525,6 @@
   box-shadow: var(--sh-shadow-overlay);
   overflow: hidden;
 }
-.sh-palette::backdrop {
-  background: rgb(0 0 0 / 55%);
-}
 .sh-palette__input {
   display: flex;
   align-items: center;

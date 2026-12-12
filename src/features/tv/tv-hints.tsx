@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { playSound } from '@/features/sound/engine'
 import { popHints } from '@/features/motion/pack-2'
 import { toasts } from '@/features/feedback/toast-queue'
@@ -14,6 +15,7 @@ import {
 import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import { buttonActions } from '@/features/controller/input'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
+import { HintSlotContext } from './tv-hint-slot'
 import './tv.css'
 
 /** Keyboard keys shown when no controller is in use. */
@@ -65,6 +67,7 @@ function KeysFor({
  * no controller is in use. Hints without a keyboard key are left out then.
  */
 export function TvHints({ hints: given }: { hints: TvHint[] }) {
+  const slot = useContext(HintSlotContext)
   const { pads, active, settings, available } = useController()
   // "Open details first" off: A plays and X opens details, so their hints swap too.
   const detailsFirst = useUiPreferencesQuery().data?.openDetailsFirst ?? true
@@ -92,7 +95,7 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
       popHints(bar.current.querySelectorAll<HTMLElement>('.tv-hint'))
     wasPad.current = !!pad
   }, [pad])
-  return (
+  const content = (
     <div className="tv-hints" aria-label="Controls" ref={bar}>
       {pad
         ? hints.map((hint) => (
@@ -120,6 +123,7 @@ export function TvHints({ hints: given }: { hints: TvHint[] }) {
           ]}
     </div>
   )
+  return slot ? createPortal(content, slot) : content
 }
 
 /** Swaps the actions of the "Details" (A) and "Play" (X) hints when both are shown. */
