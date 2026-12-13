@@ -207,6 +207,53 @@ it('counts save profiles when a game has several, and marks unsaved changes (F31
   ).toBeTruthy()
 })
 
+it('names save profiles, not games, when a failed restore of one game is put back', async () => {
+  show(null)
+  vi.spyOn(ipc, 'restoreAtPreview').mockResolvedValue([
+    { ...item('Alpha', 'change'), profileId: 'p1' },
+    { ...item('Alpha', 'change'), profileId: 'p2', profileName: 'Profile B' },
+  ])
+  vi.spyOn(ipc, 'restoreAt').mockResolvedValue(
+    batch({
+      state: 'rolled_back',
+      canUndo: false,
+      items: [
+        {
+          ...restored,
+          profileId: 'p1',
+          gameTitle: 'Alpha',
+          state: 'rolled_back',
+        },
+        {
+          ...restored,
+          profileId: 'p2',
+          gameTitle: 'Alpha',
+          profileName: 'Profile B',
+          state: 'failed',
+          errorCode: 'save_file_busy_or_unavailable',
+        },
+      ],
+    }),
+  )
+  pickDate()
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Restore 2 save profiles…' }),
+  )
+  expect(
+    screen.getByRole('alertdialog', { name: 'Confirm whole-PC restore' })
+      .textContent,
+  ).toContain('the save profiles already restored are put back')
+  fireEvent.click(screen.getByRole('button', { name: 'Restore now' }))
+  const notice = await screen.findByText(
+    /Alpha \(Profile B\) could not be restored/,
+  )
+  expect(notice.textContent).toContain(
+    'The save profiles already restored were put back as they were.',
+  )
+  expect(notice.textContent).not.toContain('games')
+})
+
 it('shows why a restore had nothing to do', async () => {
   show(null)
   vi.spyOn(ipc, 'restoreAtPreview').mockRejectedValue(

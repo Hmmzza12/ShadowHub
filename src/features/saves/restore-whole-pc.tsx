@@ -13,10 +13,12 @@ const when = (ms: number) => new Date(ms).toLocaleString()
 const games = (n: number) => `${n} ${n === 1 ? 'game' : 'games'}`
 // F31: a game can have several save profiles. Count games while each game has
 // one; otherwise count save profiles, so the numbers match the list.
+const perGame = (rows: { gameTitle: string }[]) =>
+  new Set(rows.map((r) => r.gameTitle)).size === rows.length
 function unitOf(rows: { gameTitle: string }[]) {
-  const perGame = new Set(rows.map((r) => r.gameTitle)).size === rows.length
+  const each = perGame(rows)
   return (n: number) =>
-    perGame ? games(n) : `${n} save ${n === 1 ? 'profile' : 'profiles'}`
+    each ? games(n) : `${n} save ${n === 1 ? 'profile' : 'profiles'}`
 }
 function problem(error: unknown) {
   return String(error).startsWith('save_')
@@ -47,6 +49,7 @@ function batchMessage(b: RestoreBatch) {
   const restored = b.items.filter((i) => i.state === 'restored').length
   const failed = b.items.find((i) => i.state === 'failed')
   const unit = unitOf(b.items)
+  const units = perGame(b.items) ? 'games' : 'save profiles'
   if (b.state === 'completed' && b.kind === 'undo')
     return `Undone: ${unit(restored)} ${
       restored === 1 ? 'is back as it was' : 'are back as they were'
@@ -58,9 +61,9 @@ function batchMessage(b: RestoreBatch) {
       failed ? `${failed.gameTitle} (${failed.profileName})` : 'A game'
     } could not be restored (${saveError(
       failed?.errorCode ?? b.errorCode,
-    )}). The games already restored were put back, so nothing was left half-restored.`
+    )}). The ${units} already restored were put back as they were.`
   if (b.state === 'interrupted')
-    return 'The restore stopped part-way and could not put everything back. Use "Undo this restore" for the games already restored.'
+    return `The restore stopped part-way and could not put everything back. Use "Undo this restore" for the ${units} already restored.`
   return 'Nothing was restored. A safety copy of the current saves could not be made.'
 }
 const stateLabel: Record<RestoreBatch['state'], string> = {
@@ -133,6 +136,7 @@ export function RestoreWholePc() {
   })
   const items = preview.data?.items ?? []
   const unit = unitOf(items)
+  const units = perGame(items) ? 'games' : 'save profiles'
   const changing = items.filter(
     (i) => i.change === 'change' || i.change === 'running',
   ).length
@@ -289,8 +293,8 @@ export function RestoreWholePc() {
             >
               <span>
                 A safety copy of every game that changes is made first. If
-                anything fails, the games already restored are put back. You can
-                undo the whole restore afterwards.
+                anything fails, the {units} already restored are put back. You
+                can undo the whole restore afterwards.
               </span>
               <span className="sh-alert__actions">
                 <Button

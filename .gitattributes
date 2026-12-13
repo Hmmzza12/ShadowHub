@@ -1,22 +1,30 @@
-* text=auto
-*.rs text eol=lf
-*.sql text eol=lf
-*.ts text eol=lf
-*.tsx text eol=lf
-*.css text eol=lf
-*.json text eol=lf
-*.jsonc text eol=lf
-*.toml text eol=lf
-*.js text eol=lf
-*.mjs text eol=lf
-*.html text eol=lf
-*.svg text eol=lf
-*.lock text eol=lf
-*.snap text eol=lf
-.gitattributes text eol=lf
-.gitignore text eol=lf
-.prettierignore text eol=lf
-README.md text eol=lf
-docs/*.md text eol=lf
-*.ico binary
+# Every text file is stored and checked out with LF line endings, on every OS.
+* text=auto eol=lf
+
+# Binary files: never converted, never diffed as text.
 *.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.bmp binary
+*.ico binary
+*.icns binary
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.m4a binary
+*.flac binary
+*.opus binary
+*.webm binary
+*.mp4 binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
+*.pdf binary
+*.zip binary
+*.exe binary
+*.dll binary

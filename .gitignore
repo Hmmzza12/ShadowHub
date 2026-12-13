@@ -73,3 +73,17 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Local-only project notes and tooling (kept on the owner's PC, never committed)
+/docs/
+/CLAUDE.md
+/AGENTS.md
+/PRODUCT.md
+/DESIGN.md
+/SHADOW_HUB*.md
+/.codex/
+/.agents/
+/.claude/
+/.impeccable/
+/UI/
+/skills-lock.json
