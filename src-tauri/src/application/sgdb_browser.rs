@@ -207,9 +207,41 @@ impl SgdbBrowser {
         })
     }
 
-    /// Whether a key is saved (never the key itself).
-    pub fn has_key(&self) -> bool {
-        self.settings.load("steamgriddb").is_ok()
+    /// Whether a key is saved (never the key itself). A key that is there but cannot be read is an error,
+    /// not "no key".
+    pub fn key_state(&self) -> Result<bool, String> {
+        match self.settings.load("steamgriddb") {
+            Ok(_) => Ok(true),
+            Err(ProviderError::Safe {
+                code: "credentials_missing",
+            }) => Ok(false),
+            Err(error) => Err(code(error)),
+        }
+    }
+
+    /// Asks SteamGridDB whether a key works, without saving it: true when it answered, false when it refused
+    /// the key; an error when it could not be asked (offline, rate limited).
+    pub async fn check_key(&self, key: &str) -> Result<bool, String> {
+        let mut url = reqwest::Url::parse(BASE).map_err(|_| "sgdb_unreachable".to_owned())?;
+        url.path_segments_mut()
+            .map_err(|_| "sgdb_unreachable".to_owned())?
+            .pop_if_empty()
+            .extend(["games", "steam", "440"]);
+        match self
+            .http
+            .json::<Envelope<RawGame>>(self.http.client.get(url).bearer_auth(key))
+            .await
+        {
+            Ok(_)
+            | Err(ProviderError::Safe { code: "not_found" })
+            | Err(ProviderError::Safe {
+                code: "request_rejected",
+            }) => Ok(true),
+            Err(ProviderError::Safe {
+                code: "credentials_rejected",
+            }) => Ok(false),
+            Err(error) => Err(code(error)),
+        }
     }
 
     async fn get<T: serde::de::DeserializeOwned>(

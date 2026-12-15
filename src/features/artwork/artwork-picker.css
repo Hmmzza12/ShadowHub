@@ -482,3 +482,28 @@
   color: var(--sh-text-3);
   font-size: 12px;
 }
+
+/* Key notices and links (the key itself is never shown). */
+.sh-sgdb__saved {
+  color: var(--sh-saves, var(--sh-accent));
+}
+.sh-sgdb__error {
+  color: var(--sh-danger, #ff6b6b);
+}
+.sh-sgdb__keylinks {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.sh-sgdb__link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

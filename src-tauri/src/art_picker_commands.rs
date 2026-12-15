@@ -178,7 +178,7 @@ pub async fn sgdb_start(
     database: State<'_, crate::persistence::Database>,
     browser: State<'_, SgdbBrowser>,
 ) -> Result<SgdbStart, String> {
-    let has_key = browser.has_key();
+    let has_key = browser.key_state()?;
     let app: Option<String> = sqlx::query_scalar(
         "SELECT app_id FROM ( \
            SELECT gs.external_id AS app_id, 0 AS ord FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
@@ -358,4 +358,55 @@ pub async fn artwork_variant_games(
 #[tauri::command]
 pub fn sgdb_open_api_page() -> Result<(), String> {
     crate::infrastructure::external_lookup::open_steamgriddb_api_page()
+}
+
+/// What saving a SteamGridDB key did.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SgdbKeySaved {
+    /// SteamGridDB accepted the key (false: saved without asking, because SteamGridDB could not be reached).
+    pub checked: bool,
+}
+
+/// Saves the person's SteamGridDB key after asking SteamGridDB whether it works. Spaces and line breaks
+/// from a paste are dropped. A refused key is not saved (`sgdb_refused`). The key is never logged.
+#[tauri::command]
+pub async fn sgdb_save_key(
+    key: String,
+    browser: State<'_, SgdbBrowser>,
+    settings: State<'_, crate::providers::settings::ProviderSettings>,
+    metadata: State<'_, crate::application::metadata_service::MetadataService>,
+) -> Result<SgdbKeySaved, String> {
+    let key: String = key.chars().filter(|c| !c.is_whitespace()).collect();
+    if key.len() < 8
+        || key.len() > 512
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("sgdb_bad_format".into());
+    }
+    let checked = match browser.check_key(&key).await {
+        Ok(true) => true,
+        Ok(false) => return Err("sgdb_refused".into()),
+        Err(error) if error == "sgdb_unreachable" || error == "sgdb_rate_limited" => false,
+        Err(error) => return Err(error),
+    };
+    metadata.cancel().await?;
+    settings
+        .save("steamgriddb", "", &key)
+        .map_err(|_| "sgdb_keychain".to_owned())?;
+    Ok(SgdbKeySaved { checked })
+}
+
+/// Removes the saved SteamGridDB key.
+#[tauri::command]
+pub async fn sgdb_remove_key(
+    settings: State<'_, crate::providers::settings::ProviderSettings>,
+    metadata: State<'_, crate::application::metadata_service::MetadataService>,
+) -> Result<(), String> {
+    metadata.cancel().await?;
+    settings
+        .remove("steamgriddb")
+        .map_err(|_| "sgdb_keychain".to_owned())
 }

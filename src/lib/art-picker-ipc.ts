@@ -105,6 +105,10 @@ export const artPickerIpc = {
     }),
   sgdbStart: (gameId: string) => invoke<SgdbStart>('sgdb_start', { gameId }),
   sgdbSearch: (term: string) => invoke<SgdbGame[]>('sgdb_search', { term }),
+  /** Checks a key with SteamGridDB, then saves it (a refused key is not saved). */
+  sgdbSaveKey: (key: string) =>
+    invoke<{ checked: boolean }>('sgdb_save_key', { key }),
+  sgdbRemoveKey: () => invoke<void>('sgdb_remove_key'),
   /** Opens SteamGridDB's API key page in the browser. */
   sgdbOpenApiPage: () => invoke<void>('sgdb_open_api_page'),
   sgdbImages: (sgdbGameId: number, kind: PickerKind, filters: SgdbFilters) =>
@@ -150,6 +154,10 @@ export function sgdbError(error: unknown): string {
       return 'Add your SteamGridDB API key to browse community artwork.'
     case 'sgdb_bad_key':
       return 'SteamGridDB refused the API key. Check it on steamgriddb.com and paste it again.'
+    case 'sgdb_refused':
+      return 'SteamGridDB refused this key. Check it on steamgriddb.com and paste it again.'
+    case 'sgdb_bad_format':
+      return "That doesn't look like a SteamGridDB API key. Copy it again from steamgriddb.com."
     case 'sgdb_rate_limited':
       return 'SteamGridDB asked to slow down. Try again in a minute.'
     case 'sgdb_keychain':

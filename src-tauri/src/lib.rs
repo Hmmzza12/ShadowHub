@@ -801,6 +801,8 @@ pub fn run() -> Result<(), StartupError> {
             art_picker_commands::sgdb_start,
             art_picker_commands::sgdb_search,
             art_picker_commands::sgdb_open_api_page,
+            art_picker_commands::sgdb_save_key,
+            art_picker_commands::sgdb_remove_key,
             art_picker_commands::sgdb_images,
             art_picker_commands::sgdb_apply,
             art_picker_commands::artwork_credits,

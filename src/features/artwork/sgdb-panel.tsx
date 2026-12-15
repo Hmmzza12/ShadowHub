@@ -18,7 +18,6 @@ import {
   type SgdbImage,
 } from '@/lib/art-picker-ipc'
 import type { LibraryItem } from '@/lib/ipc'
-import { metadataIpc } from '@/lib/metadata-ipc'
 
 const RATIOS: Record<PickerKind, string> = {
   cover: '2 / 3',
@@ -72,6 +71,23 @@ export function SgdbPanel({
     retry: false,
   })
   const [picked, setPicked] = useState<SgdbGame | null>(null)
+  // "Key saved" after a save (and whether SteamGridDB could check it); the key form while changing it.
+  const [saved, setSaved] = useState<{ checked: boolean } | null>(null)
+  const [changing, setChanging] = useState(false)
+  const remove = useMutation({
+    mutationFn: artPickerIpc.sgdbRemoveKey,
+    onSuccess: () => {
+      setSaved(null)
+      setChanging(false)
+      void client.invalidateQueries({ queryKey: ['sgdb'] })
+    },
+  })
+  const keySaved = (checked: boolean) => {
+    setSaved({ checked })
+    setChanging(false)
+    // The status is asked again at once, so the results load right away.
+    void client.invalidateQueries({ queryKey: ['sgdb'] })
+  }
   const [choosing, setChoosing] = useState(false)
   const [filters, setFilters] = useState<Omit<SgdbFilters, 'page'>>({
     animation: 'all',
@@ -132,12 +148,14 @@ export function SgdbPanel({
         {sgdbError(start.error)}
       </p>
     )
-  if (!start.data.hasKey)
+  if (!start.data.hasKey || changing)
     return (
       <NoKey
         tv={tv}
+        changing={changing}
         onNeedsDesktop={onNeedsDesktop}
-        onSaved={() => void client.invalidateQueries({ queryKey: ['sgdb'] })}
+        onSaved={keySaved}
+        onCancel={changing ? () => setChanging(false) : undefined}
       />
     )
 
@@ -145,6 +163,34 @@ export function SgdbPanel({
   const sizes = SGDB_DIMENSIONS[kind]
   return (
     <div className="sh-sgdb">
+      {saved ? (
+        <p role="status" className="sh-ap__note sh-sgdb__saved">
+          Key saved.
+          {saved.checked
+            ? ''
+            : ' SteamGridDB could not be reached to check it; results load when it answers.'}
+        </p>
+      ) : null}
+      <div className="sh-sgdb__keylinks">
+        <button
+          type="button"
+          className="sh-sgdb__link"
+          onClick={() => (tv ? onNeedsDesktop() : setChanging(true))}
+        >
+          Change key
+        </button>
+        <button
+          type="button"
+          className="sh-sgdb__link"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate()}
+        >
+          Remove key
+        </button>
+        {remove.isError ? (
+          <span role="alert">{sgdbError(remove.error)}</span>
+        ) : null}
+      </div>
       <div className="sh-sgdb__game">
         <span>
           {target ? (
@@ -431,27 +477,35 @@ function GameChooser({
   )
 }
 
-/** No key yet: where to get one, and a field to paste it (the desktop only). */
+/** No key yet (or a new one): where to get one, and a field to paste it (the desktop only). */
 function NoKey({
   tv,
+  changing,
   onSaved,
+  onCancel,
   onNeedsDesktop,
 }: {
   tv: boolean
-  onSaved: () => void
+  changing: boolean
+  onSaved: (checked: boolean) => void
+  onCancel?: () => void
   onNeedsDesktop: () => void
 }) {
   const [key, setKey] = useState('')
   const save = useMutation({
-    mutationFn: () => metadataIpc.saveSettings('steamgriddb', '', key.trim()),
-    onSuccess: () => {
+    mutationFn: () => artPickerIpc.sgdbSaveKey(key),
+    onSuccess: (result) => {
       setKey('')
-      onSaved()
+      onSaved(result.checked)
     },
   })
   return (
     <div className="sh-sgdb__nokey" role="group" aria-label="SteamGridDB key">
-      <b>Add your free SteamGridDB API key to browse community artwork</b>
+      <b>
+        {changing
+          ? 'Change your SteamGridDB API key'
+          : 'Add your free SteamGridDB API key to browse community artwork'}
+      </b>
       <p>
         SteamGridDB is a community site of game artwork. Your key stays in
         Windows Credential Manager on this PC.
@@ -465,6 +519,7 @@ function NoKey({
             Paste a key…
           </Btn>
         ) : null}
+        {onCancel ? <Btn onClick={onCancel}>Cancel</Btn> : null}
       </div>
       {tv ? null : (
         <form
@@ -482,8 +537,11 @@ function NoKey({
               autoComplete="off"
               spellCheck={false}
               value={key}
-              maxLength={512}
-              onChange={(event) => setKey(event.target.value)}
+              maxLength={600}
+              onChange={(event) => {
+                setKey(event.target.value)
+                if (save.isError) save.reset()
+              }}
             />
           </label>
           <Btn
@@ -491,13 +549,13 @@ function NoKey({
             type="submit"
             disabled={!key.trim() || save.isPending}
           >
-            {save.isPending ? 'Saving…' : 'Save key'}
+            {save.isPending ? 'Checking…' : 'Save key'}
           </Btn>
         </form>
       )}
       {save.isError ? (
-        <p role="alert" className="sh-ap__note">
-          That key could not be saved. Copy it again from SteamGridDB.
+        <p role="alert" className="sh-ap__note sh-sgdb__error">
+          {sgdbError(save.error)}
         </p>
       ) : null}
     </div>
