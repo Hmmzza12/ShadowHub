@@ -409,6 +409,123 @@ impl ArtworkCache {
         Ok(bytes)
     }
 }
+/// Largest animated original kept (WebM, GIF, animated PNG or WebP).
+const MAX_ANIMATED: usize = 16 * 1024 * 1024;
+
+/// The kind of an animated original, from its first bytes (never from a name or a header alone).
+pub fn animated_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some("webm")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("png")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// `animated/<sha256>.<webm|gif|png|webp>`.
+pub fn valid_animated_path(path: &str) -> bool {
+    path.strip_prefix("animated/").is_some_and(|name| {
+        name.split_once('.').is_some_and(|(hash, ext)| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                && matches!(ext, "webm" | "gif" | "png" | "webp")
+        })
+    })
+}
+
+impl ArtworkCache {
+    /// Downloads an animated original from an allowed host as it is (the static picture is stored apart,
+    /// converted as always). Kept in `images/animated`, out of the normal cache's clean-up.
+    pub async fn download_animated(&self, url: &str) -> Result<String, String> {
+        validate_artwork_url(url)?;
+        let _permit = self
+            .page_slots
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "Artwork cancelled.")?;
+        let mut response = self.fetch(url).await?;
+        if !response.status().is_success()
+            || response
+                .content_length()
+                .is_some_and(|n| n > MAX_ANIMATED as u64)
+        {
+            return Err("Unsupported or oversized artwork.".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Artwork download interrupted.")?
+        {
+            if bytes.len() + chunk.len() > MAX_ANIMATED {
+                return Err("Animated artwork exceeds 16 MiB.".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let cache = self.clone();
+        tokio::task::spawn_blocking(move || cache.store_animated(&bytes))
+            .await
+            .map_err(|_| "Artwork could not be stored.")?
+    }
+
+    pub fn store_animated(&self, bytes: &[u8]) -> Result<String, String> {
+        let ext = animated_kind(bytes).ok_or("Unsupported animated artwork.")?;
+        if bytes.len() > MAX_ANIMATED {
+            return Err("Animated artwork exceeds 16 MiB.".into());
+        }
+        self.check_root()?;
+        let dir = self.root.join("animated");
+        fs::create_dir_all(&dir).map_err(|_| "Artwork directory could not be created.")?;
+        let name = format!("{:x}.{ext}", Sha256::digest(bytes));
+        let path = dir.join(&name);
+        if !path.exists() {
+            let temporary = dir.join(format!("{name}.tmp"));
+            fs::write(&temporary, bytes).map_err(|_| "Artwork could not be stored.")?;
+            fs::rename(&temporary, &path).map_err(|_| {
+                let _ = fs::remove_file(&temporary);
+                "Artwork could not be stored."
+            })?;
+        }
+        Ok(format!("animated/{name}"))
+    }
+
+    /// An animated original's bytes and its MIME type, checked against its name and content.
+    pub fn read_animated(&self, relative: &str) -> Result<(Vec<u8>, &'static str), String> {
+        if !valid_animated_path(relative) {
+            return Err("Invalid artwork reference.".into());
+        }
+        self.check_root()?;
+        let file = self.root.join(relative);
+        let mut bytes = Vec::new();
+        fs::File::open(&file)
+            .map_err(|_| "Artwork is not cached on this device.")?
+            .take(MAX_ANIMATED as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Artwork cannot be read.")?;
+        let ext = animated_kind(&bytes).ok_or("Cached artwork is corrupt.")?;
+        if bytes.len() > MAX_ANIMATED
+            || format!("animated/{:x}.{ext}", Sha256::digest(&bytes)) != relative
+        {
+            return Err("Cached artwork is corrupt.".into());
+        }
+        let mime = match ext {
+            "webm" => "video/webm",
+            "gif" => "image/gif",
+            "png" => "image/png",
+            _ => "image/webp",
+        };
+        Ok((bytes, mime))
+    }
+}
+
 /// Checks an untrusted image and re-encodes it as PNG (at most 1600 px a side), which strips
 /// its metadata. `max_input` caps the size of the input.
 pub fn convert(bytes: &[u8], max_input: usize) -> Result<Vec<u8>, String> {

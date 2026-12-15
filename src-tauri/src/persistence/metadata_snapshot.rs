@@ -52,6 +52,31 @@ pub struct MetadataObservation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtworkVariant {
+    pub game_id: String,
+    pub kind: String,
+    pub relative_path: String,
+    pub source_url: String,
+    pub attribution: String,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtworkCreditRow {
+    pub game_id: String,
+    pub kind: String,
+    pub source: String,
+    pub image_id: i64,
+    pub artist_name: Option<String>,
+    pub artist_id: Option<String>,
+    pub original_url: String,
+    pub animated_path: Option<String>,
+    pub applied_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtworkAsset {
     pub id: String,
     pub game_id: String,
@@ -118,6 +143,11 @@ pub struct MetadataSnapshot {
     pub metadata_values: Vec<MetadataValue>,
     pub metadata_observations: Vec<MetadataObservation>,
     pub artwork_assets: Vec<ArtworkAsset>,
+    /// Wide and Square picks and SteamGridDB credits (schema 48). Older snapshots have none.
+    #[serde(default)]
+    pub artwork_variants: Vec<ArtworkVariant>,
+    #[serde(default)]
+    pub artwork_credits: Vec<ArtworkCreditRow>,
     pub metadata_refresh: Vec<RefreshState>,
     pub metadata_audit: Vec<MetadataAudit>,
 }
@@ -276,6 +306,8 @@ impl MetadataSnapshot {
             + self.metadata_values.len()
             + self.metadata_observations.len()
             + self.artwork_assets.len()
+            + self.artwork_variants.len()
+            + self.artwork_credits.len()
             + self.metadata_refresh.len()
             + self.metadata_audit.len()
     }
@@ -321,6 +353,16 @@ impl MetadataSnapshot {
             )
             .fetch_all(&mut **tx)
             .await?,
+            artwork_variants: sqlx::query_as::<_, ArtworkVariant>(
+                "SELECT * FROM artwork_variants ORDER BY game_id,kind",
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+            artwork_credits: sqlx::query_as::<_, ArtworkCreditRow>(
+                "SELECT * FROM artwork_credits ORDER BY game_id,kind",
+            )
+            .fetch_all(&mut **tx)
+            .await?,
             metadata_refresh: sqlx::query_as::<_, RefreshState>(
                 "SELECT * FROM metadata_refresh ORDER BY game_id,provider_id",
             )
@@ -356,6 +398,12 @@ impl MetadataSnapshot {
             .execute(&mut **tx)
             .await?;
         sqlx::query("DELETE FROM artwork_assets")
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM artwork_variants")
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM artwork_credits")
             .execute(&mut **tx)
             .await?;
         sqlx::query("DELETE FROM metadata_refresh")
@@ -444,6 +492,31 @@ impl MetadataSnapshot {
                 .bind(r.selected)
                 .bind(r.manual)
                 .bind(r.updated_at)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for r in &self.artwork_variants {
+            sqlx::query("INSERT INTO artwork_variants VALUES(?,?,?,?,?,?)")
+                .bind(&r.game_id)
+                .bind(&r.kind)
+                .bind(&r.relative_path)
+                .bind(&r.source_url)
+                .bind(&r.attribution)
+                .bind(r.updated_at)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for r in &self.artwork_credits {
+            sqlx::query("INSERT INTO artwork_credits VALUES(?,?,?,?,?,?,?,?,?)")
+                .bind(&r.game_id)
+                .bind(&r.kind)
+                .bind(&r.source)
+                .bind(r.image_id)
+                .bind(&r.artist_name)
+                .bind(&r.artist_id)
+                .bind(&r.original_url)
+                .bind(&r.animated_path)
+                .bind(r.applied_at)
                 .execute(&mut **tx)
                 .await?;
         }

@@ -1,0 +1,13 @@
+/* Animated SteamGridDB art over its still picture (Round 3C). The still picture stays underneath, so a
+   paused or forbidden animation shows exactly what the library shows. */
+.sh-anim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.sh-anim__media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}

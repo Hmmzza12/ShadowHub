@@ -13,7 +13,33 @@ use crate::{
 use sqlx::SqlitePool;
 use std::path::Path;
 
-const KINDS: [&str; 4] = ["cover", "hero", "logo", "icon"];
+const KINDS: [&str; 6] = ["cover", "hero", "logo", "icon", "wide", "square"];
+/// Kinds kept in `artwork_variants` (the artwork table lists only the first four).
+const VARIANTS: [&str; 2] = ["wide", "square"];
+
+/// A SteamGridDB picture the person picked in the artwork picker (Round 3C).
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SgdbPick {
+    pub image_id: u64,
+    pub url: String,
+    pub thumb: String,
+    pub mime: String,
+    pub animated: bool,
+    pub artist: Option<String>,
+    pub artist_id: Option<String>,
+}
+
+/// Where a kind's picture came from, for "Art by ... · SteamGridDB".
+#[derive(Clone, Debug, serde::Serialize, sqlx::FromRow, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkCredit {
+    pub kind: String,
+    pub image_id: i64,
+    pub artist_name: Option<String>,
+    pub original_url: String,
+    pub animated_path: Option<String>,
+}
 /// Own images kept per kind (older ones are dropped so the list never grows without end).
 const KEEP_OWN: i64 = 5;
 
@@ -70,7 +96,7 @@ impl MediaEditor {
             .await
             .map_err(|_| "This image could not be opened.".to_owned())??;
         let relative = self.cache.store_converted(bytes)?;
-        self.adopt(game_id, kind, relative, None, "Your image")
+        self.place(game_id, kind, relative, None, "Your image")
             .await
     }
 
@@ -85,7 +111,7 @@ impl MediaEditor {
         } else {
             "Steam store"
         };
-        self.adopt(game_id, kind, relative, Some(url), attribution)
+        self.place(game_id, kind, relative, Some(url), attribution)
             .await
     }
 
@@ -102,7 +128,7 @@ impl MediaEditor {
             .await
             .map_err(|_| "This image could not be opened.".to_owned())??;
         let relative = self.cache.store_converted(converted)?;
-        self.adopt(game_id, kind, relative, None, "Your image")
+        self.place(game_id, kind, relative, None, "Your image")
             .await
     }
 
@@ -117,6 +143,180 @@ impl MediaEditor {
             .ok_or_else(|| "That game is not in the library.".to_owned())
     }
 
+    /// The person's pick for any kind: Wide and Square go to their own table, the rest to the artwork table.
+    async fn place(
+        &self,
+        game_id: &str,
+        kind: &str,
+        relative: String,
+        source: Option<&str>,
+        attribution: &str,
+    ) -> Result<(), String> {
+        if VARIANTS.contains(&kind) {
+            self.set_variant(game_id, kind, relative, source, attribution)
+                .await
+        } else {
+            self.adopt(game_id, kind, relative, source, attribution)
+                .await
+        }
+    }
+
+    async fn set_variant(
+        &self,
+        game_id: &str,
+        kind: &str,
+        relative: String,
+        source: Option<&str>,
+        attribution: &str,
+    ) -> Result<(), String> {
+        let now = crate::persistence::playtime::now_ms().unwrap_or(0);
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        sqlx::query("DELETE FROM artwork_credits WHERE game_id=? AND kind=?")
+            .bind(game_id)
+            .bind(kind)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO artwork_variants(game_id,kind,relative_path,source_url,attribution,updated_at) VALUES(?,?,?,?,?,?) \
+             ON CONFLICT(game_id,kind) DO UPDATE SET relative_path=excluded.relative_path,source_url=excluded.source_url,attribution=excluded.attribution,updated_at=excluded.updated_at",
+        )
+        .bind(game_id)
+        .bind(kind)
+        .bind(&relative)
+        .bind(
+            source
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("local://file/{}", uuid::Uuid::new_v4())),
+        )
+        .bind(attribution)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        bump(&mut tx).await?;
+        tx.commit().await.map_err(db)?;
+        crate::events::notify("artwork");
+        Ok(())
+    }
+
+    /// Uses a SteamGridDB picture for a kind. The still picture is converted as always (for a moving one,
+    /// SteamGridDB's still preview, else its first frame); a moving original is kept beside it, and the
+    /// credit (image, artist, original address) is recorded.
+    pub async fn set_from_sgdb(
+        &self,
+        game_id: &str,
+        kind: &str,
+        pick: &SgdbPick,
+    ) -> Result<(), String> {
+        Self::check(kind)?;
+        self.game_exists(game_id).await?;
+        let validate = |url: &str| {
+            crate::persistence::metadata_snapshot::validate_artwork_url(url)
+                .map_err(|_| "That picture's address is not on SteamGridDB.".to_owned())
+        };
+        validate(&pick.url)?;
+        validate(&pick.thumb)?;
+        if !pick.url.contains("steamgriddb.com") {
+            return Err("That picture's address is not on SteamGridDB.".into());
+        }
+        let moving =
+            pick.animated || crate::application::sgdb_browser::is_animated(&pick.mime, &pick.url);
+        let (relative, animated_path) = if moving {
+            let original = self.cache.download_animated(&pick.url).await?;
+            let still = match self.cache.download_for_page(&pick.thumb).await {
+                Ok(still) => still,
+                Err(_) => {
+                    let (bytes, mime) = self.cache.read_animated(&original)?;
+                    if mime == "video/webm" {
+                        return Err("No still picture could be made for this animated art.".into());
+                    }
+                    let cache = self.cache.clone();
+                    tokio::task::spawn_blocking(move || cache.store_bytes(&bytes))
+                        .await
+                        .map_err(|_| "This image could not be opened.".to_owned())??
+                }
+            };
+            (still, Some(original))
+        } else {
+            (self.cache.download_for_page(&pick.url).await?, None)
+        };
+        let artist = pick
+            .artist
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| name.chars().take(64).collect::<String>());
+        let attribution = format!(
+            "SteamGridDB{}",
+            artist
+                .as_deref()
+                .map(|name| format!(" · {name}"))
+                .unwrap_or_default()
+        );
+        self.place(game_id, kind, relative, Some(&pick.url), &attribution)
+            .await?;
+        let artist_id = pick.artist_id.as_deref().filter(|id| {
+            !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit())
+        });
+        sqlx::query(
+            "INSERT INTO artwork_credits(game_id,kind,source,image_id,artist_name,artist_id,original_url,animated_path,applied_at) \
+             VALUES(?,?,'steamgriddb',?,?,?,?,?,?) \
+             ON CONFLICT(game_id,kind) DO UPDATE SET image_id=excluded.image_id,artist_name=excluded.artist_name,artist_id=excluded.artist_id, \
+             original_url=excluded.original_url,animated_path=excluded.animated_path,applied_at=excluded.applied_at",
+        )
+        .bind(game_id)
+        .bind(kind)
+        .bind(i64::try_from(pick.image_id).map_err(|_| "That picture is not valid.".to_owned())?)
+        .bind(&artist)
+        .bind(artist_id)
+        .bind(&pick.url)
+        .bind(&animated_path)
+        .bind(crate::persistence::playtime::now_ms().unwrap_or(0))
+        .execute(&self.pool)
+        .await
+        .map_err(db)?;
+        crate::events::notify("artwork");
+        Ok(())
+    }
+
+    /// The credits of a game's SteamGridDB pictures, by kind.
+    pub async fn credits(&self, game_id: &str) -> Result<Vec<ArtworkCredit>, String> {
+        sqlx::query_as(
+            "SELECT kind,image_id,artist_name,original_url,animated_path FROM artwork_credits WHERE game_id=? ORDER BY kind",
+        )
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)
+    }
+
+    /// The bytes of a game's Wide or Square picture (empty when none was picked).
+    pub async fn variant_bytes(&self, game_id: &str, kind: &str) -> Result<Vec<u8>, String> {
+        match self.variant(game_id, kind).await? {
+            Some(relative) => self.cache.read(&relative),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// An animated original kept for a SteamGridDB pick.
+    pub fn animated_bytes(&self, relative: &str) -> Result<Vec<u8>, String> {
+        self.cache.read_animated(relative).map(|(bytes, _)| bytes)
+    }
+
+    /// The Wide or Square picture of a game, when the person picked one.
+    pub async fn variant(&self, game_id: &str, kind: &str) -> Result<Option<String>, String> {
+        if !VARIANTS.contains(&kind) {
+            return Err("That kind of image is not supported.".into());
+        }
+        sqlx::query_scalar("SELECT relative_path FROM artwork_variants WHERE game_id=? AND kind=?")
+            .bind(game_id)
+            .bind(kind)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db)
+    }
+
     /// Makes a stored picture the one in use for a kind; it is the person's pick, so refreshes never replace it.
     async fn adopt(
         &self,
@@ -129,6 +329,13 @@ impl MediaEditor {
         let id = uuid::Uuid::new_v4().to_string();
         let now = crate::persistence::playtime::now_ms().unwrap_or(0);
         let mut tx = self.pool.begin().await.map_err(db)?;
+        // A new pick has its own credit (or none): the previous one goes.
+        sqlx::query("DELETE FROM artwork_credits WHERE game_id=? AND kind=?")
+            .bind(game_id)
+            .bind(kind)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "UPDATE artwork_assets SET selected=0 WHERE game_id=? AND kind=? AND selected=1",
         )
@@ -175,6 +382,25 @@ impl MediaEditor {
     pub async fn reset(&self, game_id: &str, kind: &str) -> Result<Restored, String> {
         Self::check(kind)?;
         let mut tx = self.pool.begin().await.map_err(db)?;
+        sqlx::query("DELETE FROM artwork_credits WHERE game_id=? AND kind=?")
+            .bind(game_id)
+            .bind(kind)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if VARIANTS.contains(&kind) {
+            // Wide and Square have no supplied picture: the default (the background, or the cover) shows again.
+            sqlx::query("DELETE FROM artwork_variants WHERE game_id=? AND kind=?")
+                .bind(game_id)
+                .bind(kind)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            bump(&mut tx).await?;
+            tx.commit().await.map_err(db)?;
+            crate::events::notify("artwork");
+            return Ok(Restored::Supplied);
+        }
         sqlx::query("DELETE FROM artwork_assets WHERE game_id=? AND kind=? AND (manual=1 OR provider_id='manual')")
             .bind(game_id)
             .bind(kind)

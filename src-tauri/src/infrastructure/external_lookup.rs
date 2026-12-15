@@ -11,6 +11,11 @@ pub fn open_steam_store_page(app_id: &str) -> Result<(), String> {
     open(&format!("https://store.steampowered.com/app/{app_id}"))
 }
 
+/// SteamGridDB's page where a person makes their free API key (a fixed address).
+pub fn open_steamgriddb_api_page() -> Result<(), String> {
+    open("https://www.steamgriddb.com/profile/preferences/api")
+}
+
 fn open(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {

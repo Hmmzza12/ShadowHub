@@ -2,11 +2,12 @@ import type { ReactNode } from 'react'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { cn } from '@/lib/utils'
+import { useVariantArt } from '@/features/artwork/variant-art'
 import { ArtFallback } from './game-art'
 import './landscape-art.css'
 
 /**
- * 16:9 art for Aurora's landscape cards (D45 AU1, AU4): the game's selected background art; a
+ * 16:9 art for Aurora's landscape cards (D45 AU1, AU4): the person's Wide pick, else the game's selected background art; a
  * game without one gets a card built from its cover (blurred fill, sharp cover on top), as TV does.
  * Text laid over it (`children`) always sits on a dark scrim.
  */
@@ -30,9 +31,15 @@ export function LandscapeArt({
 }) {
   const metadata = useGameMetadata(gameId)
   const hero = gameFacts(metadata.data).heroId
+  // Round 3C: the person's Wide pick comes first; else the background; else the built card.
+  const wide = useVariantArt(gameId, 'wide')
   return (
     <div className={cn('sh-landscape', greyed && 'sh-art--grey', className)}>
-      {hero ? (
+      {wide ? (
+        <span className="sh-landscape__image">
+          <img src={wide} alt="" decoding="async" />
+        </span>
+      ) : hero ? (
         <CachedArtwork id={hero} alt="" className="sh-landscape__image" />
       ) : (
         <span className="sh-landscape__built" aria-hidden="true">

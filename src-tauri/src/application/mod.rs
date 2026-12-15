@@ -26,6 +26,7 @@ pub mod picture_cache;
 pub mod play_watcher;
 pub mod profile_service;
 pub mod progress;
+pub mod sgdb_browser;
 pub mod stats_service;
 pub mod steam_art;
 pub mod steam_catalog;

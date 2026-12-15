@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataError, metadataIpc } from '@/lib/metadata-ipc'
+import { ArtworkSettings } from './artwork-settings'
 
 export function MetadataSettings() {
   const status = useQuery({
@@ -28,6 +29,7 @@ export function MetadataSettings() {
       {status.isError && (
         <p role="alert">Could not read provider configuration.</p>
       )}
+      <ArtworkSettings />
       <p>
         IGDB data is attributed to IGDB. Artwork retains its provider and artist
         credit. Commercial distribution requires a separate provider-terms

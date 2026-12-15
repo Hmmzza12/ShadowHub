@@ -219,8 +219,9 @@
   right: 6px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #fff;
-  color: #000;
+  /* The theme's accent, so the "Current" badge reads in all five themes. */
+  background: var(--sh-accent);
+  color: var(--on-accent);
   font:
     800 9px 'Segoe UI',
     sans-serif;
@@ -290,4 +291,194 @@
   position: static;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* ---- v2 (Round 3C): sources, the SteamGridDB tab and its cards ---- */
+.sh-ap__sources {
+  margin-top: 8px;
+}
+.sh-ap__sources button[aria-selected='true'] {
+  background: var(--sh-foreground);
+  color: var(--sh-background);
+}
+.sh-ap__grid[data-kind='wide'] {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+.sh-ap__grid[data-kind='square'] {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.sh-ap__files {
+  margin-top: 14px;
+}
+.sh-ap__files .sh-ap__r {
+  margin-top: 10px;
+}
+.sh-sgdb {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sh-sgdb__game {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.sh-sgdb__game > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-sgdb__game small {
+  color: var(--sh-text-3);
+}
+.sh-sgdb__chooser {
+  margin-top: 8px;
+}
+.sh-sgdb__games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-sgdb__games button {
+  padding: 5px 11px;
+  border: none;
+  border-radius: 999px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  color: var(--sh-foreground);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sh-sgdb__games small {
+  color: var(--sh-text-3);
+}
+.sh-sgdb__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.sh-sgdb__seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+}
+.sh-sgdb__seg button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sh-sgdb__seg button[aria-checked='true'] {
+  background: var(--sh-accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.sh-sgdb__select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sh-text-3);
+}
+.sh-sgdb__select select {
+  padding: 4px 8px;
+  border: 1px solid var(--sh-line);
+  border-radius: 7px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-foreground);
+  font: inherit;
+}
+.sh-sgdb__badges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+}
+.sh-sgdb__badge {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 70%);
+  color: #fff;
+  font:
+    700 9.5px 'Segoe UI',
+    sans-serif;
+}
+.sh-sgdb__badge--anim {
+  background: var(--sh-accent);
+  color: var(--on-accent);
+}
+.sh-sgdb__artist {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 7px 5px;
+  overflow: hidden;
+  background: linear-gradient(transparent, rgb(0 0 0 / 75%));
+  color: #fff;
+  font-size: 11px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-sgdb__avatar,
+.sh-sgdb__avatar > img {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+/* The shared skeleton pulse (library.css), at each kind's ratio. */
+.sh-sgdb__skeleton.sh-skeleton__art {
+  display: block;
+  border-radius: 10px;
+}
+.sh-sgdb__more {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+.sh-sgdb__nokey {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  box-shadow: inset 0 0 0 1px var(--sh-line);
+  font-size: 13px;
+}
+.sh-sgdb__nokey p {
+  margin: 6px 0 12px;
+  color: var(--sh-text-2);
+}
+.sh-sgdb__keyform {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sh-sgdb__keyform label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--sh-text-3);
+  font-size: 12px;
 }

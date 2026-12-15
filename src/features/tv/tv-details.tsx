@@ -38,6 +38,7 @@ import { TvHints } from './tv-hints'
 import { Bumper } from './tv-library'
 import { TvAchievements } from './tv-achievements'
 import { TvSessions } from './tv-sessions'
+import { SquareArt } from '@/features/artwork/square-art'
 import './tv.css'
 
 export type TvTab = 'overview' | 'achievements' | 'saves' | 'news'
@@ -187,15 +188,21 @@ export function TvDetails() {
       <div className="tv-details__hero">
         {studio ? (
           <div className="tv-album__art" aria-hidden="true">
-            <CachedArtwork
-              id={item.coverId}
-              alt=""
+            <SquareArt
+              gameId={item.id}
               className="tv-cover__image"
               fallback={
-                <ArtFallback
-                  title={item.title}
-                  heroId={item.heroId}
-                  logoId={item.logoId}
+                <CachedArtwork
+                  id={item.coverId}
+                  alt=""
+                  className="tv-cover__image"
+                  fallback={
+                    <ArtFallback
+                      title={item.title}
+                      heroId={item.heroId}
+                      logoId={item.logoId}
+                    />
+                  }
                 />
               }
             />

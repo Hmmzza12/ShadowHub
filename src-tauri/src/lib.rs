@@ -221,6 +221,9 @@ pub fn run() -> Result<(), StartupError> {
     let shutdown_launches = launches.clone();
     let metadata_settings =
         providers::settings::ProviderSettings::new(Arc::new(NativeCredentialStore), &dataset_id);
+    // The artwork picker's SteamGridDB tab, with the same saved key (Round 3C).
+    let sgdb_browser = application::sgdb_browser::SgdbBrowser::new(metadata_settings.clone())
+        .map_err(StartupError::Metadata)?;
     let mut metadata_providers: Vec<Arc<dyn plugins::MetadataProvider>> = vec![
         Arc::new(
             providers::igdb::Igdb::new(metadata_settings.clone())
@@ -683,6 +686,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(cloud)
         .manage(steam_art)
         .manage(media_editor)
+        .manage(sgdb_browser)
         .manage(executables)
         .manage(title_art)
         .manage(picture_cache)
@@ -794,6 +798,17 @@ pub fn run() -> Result<(), StartupError> {
             art_picker_commands::art_picker_candidates,
             art_picker_commands::art_picker_apply_url,
             art_picker_commands::art_picker_apply_bytes,
+            art_picker_commands::sgdb_start,
+            art_picker_commands::sgdb_search,
+            art_picker_commands::sgdb_open_api_page,
+            art_picker_commands::sgdb_images,
+            art_picker_commands::sgdb_apply,
+            art_picker_commands::artwork_credits,
+            art_picker_commands::artwork_variant_bytes,
+            art_picker_commands::artwork_variant_games,
+            art_picker_commands::artwork_animated_bytes,
+            art_picker_commands::artwork_preferences,
+            art_picker_commands::set_artwork_preferences,
             art_match_commands::art_match_skipped,
             art_match_commands::art_match_set_skipped,
             art_match_commands::art_match_open_store_page,

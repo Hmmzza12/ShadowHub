@@ -113,6 +113,9 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "art_matches",
             "artwork_assets",
             "artwork_attempts",
+            "artwork_credits",
+            "artwork_preferences",
+            "artwork_variants",
             "association_decisions",
             "catalogue_identifiers",
             "cloud_account",
@@ -194,7 +197,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 46);
+    assert_eq!(version, 48);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -202,7 +205,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        46
+        48
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -248,7 +251,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        46
+        47
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -714,7 +717,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 46
+            supported: 48
         }
     ));
     let pool = raw_pool(&paths.database).await;

@@ -403,6 +403,21 @@
   gap: 8px;
   margin-top: 4px;
 }
+/* "Art by … · SteamGridDB" for each SteamGridDB pick (Round 3C). */
+.sh-pw__credits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sh-text-2);
+  font-size: 12px;
+}
+.sh-pw__credits b {
+  color: var(--sh-foreground);
+  font-weight: var(--sh-weight-strong, 600);
+}
 .sh-pw__ok {
   display: inline-flex;
   align-items: center;
@@ -494,7 +509,10 @@
 /* Artwork: the four pictures as they are now; a click changes one. */
 .sh-pw__slots {
   display: grid;
-  grid-template-columns: 110px 1fr 150px 110px;
+  /* Cover, Wide, Background, Logo, Icon, Square (Round 3C). */
+  grid-template-columns:
+    96px minmax(0, 1.3fr) minmax(0, 1.5fr) minmax(0, 1fr)
+    72px 72px;
   align-items: end;
   gap: 12px;
 }

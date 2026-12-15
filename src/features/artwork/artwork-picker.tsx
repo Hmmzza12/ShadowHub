@@ -18,9 +18,12 @@ import { playSound } from '@/features/sound/engine'
 import { TvHints } from '@/features/tv/tv-hints'
 import {
   artPickerIpc,
+  sgdbError,
   type PickerCandidate,
   type PickerKind,
+  type SgdbImage,
 } from '@/lib/art-picker-ipc'
+import { SgdbPanel } from './sgdb-panel'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -28,16 +31,29 @@ import './artwork-picker.css'
 
 const KINDS: readonly (readonly [PickerKind, string, string])[] = [
   ['cover', 'Cover', '2 / 3'],
+  ['wide', 'Wide', '92 / 43'],
   ['hero', 'Background', '16 / 9'],
   ['logo', 'Logo', '16 / 9'],
   ['icon', 'Icon', '1 / 1'],
+  ['square', 'Square', '1 / 1'],
 ]
 
+/** Where pictures come from (Round 3C): Steam's store, SteamGridDB (your own key), or your own files. */
+type Source = 'steam' | 'sgdb' | 'files'
+const SOURCES: readonly (readonly [Source, string])[] = [
+  ['steam', 'Steam'],
+  ['sgdb', 'SteamGridDB'],
+  ['files', 'My files'],
+]
+type Chosen =
+  { from: 'steam'; url: string } | { from: 'sgdb'; image: SgdbImage }
+
 /**
- * The artwork picker (design 05, D102): Cover, Background, Logo or Icon, a search by name, the Steam store's pictures
- * (no key needed), a file of your own, or a picture pasted from the clipboard. A click chooses, Apply keeps it; what
- * you pick is yours and survives every refresh, and "Reset to automatic" gives the store's back. In Shadow Mode the
- * D-pad moves through it and L2 / R2 change the kind; choosing a file needs the desktop.
+ * The artwork picker (design 05, D102; v2 in Round 3C): one picker for every kind (Cover, Wide, Background, Logo, Icon,
+ * Square) and three sources: the Steam store's pictures (no key needed), SteamGridDB's community art (with the
+ * person's own key), and their own files or a pasted picture. A click chooses, Apply keeps it; what you pick is yours
+ * and survives every refresh, and "Reset to automatic" gives the default back. In Shadow Mode the D-pad moves through
+ * it, L1 / R1 change the source, L2 / R2 the kind, Y shows the filters; typing needs the desktop.
  */
 export function ArtworkPicker({
   game,
@@ -54,13 +70,17 @@ export function ArtworkPicker({
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<Element | null>(null)
   const [kind, setKind] = useState<PickerKind>(first)
+  const [source, setSource] = useState<Source>('steam')
   const [asked, setAsked] = useState(game.title)
-  const [chosen, setChosen] = useState<string | null>(null)
-  const [needsDesktop, setNeedsDesktop] = useState(false)
+  const [chosen, setChosen] = useState<Chosen | null>(null)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  // What needs the desktop (a file, a key or a name to type), when asked in Shadow Mode.
+  const [needsDesktop, setNeedsDesktop] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const found = useQuery({
     queryKey: ['art-picker', game.id, kind, asked],
     queryFn: () => artPickerIpc.candidates(game.id, kind, asked),
+    enabled: source === 'steam',
     retry: false,
   })
   const items: PickerCandidate[] = found.data ?? []
@@ -72,6 +92,7 @@ export function ArtworkPicker({
     void client.invalidateQueries({ queryKey: ['metadata'] })
     void client.invalidateQueries({ queryKey: ['library'] })
     void client.invalidateQueries({ queryKey: ['artwork'] })
+    void client.invalidateQueries({ queryKey: ['sgdb'] })
   }
   const done = () => {
     playSound('ratingSaved')
@@ -79,11 +100,18 @@ export function ArtworkPicker({
     onClose()
   }
   const apply = useMutation({
-    mutationFn: () => artPickerIpc.applyUrl(game.id, kind, chosen!),
+    mutationFn: (pick: Chosen) =>
+      pick.from === 'sgdb'
+        ? artPickerIpc.sgdbApply(game.id, kind, pick.image)
+        : artPickerIpc.applyUrl(game.id, kind, pick.url),
     onSuccess: done,
-    onError: (error) =>
+    onError: (error: unknown) =>
       setMessage(
-        typeof error === 'string' ? error : 'That picture could not be used.',
+        typeof error === 'string' && error.startsWith('sgdb_')
+          ? sgdbError(error)
+          : typeof error === 'string'
+            ? error
+            : 'That picture could not be used.',
       ),
   })
   const reset = useMutation({
@@ -111,18 +139,32 @@ export function ArtworkPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the picker opens
   }, [])
 
-  // The kind changes with L2 and R2 (Shadow Mode's dialogs do not hand those buttons to the screen below).
+  // Shadow Mode (its dialogs do not hand these buttons to the screen below): L2 / R2 the kind, L1 / R1 the
+  // source, Y the filters.
   useEffect(() => {
     if (!tv) return
     const onAction = (event: Event) => {
       const action = (event as CustomEvent<string>).detail
-      if (action !== 'pageUp' && action !== 'pageDown') return
-      setKind((now) => {
-        const at = KINDS.findIndex(([id]) => id === now)
-        const next =
-          KINDS[(at + (action === 'pageDown' ? 1 : -1) + KINDS.length) % 4]![0]
-        return next
-      })
+      const step = (
+        list: readonly (readonly [string, ...unknown[]])[],
+        now: string,
+        ahead: boolean,
+      ) =>
+        list[
+          (list.findIndex(([id]) => id === now) +
+            (ahead ? 1 : -1) +
+            list.length) %
+            list.length
+        ]![0]
+      if (action === 'pageUp' || action === 'pageDown') {
+        setKind((now) => step(KINDS, now, action === 'pageDown') as PickerKind)
+      } else if (action === 'previous' || action === 'next') {
+        setSource((now) => step(SOURCES, now, action === 'next') as Source)
+      } else if (action === 'favorite') {
+        setFiltersOpen((open) => !open)
+        playSound('tab')
+        return
+      } else return
       setChosen(null)
       playSound('tab')
     }
@@ -130,8 +172,14 @@ export function ArtworkPicker({
     return () => window.removeEventListener(ACTION_EVENT, onAction)
   }, [tv])
 
+  // A click chooses (Apply keeps it); in Shadow Mode A on a card applies it at once.
+  const choose = (pick: Chosen) => {
+    setChosen(pick)
+    if (tv && !apply.isPending) apply.mutate(pick)
+  }
   const back = () => {
-    if (needsDesktop) setNeedsDesktop(false)
+    if (needsDesktop) setNeedsDesktop(null)
+    else if (filtersOpen) setFiltersOpen(false)
     else onClose()
   }
   const backRef = useRef(back)
@@ -141,7 +189,7 @@ export function ArtworkPicker({
 
   const chooseFile = async () => {
     if (tv) {
-      setNeedsDesktop(true)
+      setNeedsDesktop('Choosing a file needs the desktop.')
       return
     }
     setMessage(null)
@@ -253,73 +301,135 @@ export function ArtworkPicker({
           ))}
           {tv ? <span className="sh-ap__kbd">R2</span> : null}
         </div>
-        <div className="sh-ap__bar">
-          <Field
-            label="Search the Steam store by name"
-            value={asked}
-            placeholder={game.title}
-            maxLength={200}
-            onCommit={(text) => {
-              setAsked(text || game.title)
-              setChosen(null)
-            }}
-          />
-          <Btn tone="primary" onClick={() => setChosen(null)}>
-            Search
-          </Btn>
-          <Btn onClick={() => void chooseFile()}>Choose file</Btn>
-          {tv ? null : (
-            <Btn onClick={() => void paste()}>Paste image or link</Btn>
-          )}
-        </div>
-        <div className="sh-ap__srcs">
-          <span>SOURCE</span>
-          <b aria-pressed="true">All {items.length}</b>
-          <i>Steam store {items.length}</i>
-        </div>
-        {found.isPending ? (
-          <p role="status" className="sh-ap__note">
-            Looking…
-          </p>
-        ) : null}
-        {found.isError ? (
-          <p role="alert" className="sh-ap__note">
-            The Steam store could not be reached. You can still choose a file.
-          </p>
-        ) : null}
-        {found.isSuccess && items.length === 0 ? (
-          <p className="sh-ap__note">
-            Nothing on Steam for that name. Search again, or choose a file.
-          </p>
-        ) : null}
         <div
-          className="sh-ap__grid"
-          data-kind={kind}
-          role="group"
-          aria-label="Pictures"
+          className="sh-ap__kinds sh-ap__sources"
+          role="tablist"
+          aria-label="Where pictures come from"
         >
-          {items.map((item) => (
+          {tv ? <span className="sh-ap__kbd">L1</span> : null}
+          {SOURCES.map(([id, label]) => (
             <button
-              key={item.url}
+              key={id}
               type="button"
-              className="sh-ap__opt"
-              style={{ aspectRatio: ratio }}
-              aria-pressed={chosen === item.url}
-              aria-label={`${item.title}${item.current ? ' (in use)' : ''}`}
-              onClick={() => setChosen(item.url)}
+              role="tab"
+              aria-selected={source === id}
+              onClick={() => {
+                setSource(id)
+                setChosen(null)
+                setMessage(null)
+              }}
             >
-              <CachedArtwork
-                preview={item.url}
-                alt=""
-                className="sh-ap__image"
-                skeleton
-                fallback={<span className="sh-ap__none">No picture</span>}
-              />
-              <span className="sh-ap__meta">{item.title}</span>
-              {item.current ? <span className="sh-ap__cur">IN USE</span> : null}
+              {label}
             </button>
           ))}
+          {tv ? <span className="sh-ap__kbd">R1</span> : null}
         </div>
+        {source === 'steam' ? (
+          <>
+            <div className="sh-ap__bar">
+              <Field
+                label="Search the Steam store by name"
+                value={asked}
+                placeholder={game.title}
+                maxLength={200}
+                onCommit={(text) => {
+                  setAsked(text || game.title)
+                  setChosen(null)
+                }}
+              />
+              <Btn tone="primary" onClick={() => setChosen(null)}>
+                Search
+              </Btn>
+            </div>
+            {found.isPending ? (
+              <p role="status" className="sh-ap__note">
+                Looking…
+              </p>
+            ) : null}
+            {found.isError ? (
+              <p role="alert" className="sh-ap__note">
+                The Steam store could not be reached. You can still choose a
+                file.
+              </p>
+            ) : null}
+            {found.isSuccess && items.length === 0 ? (
+              <p className="sh-ap__note">
+                {kind === 'square'
+                  ? 'Steam has no square art. Try SteamGridDB, or one of your files.'
+                  : 'Nothing on Steam for that name. Search again, or try SteamGridDB.'}
+              </p>
+            ) : null}
+            <div
+              className="sh-ap__grid"
+              data-kind={kind}
+              role="group"
+              aria-label="Pictures"
+            >
+              {items.map((item) => (
+                <button
+                  key={item.url}
+                  type="button"
+                  className="sh-ap__opt"
+                  style={{ aspectRatio: ratio }}
+                  aria-pressed={
+                    chosen?.from === 'steam' && chosen.url === item.url
+                  }
+                  aria-label={`${item.title}${item.current ? ' (current)' : ''}`}
+                  onClick={() => choose({ from: 'steam', url: item.url })}
+                >
+                  <CachedArtwork
+                    preview={item.url}
+                    alt=""
+                    className="sh-ap__image"
+                    skeleton
+                    fallback={<span className="sh-ap__none">No picture</span>}
+                  />
+                  <span className="sh-ap__meta">{item.title}</span>
+                  {item.current ? (
+                    <span className="sh-ap__cur">CURRENT</span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : source === 'sgdb' ? (
+          <SgdbPanel
+            game={game}
+            kind={kind}
+            tv={tv}
+            chosen={chosen?.from === 'sgdb' ? chosen.image.id : null}
+            filtersOpen={filtersOpen}
+            onChoose={(image) => choose({ from: 'sgdb', image })}
+            onNeedsDesktop={() =>
+              setNeedsDesktop('Typing a key or a name needs the desktop.')
+            }
+          />
+        ) : (
+          <div className="sh-ap__files">
+            <p className="sh-ap__note">
+              A PNG, JPEG or WebP picture of your own (20 MB at most), or one
+              you copied.
+            </p>
+            <div className="sh-ap__r">
+              <Btn tone="primary" onClick={() => void chooseFile()}>
+                Choose file
+              </Btn>
+              {tv ? (
+                <Btn
+                  onClick={() =>
+                    setNeedsDesktop(
+                      'Pasting a picture or link needs the desktop.',
+                    )
+                  }
+                >
+                  Paste image or link
+                </Btn>
+              ) : (
+                <Btn onClick={() => void paste()}>Paste image or link</Btn>
+              )}
+            </div>
+          </div>
+        )}
         {message ? (
           <p role="alert" className="sh-ap__note">
             {message}
@@ -337,7 +447,7 @@ export function ArtworkPicker({
             <Btn
               tone="primary"
               disabled={busy || !chosen}
-              onClick={() => apply.mutate()}
+              onClick={() => chosen && apply.mutate(chosen)}
             >
               Apply
             </Btn>
@@ -347,7 +457,8 @@ export function ArtworkPicker({
           <div className="sh-ap__hints">
             <TvHints
               hints={[
-                { action: 'confirm', label: 'Select' },
+                { action: 'confirm', label: 'Apply' },
+                { action: 'favorite', label: 'Filters' },
                 { action: 'back', label: 'Close' },
               ]}
             />
@@ -360,12 +471,12 @@ export function ArtworkPicker({
             aria-label="Needs the desktop"
           >
             <div>
-              <b>Choosing a file needs the desktop. Switch now?</b>
+              <b>{needsDesktop} Switch now?</b>
               <div className="sh-ap__r">
                 <Btn
                   data-safe-choice
                   autoFocus
-                  onClick={() => setNeedsDesktop(false)}
+                  onClick={() => setNeedsDesktop(null)}
                 >
                   Cancel
                 </Btn>

@@ -22,9 +22,9 @@ pub struct PickerCandidate {
     pub current: bool,
 }
 
-/// What a kind is called for the person: cover, background, logo or icon.
+/// The picker's kinds: cover, wide, background, logo, icon and square.
 fn check_kind(kind: &str) -> Result<(), String> {
-    matches!(kind, "cover" | "hero" | "logo" | "icon")
+    matches!(kind, "cover" | "wide" | "hero" | "logo" | "icon" | "square")
         .then_some(())
         .ok_or_else(|| "That kind of image is not supported.".to_owned())
 }
@@ -52,8 +52,11 @@ pub async fn art_picker_candidates(
     .await
     .map_err(|_| "The pictures could not be listed.".to_owned())?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT source_url FROM artwork_assets WHERE game_id=? AND kind=? AND selected=1 LIMIT 1",
+        "SELECT source_url FROM artwork_assets WHERE game_id=? AND kind=? AND selected=1 \
+         UNION ALL SELECT source_url FROM artwork_variants WHERE game_id=? AND kind=? LIMIT 1",
     )
+    .bind(&game_id)
+    .bind(&kind)
     .bind(&game_id)
     .bind(&kind)
     .fetch_optional(database.pool())
@@ -81,6 +84,21 @@ pub async fn art_picker_candidates(
     Ok(apps
         .into_iter()
         .filter_map(|(app_id, title)| {
+            // Steam has no square art; its wide art is the store's header capsule.
+            if kind == "square" {
+                return None;
+            }
+            if kind == "wide" {
+                let url = format!(
+                    "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg"
+                );
+                return Some(PickerCandidate {
+                    source: "steam",
+                    title,
+                    current: current.as_deref() == Some(url.as_str()),
+                    url,
+                });
+            }
             let plain = cdn_url(&app_id, &kind)?;
             let url = assets
                 .get(&app_id)
@@ -135,4 +153,209 @@ pub async fn art_picker_apply_bytes(
     };
     check_kind(&kind)?;
     editor.set_from_bytes(&game, &kind, bytes.clone()).await
+}
+
+// ---- SteamGridDB (Round 3C): only with the person's own key ----
+
+use crate::application::{
+    media_editor::{ArtworkCredit, SgdbPick},
+    sgdb_browser::{SgdbBrowser, SgdbFilters, SgdbGame, SgdbImage},
+};
+
+/// What the picker needs to know first: whether a key is saved, the Steam app the game is (when known) and
+/// the SteamGridDB game for it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SgdbStart {
+    pub has_key: bool,
+    pub steam_app_id: Option<u32>,
+    pub game: Option<SgdbGame>,
+}
+
+#[tauri::command]
+pub async fn sgdb_start(
+    game_id: String,
+    database: State<'_, crate::persistence::Database>,
+    browser: State<'_, SgdbBrowser>,
+) -> Result<SgdbStart, String> {
+    let has_key = browser.has_key();
+    let app: Option<String> = sqlx::query_scalar(
+        "SELECT app_id FROM ( \
+           SELECT gs.external_id AS app_id, 0 AS ord FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+           WHERE si.source_type_id='steam' AND gs.game_id=?1 \
+           UNION ALL SELECT store_app_id, 1 FROM art_matches WHERE game_id=?1 AND linked=1 \
+         ) ORDER BY ord LIMIT 1",
+    )
+    .bind(&game_id)
+    .fetch_optional(database.pool())
+    .await
+    .map_err(|_| "sgdb_unreachable".to_owned())?;
+    let steam_app_id = app
+        .and_then(|id| id.trim().parse::<u32>().ok())
+        .filter(|id| *id > 0);
+    let game = match (has_key, steam_app_id) {
+        (true, Some(app)) => browser.game_for_steam(app).await?,
+        _ => None,
+    };
+    Ok(SgdbStart {
+        has_key,
+        steam_app_id,
+        game,
+    })
+}
+
+#[tauri::command]
+pub async fn sgdb_search(
+    term: String,
+    browser: State<'_, SgdbBrowser>,
+) -> Result<Vec<SgdbGame>, String> {
+    browser.search(&term).await
+}
+
+/// One page of a SteamGridDB game's pictures for a kind. The content flags come from the person's
+/// settings, never from the page.
+#[tauri::command]
+pub async fn sgdb_images(
+    sgdb_game_id: u64,
+    kind: String,
+    mut filters: SgdbFilters,
+    database: State<'_, crate::persistence::Database>,
+    browser: State<'_, SgdbBrowser>,
+) -> Result<Vec<SgdbImage>, String> {
+    check_kind(&kind).map_err(|_| "sgdb_bad_kind".to_owned())?;
+    let prefs = preferences(database.pool()).await?;
+    filters.show_nsfw = prefs.show_nsfw;
+    filters.show_humor = prefs.show_humor;
+    filters.show_epilepsy = prefs.show_epilepsy;
+    browser.images(sgdb_game_id, &kind, &filters).await
+}
+
+#[tauri::command]
+pub async fn sgdb_apply(
+    game_id: String,
+    kind: String,
+    pick: SgdbPick,
+    editor: State<'_, MediaEditor>,
+) -> Result<(), String> {
+    check_kind(&kind)?;
+    editor.set_from_sgdb(&game_id, &kind, &pick).await
+}
+
+/// "Art by ... · SteamGridDB" for each kind that has a SteamGridDB pick.
+#[tauri::command]
+pub async fn artwork_credits(
+    game_id: String,
+    editor: State<'_, MediaEditor>,
+) -> Result<Vec<ArtworkCredit>, String> {
+    editor.credits(&game_id).await
+}
+
+/// A game's Wide or Square picture (empty when none was picked).
+#[tauri::command]
+pub async fn artwork_variant_bytes(
+    game_id: String,
+    kind: String,
+    editor: State<'_, MediaEditor>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        editor.variant_bytes(&game_id, &kind).await?,
+    ))
+}
+
+/// An animated original (`animated/<hash>.<ext>`), for the page to play.
+#[tauri::command]
+pub fn artwork_animated_bytes(
+    relative_path: String,
+    editor: State<'_, MediaEditor>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        editor.animated_bytes(&relative_path)?,
+    ))
+}
+
+#[derive(Clone, Debug, Serialize, serde::Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtworkPreferences {
+    /// "always", "hover" (on hover or focus) or "never".
+    pub animated: String,
+    pub show_nsfw: bool,
+    pub show_humor: bool,
+    pub show_epilepsy: bool,
+}
+
+async fn preferences(pool: &sqlx::SqlitePool) -> Result<ArtworkPreferences, String> {
+    sqlx::query_as(
+        "SELECT animated,show_nsfw,show_humor,show_epilepsy FROM artwork_preferences WHERE singleton=1",
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "The artwork settings could not be read.".to_owned())
+    .map(|row| {
+        row.unwrap_or(ArtworkPreferences {
+            animated: "hover".into(),
+            show_nsfw: false,
+            show_humor: false,
+            show_epilepsy: false,
+        })
+    })
+}
+
+#[tauri::command]
+pub async fn artwork_preferences(
+    database: State<'_, crate::persistence::Database>,
+) -> Result<ArtworkPreferences, String> {
+    preferences(database.pool()).await
+}
+
+/// Saves the artwork settings. Showing epilepsy-flagged images needs `epilepsy_confirmed` (the page
+/// shows the warning first).
+#[tauri::command]
+pub async fn set_artwork_preferences(
+    preferences: ArtworkPreferences,
+    epilepsy_confirmed: bool,
+    database: State<'_, crate::persistence::Database>,
+) -> Result<(), String> {
+    if !matches!(preferences.animated.as_str(), "always" | "hover" | "never") {
+        return Err("That animated artwork setting is not supported.".into());
+    }
+    if preferences.show_epilepsy && !epilepsy_confirmed {
+        return Err("Confirm the warning before showing images flagged for epilepsy.".into());
+    }
+    sqlx::query(
+        "INSERT INTO artwork_preferences(singleton,animated,show_nsfw,show_humor,show_epilepsy,updated_at) VALUES(1,?,?,?,?,?) \
+         ON CONFLICT(singleton) DO UPDATE SET animated=excluded.animated,show_nsfw=excluded.show_nsfw,show_humor=excluded.show_humor, \
+         show_epilepsy=excluded.show_epilepsy,updated_at=excluded.updated_at",
+    )
+    .bind(&preferences.animated)
+    .bind(preferences.show_nsfw)
+    .bind(preferences.show_humor)
+    .bind(preferences.show_epilepsy)
+    .bind(crate::persistence::playtime::now_ms().unwrap_or(0))
+    .execute(database.pool())
+    .await
+    .map_err(|_| "The artwork settings could not be saved.".to_owned())?;
+    crate::events::notify("artwork");
+    Ok(())
+}
+
+/// The games that have a Wide (or Square) pick, so a long library asks for pictures only where there are some.
+#[tauri::command]
+pub async fn artwork_variant_games(
+    kind: String,
+    database: State<'_, crate::persistence::Database>,
+) -> Result<Vec<String>, String> {
+    if !matches!(kind.as_str(), "wide" | "square") {
+        return Err("That kind of image is not supported.".into());
+    }
+    sqlx::query_scalar("SELECT game_id FROM artwork_variants WHERE kind=? ORDER BY game_id")
+        .bind(&kind)
+        .fetch_all(database.pool())
+        .await
+        .map_err(|_| "The pictures could not be listed.".to_owned())
+}
+
+/// Opens SteamGridDB's API key page in the default browser.
+#[tauri::command]
+pub fn sgdb_open_api_page() -> Result<(), String> {
+    crate::infrastructure::external_lookup::open_steamgriddb_api_page()
 }
