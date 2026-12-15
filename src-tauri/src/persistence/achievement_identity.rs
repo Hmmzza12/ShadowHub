@@ -85,7 +85,28 @@ pub(crate) async fn merge(
     .bind(loser)
     .execute(&mut **transaction)
     .await?;
+    // What the person tracks themselves moves with the game; the winner keeps its own on a clash.
     for statement in [
+        "INSERT OR IGNORE INTO achievement_custom_definitions          SELECT ?,achievement_id,display_name,description,hidden,icon_kind,icon_ref,position,created_at,updated_at          FROM achievement_custom_definitions WHERE game_id=?",
+        "INSERT OR IGNORE INTO achievement_manual_unlocks          SELECT ?,source,achievement_id,unlocked_at,created_at,updated_at FROM achievement_manual_unlocks WHERE game_id=?",
+        "INSERT OR IGNORE INTO achievement_unlock_notices          SELECT ?,achievement_id,notified_at FROM achievement_unlock_notices WHERE game_id=?",
+    ] {
+        sqlx::query(statement)
+            .bind(winner)
+            .bind(loser)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    // The winner's summary is worked out again the next time its achievements are read.
+    sqlx::query("DELETE FROM achievement_game_summary WHERE game_id IN (?,?)")
+        .bind(winner)
+        .bind(loser)
+        .execute(&mut **transaction)
+        .await?;
+    for statement in [
+        "DELETE FROM achievement_manual_unlocks WHERE game_id=?",
+        "DELETE FROM achievement_custom_definitions WHERE game_id=?",
+        "DELETE FROM achievement_unlock_notices WHERE game_id=?",
         "DELETE FROM achievement_sync_state WHERE game_id=?",
         "DELETE FROM achievement_observations WHERE game_id=?",
         "DELETE FROM achievement_definitions WHERE game_id=?",

@@ -190,6 +190,7 @@ fn game() -> GameIdentity {
             source_instance_id: "steam-default".into(),
             source_game_id: "1245620".into(),
         }],
+        steam_app: None,
     }
 }
 

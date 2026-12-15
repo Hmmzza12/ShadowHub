@@ -313,6 +313,7 @@ async fn metadata_and_achievement_contracts_keep_provenance_and_identity_boundar
             source_instance_id: SourceInstanceId::new("ext-fixture-source"),
             source_game_id: "demo".into(),
         }],
+        steam_app: None,
     };
     assert!(a.supports(&game));
     assert_eq!(a.kind(), AchievementProviderKind::Local);
@@ -323,6 +324,7 @@ async fn metadata_and_achievement_contracts_keep_provenance_and_identity_boundar
     let unrelated = GameIdentity {
         canonical_id: CanonicalGameId::new("other"),
         sources: vec![],
+        steam_app: None,
     };
     assert!(!a.supports(&unrelated));
     assert!(matches!(

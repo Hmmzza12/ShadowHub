@@ -15,7 +15,8 @@ const LOGIN_USERS_LIMIT: u64 = 1024 * 1024;
 const LOCAL_CONFIG_LIMIT: u64 = 64 * 1024 * 1024;
 const ACHIEVEMENT_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 /// A SteamID64 is this number plus the account number the `userdata` folders are named by.
-const STEAM_ID64_BASE: u64 = 76_561_197_960_265_728;
+/// A SteamID64 minus this is the account number Steam uses in file names.
+pub const STEAM_ID64_BASE: u64 = 76_561_197_960_265_728;
 
 #[derive(Clone, Debug)]
 pub struct LocalSteamScanner {
@@ -116,18 +117,29 @@ impl LocalSteamScanner {
     /// the most recent account's stats (which are unlocked). Either may be missing: Steam writes them
     /// when it has looked at the game.
     pub fn achievement_files(&self, app_id: u32) -> Result<AchievementFiles, SteamRootError> {
+        self.achievement_files_for(app_id, None)
+    }
+
+    /// The same for a given account number (none: the most recent login).
+    pub fn achievement_files_for(
+        &self,
+        app_id: u32,
+        account: Option<u64>,
+    ) -> Result<AchievementFiles, SteamRootError> {
         let root = self.resolve_root()?;
         let stats = root.join("appcache").join("stats");
         let schema = read_bytes_bounded(
             &stats.join(format!("UserGameStatsSchema_{app_id}.bin")),
             ACHIEVEMENT_FILE_LIMIT,
         );
-        let account = read_bounded(
-            &root.join("config").join("loginusers.vdf"),
-            LOGIN_USERS_LIMIT,
-        )
-        .ok()
-        .and_then(|users| most_recent_account(&users));
+        let account = account.or_else(|| {
+            read_bounded(
+                &root.join("config").join("loginusers.vdf"),
+                LOGIN_USERS_LIMIT,
+            )
+            .ok()
+            .and_then(|users| most_recent_account(&users))
+        });
         let user = account.and_then(|account| {
             read_bytes_bounded(
                 &stats.join(format!("UserGameStats_{account}_{app_id}.bin")),
@@ -177,6 +189,79 @@ pub struct LocalPlay {
     pub minutes: u64,
     /// Seconds since 1970 of the last play, when Steam recorded one.
     pub last_played: Option<u64>,
+}
+
+/// One Steam account that has signed in on this PC: its account number, the name it shows to friends,
+/// and whether it is the most recent login. The login name is never read.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamLoginAccount {
+    pub account_id: u64,
+    pub name: String,
+    pub most_recent: bool,
+}
+
+impl LocalSteamScanner {
+    /// The accounts in `config\loginusers.vdf`, most recent first. Nothing when Steam is not found.
+    pub fn login_accounts(&self) -> Vec<SteamLoginAccount> {
+        let Ok(root) = self.resolve_root() else {
+            return Vec::new();
+        };
+        read_bounded(
+            &root.join("config").join("loginusers.vdf"),
+            LOGIN_USERS_LIMIT,
+        )
+        .map(|text| login_accounts(&text))
+        .unwrap_or_default()
+    }
+}
+
+/// Every account of a `loginusers.vdf`, most recent first (see `most_recent_account`).
+pub fn login_accounts(login_users: &str) -> Vec<SteamLoginAccount> {
+    let recent = most_recent_account(login_users);
+    let Ok(tree) = vdf::parse(login_users) else {
+        return Vec::new();
+    };
+    let Some(Value::Object(users)) = vdf::field(&tree, "users") else {
+        return Vec::new();
+    };
+    let mut accounts: Vec<(u64, SteamLoginAccount)> = Vec::new();
+    for (id, value) in users {
+        let Value::Object(user) = value else { continue };
+        let Some(account) = id
+            .parse::<u64>()
+            .ok()
+            .and_then(|id64| id64.checked_sub(STEAM_ID64_BASE))
+            .filter(|account| *account > 0 && *account <= u64::from(u32::MAX))
+        else {
+            continue;
+        };
+        let name = match vdf::field(user, "PersonaName") {
+            Some(Value::String(text)) if !text.trim().is_empty() => {
+                text.trim().chars().take(64).collect()
+            }
+            _ => format!("Steam account {account}"),
+        };
+        let stamp = match vdf::field(user, "Timestamp") {
+            Some(Value::String(text)) => text.trim().parse::<u64>().unwrap_or(0),
+            _ => 0,
+        };
+        accounts.push((
+            stamp,
+            SteamLoginAccount {
+                account_id: account,
+                name,
+                most_recent: Some(account) == recent,
+            },
+        ));
+    }
+    accounts.sort_by(|a, b| {
+        b.1.most_recent
+            .cmp(&a.1.most_recent)
+            .then(b.0.cmp(&a.0))
+            .then(a.1.account_id.cmp(&b.1.account_id))
+    });
+    accounts.into_iter().map(|(_, account)| account).collect()
 }
 
 /// The account number of the most recent Steam login (`MostRecent` 1, else the latest `Timestamp`).

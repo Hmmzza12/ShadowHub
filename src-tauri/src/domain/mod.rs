@@ -99,6 +99,16 @@ pub struct SourceGameRef {
 pub struct GameIdentity {
     pub canonical_id: CanonicalGameId,
     pub sources: Vec<SourceGameRef>,
+    /// The one Steam app this game is, when it is known: from any Steam library source, else from the
+    /// Store match the person linked to a game they added themselves.
+    pub steam_app: Option<SteamApp>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SteamApp {
+    pub app_id: u32,
+    /// True when the game is in a Steam library (owned there); false for a Store match only.
+    pub in_library: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

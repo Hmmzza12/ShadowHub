@@ -85,7 +85,8 @@ export function toastText(toast: Pick<Toast, 'title' | 'detail'>) {
 }
 
 export function createToastQueue({
-  maxVisible = 3,
+  // Design 10: two at a time, the newest at the bottom; the rest wait their turn.
+  maxVisible = 2,
   duration = 5000,
   actionDuration = 10_000,
 }: ToastQueueOptions = {}): ToastQueue {

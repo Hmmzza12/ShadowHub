@@ -297,6 +297,7 @@ mod tests {
         let game = GameIdentity {
             canonical_id: "g".into(),
             sources: vec![],
+            steam_app: None,
         };
         assert!(matches!(
             provider

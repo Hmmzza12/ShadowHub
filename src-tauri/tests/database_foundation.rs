@@ -102,12 +102,17 @@ async fn fresh_database_applies_migration_and_records_identity() {
         tables,
         vec![
             "_sqlx_migrations",
+            "achievement_custom_definitions",
             "achievement_definitions",
+            "achievement_game_summary",
+            "achievement_manual_unlocks",
             "achievement_observations",
             "achievement_provider_preferences",
             "achievement_providers",
             "achievement_rarity_cache",
+            "achievement_settings",
             "achievement_sync_state",
+            "achievement_unlock_notices",
             "achievement_user_corrections",
             "art_match_skips",
             "art_matches",
@@ -194,7 +199,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
     .fetch_one(database.pool())
     .await
     .unwrap();
-    assert_eq!(version, 46);
+    assert_eq!(version, 47);
     assert!(success);
     assert!(checksum_size > 0);
     assert_eq!(
@@ -202,7 +207,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             .fetch_one(database.pool())
             .await
             .unwrap(),
-        46
+        47
     );
 
     let (dataset_id, revision) = sqlx::query_as::<_, (String, i64)>(
@@ -248,7 +253,7 @@ async fn reopening_preserves_data_and_dataset_identity() {
             .fetch_one(second.pool())
             .await
             .unwrap(),
-        46
+        47
     );
     assert!(backup_files(&paths.backups).is_empty());
 }
@@ -714,7 +719,7 @@ async fn newer_schema_version_is_rejected_without_data_loss() {
         error,
         DatabaseError::UnsupportedSchema {
             found: 999,
-            supported: 46
+            supported: 47
         }
     ));
     let pool = raw_pool(&paths.database).await;

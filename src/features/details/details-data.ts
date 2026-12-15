@@ -1,7 +1,4 @@
-import { useEffect, useRef } from 'react'
-import { playSound } from '@/features/sound/engine'
 import { useQuery } from '@tanstack/react-query'
-import { toasts } from '@/features/feedback/toast-queue'
 import { overviewIpc } from '@/lib/overview-ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
@@ -186,41 +183,7 @@ export function useAchievements(gameId: string) {
     queryFn: () => achievementIpc.details(gameId),
     retry: false,
   })
-  // D54: an achievement that unlocks while this game's page is open (a refresh after play) shows
-  // as an unlock card. The first read of the list never does; only a later one that has more.
-  const seen = useRef<Set<string> | null>(null)
-  const items = query.data?.items
-  useEffect(() => {
-    if (!items) return
-    const unlocked = items.filter((item) => item.state === 'unlocked')
-    if (seen.current) {
-      const fresh = unlocked.filter((item) => !seen.current!.has(item.id))
-      // D67: a chime for an unlock, a golden one when a tenth of players or fewer have it.
-      if (fresh.length > 0)
-        playSound(
-          fresh.some((item) => (item.globalPercent ?? 100) <= 10)
-            ? 'rare'
-            : 'achievement',
-        )
-      if (fresh.length > 3)
-        toasts.done({
-          title: `${fresh.length} achievements unlocked`,
-          variant: 'achievement',
-          // Board 36: the card stays 4 s.
-          duration: 4000,
-        })
-      else
-        for (const item of fresh)
-          toasts.done({
-            title: 'Achievement unlocked',
-            detail: item.name,
-            variant: 'achievement',
-            kind: (item.globalPercent ?? 100) <= 10 ? 'rare' : 'achievement',
-            duration: 4000,
-          })
-    }
-    seen.current = new Set(unlocked.map((item) => item.id))
-  }, [items])
+  // Unlock toasts come from the app-wide unlock watcher (Round 3A), for every game, page open or not.
   return query
 }
 

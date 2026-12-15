@@ -278,7 +278,7 @@ impl LibraryStore {
              ) \
              SELECT g.id AS game_id, g.title, g.title_sort, g.last_played, g.played_ms, g.save_status, \
                     COALESCE(collection.favorite,0) AS favorite, collection.status AS collection_status, COALESCE(collection.hidden,0) AS hidden, art.id AS cover_id, hero.id AS hero_id, logo.id AS logo_id, \
-                    COALESCE(achievement_totals.achievement_total,0) AS achievement_total, COALESCE(achievement_totals.achievement_unlocked,0) AS achievement_unlocked, \
+                    COALESCE(summary.total,achievement_totals.achievement_total,0) AS achievement_total, COALESCE(summary.unlocked,achievement_totals.achievement_unlocked,0) AS achievement_unlocked, summary.source AS achievement_source, \
                     preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
                     si.id AS source_instance_id, si.source_type_id, si.display_name, \
@@ -288,7 +288,7 @@ impl LibraryStore {
              LEFT JOIN artwork_assets art ON art.game_id=g.id AND art.kind='cover' AND art.selected=1 AND art.relative_path IS NOT NULL \
              LEFT JOIN artwork_assets hero ON hero.game_id=g.id AND hero.kind='hero' AND hero.selected=1 AND hero.relative_path IS NOT NULL \
              LEFT JOIN artwork_assets logo ON logo.game_id=g.id AND logo.kind='logo' AND logo.selected=1 AND logo.relative_path IS NOT NULL \
-             LEFT JOIN achievement_totals ON achievement_totals.game_id=g.id \
+             LEFT JOIN achievement_totals ON achievement_totals.game_id=g.id              LEFT JOIN achievement_game_summary summary ON summary.game_id=g.id \
              LEFT JOIN preferred_game_sources preference ON preference.game_id=g.id \
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
@@ -325,6 +325,7 @@ impl LibraryStore {
                         "achievement unlocked count",
                         row.try_get("achievement_unlocked")?,
                     )?,
+                    achievement_source: row.try_get("achievement_source")?,
                     id: CanonicalGameId::new(game_id.clone()),
                     title: row.try_get("title")?,
                     preferred_source_id: row.try_get("preferred_source_id")?,
@@ -966,6 +967,9 @@ pub struct LibraryItem {
     pub logo_id: Option<String>,
     pub achievement_total: u64,
     pub achievement_unlocked: u64,
+    /// Where the counts come from when the achievement service has worked them out: "official",
+    /// "local", "manual" (ticked by hand) or "custom" (the person's own); none before that.
+    pub achievement_source: Option<String>,
     pub preferred_source_id: Option<String>,
     /// Unix ms of the latest session start, if the game was ever played.
     pub last_played_at: Option<i64>,

@@ -2,6 +2,7 @@ import { listen } from '@tauri-apps/api/event'
 import { playSound } from '@/features/sound/engine'
 import type { QueryClient } from '@tanstack/react-query'
 import { backupDone } from '@/features/motion/pack-1'
+import { UNLOCKS_EVENT } from '@/features/achievements/unlock-toasts'
 
 /** What each backend "changed" topic refreshes (src-tauri/src/events.rs). */
 const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
@@ -12,6 +13,7 @@ const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
   artwork: [['artwork'], ['library'], ['profile']],
   cloud: [['cloud'], ['library'], ['saves']],
   wishlist: [['store'], ['library']],
+  achievements: [['achievements'], ['library'], ['profile']],
 }
 
 let live = false
@@ -56,6 +58,9 @@ export function subscribeAppEvents(client: QueryClient) {
     void refreshFor(client, event.payload)
     // D66 (8): a save backup finished: the shield fills, its check draws and the copies count pops.
     if (event.payload === 'saves') playSound('backup')
+    // New unlocks for some game: the unlock watcher asks for them and shows the toasts.
+    if (event.payload === 'achievements')
+      window.dispatchEvent(new Event(UNLOCKS_EVENT))
     if (event.payload === 'saves')
       document.querySelectorAll<HTMLElement>('[data-saves-pulse]').forEach(
         (element) =>

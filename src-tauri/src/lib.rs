@@ -442,11 +442,16 @@ pub fn run() -> Result<(), StartupError> {
                 }),
                 Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
             )
+            .map(|provider| provider.with_steam_settings(steam_settings.clone()))
             .map_err(|error| StartupError::Metadata(error.to_string()))?,
         ),
+        // With a Steam key it is the main list (Round 3A); same language as the local files.
         Arc::new(
-            providers::steam_achievements::SteamAchievementProvider::new(steam_settings.clone())
-                .map_err(|error| StartupError::Metadata(error.to_string()))?,
+            providers::steam_achievements::SteamAchievementProvider::new(
+                steam_settings.clone(),
+                infrastructure::region::user_steam_language(),
+            )
+            .map_err(|error| StartupError::Metadata(error.to_string()))?,
         ),
         Arc::new(
             tauri::async_runtime::block_on(
@@ -517,6 +522,47 @@ pub fn run() -> Result<(), StartupError> {
             // Idle: wakes at once when pictures were let go, else looks again in ten minutes.
             let wait = std::time::Duration::from_secs(if worked { 2 } else { 600 });
             let _ = tokio::time::timeout(wait, background_wake.notified()).await;
+        }
+    });
+    // With a Steam key, the key-based list too: slower (each game at most once a day), one game at a
+    // time, never while a game runs, and backing off when Steam rate-limits.
+    let keyed_achievements = achievements.clone();
+    let keyed_launches = launches.clone();
+    let keyed_pool = database.pool().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+        let mut backoff = 15 * 60;
+        loop {
+            let running = keyed_launches
+                .statuses()
+                .await
+                .iter()
+                .any(|status| status.state == "running");
+            let pass = if running {
+                application::achievement_service::KeyedPass::Idle
+            } else {
+                keyed_achievements
+                    .refresh_next_keyed(&keyed_pool, 24 * 3_600_000)
+                    .await
+            };
+            let wait = match pass {
+                application::achievement_service::KeyedPass::Worked => {
+                    backoff = 15 * 60;
+                    10
+                }
+                application::achievement_service::KeyedPass::Idle => 30 * 60,
+                application::achievement_service::KeyedPass::RateLimited => {
+                    tracing::info!(
+                        event = "achievement_keyed_backoff",
+                        seconds = backoff,
+                        "Steam rate-limited the achievement refresh; waiting"
+                    );
+                    let wait = backoff;
+                    backoff = (backoff * 2).min(6 * 3600);
+                    wait
+                }
+            };
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
     });
     let mut completed_sessions = launches.subscribe_completed_sessions();
@@ -761,6 +807,15 @@ pub fn run() -> Result<(), StartupError> {
             achievement_commands::cancel_achievement_refresh,
             achievement_commands::correct_local_achievement,
             achievement_commands::achievement_icon_bytes,
+            achievement_commands::achievement_take_unlocks,
+            achievement_commands::achievement_tick,
+            achievement_commands::achievement_custom_create,
+            achievement_commands::achievement_custom_update,
+            achievement_commands::achievement_custom_delete,
+            achievement_commands::achievement_custom_reorder,
+            achievement_commands::achievement_custom_icon_from_file,
+            achievement_commands::achievement_steam_accounts,
+            achievement_commands::set_achievement_steam_account,
             appearance_commands::appearance_state,
             appearance_commands::update_appearance,
             appearance_commands::restore_appearance_defaults,

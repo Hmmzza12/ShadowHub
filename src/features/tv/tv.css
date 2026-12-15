@@ -2266,6 +2266,13 @@
   gap: 6px;
   margin-left: auto;
 }
+.tv-strip__hand {
+  padding: 0 6px;
+  border: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: 5px;
+  font-size: 0.85em;
+  color: var(--sh-text-3);
+}
 .tv-strip__bar {
   height: 5px;
   margin-top: 8px;

@@ -11,6 +11,11 @@ pub struct AchievementSnapshot {
     pub sync_states: Vec<AchievementSyncSnapshot>,
     pub corrections: Vec<AchievementCorrectionSnapshot>,
     pub local_rules: Vec<LocalAchievementRuleSnapshot>,
+    /// The person's own achievements and ticks (Round 3A); absent in older snapshots.
+    #[serde(default)]
+    pub custom_definitions: Vec<CustomDefinitionSnapshot>,
+    #[serde(default)]
+    pub manual_unlocks: Vec<ManualUnlockSnapshot>,
 }
 
 impl AchievementSnapshot {
@@ -49,11 +54,24 @@ impl AchievementSnapshot {
             )
             .fetch_all(&mut **transaction)
             .await?,
+            custom_definitions: sqlx::query_as(
+                "SELECT * FROM achievement_custom_definitions ORDER BY game_id,position,achievement_id",
+            )
+            .fetch_all(&mut **transaction)
+            .await?,
+            manual_unlocks: sqlx::query_as(
+                "SELECT * FROM achievement_manual_unlocks ORDER BY game_id,source,achievement_id",
+            )
+            .fetch_all(&mut **transaction)
+            .await?,
         })
     }
 
     pub async fn clear(transaction: &mut Transaction<'_, Sqlite>) -> Result<(), sqlx::Error> {
         for statement in [
+            "DELETE FROM achievement_manual_unlocks",
+            "DELETE FROM achievement_custom_definitions",
+            "DELETE FROM achievement_game_summary",
             "DELETE FROM local_achievement_rules",
             "DELETE FROM achievement_user_corrections WHERE reverses_id IS NOT NULL",
             "DELETE FROM achievement_user_corrections",
@@ -169,6 +187,32 @@ impl AchievementSnapshot {
                 .execute(&mut **transaction)
                 .await?;
         }
+        for row in &self.custom_definitions {
+            sqlx::query("INSERT INTO achievement_custom_definitions VALUES(?,?,?,?,?,?,?,?,?,?)")
+                .bind(&row.game_id)
+                .bind(&row.achievement_id)
+                .bind(&row.display_name)
+                .bind(&row.description)
+                .bind(row.hidden)
+                .bind(&row.icon_kind)
+                .bind(&row.icon_ref)
+                .bind(row.position)
+                .bind(row.created_at)
+                .bind(row.updated_at)
+                .execute(&mut **transaction)
+                .await?;
+        }
+        for row in &self.manual_unlocks {
+            sqlx::query("INSERT INTO achievement_manual_unlocks VALUES(?,?,?,?,?,?)")
+                .bind(&row.game_id)
+                .bind(&row.source)
+                .bind(&row.achievement_id)
+                .bind(row.unlocked_at)
+                .bind(row.created_at)
+                .bind(row.updated_at)
+                .execute(&mut **transaction)
+                .await?;
+        }
         Ok(())
     }
 
@@ -180,6 +224,8 @@ impl AchievementSnapshot {
             + self.sync_states.len()
             + self.corrections.len()
             + self.local_rules.len()
+            + self.custom_definitions.len()
+            + self.manual_unlocks.len()
     }
 }
 
@@ -270,6 +316,32 @@ pub struct LocalAchievementRuleSnapshot {
     pub configuration_json: String,
     pub enabled: bool,
     pub approved_at: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CustomDefinitionSnapshot {
+    pub game_id: String,
+    pub achievement_id: String,
+    pub display_name: String,
+    pub description: Option<String>,
+    pub hidden: bool,
+    pub icon_kind: String,
+    pub icon_ref: Option<String>,
+    pub position: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, FromRow, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ManualUnlockSnapshot {
+    pub game_id: String,
+    pub source: String,
+    pub achievement_id: String,
+    pub unlocked_at: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
