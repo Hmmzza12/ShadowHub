@@ -212,6 +212,16 @@
   height: 100%;
   object-fit: cover;
 }
+/* A Square pick (Round 3C) shows whole, centred in the card's picture area. */
+.sh-showcase__cover .sh-showcase__square {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  transform: translateY(-50%);
+}
 .sh-showcase__title {
   overflow: hidden;
   font-weight: 600;

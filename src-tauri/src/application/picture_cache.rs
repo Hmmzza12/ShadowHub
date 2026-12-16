@@ -259,6 +259,13 @@ impl PictureCache {
         .await
         .map_err(db)?;
         kept.extend(icons);
+        // Wide and Square picks are the person's own: never cleared.
+        let variants: Vec<String> =
+            sqlx::query_scalar("SELECT relative_path FROM artwork_variants")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db)?;
+        kept.extend(variants);
         Ok(kept)
     }
 

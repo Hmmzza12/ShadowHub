@@ -79,7 +79,13 @@ mod windows {
             let buffer = CredentialBuffer(raw);
             // SAFETY: CredReadW returned a valid CREDENTIALW for the lifetime of `buffer`.
             let credential = unsafe { &*buffer.0 };
-            let username = wide_pointer_to_string(credential.UserName)?;
+            // A credential saved without a user name (a key alone, as SteamGridDB's) comes back with
+            // no user name at all: that is an empty name, not damaged data.
+            let username = if credential.UserName.is_null() {
+                String::new()
+            } else {
+                wide_pointer_to_string(credential.UserName)?
+            };
             let blob_length = usize::try_from(credential.CredentialBlobSize)
                 .map_err(|_| CredentialStoreError::InvalidData)?;
             if credential.CredentialBlob.is_null() && blob_length != 0 {
@@ -218,5 +224,20 @@ mod tests {
         assert_eq!(loaded.secret(), credential.secret());
         store.remove(&target).unwrap();
         assert!(store.load(&target).unwrap().is_none());
+    }
+
+    /// A key-only credential (SteamGridDB has no user name): Windows hands back no user name at all.
+    #[test]
+    fn native_store_round_trips_a_credential_without_a_user_name() {
+        let store = NativeCredentialStore;
+        let target = format!("SHADOW_HUB/test/{}", Uuid::new_v4());
+        let credential = StoredCredential::new("", "disposable-secret");
+
+        store.save(&target, &credential).unwrap();
+        let loaded = store.load(&target);
+        store.remove(&target).unwrap();
+        let loaded = loaded.unwrap().unwrap();
+        assert_eq!(loaded.username(), "");
+        assert_eq!(loaded.secret(), credential.secret());
     }
 }

@@ -71,6 +71,26 @@ pub(crate) async fn merge(
         .bind(loser)
         .execute(&mut **tx)
         .await?;
+    // Wide/Square picks and credits move too; the survivor keeps its own where both have one.
+    for statement in [
+        "INSERT OR IGNORE INTO artwork_variants SELECT ?,kind,relative_path,source_url,attribution,updated_at FROM artwork_variants WHERE game_id=?",
+        "INSERT OR IGNORE INTO artwork_credits SELECT ?,kind,source,image_id,artist_name,artist_id,original_url,animated_path,applied_at FROM artwork_credits WHERE game_id=?",
+    ] {
+        sqlx::query(statement)
+            .bind(winner)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
+    }
+    for statement in [
+        "DELETE FROM artwork_variants WHERE game_id=?",
+        "DELETE FROM artwork_credits WHERE game_id=?",
+    ] {
+        sqlx::query(statement)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
+    }
     sqlx::query("UPDATE metadata_audit SET game_id=? WHERE game_id=?")
         .bind(winner)
         .bind(loser)

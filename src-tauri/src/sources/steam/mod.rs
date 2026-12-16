@@ -1,4 +1,5 @@
 mod api;
+pub mod appinfo;
 pub mod catalog;
 mod local;
 pub mod save_locations;

@@ -1,3 +1,4 @@
+import { SquareArt } from '@/features/artwork/square-art'
 import { useState, type CSSProperties } from 'react'
 import { Button } from '@/components/feedback/button'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -189,13 +190,19 @@ export function ProfilePage() {
                 {game ? (
                   <>
                     <span className="sh-showcase__cover" aria-hidden="true">
-                      {game.coverId ? (
-                        <CachedArtwork
-                          id={game.coverId}
-                          alt=""
-                          fallback={null}
-                        />
-                      ) : null}
+                      <SquareArt
+                        gameId={game.gameId}
+                        className="sh-showcase__square"
+                        fallback={
+                          game.coverId ? (
+                            <CachedArtwork
+                              id={game.coverId}
+                              alt=""
+                              fallback={null}
+                            />
+                          ) : null
+                        }
+                      />
                     </span>
                     <span className="sh-showcase__title">{game.title}</span>
                     <span className="sh-showcase__meta">

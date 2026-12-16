@@ -3,6 +3,7 @@ import { flyCoverHome, flyCoverIn } from '@/features/motion/pack-2'
 import {
   useLayoutEffect,
   useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
@@ -62,6 +63,7 @@ import {
   useIsStudio,
 } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
+import { AnimatedArt } from '@/features/artwork/animated-art'
 import './details.css'
 
 export type DetailsTab = 'overview' | 'achievements' | 'saves' | 'news'
@@ -267,6 +269,8 @@ function Hero({
   const art = facts.heroId ?? facts.coverId ?? game.coverId
   // D66 (14): the cover pressed on the library flies into the page; Back flies it home again.
   const heroArt = useRef<HTMLDivElement>(null)
+  // Animated SteamGridDB art plays while the header is hovered or focused (or always, as set).
+  const [heroEngaged, setHeroEngaged] = useState(false)
   // Before the first paint, so the page is never drawn once at full opacity before its fade starts.
   useLayoutEffect(() => {
     if (heroArt.current) void flyCoverIn(game.id, heroArt.current)
@@ -274,7 +278,13 @@ function Hero({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   return (
-    <section className="sh-hero">
+    <section
+      className="sh-hero"
+      onPointerEnter={() => setHeroEngaged(true)}
+      onPointerLeave={() => setHeroEngaged(false)}
+      onFocus={() => setHeroEngaged(true)}
+      onBlur={() => setHeroEngaged(false)}
+    >
       <div
         className="sh-hero__art"
         aria-hidden="true"
@@ -292,6 +302,13 @@ function Hero({
         ) : (
           <HeroFallback title={game.title} />
         )}
+        {art ? (
+          <AnimatedArt
+            gameId={game.id}
+            kind={facts.heroId ? 'hero' : 'cover'}
+            engaged={heroEngaged}
+          />
+        ) : null}
       </div>
       <button
         type="button"
