@@ -401,7 +401,7 @@ export function CloudBilling() {
         {tierCard('plus', [
           'Everything in Cloud',
           'Restore points · 10 per game',
-          'Longer history, early access, Plus badge',
+          'Longer history, Plus badge',
         ])}
       </ul>
 

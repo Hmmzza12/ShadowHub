@@ -6,6 +6,7 @@ import {
   useProfileState,
   type ProfileState,
 } from '@/features/shell/shell-data'
+import { PlusBadge } from './plus-badge'
 import './shell.css'
 
 function describe(state: ProfileState): {
@@ -68,7 +69,10 @@ export function ProfileCard({ state: given }: { state?: ProfileState }) {
           className="sh-profile__avatar"
         />
         <span className="sh-profile__text">
-          <span className="sh-profile__name">{name}</span>
+          <span className="sh-profile__who">
+            <span className="sh-profile__name">{name}</span>
+            <PlusBadge state={state} />
+          </span>
           <span className="sh-profile__status">
             {dot ? (
               <span className={`sh-dot sh-dot--${dot}`} aria-hidden="true" />

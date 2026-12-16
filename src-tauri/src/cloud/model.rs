@@ -92,6 +92,11 @@ pub struct RemoteAccount {
     pub devices_in_use: i64,
     #[serde(default)]
     pub download_only: bool,
+    // A plan an administrator granted to this account; older Workers omit these.
+    #[serde(default)]
+    pub granted: bool,
+    #[serde(default)]
+    pub grant_ends_at: Option<i64>,
     #[serde(skip_serializing)]
     pub wrapped_key: Option<String>,
 }

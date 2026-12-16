@@ -1,5 +1,6 @@
 import { compactLibrary, objectKey, pruneHistory } from './api.ts'
-import type { Env } from './types.ts'
+import { ACCOUNT_COLUMNS, loadEffectiveAccount } from './entitlement.ts'
+import type { Account, Env } from './types.ts'
 import { deleteProviderIdentities } from './identity/deletion.ts'
 
 // Every step is retryable. Tombstones stay after deletion so a later sweep also
@@ -17,22 +18,24 @@ export async function maintain(env: Env): Promise<void> {
     .bind(now)
     .run()
   await env.DB.prepare(
-    "UPDATE accounts SET status='deleting',delete_after=? WHERE status='active' AND entitlement NOT IN ('free','suspended') AND period_end+grace_days*86400000<=? AND NOT EXISTS(SELECT 1 FROM billing_accounts b JOIN billing_subscriptions s ON s.id=b.current_subscription_id WHERE b.account_id=accounts.id AND (s.status NOT IN ('canceled','past_due','paused') OR s.updated_at<unixepoch()*1000-900000)) AND NOT EXISTS(SELECT 1 FROM billing_checkouts c WHERE c.account_id=accounts.id AND c.state IN ('creating','open','uncertain'))",
+    "UPDATE accounts SET status='deleting',delete_after=? WHERE status='active' AND entitlement NOT IN ('free','suspended') AND period_end+grace_days*86400000<=? AND NOT EXISTS(SELECT 1 FROM billing_accounts b JOIN billing_subscriptions s ON s.id=b.current_subscription_id WHERE b.account_id=accounts.id AND (s.status NOT IN ('canceled','past_due','paused') OR s.updated_at<unixepoch()*1000-900000)) AND NOT EXISTS(SELECT 1 FROM billing_checkouts c WHERE c.account_id=accounts.id AND c.state IN ('creating','open','uncertain')) AND NOT EXISTS(SELECT 1 FROM account_grants g WHERE g.account_id=accounts.id AND g.starts_at<=? AND g.ends_at+accounts.grace_days*86400000>?)",
   )
-    .bind(now, now)
+    .bind(now, now, now, now)
     .run()
   const accounts = (
     await env.DB.prepare(
-      'SELECT id,status,history_days,history_protect_before,sweep_cursor FROM accounts ORDER BY maintenance_at,id LIMIT 50',
-    ).all<{
-      id: string
-      status: string
-      history_days: number
-      history_protect_before: number
-      sweep_cursor: string | null
-    }>()
+      `SELECT ${ACCOUNT_COLUMNS},sweep_cursor FROM accounts ORDER BY maintenance_at,id LIMIT 50`,
+    ).all<Account & { sweep_cursor: string | null }>()
   ).results
-  for (const account of accounts) {
+  for (const row of accounts) {
+    // Pruning follows the effective plan (and a finished grant's downgrade protection), not the raw columns.
+    const account =
+      row.status === 'active'
+        ? {
+            ...(await loadEffectiveAccount(env, row, now)),
+            sweep_cursor: row.sweep_cursor,
+          }
+        : row
     if (account.status === 'deleting' || account.status === 'deleted') {
       await env.DB.batch([
         env.DB.prepare(

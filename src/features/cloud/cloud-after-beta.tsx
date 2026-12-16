@@ -47,7 +47,7 @@ const BETA_PLANS = [
     features: [
       '25 GB encrypted save storage',
       'Restore points: any date',
-      'Early access and Plus badge',
+      'Plus badge',
     ],
   },
 ] as const

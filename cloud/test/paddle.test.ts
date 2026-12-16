@@ -37,6 +37,7 @@ import {
 } from '../src/billing/paddle.ts'
 import { checkoutPage } from '../src/billing/checkout-page.ts'
 import { maintain } from '../src/maintenance.ts'
+import { grantSql } from '../scripts/grant-plan.ts'
 
 let env: Env,
   dispose: () => Promise<void>,
@@ -207,6 +208,7 @@ before(async () => {
     '0004_cloud_tiers.sql',
     '0005_library_sync.sql',
     '0006_restore_points.sql',
+    '0007_granted_plans.sql',
   ]) {
     const sql = await readFile(
       new URL(`../migrations/${filename}`, import.meta.url),
@@ -1063,6 +1065,81 @@ test('a verified purchase projects its own tier limits and level; a free account
     ['cloud', 104857600, 2, 30],
   )
   assert.equal(level(row), 'cloud')
+})
+test('a granted plan: Paddle events and the reconcile never write to or remove the grant, and when it ends the paid plan applies', async () => {
+  const day = 86_400_000
+  const p = await account()
+  const id = p.actor.account.id
+  const asActor = () =>
+    authenticate(
+      new Request('https://test.invalid', {
+        headers: { authorization: `Bearer ${p.token}` },
+      }),
+      env,
+    )
+  const grants = async () =>
+    (
+      await env.DB.prepare(
+        'SELECT plan,reason,starts_at,ends_at,created_at FROM account_grants WHERE account_id=?',
+      )
+        .bind(id)
+        .all()
+    ).results
+  const now = Date.now()
+  await env.DB.exec(
+    grantSql(
+      {
+        account: id,
+        plan: 'plus',
+        startsAt: now - 1000,
+        endsAt: now + 10 * day,
+        reason: 'test grant',
+      },
+      now - 1000,
+    ),
+  )
+  const before = await grants()
+  assert.equal(before.length, 1)
+  assert.equal(level((await asActor()).account), 'plus')
+
+  // A verified Cloud purchase arrives, is updated, reconciled, and maintenance runs.
+  const s = await purchased(p, 'cloud_monthly')
+  await receive(p, s)
+  const row = await state(id)
+  assert.deepEqual(
+    [row.tier, row.device_limit, row.history_days],
+    ['cloud', 2, 30],
+  )
+  await receive(p, {
+    ...s,
+    updated_at: new Date(Date.now() + 1000).toISOString(),
+  })
+  await p.service.reconcile(id)
+  await maintain(env)
+  assert.deepEqual(await grants(), before)
+  const during = (await asActor()).account
+  assert.deepEqual(
+    [level(during), during.granted, during.device_limit, during.history_days],
+    ['plus', true, 5, 365],
+  )
+  assert.equal(
+    (await state(id)).tier,
+    'cloud',
+    "Paddle's own state is untouched by the grant",
+  )
+
+  // The grant ends (grace too): the paid Cloud plan applies, and the grant row stays as the record.
+  await env.DB.prepare(
+    'UPDATE account_grants SET starts_at=?,ends_at=? WHERE account_id=?',
+  )
+    .bind(now - 50 * day, now - 40 * day, id)
+    .run()
+  const after = (await asActor()).account
+  assert.deepEqual(
+    [level(after), after.granted, after.device_limit, after.history_days],
+    ['cloud', false, 2, 30],
+  )
+  assert.equal((await grants()).length, 1)
 })
 test('upgrade to Plus is charged now and refused if payment fails; downgrade is billed next period and protects history', async () => {
   const a = await account(),

@@ -55,6 +55,7 @@ import { useBanner } from '@/features/feedback/banners'
 import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
 import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
+import { PlusBadge } from '@/components/shell/plus-badge'
 import { ProfileAvatar } from '@/features/profile/profile-avatar'
 import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
@@ -808,6 +809,7 @@ export function TvLayout() {
                   fallbackName={accountName}
                   className="tv-avatar__picture"
                 />
+                <PlusBadge state={profile} />
               </Link>
               <span className="tv-clock">{clock}</span>
             </div>

@@ -9,3 +9,9 @@ declare const __BETA__: boolean
  * test service" on Cloud & devices. Builds meant for people leave it out.
  */
 declare const __TEST_SERVICE__: boolean
+
+/**
+ * The Cloud address the sign-in form starts with: empty unless a test build sets VITE_CLOUD_ENDPOINT
+ * (scripts/full-test/build-full-test.mjs). The person can still change it.
+ */
+declare const __CLOUD_ENDPOINT__: string

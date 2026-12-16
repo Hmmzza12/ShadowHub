@@ -6,6 +6,7 @@ import worker from '../src/dev-worker.ts'
 import production from '../src/worker.ts'
 import { hash } from '../src/http.ts'
 import { maintain } from '../src/maintenance.ts'
+import { grantSql } from '../scripts/grant-plan.ts'
 import type { Env } from '../src/types.ts'
 
 let env: Env
@@ -178,6 +179,11 @@ before(async () => {
     'utf8',
   )
   await env.DB.exec(restoreSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const grantedSql = await readFile(
+    new URL('../migrations/0007_granted_plans.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(grantedSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')
@@ -1151,4 +1157,256 @@ test('restore points: Plus pins with limits survive pruning, the restore plan pi
   await result(
     await call(`/v1/snapshots/${saves[1]}/pin`, 'DELETE', undefined, pc),
   )
+})
+
+// ---- Granted plans ----
+const GRANT_DAY = 86_400_000
+async function addGrant(
+  accountId: string,
+  plan: 'cloud' | 'plus',
+  from: number,
+  until: number,
+) {
+  // The administrator's own SQL (scripts/grant-plan.ts), as it would be run against D1.
+  await env.DB.exec(
+    grantSql(
+      {
+        account: accountId,
+        plan,
+        startsAt: from,
+        endsAt: until,
+        reason: 'test grant',
+      },
+      Math.min(from, Date.now()),
+    ),
+  )
+}
+async function accountView(session: Session) {
+  return result(await call('/v1/account', 'GET', undefined, session))
+}
+
+test('a granted plan: the device, history and pin limits follow it, and they fall back when it ends, without deleting anything', async () => {
+  const one = await signIn('fixture-grace-grant', 'Grant 1'),
+    two = await signIn('fixture-grace-grant', 'Grant 2'),
+    three = await signIn('fixture-grace-grant', 'Grant 3')
+  // A paid Cloud plan (the fixture entitlement uses the Cloud tier's 2 PCs and 30 days).
+  await entitlement(one, 1, Date.now() + 5 * GRANT_DAY)
+  const first = await upload(one)
+  await upload(two)
+  const game = crypto.randomUUID()
+  await result(await call('/v1/profiles', 'POST', { id: game }, one))
+  const made: string[] = []
+  let head: string | null = null
+  for (let i = 0; i < 3; i++) {
+    const body: { id: string } & Record<string, unknown> = {
+      ...snapshotBody(first.objectId, head),
+      profileId: game,
+      capturedAt: Date.now() - (100 - i) * GRANT_DAY,
+    }
+    await result(await call('/v1/snapshots', 'POST', body, one))
+    made.push(body.id)
+    head = body.id
+  }
+  const pin = (snapshot: string) =>
+    call(`/v1/snapshots/${snapshot}/pin`, 'POST', { labelCt: 'bGFiZWw' }, one)
+  const restoreAt = (daysAgo: number) =>
+    call(
+      '/v1/restore-plan',
+      'POST',
+      { at: Date.now() - daysAgo * GRANT_DAY, profiles: [game] },
+      one,
+    )
+
+  // Without a grant: Cloud. Third PC refused, no pins, no restore at a date.
+  let view = await accountView(one)
+  assert.deepEqual(
+    [view.level, view.granted, view.device_limit, view.history_days],
+    ['cloud', false, 2, 30],
+  )
+  assert.deepEqual(await reserveStatus(three), {
+    status: 409,
+    error: 'cloud_device_limit',
+  })
+  assert.equal(
+    (await result(await pin(made[0]), 403)).error,
+    'cloud_pin_plus_only',
+  )
+  assert.equal(
+    (await result(await restoreAt(50), 403)).error,
+    'cloud_restore_plus_only',
+  )
+
+  // A Plus grant: the same account is Plus (granted) with Plus limits, in every check.
+  await addGrant(
+    one.accountId,
+    'plus',
+    Date.now() - 1000,
+    Date.now() + 10 * GRANT_DAY,
+  )
+  view = await accountView(one)
+  assert.deepEqual(
+    [
+      view.level,
+      view.granted,
+      view.device_limit,
+      view.history_days,
+      view.quota_bytes,
+    ],
+    ['plus', true, 5, 365, 25 * 1024 ** 3],
+  )
+  assert.equal('grant_until' in view || 'grant_quota_bytes' in view, false)
+  assert.equal((await reserveStatus(three)).status, 200)
+  await result(await pin(made[0]))
+  await result(await restoreAt(50))
+  const pins = await result(await call('/v1/pins', 'GET', undefined, one))
+  assert.equal(pins.read_only, false)
+  // The history window is the granted plan's: a 100-day-old version is kept.
+  await env.DB.prepare(
+    'UPDATE snapshots SET created_at=? WHERE account_id=? AND id=?',
+  )
+    .bind(Date.now() - 100 * GRANT_DAY, one.accountId, made[1])
+    .run()
+  await maintain(env)
+  const state = async (id: string) =>
+    (
+      await env.DB.prepare(
+        'SELECT state FROM snapshots WHERE account_id=? AND id=?',
+      )
+        .bind(one.accountId, id)
+        .first<{ state: string }>()
+    )?.state
+  assert.equal(await state(made[1]), 'ready')
+  // The database checks follow the grant too (quota and access).
+  const rows = await env.DB.prepare(
+    'SELECT grant_until,grant_quota_bytes FROM accounts WHERE id=?',
+  )
+    .bind(one.accountId)
+    .first<{ grant_until: number; grant_quota_bytes: number }>()
+  assert.ok(rows && rows.grant_until > Date.now())
+  assert.equal(rows.grant_quota_bytes, 25 * 1024 ** 3)
+
+  // The grant ends (its download-only grace passes too): back to the paid Cloud plan.
+  await env.DB.prepare(
+    'UPDATE account_grants SET starts_at=?,ends_at=? WHERE account_id=?',
+  )
+    .bind(
+      Date.now() - 50 * GRANT_DAY,
+      Date.now() - 40 * GRANT_DAY,
+      one.accountId,
+    )
+    .run()
+  view = await accountView(one)
+  assert.deepEqual(
+    [view.level, view.granted, view.device_limit, view.history_days],
+    ['cloud', false, 2, 30],
+  )
+  // Pins become restore and delete only; new ones and restore at a date are Plus again.
+  const after = await result(await call('/v1/pins', 'GET', undefined, one))
+  assert.equal(after.read_only, true)
+  assert.equal((after.pins as unknown[]).length, 1)
+  assert.equal(
+    (await result(await pin(made[2]), 403)).error,
+    'cloud_pin_plus_only',
+  )
+  assert.equal(
+    (await result(await restoreAt(50), 403)).error,
+    'cloud_restore_plus_only',
+  )
+  // The PC limit is Cloud's again: three PCs now use the Cloud, so uploads pause for every PC.
+  assert.deepEqual(await reserveStatus(one), {
+    status: 409,
+    error: 'cloud_device_limit',
+  })
+  const marks = await env.DB.prepare(
+    'SELECT history_protect_before AS p, grant_until AS g FROM accounts WHERE id=?',
+  )
+    .bind(one.accountId)
+    .first<{ p: number; g: number }>()
+  assert.ok(marks && marks.p > 0)
+  assert.equal(marks.g, 0)
+  // History is trimmed to Cloud's window only on the person's explicit trim: nothing is pruned before it.
+  await maintain(env)
+  assert.equal(await state(made[1]), 'ready')
+  assert.equal(await state(made[0]), 'ready')
+  await result(await call('/v1/retention', 'POST', { confirm: true }, one))
+  await maintain(env)
+  assert.equal(await state(made[1]), 'deleted')
+  assert.equal(await state(made[0]), 'ready', 'the pinned version is kept')
+  // The grant row is the record: it stays.
+  assert.equal(
+    (
+      await env.DB.prepare(
+        'SELECT count(*) AS n FROM account_grants WHERE account_id=?',
+      )
+        .bind(one.accountId)
+        .first<{ n: number }>()
+    )?.n,
+    1,
+  )
+})
+
+test('a granted plan on a free account admits uploads in the database checks, and a Paddle-style entitlement event or the maintenance pass never removes the grant', async () => {
+  const pc = await signIn('fixture-grant-free', 'Free with grant')
+  assert.deepEqual(await reserveStatus(pc), {
+    status: 403,
+    error: 'entitlement_inactive',
+  })
+  await addGrant(
+    pc.accountId,
+    'plus',
+    Date.now() - 1000,
+    Date.now() + 30 * GRANT_DAY,
+  )
+  await upload(pc)
+  const count = async () =>
+    (
+      await env.DB.prepare(
+        'SELECT count(*) AS n FROM account_grants WHERE account_id=?',
+      )
+        .bind(pc.accountId)
+        .first<{ n: number }>()
+    )?.n
+  assert.equal(await count(), 1)
+  // A Cloud entitlement arrives (the same write a Paddle projection makes), then maintenance runs.
+  await entitlement(pc, 1, Date.now() + 5 * GRANT_DAY)
+  await maintain(env)
+  assert.equal(await count(), 1)
+  let view = await accountView(pc)
+  assert.deepEqual([view.level, view.granted], ['plus', true])
+  // The paid plan lapsing past its own grace changes nothing while the grant lasts, and the account is not
+  // marked for deletion.
+  await entitlement(pc, 2, Date.now() - 40 * GRANT_DAY, 'cancelled')
+  await maintain(env)
+  view = await accountView(pc)
+  assert.deepEqual([view.level, view.granted], ['plus', true])
+  assert.equal(
+    (
+      await env.DB.prepare('SELECT status FROM accounts WHERE id=?')
+        .bind(pc.accountId)
+        .first<{ status: string }>()
+    )?.status,
+    'active',
+  )
+  assert.equal(await count(), 1)
+})
+
+test('no code path other than the administrator tool writes to account_grants', async () => {
+  const { readdir } = await import('node:fs/promises')
+  const walk = async (dir: URL): Promise<URL[]> => {
+    const found: URL[] = []
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir)
+      if (entry.isDirectory()) found.push(...(await walk(child)))
+      else if (entry.name.endsWith('.ts')) found.push(child)
+    }
+    return found
+  }
+  for (const file of await walk(new URL('../src/', import.meta.url))) {
+    const source = await readFile(file, 'utf8')
+    assert.doesNotMatch(
+      source,
+      /(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+account_grants/i,
+      `${file.pathname} must not write to account_grants`,
+    )
+  }
 })

@@ -1,0 +1,40 @@
+/* The Plus badge: the theme's accent with its own readable text colour, so it holds in every theme. */
+.sh-plus-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sh-accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+/* Beside the name on the desktop profile card. */
+.sh-profile__who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sh-profile__who .sh-profile__name {
+  min-width: 0;
+}
+
+/* On the Shadow Mode avatar: tucked on its lower edge, sized for a couch distance. */
+.tv-avatar {
+  position: relative;
+}
+.tv-avatar .sh-plus-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  padding: 1px 7px;
+  font-size: 12px;
+  line-height: 16px;
+  box-shadow: 0 0 0 2px var(--sh-background);
+}

@@ -701,7 +701,7 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
               </Button>
               <span className="sh-plus__why">
                 {profile.kind === 'cloud'
-                  ? 'You’re on Cloud. Plus adds restore points, longer history and early access.'
+                  ? 'You’re on Cloud. Plus adds restore points and longer history.'
                   : 'Restore points are part of Cloud Plus.'}
               </span>
             </span>

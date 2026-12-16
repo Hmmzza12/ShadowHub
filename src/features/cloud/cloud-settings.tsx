@@ -307,7 +307,7 @@ export function CloudSettings() {
             <div className="sh-sum__card">
               <div className="sh-sum__k">PLAN</div>
               <div className="sh-sum__v">
-                {status.data ? levelName(level) : '…'}
+                {status.data ? levelName(level, status.data.granted) : '…'}
               </div>
               <div className="sh-sum__m">
                 {paid && status.data && !grace ? `${historyText(days)} · ` : ''}
@@ -350,7 +350,11 @@ export function CloudSettings() {
 
           {status.data && (
             <p className="sh-set-note">
-              Plan: {levelName(level)}. Entitlement:{' '}
+              Plan: {levelName(level, status.data.granted)}
+              {status.data.granted && status.data.grant_ends_at
+                ? ` until ${new Date(status.data.grant_ends_at).toLocaleDateString()}`
+                : ''}
+              . Entitlement:{' '}
               {grace ? 'Download-only grace' : status.data.entitlement}.
               {paid &&
                 ` PCs syncing: ${status.data.devices_in_use ?? 0} / ${status.data.device_limit ?? 0}. ${historyText(days)}.`}

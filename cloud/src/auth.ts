@@ -9,6 +9,12 @@ import {
   requireValue,
   secret,
 } from './http.ts'
+import {
+  access,
+  ACCOUNT_COLUMNS,
+  level,
+  loadEffectiveAccount,
+} from './entitlement.ts'
 import type {
   Account,
   Actor,
@@ -30,32 +36,7 @@ export const productionBilling: BillingProvider = {
   },
 }
 
-export function access(
-  account: Account,
-  now = Date.now(),
-): 'active' | 'grace' | 'inactive' {
-  if (
-    account.status !== 'active' ||
-    ['free', 'suspended', 'expired'].includes(account.entitlement)
-  )
-    return 'inactive'
-  if (
-    ['active', 'cancelled'].includes(account.entitlement) &&
-    now < account.period_end
-  )
-    return 'active'
-  if (now < account.period_end + account.grace_days * 86_400_000) return 'grace'
-  return 'inactive'
-}
-
-// Entitlement level: the paid tier while access lasts (download-only in grace),
-// otherwise a free account. "none" (not signed in) exists only on the desktop.
-export function level(
-  account: Account,
-  now = Date.now(),
-): 'free_account' | 'cloud' | 'plus' {
-  return access(account, now) === 'inactive' ? 'free_account' : account.tier
-}
+export { access, level }
 
 export function entitled(actor: Actor, operation: 'upload' | 'download'): void {
   const state = access(actor.account)
@@ -88,7 +69,7 @@ export async function authenticate(request: Request, env: Env): Promise<Actor> {
     401,
   )
   const account = await env.DB.prepare(
-    'SELECT id,status,wrapped_key,entitlement,period_end,grace_days,quota_bytes,used_bytes,keep_versions,tier,device_limit,history_days,history_protect_before FROM accounts WHERE id=?',
+    `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id=?`,
   )
     .bind(session.account_id)
     .first<Account>()
@@ -97,7 +78,12 @@ export async function authenticate(request: Request, env: Env): Promise<Actor> {
     'account_unavailable',
     403,
   )
-  return { account, device: session.device_id, tokenHash }
+  // Every check reads the effective account: the better of the paid plan and any granted plan.
+  return {
+    account: await loadEffectiveAccount(env, account),
+    device: session.device_id,
+    tokenHash,
+  }
 }
 
 export async function login(

@@ -42,6 +42,9 @@ export interface CloudStatus {
   history_protect_before?: number
   devices_in_use?: number
   download_only?: boolean
+  // A plan an administrator granted to this account; it ends on `grant_ends_at`.
+  granted?: boolean
+  grant_ends_at?: number | null
 }
 export interface CloudDevice {
   id: string
