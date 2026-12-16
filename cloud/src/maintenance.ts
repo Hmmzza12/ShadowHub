@@ -1,3 +1,4 @@
+import { forgetOldLists } from './achievements.ts'
 import { compactLibrary, objectKey, pruneHistory } from './api.ts'
 import { ACCOUNT_COLUMNS, loadEffectiveAccount } from './entitlement.ts'
 import type { Account, Env } from './types.ts'
@@ -13,6 +14,7 @@ export async function maintain(env: Env): Promise<void> {
   await env.DB.prepare('DELETE FROM identity_audit WHERE created_at<?')
     .bind(now - 90 * 86_400_000)
     .run()
+  await forgetOldLists(env, now)
   await env.DB.prepare('DELETE FROM grants WHERE expires_at<?').bind(now).run()
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at<?')
     .bind(now)

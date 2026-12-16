@@ -10,6 +10,8 @@ export interface Env {
   SUPABASE_PUBLISHABLE_KEY?: string
   SUPABASE_SECRET_KEY?: string
   SUPABASE_MANUAL_LINKING?: string
+  // Secret. Our own Steam Web API key, for public achievement lists only (src/achievements.ts).
+  STEAM_WEB_API_KEY?: string
   PADDLE_ENVIRONMENT?: string
   PADDLE_API_BASE?: string
   PADDLE_API_KEY?: string
