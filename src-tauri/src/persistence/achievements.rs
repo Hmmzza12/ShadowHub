@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     AchievementProviderKind, AchievementSnapshot, AchievementUnlockState, GameIdentity,
-    SourceGameRef,
+    SourceGameRef, SteamApp,
 };
 
 #[derive(Clone)]
@@ -41,6 +41,8 @@ pub struct AchievementItemView {
     pub progress_target: Option<f64>,
     pub icon_path: Option<String>,
     pub icon_locked_path: Option<String>,
+    /// A custom achievement's icon from the built-in set (drawn by the page).
+    pub builtin_icon: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -112,10 +114,70 @@ impl AchievementStore {
             source_game_id,
         })
         .collect();
+        let steam_app = self.steam_app(game_id).await?;
         Ok(GameIdentity {
             canonical_id: game_id.into(),
             sources,
+            steam_app,
         })
+    }
+
+    /// The one Steam app a game is: from any Steam library source (whatever its source instance), else
+    /// from the Store match the person linked to a game they added. Two different apps: none.
+    pub async fn steam_app(&self, game_id: &str) -> Result<Option<SteamApp>, String> {
+        let library: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id              WHERE gs.game_id=? AND si.source_type_id='steam' ORDER BY gs.external_id",
+        )
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_error)?;
+        let parsed: BTreeSet<u32> = library
+            .iter()
+            .filter_map(|id| id.trim().parse::<u32>().ok())
+            .filter(|id| *id > 0)
+            .collect();
+        if parsed.len() == 1 {
+            return Ok(parsed.into_iter().next().map(|app_id| SteamApp {
+                app_id,
+                in_library: true,
+            }));
+        }
+        if !parsed.is_empty() {
+            return Ok(None);
+        }
+        let matched: Option<String> = sqlx::query_scalar(
+            "SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1 LIMIT 1",
+        )
+        .bind(game_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_error)?;
+        Ok(matched
+            .and_then(|id| id.trim().parse::<u32>().ok())
+            .filter(|id| *id > 0)
+            .map(|app_id| SteamApp {
+                app_id,
+                in_library: false,
+            }))
+    }
+
+    /// Whether any provider has ever stored achievements for this game.
+    pub async fn has_definitions(&self, game_id: &str) -> Result<bool, String> {
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM achievement_definitions WHERE game_id=?)")
+            .bind(game_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db_error)
+    }
+
+    pub async fn game_title(&self, game_id: &str) -> Result<String, String> {
+        sqlx::query_scalar("SELECT title FROM games WHERE id=?")
+            .bind(game_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_error)
+            .map(|title: Option<String>| title.unwrap_or_else(|| "Game".into()))
     }
 
     pub async fn preference(&self, game_id: &str) -> Result<Option<String>, String> {
@@ -379,6 +441,7 @@ impl AchievementStore {
                     progress_target: row.progress_target,
                     icon_path: row.icon_path,
                     icon_locked_path: row.icon_locked_path,
+                    builtin_icon: None,
                 }
             })
             .collect())

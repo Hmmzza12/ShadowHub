@@ -129,6 +129,8 @@ export interface LibraryItem {
   logoId?: string | null
   achievementTotal?: number
   achievementUnlocked?: number
+  /** Where the counts come from: "manual" and "custom" are ticked by the person, never official. */
+  achievementSource?: 'official' | 'local' | 'manual' | 'custom' | null
   preferredSourceId?: string | null
   id: string
   title: string

@@ -251,6 +251,14 @@ impl PictureCache {
             kept.extend(avatar);
             kept.extend(banner);
         }
+        // So are the pictures of their own custom achievements.
+        let icons: Vec<String> = sqlx::query_scalar(
+            "SELECT icon_ref FROM achievement_custom_definitions WHERE icon_kind='file' AND icon_ref IS NOT NULL",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        kept.extend(icons);
         Ok(kept)
     }
 

@@ -105,7 +105,13 @@ export function TvCover({
             <span className="tv-cover__meta">
               {playedFor(game)}
               {(game.achievementTotal ?? 0) > 0
-                ? ` · ${game.achievementUnlocked ?? 0}/${game.achievementTotal}`
+                ? ` · ${game.achievementUnlocked ?? 0}/${game.achievementTotal}${
+                    game.achievementSource === 'manual'
+                      ? ' Manual'
+                      : game.achievementSource === 'custom'
+                        ? ' Custom'
+                        : ''
+                  }`
                 : ''}
             </span>
           )}

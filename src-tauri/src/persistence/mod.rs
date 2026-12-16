@@ -1,5 +1,6 @@
 mod achievement_identity;
 pub mod achievement_snapshot;
+pub mod achievement_tracking;
 pub mod achievements;
 mod backup;
 pub mod collections;

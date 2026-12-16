@@ -4,6 +4,7 @@ import { ProfileAvatar, ProfileBanner } from '@/features/profile/profile-avatar'
 import { ProfileNumbers } from '@/features/profile/profile-numbers'
 import { RarestAchievements } from '@/features/profile/rarest-achievements'
 import { useProfile } from '@/features/profile/use-profile'
+import { byHandSuffix } from '@/lib/profile-ipc'
 import { hoursText } from '@/lib/stats-ipc'
 import { TvHints } from './tv-hints'
 import './tv.css'
@@ -57,7 +58,7 @@ export function TvProfile() {
                     {game.achievementTotal > 0 ? (
                       <span>
                         {game.achievementUnlocked} of {game.achievementTotal}{' '}
-                        achievements
+                        achievements{byHandSuffix(game.achievementSource)}
                       </span>
                     ) : null}
                   </span>

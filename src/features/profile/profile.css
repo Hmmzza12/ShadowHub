@@ -535,3 +535,8 @@
   height: 100%;
   object-fit: cover;
 }
+.sh-numbers small,
+.tv-profile__numbers small {
+  color: var(--sh-text-2);
+  font-size: 12px;
+}

@@ -850,6 +850,15 @@
   gap: 4px;
   margin-left: auto;
 }
+/* Achievements the person ticks themselves: counted, but never mistaken for official ones. */
+.sh-strip__hand {
+  padding: 0 4px;
+  border: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: 4px;
+  font-size: 0.85em;
+  line-height: 1.3;
+  color: var(--sh-text-3);
+}
 .sh-strip__bar {
   height: 4px;
   margin-top: 6px;

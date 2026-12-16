@@ -33,7 +33,13 @@ const empty: ProfileView = {
   },
   banner: { kind: 'none', gameId: null, artId: null, version: 0 },
   showcase: [],
-  stats: { hoursMs: 0, games: 0, completed: 0, achievementsUnlocked: 0 },
+  stats: {
+    hoursMs: 0,
+    games: 0,
+    completed: 0,
+    achievementsUnlocked: 0,
+    achievementsByHand: 0,
+  },
 }
 
 const shadow: ProfileView = {
@@ -65,6 +71,7 @@ const shadow: ProfileView = {
       playedMs: 86 * HOUR,
       achievementUnlocked: 12,
       achievementTotal: 40,
+      achievementSource: 'official',
     },
   ],
   stats: {
@@ -72,6 +79,7 @@ const shadow: ProfileView = {
     games: 211,
     completed: 57,
     achievementsUnlocked: 530,
+    achievementsByHand: 0,
   },
 }
 

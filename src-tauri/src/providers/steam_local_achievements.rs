@@ -37,6 +37,8 @@ const ICON_BASE: &str = "https://cdn.akamai.steamstatic.com/steamcommunity/publi
 pub const RARITY_TTL_MS: i64 = 7 * 24 * 3_600_000;
 const NO_FILES: &str = "Steam has not listed this game's achievements on this PC yet. Start the game once from Steam, then refresh.";
 const NO_ACHIEVEMENTS: &str = "This game has no achievements on Steam.";
+/// Steam's file is there but could not be read (damaged, or a format this version does not know).
+pub const UNREADABLE: &str = "Couldn't read Steam's achievement file for this game.";
 
 /// Whether a game is running right now (asked before the public figures are fetched).
 pub type GameRunning = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -50,6 +52,8 @@ pub struct SteamLocalAchievementProvider {
     language: String,
     running: GameRunning,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// With a Steam key, the account whose SteamID matches it is read.
+    settings: Option<crate::application::SteamSettingsService>,
 }
 
 impl SteamLocalAchievementProvider {
@@ -87,7 +91,41 @@ impl SteamLocalAchievementProvider {
             language: language.to_owned(),
             running,
             now,
+            settings: None,
         })
+    }
+
+    /// Reads the account that matches the Steam key, when one is set.
+    pub fn with_steam_settings(
+        mut self,
+        settings: crate::application::SteamSettingsService,
+    ) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// Whose files are read: the account of the Steam key, else the account chosen in Settings, else
+    /// (none) the most recent login.
+    async fn account(&self) -> Option<u64> {
+        let keyed = self
+            .settings
+            .as_ref()
+            .and_then(|settings| settings.credentials().ok().flatten())
+            .and_then(|credentials| credentials.steam_id().trim().parse::<u64>().ok())
+            .and_then(|id| id.checked_sub(crate::sources::steam::STEAM_ID64_BASE))
+            .filter(|account| *account > 0);
+        if keyed.is_some() {
+            return keyed;
+        }
+        sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT steam_account_id FROM achievement_settings WHERE singleton=1",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .and_then(|id| u64::try_from(id).ok())
     }
 
     /// Steam's public unlock percentages by achievement name: the kept copy while it is fresh, else the
@@ -211,23 +249,56 @@ impl AchievementProvider for SteamLocalAchievementProvider {
             return Err(failure("cancelled"));
         }
         let scanner = self.scanner.clone();
-        let files = tokio::task::spawn_blocking(move || scanner.achievement_files(app_id))
-            .await
-            .map_err(|_| failure("provider_unavailable"))?
-            .map_err(|_| failure("provider_unavailable"))?;
+        let account = self.account().await;
+        let (files, read_for) = tokio::task::spawn_blocking(move || {
+            let read_for = account.or_else(|| {
+                scanner
+                    .login_accounts()
+                    .first()
+                    .map(|login| login.account_id)
+            });
+            (scanner.achievement_files_for(app_id, account), read_for)
+        })
+        .await
+        .map_err(|_| failure("provider_unavailable"))?;
+        let files = files.map_err(|_| failure("provider_unavailable"))?;
+        // Another account than last time: what was read before is not this person's.
+        if let Some(read_for) = read_for {
+            crate::persistence::achievement_tracking::AchievementTracking::new(self.pool.clone())
+                .note_files_account(PROVIDER_ID, read_for, (self.now)())
+                .await
+                .map_err(|_| failure("provider_unavailable"))?;
+        }
         let Some(schema_bytes) = files.schema else {
             return Ok(AchievementRefreshResult::Unavailable {
                 reason: NO_FILES.into(),
             });
         };
-        let schema =
-            parse_schema(&schema_bytes, &self.language).map_err(|_| failure("invalid_response"))?;
+        let schema = match parse_schema(&schema_bytes, &self.language) {
+            Ok(schema) => schema,
+            Err(error) => {
+                tracing::warn!(event = "steam_achievement_file_unreadable", app_id, file = "schema", error = ?error, "Steam's achievement schema file could not be read");
+                return Ok(AchievementRefreshResult::Unavailable {
+                    reason: UNREADABLE.into(),
+                });
+            }
+        };
         if schema.achievements.is_empty() {
             return Ok(AchievementRefreshResult::Unavailable {
                 reason: NO_ACHIEVEMENTS.into(),
             });
         }
-        let user = files.user.as_deref().and_then(|b| parse_user_stats(b).ok());
+        // A missing progress file is "nothing saved yet"; one that is there but unreadable is an error.
+        let user = match files.user.as_deref().map(parse_user_stats) {
+            None => None,
+            Some(Ok(stats)) => Some(stats),
+            Some(Err(error)) => {
+                tracing::warn!(event = "steam_achievement_file_unreadable", app_id, file = "user_stats", error = ?error, "Steam's achievement progress file could not be read");
+                return Ok(AchievementRefreshResult::Unavailable {
+                    reason: UNREADABLE.into(),
+                });
+            }
+        };
         if context.is_cancelled() {
             return Err(failure("cancelled"));
         }

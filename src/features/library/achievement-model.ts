@@ -13,6 +13,71 @@ export const SORTS: [Sort, string][] = [
 
 /** Steam's local-files provider: it costs nothing to read, so a game's page reads it when it opens. */
 export const LOCAL_STEAM_PROVIDER = 'steam-local-achievements'
+/** Steam's list read with the person's own key. */
+export const KEYED_STEAM_PROVIDER = 'steam-achievements'
+
+/** Custom achievements have no rarity: no Rare filter, no rarity sort, and their own order by name. */
+export function filtersFor(data: Pick<AchievementDetails, 'mode'>): Filter[] {
+  return data.mode === 'custom'
+    ? FILTERS.filter((filter) => filter !== 'rare')
+    : FILTERS
+}
+export function sortsFor(
+  data: Pick<AchievementDetails, 'mode'>,
+): [Sort, string][] {
+  return data.mode === 'custom'
+    ? [
+        ['default', 'My order'],
+        ['newest', 'Newest unlock first'],
+        ['name', 'A to Z'],
+      ]
+    : SORTS
+}
+
+/** "Manual" or "Custom" for an unlock the person ticked, else nothing (it is not an official one). */
+export function byHandTag(item: Pick<AchievementItem, 'evidenceKind'>) {
+  return item.evidenceKind === 'manual'
+    ? 'Manual'
+    : item.evidenceKind === 'custom'
+      ? 'Custom'
+      : null
+}
+
+/** Whether the person may tick this one: theirs, or not unlocked by Steam's own evidence. */
+export function canTickItem(
+  data: Pick<AchievementDetails, 'canTick'>,
+  item: Pick<AchievementItem, 'evidenceKind' | 'state'>,
+) {
+  return data.canTick && (item.state !== 'unlocked' || byHandTag(item) !== null)
+}
+
+/** The game is matched to a Steam app it is not in the library of, and only the Steam key can list it. */
+export function needsSteamKey(
+  data: Pick<
+    AchievementDetails,
+    'steamAppId' | 'inSteamLibrary' | 'steamKey' | 'items'
+  >,
+) {
+  return (
+    data.steamAppId !== null &&
+    !data.inSteamLibrary &&
+    !data.steamKey &&
+    data.items.length === 0
+  )
+}
+
+/** A game outside the Steam library with no list at all can have achievements of the person's own. */
+export function canCreateCustom(
+  data: Pick<AchievementDetails, 'mode' | 'inSteamLibrary' | 'items'>,
+) {
+  return (
+    data.mode === 'custom' || (!data.inSteamLibrary && data.items.length === 0)
+  )
+}
+
+/** The sentence for a game that needs the key (Round 3A). */
+export const NEEDS_KEY =
+  "Add your Steam API key in Settings to load this game's official achievement list."
 
 /** An achievement is "rare" when this share of players or fewer have it. */
 export const RARE_UNDER = 10
@@ -112,9 +177,11 @@ export function summarize(items: AchievementItem[]): AchievementSummary {
 export function sourceWords(
   data: Pick<
     AchievementDetails,
-    'providerId' | 'providerName' | 'providerKind'
+    'providerId' | 'providerName' | 'providerKind' | 'mode'
   >,
 ): [string, string] {
+  if (data.mode === 'custom') return ['Custom', 'achievements you made']
+  if (data.mode === 'manual') return ['Manual', 'Steam’s list, ticked by you']
   if (data.providerId === LOCAL_STEAM_PROVIDER)
     return ['Steam', 'read from this PC']
   if (data.providerId === 'steam-achievements')
@@ -129,6 +196,7 @@ export function emptyReason(
   data: AchievementDetails,
   store?: string | null,
 ): string {
+  if (needsSteamKey(data)) return NEEDS_KEY
   if (!data.providerId)
     return store
       ? `Achievements for ${store} games aren't available yet.`

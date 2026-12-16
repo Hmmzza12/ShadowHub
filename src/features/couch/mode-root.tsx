@@ -22,6 +22,7 @@ import {
 import { MODE_EVENT } from './navigation'
 import './couch.css'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
+import { UnlockWatcher } from '@/features/achievements/unlock-watcher'
 import { useMinimizeOnLaunch } from '@/features/settings/minimize-on-launch'
 export function ModeRoot() {
   const navigate = useNavigate()
@@ -127,6 +128,7 @@ export function ModeRoot() {
       {couch ? null : <ToastViewport />}
       <LaunchLayer />
       <SessionSummary tv={couch} />
+      <UnlockWatcher />
       <LibraryWallHost />
     </>
   )

@@ -15,12 +15,15 @@ export function DetailStrip({
   item: Pick<
     LibraryItem,
     'playedMs' | 'achievementTotal' | 'achievementUnlocked'
-  >
+  > &
+    Partial<Pick<LibraryItem, 'achievementSource'>>
   className?: string
 }) {
   const total = item.achievementTotal ?? 0
   const unlocked = item.achievementUnlocked ?? 0
   const showAchievements = total > 0 && unlocked > 0
+  // Ticked by the person (Round 3A): counted, but marked so they never read as official unlocks.
+  const byHand = byHandLabel(item.achievementSource)
   return (
     <div className={className} data-detail-strip>
       <div className={`${className}__row`}>
@@ -31,6 +34,14 @@ export function DetailStrip({
           <span className={`${className}__ach`}>
             <Icon name="trophy" size={12} />
             {unlocked} / {total}
+            {byHand ? (
+              <span
+                className={`${className}__hand`}
+                title={`${byHand} achievements`}
+              >
+                {byHand}
+              </span>
+            ) : null}
           </span>
         ) : null}
       </div>
@@ -48,4 +59,9 @@ export function DetailStrip({
       ) : null}
     </div>
   )
+}
+
+/** "Manual" or "Custom" for achievements the person ticks, else nothing. */
+function byHandLabel(source: LibraryItem['achievementSource']) {
+  return source === 'manual' ? 'Manual' : source === 'custom' ? 'Custom' : null
 }

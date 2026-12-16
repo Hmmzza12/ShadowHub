@@ -45,6 +45,8 @@ pub struct ShowcaseGame {
     pub played_ms: i64,
     pub achievement_unlocked: i64,
     pub achievement_total: i64,
+    /// Where those come from; "manual" and "custom" are ticked by the person, never official.
+    pub achievement_source: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -66,6 +68,8 @@ pub struct ProfileStats {
     pub games: i64,
     pub completed: i64,
     pub achievements_unlocked: i64,
+    /// How many of those the person ticked by hand (manual tracking or their own custom ones).
+    pub achievements_by_hand: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -114,11 +118,13 @@ const STATE: &str = "COALESCE((      SELECT correction.unlock_state FROM achieve
 
 const JOINS: &str = "FROM achievement_selection selected      JOIN achievement_definitions definition ON definition.game_id=selected.game_id AND definition.provider_id=selected.provider_id      JOIN achievement_providers provider ON provider.id=definition.provider_id      LEFT JOIN achievement_observations observation ON observation.game_id=definition.game_id        AND observation.provider_id=definition.provider_id AND observation.achievement_id=definition.achievement_id        AND observation.evidence_kind=provider.provider_kind";
 
-/// The achievements each game shows: the provider the person chose for it, else the first official one,
-/// else a local one; a correction the person made counts. One row per game with achievements.
+/// The achievements each game shows: what the achievement service last worked out for it (its chosen
+/// list, merged times, manual or custom ticks) when it has, else the provider the person chose, else the
+/// first official one, else a local one; a correction the person made counts. One row per game with
+/// achievements, with where its counts come from ("manual" and "custom" are ticked by hand).
 fn achievements_sql(games: &str) -> String {
     format!(
-        "{} SELECT selected.game_id, COUNT(definition.achievement_id) AS total,          COALESCE(SUM(CASE WHEN {STATE}='unlocked' THEN 1 ELSE 0 END),0) AS unlocked          {JOINS} GROUP BY selected.game_id",
+        "{}, base AS (SELECT selected.game_id, COUNT(definition.achievement_id) AS total,          COALESCE(SUM(CASE WHEN {STATE}='unlocked' THEN 1 ELSE 0 END),0) AS unlocked          {JOINS} GROUP BY selected.game_id)          SELECT rg.id, COALESCE(summary.total,base.total,0), COALESCE(summary.unlocked,base.unlocked,0),            COALESCE(summary.source,'official')          FROM requested_games rg LEFT JOIN base ON base.game_id=rg.id          LEFT JOIN achievement_game_summary summary ON summary.game_id=rg.id          WHERE base.game_id IS NOT NULL OR summary.game_id IS NOT NULL",
         selection_cte(games)
     )
 }
@@ -245,13 +251,16 @@ impl ProfileService {
             .fetch_one(&self.pool)
             .await
             .map_err(err)?;
-            let counts: Option<(String, i64, i64)> =
+            let counts: Option<(String, i64, i64, String)> =
                 sqlx::query_as(sqlx::AssertSqlSafe(achievements_sql("games.id=?1")))
                     .bind(&game_id)
                     .fetch_optional(&self.pool)
                     .await
                     .map_err(err)?;
-            let (total, unlocked) = counts.map_or((0, 0), |(_, total, unlocked)| (total, unlocked));
+            let (total, unlocked, source) = counts
+                .map_or((0, 0, None), |(_, total, unlocked, source)| {
+                    (total, unlocked, Some(source))
+                });
             games.push(ShowcaseGame {
                 cover_id: art_of(&self.pool, &game_id, "cover").await,
                 game_id,
@@ -259,6 +268,7 @@ impl ProfileService {
                 played_ms: played,
                 achievement_unlocked: unlocked,
                 achievement_total: total,
+                achievement_source: source,
             });
         }
         Ok(games)
@@ -275,7 +285,7 @@ impl ProfileService {
         .fetch_one(&self.pool)
         .await
         .map_err(err)?;
-        let unlocked: Vec<(String, i64, i64)> =
+        let unlocked: Vec<(String, i64, i64, String)> =
             sqlx::query_as(sqlx::AssertSqlSafe(achievements_sql(VISIBLE)))
                 .fetch_all(&self.pool)
                 .await
@@ -284,7 +294,12 @@ impl ProfileService {
             hours_ms: all.played_ms + all.store_extra_ms,
             games,
             completed: all.completed,
-            achievements_unlocked: unlocked.iter().map(|(_, _, unlocked)| unlocked).sum(),
+            achievements_unlocked: unlocked.iter().map(|(_, _, unlocked, _)| unlocked).sum(),
+            achievements_by_hand: unlocked
+                .iter()
+                .filter(|(_, _, _, source)| source == "manual" || source == "custom")
+                .map(|(_, _, unlocked, _)| unlocked)
+                .sum(),
         })
     }
 

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -16,8 +16,14 @@ use crate::{
         GameIdentity, ProviderError, ProviderId,
     },
     infrastructure::artwork::ArtworkCache,
-    persistence::achievements::{AchievementItemView, AchievementStore, AchievementSyncView},
+    persistence::{
+        achievement_tracking::{
+            AchievementTracking, CustomAchievement, CustomInput, SummarySource, TickSource,
+        },
+        achievements::{AchievementItemView, AchievementStore, AchievementSyncView},
+    },
     plugins::{AchievementProvider, AchievementProviderRegistry},
+    providers::{steam_achievements, steam_local_achievements},
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -46,6 +52,47 @@ pub struct AchievementDetails {
     pub completion_percent: Option<f64>,
     pub items: Vec<AchievementItemView>,
     pub message: String,
+    /// "provider" (a library game's own list), "synced" (a Store match whose unlocks come from Steam),
+    /// "manual" (an official list the person ticks), "custom" (their own achievements) or "none".
+    pub mode: String,
+    /// The Steam app the game is, and whether it is in a Steam library (else a Store match).
+    pub steam_app_id: Option<u32>,
+    pub in_steam_library: bool,
+    /// A Steam key and SteamID are set.
+    pub steam_key: bool,
+    /// The person may tick achievements here (manual or custom mode).
+    pub can_tick: bool,
+    /// The person's own achievements, in their order (custom mode), for the editor.
+    pub customs: Vec<CustomAchievement>,
+}
+
+/// One unlock announced with a toast (official evidence only: manual ticks are announced by the page).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockedAchievement {
+    pub id: String,
+    pub name: String,
+    pub global_percent: Option<f64>,
+    pub icon_path: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockNotice {
+    pub game_id: String,
+    pub game_title: String,
+    pub items: Vec<UnlockedAchievement>,
+}
+
+/// What one background pass of the key-based Steam provider did.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyedPass {
+    /// A game was read; the next comes shortly.
+    Worked,
+    /// Nothing is due, or no key is set.
+    Idle,
+    /// Steam asked to slow down: wait longer before the next.
+    RateLimited,
 }
 
 type RefreshKey = (String, String);
@@ -54,12 +101,15 @@ type RefreshJobs = BTreeMap<RefreshKey, Arc<AtomicBool>>;
 #[derive(Clone)]
 pub struct AchievementService {
     store: AchievementStore,
+    tracking: AchievementTracking,
     cache: ArtworkCache,
     registry: Arc<AchievementProviderRegistry>,
     jobs: Arc<Mutex<RefreshJobs>>,
     slots: Arc<Semaphore>,
     /// Asked before each icon is fetched: icons wait while a game runs.
     playing: Option<crate::providers::steam_local_achievements::GameRunning>,
+    /// Unlocks found by a refresh, waiting for the page to show them.
+    unlocks: Arc<std::sync::Mutex<Vec<UnlockNotice>>>,
 }
 
 struct ProviderState {
@@ -67,6 +117,18 @@ struct ProviderState {
     option: AchievementProviderOption,
     available: bool,
 }
+
+/// A provider and what it has for the game, for choosing which list to show.
+struct Candidate<'a> {
+    state: &'a ProviderState,
+    items: Vec<AchievementItemView>,
+    sync: Option<AchievementSyncView>,
+}
+
+const KEYED: &str = steam_achievements::PROVIDER_ID;
+/// An unlock older than this is not news: it is recorded without a toast.
+const ANNOUNCE_WITHIN_MS: i64 = 7 * 24 * 3_600_000;
+const LOCAL_STEAM: &str = steam_local_achievements::PROVIDER_ID;
 
 impl AchievementService {
     pub async fn new(
@@ -86,12 +148,14 @@ impl AchievementService {
                 .await?;
         }
         Ok(Self {
+            tracking: AchievementTracking::new(store.pool().clone()),
             store,
             cache,
             registry,
             jobs: Arc::new(Mutex::new(BTreeMap::new())),
             slots: Arc::new(Semaphore::new(2)),
             playing: None,
+            unlocks: Arc::new(std::sync::Mutex::new(Vec::new())),
         })
     }
 
@@ -104,63 +168,209 @@ impl AchievementService {
         self
     }
 
+    pub fn tracking(&self) -> &AchievementTracking {
+        &self.tracking
+    }
+
     pub async fn details(&self, game_id: &str) -> Result<AchievementDetails, String> {
         let identity = self.store.game_identity(game_id).await?;
         let preference = self.store.preference(game_id).await?;
         let states = self.provider_states(&identity).await?;
-        let selected = choose_provider(&states, preference.as_deref());
+        let steam_key = states
+            .iter()
+            .any(|state| state.provider.id().as_str() == KEYED && state.available);
+        let steam_app_id = identity.steam_app.map(|app| app.app_id);
+        let in_steam_library = identity.steam_app.is_some_and(|app| app.in_library);
+        let providers: Vec<_> = states.iter().map(|state| state.option.clone()).collect();
+
+        // The person's own achievements win: they chose to make them for this game.
+        let customs = self.tracking.customs(game_id).await?;
+        if !customs.is_empty() {
+            let items: Vec<_> = customs.iter().map(custom_item).collect();
+            let unlocked = items.iter().filter(|item| item.state == "unlocked").count();
+            self.tracking
+                .set_summary(
+                    game_id,
+                    SummarySource::Custom,
+                    items.len(),
+                    unlocked,
+                    now_ms()?,
+                )
+                .await?;
+            return Ok(AchievementDetails {
+                game_id: game_id.into(),
+                selection_mode: "auto".into(),
+                provider_id: None,
+                provider_name: Some("Custom".into()),
+                provider_kind: None,
+                providers,
+                sync: None,
+                total: items.len(),
+                unlocked,
+                completion_percent: percent(unlocked, items.len()),
+                items,
+                message: "Your own achievements. Tick one when you get it.".into(),
+                mode: "custom".into(),
+                steam_app_id,
+                in_steam_library,
+                steam_key,
+                can_tick: true,
+                customs,
+            });
+        }
+
         let explicit = preference.is_some();
-        let (provider_id, provider_name, provider_kind, sync, items, message) =
-            if let Some(state) = selected {
-                let id = state.provider.id().as_str();
-                let items = self.store.items(game_id, id).await?;
-                let sync = self.store.sync_view(game_id, id).await?;
-                let message = if state.available {
-                    if items.is_empty() {
-                        "No cached achievements yet. Refresh to check this provider.".into()
-                    } else {
-                        "Cached achievements are available offline.".into()
-                    }
-                } else if items.is_empty() {
-                    state.option.message.clone()
-                } else {
-                    format!("{} Showing the last cached result.", state.option.message)
-                };
-                (
-                    Some(id.to_owned()),
-                    Some(state.provider.display_name().to_owned()),
-                    Some(kind_text(state.provider.kind()).to_owned()),
-                    sync,
-                    items,
-                    message,
-                )
+        let candidates = self.candidates(game_id, &states).await?;
+        let chosen = choose(&candidates, preference.as_deref());
+        let Some(chosen) = chosen else {
+            self.tracking.clear_summary(game_id).await?;
+            let message = if steam_app_id.is_some() && !in_steam_library && !steam_key {
+                "Add your Steam API key in Settings to load this game's official achievement list."
             } else {
-                (
-                    None,
-                    None,
-                    None,
-                    None,
-                    Vec::new(),
-                    "Achievements are not available for this game's sources.".into(),
-                )
+                "Achievements are not available for this game's sources."
             };
+            return Ok(AchievementDetails {
+                game_id: game_id.into(),
+                selection_mode: if explicit { "explicit" } else { "auto" }.into(),
+                provider_id: None,
+                provider_name: None,
+                provider_kind: None,
+                providers,
+                sync: None,
+                total: 0,
+                unlocked: 0,
+                completion_percent: None,
+                items: Vec::new(),
+                message: message.into(),
+                mode: "none".into(),
+                steam_app_id,
+                in_steam_library,
+                steam_key,
+                can_tick: false,
+                customs: Vec::new(),
+            });
+        };
+        let state = chosen.state;
+        let id = state.provider.id().as_str();
+        let mut items = chosen.items.clone();
+        // The key-based list is the main one; the local files fill in unlock times it lacks, and an
+        // unlock Steam's own files already show (the Web API is a little behind) counts too.
+        if id == KEYED {
+            if let Some(local) = candidates
+                .iter()
+                .find(|c| c.state.provider.id().as_str() == LOCAL_STEAM)
+            {
+                merge_local(&mut items, &local.items);
+            }
+        }
+        let complete = chosen
+            .sync
+            .as_ref()
+            .is_some_and(|sync| sync.completeness == "complete");
+        let mode = match identity.steam_app {
+            Some(app) if !app.in_library && is_steam(id) => {
+                if complete {
+                    "synced"
+                } else {
+                    "manual"
+                }
+            }
+            _ => "provider",
+        };
+        // Ticks the person made: the unlock in manual mode; once Steam syncs them, only their dates
+        // remain as a fallback for an unlock Steam gives no time for. They are never deleted.
+        let ticks = if is_steam(id) && identity.steam_app.is_some_and(|app| !app.in_library) {
+            self.tracking.unlocks(game_id, TickSource::Manual).await?
+        } else {
+            BTreeMap::new()
+        };
+        for item in &mut items {
+            let tick = ticks.get(&item.id).copied();
+            if mode == "manual" {
+                if item.state != "unlocked" {
+                    match tick {
+                        Some(at) => {
+                            item.state = "unlocked".into();
+                            item.evidence_kind = "manual".into();
+                            item.unlocked_at = Some(at);
+                        }
+                        None => item.state = "locked".into(),
+                    }
+                }
+            } else if item.state == "unlocked" && item.unlocked_at.is_none() {
+                item.unlocked_at = tick;
+            }
+        }
+        let message = if !state.available && items.is_empty() {
+            state.option.message.clone()
+        } else if !state.available {
+            format!("{} Showing the last cached result.", state.option.message)
+        } else if items.is_empty() {
+            "No cached achievements yet. Refresh to check this provider.".into()
+        } else if mode == "manual" {
+            if steam_key {
+                "Steam doesn't list this game on your account, so tick the achievements you have yourself."
+                    .into()
+            } else {
+                "Tick the achievements you have yourself. With your Steam key in Settings they can sync when you own the game on Steam."
+                    .into()
+            }
+        } else {
+            "Cached achievements are available offline.".into()
+        };
         let total = items.len();
         let unlocked = items.iter().filter(|item| item.state == "unlocked").count();
-        let completion_percent = (total > 0).then_some(unlocked as f64 * 100.0 / total as f64);
+        if total > 0 {
+            let source = if mode == "manual" {
+                SummarySource::Manual
+            } else if state.provider.kind() == AchievementProviderKind::Local {
+                SummarySource::Local
+            } else {
+                SummarySource::Official
+            };
+            self.tracking
+                .set_summary(game_id, source, total, unlocked, now_ms()?)
+                .await?;
+        } else {
+            self.tracking.clear_summary(game_id).await?;
+        }
         Ok(AchievementDetails {
             game_id: game_id.into(),
             selection_mode: if explicit { "explicit" } else { "auto" }.into(),
-            provider_id,
-            provider_name,
-            provider_kind,
-            providers: states.into_iter().map(|state| state.option).collect(),
-            sync,
+            provider_id: Some(id.to_owned()),
+            provider_name: Some(state.provider.display_name().to_owned()),
+            provider_kind: Some(kind_text(state.provider.kind()).to_owned()),
+            providers,
+            sync: chosen.sync.clone(),
             total,
             unlocked,
-            completion_percent,
+            completion_percent: percent(unlocked, total),
             items,
             message,
+            mode: mode.into(),
+            steam_app_id,
+            in_steam_library,
+            steam_key,
+            can_tick: mode == "manual",
+            customs: Vec::new(),
         })
+    }
+
+    async fn candidates<'a>(
+        &self,
+        game_id: &str,
+        states: &'a [ProviderState],
+    ) -> Result<Vec<Candidate<'a>>, String> {
+        let mut out = Vec::with_capacity(states.len());
+        for state in states {
+            let id = state.provider.id().as_str();
+            out.push(Candidate {
+                state,
+                items: self.store.items(game_id, id).await?,
+                sync: self.store.sync_view(game_id, id).await?,
+            });
+        }
+        Ok(out)
     }
 
     pub async fn set_preference(
@@ -184,24 +394,75 @@ impl AchievementService {
         self.details(game_id).await
     }
 
+    /// Reads a game's achievements again. With no provider named: the Steam key's list when a key is
+    /// set (falling back to Steam's own files on this PC when Steam would not answer for this account),
+    /// else the provider the game shows.
     pub async fn refresh(
         &self,
         game_id: &str,
         requested_provider: Option<&str>,
     ) -> Result<AchievementDetails, String> {
         let identity = self.store.game_identity(game_id).await?;
-        let preference = self.store.preference(game_id).await?;
         let states = self.provider_states(&identity).await?;
-        let selected = if let Some(id) = requested_provider {
-            states
+        if let Some(id) = requested_provider {
+            let state = states
                 .iter()
                 .find(|state| state.provider.id().as_str() == id)
-                .ok_or("That provider does not support this game.")?
-        } else {
-            choose_provider(&states, preference.as_deref())
-                .ok_or("No achievement provider supports this game.")?
-        };
-        let provider = selected.provider.clone();
+                .ok_or("That provider does not support this game.")?;
+            self.refresh_one(game_id, identity, state).await?;
+            return self.details(game_id).await;
+        }
+        let preference = self.store.preference(game_id).await?;
+        if let Some(id) = preference.as_deref() {
+            let state = states
+                .iter()
+                .find(|state| state.provider.id().as_str() == id)
+                .ok_or("No achievement provider supports this game.")?;
+            self.refresh_one(game_id, identity, state).await?;
+            return self.details(game_id).await;
+        }
+        let keyed = states
+            .iter()
+            .find(|state| state.provider.id().as_str() == KEYED && state.available);
+        let local = states
+            .iter()
+            .find(|state| state.provider.id().as_str() == LOCAL_STEAM && state.available);
+        if let Some(keyed) = keyed {
+            let result = self.refresh_one(game_id, identity.clone(), keyed).await;
+            let complete = self
+                .store
+                .sync_view(game_id, KEYED)
+                .await?
+                .is_some_and(|sync| sync.completeness == "complete");
+            // A private profile, a game not on the account, no network or a rate limit: Steam's own
+            // files on this PC are read too, and shown when they have more.
+            if !complete {
+                if let Some(local) = local {
+                    let fallback = self.refresh_one(game_id, identity, local).await;
+                    if result.is_err() && fallback.is_err() {
+                        result?;
+                    }
+                    return self.details(game_id).await;
+                }
+            }
+            result?;
+            return self.details(game_id).await;
+        }
+        let candidates = self.candidates(game_id, &states).await?;
+        let target = choose(&candidates, None)
+            .map(|chosen| chosen.state)
+            .ok_or("No achievement provider supports this game.")?;
+        self.refresh_one(game_id, identity, target).await?;
+        self.details(game_id).await
+    }
+
+    async fn refresh_one(
+        &self,
+        game_id: &str,
+        identity: GameIdentity,
+        state: &ProviderState,
+    ) -> Result<(), String> {
+        let provider = state.provider.clone();
         let provider_id = provider.id().as_str().to_owned();
         let key = (game_id.to_owned(), provider_id.clone());
         let cancellation = Arc::new(AtomicBool::new(false));
@@ -212,17 +473,178 @@ impl AchievementService {
             }
         }
         let result = self
-            .run_refresh(
-                game_id,
-                identity,
-                provider,
-                selected.available,
-                cancellation,
-            )
+            .run_refresh(game_id, identity, provider, state.available, cancellation)
             .await;
         self.jobs.lock().await.remove(&key);
-        result?;
+        result
+    }
+
+    /// Unlocks found since the page last asked (each announced once).
+    pub fn take_unlocks(&self) -> Vec<UnlockNotice> {
+        self.unlocks
+            .lock()
+            .map(|mut pending| std::mem::take(&mut *pending))
+            .unwrap_or_default()
+    }
+
+    /// After a snapshot is stored: unlocks never announced before are queued for a toast. A game read
+    /// for the first time only records what it has (no toast flood for old unlocks).
+    async fn announce(
+        &self,
+        game_id: &str,
+        provider_id: &str,
+        seen_before: bool,
+        snapshot: &crate::domain::AchievementSnapshot,
+    ) -> Result<(), String> {
+        let unlocked: Vec<String> = snapshot
+            .observations
+            .iter()
+            .filter(|o| o.state == crate::domain::AchievementUnlockState::Unlocked)
+            .map(|o| o.id.clone())
+            .collect();
+        if unlocked.is_empty() {
+            return Ok(());
+        }
+        let fresh = self
+            .tracking
+            .record_notices(game_id, &unlocked, now_ms()?)
+            .await?;
+        if !seen_before || fresh.is_empty() {
+            return Ok(());
+        }
+        let fresh: BTreeSet<_> = fresh.into_iter().collect();
+        // Only news is announced: not an unlock from long ago that this PC sees for the first time
+        // (another account, a game that starts to sync), nor one the person already ticked.
+        let ticked = self.tracking.unlocks(game_id, TickSource::Manual).await?;
+        let recent = now_ms()?.saturating_sub(ANNOUNCE_WITHIN_MS);
+        let stored = self.store.items(game_id, provider_id).await?;
+        let items: Vec<_> = stored
+            .into_iter()
+            .filter(|item| {
+                fresh.contains(&item.id)
+                    && !ticked.contains_key(&item.id)
+                    && item.unlocked_at.is_none_or(|at| at >= recent)
+            })
+            .map(|item| UnlockedAchievement {
+                id: item.id,
+                name: item.name,
+                global_percent: item.global_percent,
+                icon_path: item.icon_path,
+            })
+            .collect();
+        if items.is_empty() {
+            return Ok(());
+        }
+        let game_title = self.store.game_title(game_id).await?;
+        if let Ok(mut pending) = self.unlocks.lock() {
+            if pending.len() < 200 {
+                pending.push(UnlockNotice {
+                    game_id: game_id.to_owned(),
+                    game_title,
+                    items,
+                });
+            }
+        }
+        crate::events::notify("achievements");
+        Ok(())
+    }
+
+    /// Ticks or unticks one achievement by hand (manual or custom mode only), with an optional date.
+    pub async fn tick(
+        &self,
+        game_id: &str,
+        achievement_id: &str,
+        unlocked: bool,
+        at: Option<i64>,
+    ) -> Result<AchievementDetails, String> {
+        let details = self.details(game_id).await?;
+        let source = match details.mode.as_str() {
+            "custom" => TickSource::Custom,
+            "manual" => {
+                if !details.items.iter().any(|item| item.id == achievement_id) {
+                    return Err("That achievement was not found.".into());
+                }
+                TickSource::Manual
+            }
+            _ => {
+                return Err(
+                    "These achievements come from Steam and can't be ticked by hand.".into(),
+                )
+            }
+        };
+        self.tracking
+            .set_unlock(game_id, source, achievement_id, unlocked, at, now_ms()?)
+            .await?;
         self.details(game_id).await
+    }
+
+    pub async fn create_custom(
+        &self,
+        game_id: &str,
+        input: CustomInput,
+    ) -> Result<AchievementDetails, String> {
+        self.check_icon(&input)?;
+        self.tracking
+            .create_custom(game_id, &input, now_ms()?)
+            .await?;
+        self.details(game_id).await
+    }
+
+    pub async fn update_custom(
+        &self,
+        game_id: &str,
+        achievement_id: &str,
+        input: CustomInput,
+    ) -> Result<AchievementDetails, String> {
+        self.check_icon(&input)?;
+        self.tracking
+            .update_custom(game_id, achievement_id, &input, now_ms()?)
+            .await?;
+        self.details(game_id).await
+    }
+
+    pub async fn delete_custom(
+        &self,
+        game_id: &str,
+        achievement_id: &str,
+    ) -> Result<AchievementDetails, String> {
+        self.tracking.delete_custom(game_id, achievement_id).await?;
+        self.details(game_id).await
+    }
+
+    pub async fn reorder_custom(
+        &self,
+        game_id: &str,
+        order: &[String],
+    ) -> Result<AchievementDetails, String> {
+        self.tracking
+            .reorder_custom(game_id, order, now_ms()?)
+            .await?;
+        self.details(game_id).await
+    }
+
+    /// A picture file the person chose for a custom achievement: checked, converted and kept in the
+    /// picture cache. Returns its reference for `icon_ref`.
+    pub async fn store_custom_icon(&self, path: &std::path::Path) -> Result<String, String> {
+        let file = path.to_path_buf();
+        let bytes = tokio::task::spawn_blocking(move || {
+            crate::application::manual_games::read_cover(&file)
+        })
+        .await
+        .map_err(|_| "This image could not be opened.".to_owned())??;
+        self.cache.store_converted(bytes)
+    }
+
+    fn check_icon(&self, input: &CustomInput) -> Result<(), String> {
+        if input.icon_kind == "file"
+            && !input
+                .icon_ref
+                .as_deref()
+                .is_some_and(|path| self.cache.exists(path))
+        {
+            return Err("That picture could not be used.".into());
+        }
+        Ok(())
     }
 
     async fn run_refresh(
@@ -314,10 +736,14 @@ impl AchievementService {
                 .await?;
             return Err("Achievement refresh cancelled.".into());
         }
+        // Whether this game had any achievements before: a first read only records what is unlocked.
+        let seen_before = self.store.has_definitions(game_id).await?;
         match result {
             Ok(AchievementRefreshResult::Complete(snapshot)) => {
                 self.store
                     .apply(game_id, provider_id, provider.kind(), &snapshot, true, None)
+                    .await?;
+                self.announce(game_id, provider_id, seen_before, &snapshot)
                     .await?;
                 self.cache_icons_later(game_id, provider_id, &snapshot, &cancellation);
                 Ok(())
@@ -332,6 +758,8 @@ impl AchievementService {
                         false,
                         Some(&reason),
                     )
+                    .await?;
+                self.announce(game_id, provider_id, seen_before, &snapshot)
                     .await?;
                 self.cache_icons_later(game_id, provider_id, &snapshot, &cancellation);
                 Ok(())
@@ -518,10 +946,10 @@ impl AchievementService {
         self.cache.read(relative_path)
     }
 
-    /// Reads Steam's own achievement files for the next Steam game in the library that has not been
-    /// looked at within `max_age_ms` (so the library shows progress without every game's page being
-    /// opened). One game per call; true when one was done, false when none is due. The provider reads
-    /// local files only, and asks for public figures only when no game runs.
+    /// Reads Steam's own achievement files for the next Steam game (in a Steam library or matched to a
+    /// Steam app) that has not been looked at within `max_age_ms`, so the library shows progress without
+    /// every game's page being opened. One game per call; true when one was done, false when none is due.
+    /// The provider reads local files only, and asks for public figures only when no game runs.
     pub async fn refresh_next_steam_game(
         &self,
         pool: &sqlx::SqlitePool,
@@ -529,28 +957,55 @@ impl AchievementService {
         max_age_ms: i64,
     ) -> bool {
         let now = now_ms().unwrap_or(0);
-        let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT gs.game_id FROM game_sources gs \
-             JOIN source_instances si ON si.id=gs.source_instance_id \
-             WHERE si.source_type_id='steam' ORDER BY gs.game_id",
-        )
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-        for game_id in ids {
-            let due = match self.store.sync_view(&game_id, provider_id).await {
-                Ok(Some(sync)) => sync
-                    .last_attempt_at
-                    .is_none_or(|at| now.saturating_sub(at) > max_age_ms),
-                Ok(None) => true,
-                Err(_) => false,
-            };
-            if due {
+        for game_id in steam_game_ids(pool).await {
+            if self.due(&game_id, provider_id, now, max_age_ms).await {
                 let _ = self.refresh(&game_id, Some(provider_id)).await;
                 return true;
             }
         }
         false
+    }
+
+    /// One background pass of the key-based Steam provider: the next Steam game not read with the key
+    /// within `max_age_ms` (a day). Idle without a key; reports a rate limit so the caller backs off.
+    pub async fn refresh_next_keyed(&self, pool: &sqlx::SqlitePool, max_age_ms: i64) -> KeyedPass {
+        let Some(provider) = self.registry.get(&ProviderId::new(KEYED)) else {
+            return KeyedPass::Idle;
+        };
+        if !matches!(provider.availability().await, Ok(Availability::Available)) {
+            return KeyedPass::Idle;
+        }
+        let now = now_ms().unwrap_or(0);
+        for game_id in steam_game_ids(pool).await {
+            if !self.due(&game_id, KEYED, now, max_age_ms).await {
+                continue;
+            }
+            let _ = self.refresh(&game_id, Some(KEYED)).await;
+            let limited = self
+                .store
+                .sync_view(&game_id, KEYED)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|sync| sync.error_code)
+                .is_some_and(|code| code == "rate_limited");
+            return if limited {
+                KeyedPass::RateLimited
+            } else {
+                KeyedPass::Worked
+            };
+        }
+        KeyedPass::Idle
+    }
+
+    async fn due(&self, game_id: &str, provider_id: &str, now: i64, max_age_ms: i64) -> bool {
+        match self.store.sync_view(game_id, provider_id).await {
+            Ok(Some(sync)) => sync
+                .last_attempt_at
+                .is_none_or(|at| now.saturating_sub(at) > max_age_ms),
+            Ok(None) => true,
+            Err(_) => false,
+        }
     }
 
     pub fn schedule_refresh(&self, game_id: String) {
@@ -612,26 +1067,135 @@ impl AchievementService {
     }
 }
 
-fn choose_provider<'a>(
-    states: &'a [ProviderState],
+/// Which list a game shows, deliberately (Round 3A): a provider the person picked; else the Steam key's
+/// list when it read this account completely; else any list read completely (Steam's own files on this
+/// PC before others); else any list at all; else a provider that can read one. Never alphabetical luck.
+fn choose<'a, 'b>(
+    candidates: &'b [Candidate<'a>],
     explicit: Option<&str>,
-) -> Option<&'a ProviderState> {
+) -> Option<&'b Candidate<'a>> {
     if let Some(explicit) = explicit {
-        return states
+        return candidates
             .iter()
-            .find(|state| state.provider.id().as_str() == explicit);
+            .find(|candidate| candidate.state.provider.id().as_str() == explicit);
     }
-    states
+    candidates
         .iter()
-        .filter(|state| state.available)
-        // Among equals, one that already has achievements to show comes first.
-        .min_by_key(|state| (kind_priority(state.provider.kind()), !state.option.cached))
-        .or_else(|| {
-            states
-                .iter()
-                .filter(|state| state.option.cached)
-                .min_by_key(|state| kind_priority(state.provider.kind()))
+        .filter(|candidate| rank(candidate) < 9)
+        .min_by_key(|candidate| {
+            (
+                rank(candidate),
+                kind_priority(candidate.state.provider.kind()),
+                steam_order(candidate.state.provider.id().as_str()),
+                candidate.state.provider.id().as_str().to_owned(),
+            )
         })
+}
+
+fn rank(candidate: &Candidate<'_>) -> u8 {
+    let id = candidate.state.provider.id().as_str();
+    let has_items = !candidate.items.is_empty();
+    let complete = candidate
+        .sync
+        .as_ref()
+        .is_some_and(|sync| sync.completeness == "complete");
+    if id == KEYED && candidate.state.available && has_items && complete {
+        0
+    } else if has_items && complete {
+        1
+    } else if has_items {
+        2
+    } else if candidate.state.available {
+        3
+    } else {
+        9
+    }
+}
+
+fn steam_order(id: &str) -> u8 {
+    match id {
+        KEYED => 0,
+        LOCAL_STEAM => 1,
+        _ => 2,
+    }
+}
+
+fn is_steam(id: &str) -> bool {
+    id == KEYED || id == LOCAL_STEAM
+}
+
+/// The key-based list with Steam's own files beside it: an unlock time the Web API lacks comes from the
+/// files, and an unlock the files already have (the Web API lags a little) counts, with its time.
+fn merge_local(items: &mut [AchievementItemView], local: &[AchievementItemView]) {
+    let local: BTreeMap<&str, &AchievementItemView> =
+        local.iter().map(|item| (item.id.as_str(), item)).collect();
+    for item in items.iter_mut() {
+        let Some(other) = local.get(item.id.as_str()) else {
+            continue;
+        };
+        if other.state != "unlocked" {
+            continue;
+        }
+        if item.state == "unlocked" {
+            if item.unlocked_at.is_none() {
+                item.unlocked_at = other.unlocked_at;
+            }
+        } else if !item.user_corrected {
+            item.state = "unlocked".into();
+            item.unlocked_at = other.unlocked_at;
+            item.progress_current = None;
+            item.progress_target = None;
+        }
+    }
+}
+
+fn custom_item(custom: &CustomAchievement) -> AchievementItemView {
+    AchievementItemView {
+        id: custom.id.clone(),
+        name: custom.name.clone(),
+        description: custom.description.clone(),
+        hidden: custom.hidden,
+        state: if custom.unlocked_at.is_some() {
+            "unlocked"
+        } else {
+            "locked"
+        }
+        .into(),
+        evidence_kind: "custom".into(),
+        user_corrected: false,
+        unlocked_at: custom.unlocked_at,
+        global_percent: None,
+        progress_current: None,
+        progress_target: None,
+        icon_path: (custom.icon_kind == "file")
+            .then(|| custom.icon_ref.clone())
+            .flatten(),
+        icon_locked_path: None,
+        builtin_icon: (custom.icon_kind == "builtin")
+            .then(|| custom.icon_ref.clone())
+            .flatten(),
+    }
+}
+
+fn percent(unlocked: usize, total: usize) -> Option<f64> {
+    (total > 0).then_some(unlocked as f64 * 100.0 / total as f64)
+}
+
+/// Every game that is a Steam app: in a Steam library (any Steam source) or matched to one, without
+/// custom achievements of its own. Ordered, so passes move through the library steadily.
+async fn steam_game_ids(pool: &sqlx::SqlitePool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT game_id FROM ( \
+           SELECT gs.game_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+           WHERE si.source_type_id='steam' \
+           UNION SELECT game_id FROM art_matches WHERE linked=1 \
+         ) WHERE game_id IN (SELECT id FROM games) \
+           AND game_id NOT IN (SELECT game_id FROM achievement_custom_definitions) \
+         ORDER BY game_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
 }
 
 fn kind_priority(kind: AchievementProviderKind) -> u8 {

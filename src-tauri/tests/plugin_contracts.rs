@@ -235,6 +235,7 @@ fn game() -> GameIdentity {
             source_instance_id: SourceInstanceId::new("source-a"),
             source_game_id: "external-1".into(),
         }],
+        steam_app: None,
     }
 }
 

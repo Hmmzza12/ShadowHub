@@ -2055,12 +2055,19 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
     progressTarget: null,
     iconPath: null,
     iconLockedPath: null,
+    builtinIcon: null,
     ...extra,
   })
   const withAchievements = () =>
     vi.spyOn(achievementIpc, 'details').mockResolvedValue({
       gameId: 'game-0',
       selectionMode: 'auto',
+      mode: 'provider',
+      steamAppId: null,
+      inSteamLibrary: true,
+      steamKey: false,
+      canTick: false,
+      customs: [],
       providerId: 'steam',
       providerName: 'Steam',
       providerKind: 'official',
@@ -2113,6 +2120,12 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
       vi.spyOn(achievementIpc, 'details').mockResolvedValue({
         gameId: 'game-0',
         selectionMode: 'auto',
+        mode: 'provider',
+        steamAppId: null,
+        inSteamLibrary: true,
+        steamKey: false,
+        canTick: false,
+        customs: [],
         providerId: null,
         providerName: null,
         providerKind: null,
@@ -2383,6 +2396,7 @@ describe('the profile on the TV', () => {
         playedMs: 86 * 3_600_000,
         achievementUnlocked: 12,
         achievementTotal: 40,
+        achievementSource: 'official',
       },
     ],
     stats: {
@@ -2390,6 +2404,7 @@ describe('the profile on the TV', () => {
       games: 211,
       completed: 57,
       achievementsUnlocked: 530,
+      achievementsByHand: 0,
     },
   }
 

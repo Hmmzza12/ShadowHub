@@ -16,7 +16,7 @@ use crate::{
 
 use super::{failure, http::ProviderHttp};
 
-const PROVIDER_ID: &str = "steam-achievements";
+pub const PROVIDER_ID: &str = "steam-achievements";
 const STEAM_SOURCE_ID: &str = "steam-default";
 const SCHEMA_ENDPOINT: &str = "https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/";
 const PLAYER_ENDPOINT: &str =
@@ -24,6 +24,13 @@ const PLAYER_ENDPOINT: &str =
 const GLOBAL_ENDPOINT: &str =
     "https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/";
 const MAX_ACHIEVEMENTS: usize = 10_000;
+/// Steam answered for the game but would not share this account's unlocks (a private profile).
+pub const PRIVATE_REASON: &str =
+    "Your Steam profile's game details are private, so Steam didn't share your unlocks.";
+/// Steam has no unlocks for this account and game: not owned there, or no stats yet.
+pub const NOT_OWNED_REASON: &str =
+    "Steam didn't list this game on your account, so your unlocks can't be read from Steam.";
+const UNREACHED_REASON: &str = "Steam player achievements could not be refreshed.";
 
 #[async_trait]
 trait SteamAchievementApi: Send + Sync {
@@ -40,15 +47,18 @@ struct SteamWebAchievementClient {
     schema_endpoint: String,
     player_endpoint: String,
     global_endpoint: String,
+    /// Steam's language name (as the local files use it), so both providers show the same text.
+    language: String,
 }
 
 impl SteamWebAchievementClient {
-    fn new() -> Result<Self, ProviderError> {
+    fn new(language: &str) -> Result<Self, ProviderError> {
         Ok(Self {
             http: ProviderHttp::new()?,
             schema_endpoint: SCHEMA_ENDPOINT.into(),
             player_endpoint: PLAYER_ENDPOINT.into(),
             global_endpoint: GLOBAL_ENDPOINT.into(),
+            language: language.to_owned(),
         })
     }
 
@@ -59,6 +69,7 @@ impl SteamWebAchievementClient {
             schema_endpoint: schema,
             player_endpoint: player,
             global_endpoint: global,
+            language: "english".into(),
         })
     }
 }
@@ -78,7 +89,7 @@ impl SteamAchievementApi for SteamWebAchievementClient {
                     .client
                     .get(endpoint_url(
                         &self.schema_endpoint,
-                        &[("appid", app_id.to_string()), ("l", "english".into())],
+                        &[("appid", app_id.to_string()), ("l", self.language.clone())],
                     )?)
                     .header("x-webapi-key", api_key),
             )
@@ -96,7 +107,7 @@ impl SteamAchievementApi for SteamWebAchievementClient {
                         &[
                             ("steamid", steam_id.to_owned()),
                             ("appid", app_id.to_string()),
-                            ("l", "english".into()),
+                            ("l", self.language.clone()),
                         ],
                     )?)
                     .header("x-webapi-key", api_key),
@@ -104,12 +115,36 @@ impl SteamAchievementApi for SteamWebAchievementClient {
             .await;
         let observations = match player {
             Ok(player) if player.playerstats.success => player_observations(player)?,
-            Ok(_) => {
-                incomplete.push("Steam player achievements are private or unavailable.");
+            Ok(player) => {
+                // Steam says why in plain words: a private profile, or no stats for this account.
+                let error = player.playerstats.error.unwrap_or_default().to_lowercase();
+                incomplete.push(if error.contains("public") || error.contains("private") {
+                    PRIVATE_REASON
+                } else {
+                    NOT_OWNED_REASON
+                });
                 Vec::new()
             }
+            // The key worked for the list just now, so a refusal here is the profile, not the key.
+            Err(ProviderError::Safe {
+                code: "credentials_rejected",
+            }) => {
+                incomplete.push(PRIVATE_REASON);
+                Vec::new()
+            }
+            Err(ProviderError::Safe {
+                code: "request_rejected" | "not_found",
+            }) => {
+                incomplete.push(NOT_OWNED_REASON);
+                Vec::new()
+            }
+            Err(
+                error @ ProviderError::Safe {
+                    code: "rate_limited",
+                },
+            ) => return Err(error),
             Err(_) => {
-                incomplete.push("Steam player achievements could not be refreshed.");
+                incomplete.push(UNREACHED_REASON);
                 Vec::new()
             }
         };
@@ -158,11 +193,12 @@ pub struct SteamAchievementProvider {
 }
 
 impl SteamAchievementProvider {
-    pub fn new(settings: SteamSettingsService) -> Result<Self, ProviderError> {
+    /// `language` is Steam's name for the person's language (`infrastructure::region::user_steam_language`).
+    pub fn new(settings: SteamSettingsService, language: &str) -> Result<Self, ProviderError> {
         Ok(Self {
             id: PROVIDER_ID.into(),
             settings,
-            api: Arc::new(SteamWebAchievementClient::new()?),
+            api: Arc::new(SteamWebAchievementClient::new(language)?),
         })
     }
 
@@ -176,6 +212,10 @@ impl SteamAchievementProvider {
     }
 
     fn app_id(game: &GameIdentity) -> Option<u32> {
+        // Any Steam library source, else a Store match (resolved by the achievement store).
+        if let Some(app) = game.steam_app {
+            return Some(app.app_id);
+        }
         let matches: Vec<_> = game
             .sources
             .iter()
@@ -330,6 +370,8 @@ struct PlayerEnvelope {
 struct PlayerStats {
     #[serde(default)]
     success: bool,
+    #[serde(default)]
+    error: Option<String>,
     achievements: Option<Vec<PlayerAchievement>>,
 }
 #[derive(Deserialize)]
@@ -519,6 +561,7 @@ mod tests {
                 source_instance_id: STEAM_SOURCE_ID.into(),
                 source_game_id: "440".into(),
             }],
+            steam_app: None,
         }
     }
 

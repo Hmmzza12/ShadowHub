@@ -148,6 +148,12 @@ function achievements(
   return {
     gameId: 'g-1',
     selectionMode: 'auto',
+    mode: 'provider',
+    steamAppId: null,
+    inSteamLibrary: true,
+    steamKey: false,
+    canTick: false,
+    customs: [],
     providerId: 'steam',
     providerName: 'Steam',
     providerKind: 'official',
@@ -914,6 +920,7 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     progressTarget: null,
     iconPath: null,
     iconLockedPath: null,
+    builtinIcon: null,
   })
 
   it('shows achievements, played and time to beat as rings on the Overview instead of the strip', async () => {

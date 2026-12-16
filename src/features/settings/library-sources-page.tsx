@@ -21,6 +21,7 @@ import {
   SettingsSection,
   Toggle,
 } from './settings-controls'
+import { SteamAccountRow } from './steam-account-row'
 import { SteamCredentials } from './steam-credentials'
 
 /**
@@ -107,6 +108,9 @@ export function LibrarySourcesPage() {
             }
           />
         ))}
+        {stores.some((source) => source.sourceTypeId === 'steam') ? (
+          <SteamAccountRow />
+        ) : null}
       </SettingsSection>
 
       {folders ? (
