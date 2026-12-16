@@ -33,6 +33,19 @@ export interface ProfileShowcaseGame {
   playedMs: number
   achievementUnlocked: number
   achievementTotal: number
+  /** "manual" and "custom" counts are ticked by the person, never official. */
+  achievementSource: 'official' | 'local' | 'manual' | 'custom' | null
+}
+
+/** " · Manual" or " · Custom" after counts the person ticked themselves, else nothing. */
+export function byHandSuffix(
+  source: 'official' | 'local' | 'manual' | 'custom' | null | undefined,
+) {
+  return source === 'manual'
+    ? ' · Manual'
+    : source === 'custom'
+      ? ' · Custom'
+      : ''
 }
 
 /** Only real figures: hours (the Stats page's own, Steam's included), games, completed, achievements. */
@@ -41,6 +54,8 @@ export interface ProfileStats {
   games: number
   completed: number
   achievementsUnlocked: number
+  /** How many of those the person ticked themselves (manual tracking or their own). */
+  achievementsByHand: number
 }
 
 export interface RarestAchievement {

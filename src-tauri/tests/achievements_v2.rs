@@ -420,13 +420,21 @@ async fn a_store_match_tracks_manually_then_syncs_when_owned_without_losing_manu
     assert_eq!(summary(&db, "bought").await, Some(("manual".into(), 3, 1)));
 
     // Ownership detected: Steam now answers for the account.
+    let just_now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+        - 60_000;
     keyed.answer(Ok(AchievementRefreshResult::Complete(
         AchievementSnapshot {
             definitions: schema_only(200).definitions,
             observations: vec![
                 observation("A", true, None),
                 observation("B", false, None),
-                observation("C", true, Some(5_000)),
+                observation("C", true, Some(just_now)),
             ],
             observed_at: 200,
         },
@@ -437,7 +445,7 @@ async fn a_store_match_tracks_manually_then_syncs_when_owned_without_losing_manu
     // Steam has no time for A: the date the person ticked is kept and used.
     assert_eq!(item(&synced, "A").unlocked_at, Some(1_000));
     assert_eq!(item(&synced, "A").evidence_kind, "official");
-    assert_eq!(item(&synced, "C").unlocked_at, Some(5_000));
+    assert_eq!(item(&synced, "C").unlocked_at, Some(just_now));
     let kept = AchievementTracking::new(db.pool().clone())
         .unlocks("bought", TickSource::Manual)
         .await
@@ -449,13 +457,13 @@ async fn a_store_match_tracks_manually_then_syncs_when_owned_without_losing_manu
         Some(("official".into(), 3, 2))
     );
 
-    // The unlocks Steam reported for the first time are announced once, with the game's name.
+    // A recent unlock Steam reports for the first time is announced once, with the game's name; the one
+    // the person ticked themselves was announced then.
     let notices = service.take_unlocks();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].game_title, "Bought Elsewhere");
-    let mut ids: Vec<_> = notices[0].items.iter().map(|x| x.id.as_str()).collect();
-    ids.sort();
-    assert_eq!(ids, ["A", "C"]);
+    let ids: Vec<_> = notices[0].items.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids, ["C"]);
     assert_eq!(
         notices[0]
             .items
@@ -534,6 +542,75 @@ async fn the_key_list_is_primary_and_falls_back_to_local_files_with_merged_times
     // An explicit choice always wins.
     let chosen = service.set_preference("steam", Some(KEYED)).await.unwrap();
     assert_eq!(chosen.provider_id.as_deref(), Some(KEYED));
+}
+
+#[tokio::test]
+async fn another_steam_account_never_mixes_with_the_last_one_and_old_unlocks_are_not_news() {
+    let (temp, db) = database().await;
+    let local = Fake::new(LOCAL_STEAM);
+    let service = service(&db, &temp, vec![local.clone()]).await;
+    let tracking = AchievementTracking::new(db.pool().clone());
+    let files = |a: bool, b: bool| {
+        Ok(AchievementRefreshResult::Complete(AchievementSnapshot {
+            definitions: schema_only(10).definitions,
+            observations: vec![
+                observation("A", a, a.then_some(7_000)),
+                observation("B", b, b.then_some(8_000)),
+                observation("C", false, None),
+            ],
+            observed_at: 10,
+        }))
+    };
+    let unlocked =
+        |details: &shadow_hub_lib::application::achievement_service::AchievementDetails| {
+            let mut ids: Vec<_> = details
+                .items
+                .iter()
+                .filter(|item| item.state == "unlocked")
+                .map(|item| item.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        };
+
+    // The first account: recorded, nothing to forget.
+    assert!(!tracking
+        .note_files_account(LOCAL_STEAM, 11, 1)
+        .await
+        .unwrap());
+    local.answer(files(true, false));
+    let first = service.refresh("steam", Some(LOCAL_STEAM)).await.unwrap();
+    assert_eq!(unlocked(&first), ["A"]);
+    tracking
+        .set_unlock("bought", TickSource::Manual, "A", true, Some(5), 10)
+        .await
+        .unwrap();
+    assert!(!tracking
+        .note_files_account(LOCAL_STEAM, 11, 2)
+        .await
+        .unwrap());
+
+    // Another account: what was read for the first is forgotten and read again; ticks stay.
+    assert!(tracking
+        .note_files_account(LOCAL_STEAM, 22, 3)
+        .await
+        .unwrap());
+    let forgotten = service.details("steam").await.unwrap();
+    assert!(unlocked(&forgotten).is_empty());
+    assert_eq!(forgotten.sync.unwrap().last_attempt_at, None);
+    local.answer(files(false, true));
+    let second = service.refresh("steam", Some(LOCAL_STEAM)).await.unwrap();
+    assert_eq!(unlocked(&second), ["B"]);
+    assert_eq!(
+        tracking
+            .unlocks("bought", TickSource::Manual)
+            .await
+            .unwrap()
+            .get("A"),
+        Some(&5)
+    );
+    // Its unlocks are from long ago: recorded without a toast.
+    assert!(service.take_unlocks().is_empty());
 }
 
 #[tokio::test]

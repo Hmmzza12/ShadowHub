@@ -243,3 +243,9 @@
   color: var(--sh-text-3);
   font-size: var(--sh-size-small);
 }
+/* "Manual" and "Custom": ticked by the person, never mistaken for an official unlock. */
+.tv-ach__tag--plain {
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+  letter-spacing: 0;
+}

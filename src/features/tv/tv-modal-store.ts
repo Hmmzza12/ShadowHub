@@ -68,11 +68,13 @@ export const tvModal = {
   /** "Choosing a file needs the desktop": true when the person wants to switch to it. */
   async needsDesktop(
     what = 'Picking a picture or a game file',
+    title = 'Choosing a file needs the desktop',
+    how = 'works with a mouse',
   ): Promise<boolean> {
     const answer = await tvModal.ask({
       icon: { glyph: '🖥', tone: 'info' },
-      title: 'Choosing a file needs the desktop',
-      body: `${what} works with a mouse. Switch to the desktop to finish, then come back.`,
+      title,
+      body: `${what} ${how}. Switch to the desktop to finish, then come back.`,
       buttons: [
         { id: 'stay', label: 'Stay here' },
         { id: 'switch', label: 'Switch to desktop', tone: 'primary' },

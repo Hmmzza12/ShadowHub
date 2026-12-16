@@ -446,6 +446,130 @@
   color: var(--sh-foreground);
 }
 
+/* Tracked by hand (Round 3A): the tick and its date, the editor, and the row's own actions */
+.ach-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.ach-tick {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+.ach-tick__box,
+.ach-editor__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ach-tick__box input,
+.ach-editor__check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--sh-accent);
+}
+.ach-row--unlocked .ach-tick__box {
+  color: var(--sh-accent-text, var(--sh-accent));
+}
+.ach-tick__date input {
+  min-height: 32px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: 12.5px;
+}
+.ach-manage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.ach-move {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+.ach-move:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.ach-editor {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+  padding: 18px 22px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.ach-editor__field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ach-editor__field small {
+  color: var(--sh-text-3);
+  font-weight: 400;
+}
+.ach-editor__icons {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ach-editor__icons legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ach-editor__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ach-editor__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+  cursor: pointer;
+}
+.ach-editor__icon[aria-checked='true'] {
+  color: var(--sh-foreground);
+  box-shadow: inset 0 0 0 2px var(--sh-accent);
+}
+.ach-editor__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+.ach-editor__actions {
+  display: flex;
+  gap: 10px;
+}
+
 @media (max-width: 900px) {
   .ach-next {
     margin-left: 0;

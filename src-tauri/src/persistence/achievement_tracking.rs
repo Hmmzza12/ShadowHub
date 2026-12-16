@@ -414,6 +414,56 @@ impl AchievementTracking {
         Ok(value.flatten().and_then(|id| u64::try_from(id).ok()))
     }
 
+    /// Records whose Steam files are about to be read. When it is another account than last time, what
+    /// `provider` read before belongs to someone else: those results are forgotten (the files still have
+    /// them) and every game is due again. Ticks and corrections the person made are never touched.
+    /// True when the account changed.
+    pub async fn note_files_account(
+        &self,
+        provider: &str,
+        account: u64,
+        now: i64,
+    ) -> Result<bool, String> {
+        let account = i64::try_from(account).map_err(|_| "That Steam account is not valid.")?;
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let last: Option<i64> = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT files_account_id FROM achievement_settings WHERE singleton=1",
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .flatten();
+        if last == Some(account) {
+            return Ok(false);
+        }
+        let changed = last.is_some();
+        if changed {
+            sqlx::query("DELETE FROM achievement_observations WHERE provider_id=?")
+                .bind(provider)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            sqlx::query(
+                "UPDATE achievement_sync_state SET last_attempt_at=NULL WHERE provider_id=?",
+            )
+            .bind(provider)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        }
+        sqlx::query(
+            "INSERT INTO achievement_settings(singleton,files_account_id,updated_at) VALUES(1,?,?) \
+             ON CONFLICT(singleton) DO UPDATE SET files_account_id=excluded.files_account_id,updated_at=excluded.updated_at",
+        )
+        .bind(account)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(changed)
+    }
+
     pub async fn set_steam_account(&self, account: Option<u64>, now: i64) -> Result<(), String> {
         let account = match account {
             Some(id) if id == 0 || id > u64::from(u32::MAX) => {

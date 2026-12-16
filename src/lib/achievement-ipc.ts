@@ -63,7 +63,8 @@ export interface CustomAchievementInput {
 
 /** "provider" a library game's own list; "synced" a Store match whose unlocks come from Steam;
  * "manual" an official list the person ticks; "custom" their own achievements; "none". */
-export type AchievementMode = 'provider' | 'synced' | 'manual' | 'custom' | 'none'
+export type AchievementMode =
+  'provider' | 'synced' | 'manual' | 'custom' | 'none'
 
 export interface UnlockNotice {
   gameId: string

@@ -250,11 +250,25 @@ impl AchievementProvider for SteamLocalAchievementProvider {
         }
         let scanner = self.scanner.clone();
         let account = self.account().await;
-        let files =
-            tokio::task::spawn_blocking(move || scanner.achievement_files_for(app_id, account))
+        let (files, read_for) = tokio::task::spawn_blocking(move || {
+            let read_for = account.or_else(|| {
+                scanner
+                    .login_accounts()
+                    .first()
+                    .map(|login| login.account_id)
+            });
+            (scanner.achievement_files_for(app_id, account), read_for)
+        })
+        .await
+        .map_err(|_| failure("provider_unavailable"))?;
+        let files = files.map_err(|_| failure("provider_unavailable"))?;
+        // Another account than last time: what was read before is not this person's.
+        if let Some(read_for) = read_for {
+            crate::persistence::achievement_tracking::AchievementTracking::new(self.pool.clone())
+                .note_files_account(PROVIDER_ID, read_for, (self.now)())
                 .await
-                .map_err(|_| failure("provider_unavailable"))?
                 .map_err(|_| failure("provider_unavailable"))?;
+        }
         let Some(schema_bytes) = files.schema else {
             return Ok(AchievementRefreshResult::Unavailable {
                 reason: NO_FILES.into(),

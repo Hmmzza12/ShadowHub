@@ -126,6 +126,8 @@ struct Candidate<'a> {
 }
 
 const KEYED: &str = steam_achievements::PROVIDER_ID;
+/// An unlock older than this is not news: it is recorded without a toast.
+const ANNOUNCE_WITHIN_MS: i64 = 7 * 24 * 3_600_000;
 const LOCAL_STEAM: &str = steam_local_achievements::PROVIDER_ID;
 
 impl AchievementService {
@@ -511,10 +513,18 @@ impl AchievementService {
             return Ok(());
         }
         let fresh: BTreeSet<_> = fresh.into_iter().collect();
+        // Only news is announced: not an unlock from long ago that this PC sees for the first time
+        // (another account, a game that starts to sync), nor one the person already ticked.
+        let ticked = self.tracking.unlocks(game_id, TickSource::Manual).await?;
+        let recent = now_ms()?.saturating_sub(ANNOUNCE_WITHIN_MS);
         let stored = self.store.items(game_id, provider_id).await?;
         let items: Vec<_> = stored
             .into_iter()
-            .filter(|item| fresh.contains(&item.id))
+            .filter(|item| {
+                fresh.contains(&item.id)
+                    && !ticked.contains_key(&item.id)
+                    && item.unlocked_at.is_none_or(|at| at >= recent)
+            })
             .map(|item| UnlockedAchievement {
                 id: item.id,
                 name: item.name,

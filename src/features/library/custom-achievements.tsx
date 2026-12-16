@@ -17,15 +17,18 @@ import { BUILTIN_ICONS, dayTime, dayValue } from './custom-achievement-model'
 export function CustomIcon({
   item,
   locked,
+  base = 'ach-icon',
 }: {
   item: Pick<AchievementItem, 'builtinIcon' | 'iconPath'>
   locked: boolean
+  /** The icon's class: Shadow Mode draws its own. */
+  base?: 'ach-icon' | 'tv-ach__icon'
 }) {
-  const className = locked ? 'ach-icon ach-icon--locked' : 'ach-icon'
+  const className = locked ? `${base} ${base}--locked` : base
   if (item.iconPath)
     return <AchievementIcon path={item.iconPath} alt="" className={className} />
   return (
-    <span className={`${className} ach-icon--builtin`} aria-hidden="true">
+    <span className={className} aria-hidden="true">
       <Icon
         name={(item.builtinIcon as IconName | null) ?? 'trophy'}
         size={22}
@@ -70,7 +73,8 @@ export function TickControl({
             disabled={busy}
             onChange={(event) => {
               const at = dayTime(event.target.value)
-              if (at !== null) onTick(true, at)
+              // Today means now: noon may still be ahead.
+              if (at !== null) onTick(true, Math.min(at, Date.now()))
             }}
           />
         </label>
@@ -234,7 +238,6 @@ export function CustomEditor({
         <Button
           type="submit"
           variant="primary"
-          data-safe-choice
           disabled={!draft.name.trim() || save.isPending}
         >
           {save.isPending ? 'Saving…' : editing ? 'Save' : 'Add achievement'}

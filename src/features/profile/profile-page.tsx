@@ -7,6 +7,7 @@ import {
   AVATAR_COLOR_NAMES,
   BIO_LIMIT,
   NAME_LIMIT,
+  byHandSuffix,
   profileIpc,
   type ProfileView,
 } from '@/lib/profile-ipc'
@@ -200,7 +201,7 @@ export function ProfilePage() {
                     <span className="sh-showcase__meta">
                       {hoursText(game.playedMs)}
                       {game.achievementTotal > 0
-                        ? ` · ${game.achievementUnlocked} of ${game.achievementTotal} achievements`
+                        ? ` · ${game.achievementUnlocked} of ${game.achievementTotal} achievements${byHandSuffix(game.achievementSource)}`
                         : ''}
                     </span>
                     <span className="sh-showcase__actions">

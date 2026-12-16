@@ -21,6 +21,7 @@ const item = (over: Partial<AchievementItem> = {}): AchievementItem => ({
   progressTarget: null,
   iconPath: null,
   iconLockedPath: null,
+  builtinIcon: null,
   ...over,
 })
 
@@ -30,6 +31,12 @@ const details = (
 ): AchievementDetails => ({
   gameId: 'g',
   selectionMode: 'auto',
+  mode: 'provider',
+  steamAppId: null,
+  inSteamLibrary: true,
+  steamKey: false,
+  canTick: false,
+  customs: [],
   providerId,
   providerName: 'Steam (on this PC)',
   providerKind: 'official',

@@ -12,11 +12,18 @@ const base = {
   progressTarget: null,
   iconPath: null,
   iconLockedPath: null,
+  builtinIcon: null,
 }
 
 const official: AchievementDetails = {
   gameId: 'game',
   selectionMode: 'auto',
+  mode: 'provider',
+  steamAppId: null,
+  inSteamLibrary: true,
+  steamKey: false,
+  canTick: false,
+  customs: [],
   providerId: 'steam-achievements',
   providerName: 'Steam Achievements',
   providerKind: 'official',

@@ -1,26 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Button } from '@/components/feedback/button'
+import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
+import { tickToast } from '@/features/achievements/unlock-toasts'
+import { toasts } from '@/features/feedback/toast-queue'
+import { playSound } from '@/features/sound/engine'
 import { AchievementIcon } from './achievement-icon'
+import { CustomEditor, CustomIcon, TickControl } from './custom-achievements'
 import { useAchievementReread, useIconsArriving } from './achievement-reread'
 import {
   achievementIpc,
   type AchievementDetails,
   type AchievementItem,
+  type CustomAchievement,
 } from '@/lib/achievement-ipc'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { Icon } from '@/components/icons'
 import { ago } from '@/features/shell/shell-data'
 import {
   FILTER_LABELS,
-  FILTERS,
-  SORTS,
+  byHandTag,
+  canCreateCustom,
+  canTickItem,
   countFilters,
   emptyReason,
+  filtersFor,
   formatPercent,
   isConcealed,
   isRare,
   matches,
+  needsSteamKey,
   sorted,
+  sortsFor,
   sourceWords,
   summarize,
   type Filter,
@@ -33,6 +45,9 @@ import './achievement-panel.css'
  * one up; filters with counts and a sort; rows with the icon, the unlock date or progress and how
  * rare each is. With nothing to show it is one compact card with the real reason, never "0 / 0".
  * The provider choice and the refresh sit behind a small Options menu.
+ *
+ * Round 3A: a game the person added can be tracked by hand, on Steam's official list ("Manual") or on
+ * achievements they make themselves ("Custom"); both are marked and never shown as official unlocks.
  */
 export function AchievementPanel({
   gameId,
@@ -44,8 +59,12 @@ export function AchievementPanel({
 }) {
   const client = useQueryClient()
   const studio = useIsStudio()
+  const navigate = useNavigate()
   const [filter, setFilter] = useState<Filter>('all')
-  const [sort, setSort] = useState<Sort>('rarest')
+  const [sort, setSort] = useState<Sort | null>(null)
+  // The custom achievement being made (null) or changed; undefined while the editor is closed.
+  const [editing, setEditing] = useState<CustomAchievement | null | undefined>()
+  const [deleting, setDeleting] = useState<CustomAchievement | null>(null)
   const [menu, setMenu] = useState(false)
   const [correction, setCorrection] = useState<{
     item: AchievementItem
@@ -79,6 +98,32 @@ export function AchievementPanel({
     mutationFn: (providerId: string) =>
       achievementIpc.cancel(gameId, providerId),
     onSuccess: () => void details.refetch(),
+  })
+  const tick = useMutation({
+    mutationFn: (change: {
+      item: AchievementItem
+      unlocked: boolean
+      at: number | null
+    }) =>
+      achievementIpc.tick(gameId, change.item.id, change.unlocked, change.at),
+    onSuccess: (data, { item, unlocked }) => {
+      accept(data)
+      // A new tick is announced like an unlock, without a rarity title; a changed date is not.
+      if (unlocked && item.state !== 'unlocked') {
+        playSound('achievement')
+        toasts.done(tickToast(item.name))
+      }
+    },
+  })
+  const removeCustom = useMutation({
+    mutationFn: (id: string) => achievementIpc.deleteCustom(gameId, id),
+    onSuccess: accept,
+    onSettled: () => setDeleting(null),
+  })
+  const reorder = useMutation({
+    mutationFn: (order: string[]) =>
+      achievementIpc.reorderCustom(gameId, order),
+    onSuccess: accept,
   })
   const correct = useMutation({
     mutationFn: () => {
@@ -154,13 +199,36 @@ export function AchievementPanel({
     selectedProvider?.availability === 'degraded'
   const summary = summarize(data.items)
   const counts = countFilters(data.items)
+  const custom = data.mode === 'custom'
+  const filters = filtersFor(data)
+  const sorts = sortsFor(data)
+  // Each mode has its own filters and sorts: one the new mode lacks falls back to its first.
+  const shownFilter = filters.includes(filter) ? filter : 'all'
+  const shownSort =
+    sort && sorts.some(([id]) => id === sort) ? sort : sorts[0]![0]
   const visible = sorted(
-    data.items.filter((item) => matches(item, filter)),
-    sort,
+    data.items.filter((item) => matches(item, shownFilter)),
+    shownSort,
   )
+  // The order can be changed only while it is what the list shows, whole.
+  const movable = custom && shownSort === 'default' && shownFilter === 'all'
+  const move = (id: string, by: -1 | 1) => {
+    const order = data.customs.map((one) => one.id)
+    const at = order.indexOf(id)
+    const to = at + by
+    if (at < 0 || to < 0 || to >= order.length) return
+    order.splice(to, 0, order.splice(at, 1)[0]!)
+    reorder.mutate(order)
+  }
   const lastSync = data.sync?.lastSuccessAt ?? data.sync?.lastAttemptAt ?? null
   const mutationError =
-    select.error ?? refresh.error ?? cancel.error ?? correct.error
+    select.error ??
+    refresh.error ??
+    cancel.error ??
+    correct.error ??
+    tick.error ??
+    removeCustom.error ??
+    reorder.error
   const [source, sourceNote] = sourceWords(data)
   const reading = refresh.isPending || select.isPending
 
@@ -275,8 +343,24 @@ export function AchievementPanel({
     </>
   )
 
+  const editor =
+    editing === undefined ? null : (
+      <CustomEditor
+        // Another achievement starts the form afresh.
+        key={editing?.id ?? 'new'}
+        gameId={gameId}
+        editing={editing}
+        onSaved={(saved) => {
+          setEditing(undefined)
+          accept(saved)
+        }}
+        onCancel={() => setEditing(undefined)}
+      />
+    )
+
   if (!data.items.length) {
     const reason = emptyReason(data, store)
+    const askKey = needsSteamKey(data)
     return (
       <section className="ach" aria-label="Achievements">
         <div className="ach-empty" role="status">
@@ -288,9 +372,34 @@ export function AchievementPanel({
             <span>
               {reading ? 'Reading this game’s achievements…' : reason}
             </span>
+            {!reading && !editor && (askKey || canCreateCustom(data)) ? (
+              <div className="ach-empty__actions">
+                {askKey ? (
+                  <Button
+                    variant="primary"
+                    onClick={() =>
+                      void navigate({
+                        to: '/settings',
+                        search: { page: 'library' },
+                      })
+                    }
+                  >
+                    Open Settings
+                  </Button>
+                ) : null}
+                {canCreateCustom(data) ? (
+                  <Button variant="secondary" onClick={() => setEditing(null)}>
+                    {askKey
+                      ? 'Create custom achievements instead'
+                      : 'Create custom achievements'}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           {options}
         </div>
+        {editor}
         {/* The reason is in the card: a failed read says the same thing, so it is not said twice. */}
         {mutationError && errorMessage(mutationError) !== reason ? (
           <p role="alert" className="ach-warning ach-warning--error">
@@ -392,12 +501,12 @@ export function AchievementPanel({
           role="group"
           aria-label="Achievement filters"
         >
-          {FILTERS.map((value) => (
+          {filters.map((value) => (
             <button
               type="button"
               key={value}
               className="ach-chip"
-              aria-pressed={filter === value}
+              aria-pressed={shownFilter === value}
               onClick={() => setFilter(value)}
             >
               {FILTER_LABELS[value]} <i>{counts[value]}</i>
@@ -407,18 +516,29 @@ export function AchievementPanel({
         <label className="ach-sort">
           Sort
           <select
-            value={sort}
+            value={shownSort}
             onChange={(event) => setSort(event.target.value as Sort)}
           >
-            {SORTS.map(([value, label]) => (
+            {sorts.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </select>
         </label>
+        {custom ? (
+          <Button
+            variant="secondary"
+            disabled={editing === null}
+            onClick={() => setEditing(null)}
+          >
+            New achievement
+          </Button>
+        ) : null}
         {options}
       </div>
+      {data.canTick ? <p className="ach-note">{data.message}</p> : null}
+      {editor}
 
       {visible.length ? (
         <ul className="ach-list" aria-label="Achievements">
@@ -429,6 +549,33 @@ export function AchievementPanel({
               rank={studio ? index + 1 : null}
               local={data.providerKind === 'local'}
               correctionPending={correct.isPending}
+              onTick={
+                canTickItem(data, item)
+                  ? (unlocked, at) => tick.mutate({ item, unlocked, at })
+                  : undefined
+              }
+              busy={tick.isPending}
+              manage={
+                custom
+                  ? {
+                      onEdit: () =>
+                        setEditing(
+                          data.customs.find((one) => one.id === item.id),
+                        ),
+                      onDelete: () =>
+                        setDeleting(
+                          data.customs.find((one) => one.id === item.id) ??
+                            null,
+                        ),
+                      onMove:
+                        movable && !reorder.isPending
+                          ? (by) => move(item.id, by)
+                          : undefined,
+                      first: index === 0,
+                      last: index === visible.length - 1,
+                    }
+                  : undefined
+              }
               onCorrect={(unlocked) =>
                 setCorrection({ item, unlocked, reason: '', reviewed: false })
               }
@@ -439,6 +586,22 @@ export function AchievementPanel({
         <p className="ach-note">No achievements match this filter.</p>
       )}
       {warnings}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete “${deleting?.name ?? ''}”?`}
+        description={
+          deleting?.unlockedAt
+            ? 'The achievement and its unlock date are removed from this game.'
+            : 'The achievement is removed from this game.'
+        }
+        confirmLabel="Delete"
+        tone="danger"
+        busy={removeCustom.isPending}
+        busyLabel="Deleting…"
+        onConfirm={() => deleting && removeCustom.mutate(deleting.id)}
+        onCancel={() => setDeleting(null)}
+      />
 
       {correction ? (
         <div
@@ -518,6 +681,9 @@ function AchievementRow({
   local,
   correctionPending,
   onCorrect,
+  onTick,
+  busy,
+  manage,
 }: {
   item: AchievementItem
   /** Studio numbers its rows like tracks (ST5). */
@@ -525,7 +691,19 @@ function AchievementRow({
   local: boolean
   correctionPending: boolean
   onCorrect: (unlocked: boolean) => void
+  /** Ticking by hand, for one the person tracks themselves. */
+  onTick?: (unlocked: boolean, at: number | null) => void
+  busy: boolean
+  /** Their own achievement: change, delete, move. */
+  manage?: {
+    onEdit: () => void
+    onDelete: () => void
+    onMove?: (by: -1 | 1) => void
+    first: boolean
+    last: boolean
+  }
 }) {
+  const byHand = byHandTag(item)
   const concealed = isConcealed(item)
   const unlocked = item.state === 'unlocked'
   const icon = unlocked ? item.iconPath : (item.iconLockedPath ?? item.iconPath)
@@ -548,6 +726,8 @@ function AchievementRow({
         >
           ?
         </span>
+      ) : item.evidenceKind === 'custom' ? (
+        <CustomIcon item={item} locked={!unlocked} />
       ) : (
         <AchievementIcon
           path={icon}
@@ -559,15 +739,56 @@ function AchievementRow({
         <div className="ach-row__name">
           <strong>{concealed ? 'Hidden achievement' : item.name}</strong>
           {isRare(item) ? <span className="ach-tag">RARE</span> : null}
+          {byHand ? (
+            <span className="ach-tag ach-tag--plain">{byHand}</span>
+          ) : null}
           {item.userCorrected ? (
             <span className="ach-tag ach-tag--plain">User corrected</span>
           ) : null}
         </div>
         <p>
           {concealed
-            ? 'Keep playing to reveal it'
-            : (item.description ?? 'No description provided.')}
+            ? manage
+              ? 'Hidden until you unlock it'
+              : 'Keep playing to reveal it'
+            : (item.description ?? (manage ? '' : 'No description provided.'))}
         </p>
+        {manage ? (
+          <span className="ach-manage">
+            <button type="button" className="ach-link" onClick={manage.onEdit}>
+              Edit
+            </button>
+            <button
+              type="button"
+              className="ach-link"
+              onClick={manage.onDelete}
+            >
+              Delete
+            </button>
+            {manage.onMove ? (
+              <>
+                <button
+                  type="button"
+                  className="ach-move"
+                  aria-label={`Move ${item.name} up`}
+                  disabled={manage.first}
+                  onClick={() => manage.onMove!(-1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="ach-move"
+                  aria-label={`Move ${item.name} down`}
+                  disabled={manage.last}
+                  onClick={() => manage.onMove!(1)}
+                >
+                  ↓
+                </button>
+              </>
+            ) : null}
+          </span>
+        ) : null}
         {local ? (
           <button
             type="button"
@@ -580,7 +801,9 @@ function AchievementRow({
         ) : null}
       </div>
       <div className="ach-side achievement-side">
-        {unlocked ? (
+        {onTick ? (
+          <TickControl item={item} busy={busy} onTick={onTick} />
+        ) : unlocked ? (
           <span className="ach-side__state ach-side__state--on">
             {item.unlockedAt
               ? `Unlocked · ${new Date(item.unlockedAt).toLocaleDateString(

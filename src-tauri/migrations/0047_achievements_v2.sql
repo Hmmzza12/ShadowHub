@@ -55,5 +55,7 @@ CREATE TABLE achievement_game_summary (
 CREATE TABLE achievement_settings (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     steam_account_id INTEGER CHECK (steam_account_id IS NULL OR steam_account_id > 0),
+    -- Whose files were read last: when it changes, what was read from them is read again.
+    files_account_id INTEGER CHECK (files_account_id IS NULL OR files_account_id > 0),
     updated_at INTEGER NOT NULL CHECK (updated_at >= 0)
 ) STRICT;

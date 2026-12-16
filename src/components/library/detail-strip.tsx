@@ -35,7 +35,10 @@ export function DetailStrip({
             <Icon name="trophy" size={12} />
             {unlocked} / {total}
             {byHand ? (
-              <span className={`${className}__hand`} title={`${byHand} achievements`}>
+              <span
+                className={`${className}__hand`}
+                title={`${byHand} achievements`}
+              >
                 {byHand}
               </span>
             ) : null}

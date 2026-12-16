@@ -45,6 +45,8 @@ pub struct ShowcaseGame {
     pub played_ms: i64,
     pub achievement_unlocked: i64,
     pub achievement_total: i64,
+    /// Where those come from; "manual" and "custom" are ticked by the person, never official.
+    pub achievement_source: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -255,8 +257,10 @@ impl ProfileService {
                     .fetch_optional(&self.pool)
                     .await
                     .map_err(err)?;
-            let (total, unlocked) =
-                counts.map_or((0, 0), |(_, total, unlocked, _)| (total, unlocked));
+            let (total, unlocked, source) = counts
+                .map_or((0, 0, None), |(_, total, unlocked, source)| {
+                    (total, unlocked, Some(source))
+                });
             games.push(ShowcaseGame {
                 cover_id: art_of(&self.pool, &game_id, "cover").await,
                 game_id,
@@ -264,6 +268,7 @@ impl ProfileService {
                 played_ms: played,
                 achievement_unlocked: unlocked,
                 achievement_total: total,
+                achievement_source: source,
             });
         }
         Ok(games)

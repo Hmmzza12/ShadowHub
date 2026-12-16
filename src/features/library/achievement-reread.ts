@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
 import type { AchievementDetails } from '@/lib/achievement-ipc'
-import { LOCAL_STEAM_PROVIDER } from './achievement-model'
+import { KEYED_STEAM_PROVIDER, LOCAL_STEAM_PROVIDER } from './achievement-model'
 
 /** A page that reads Steam's own files again when it opens, when the last read is older than this. */
 export const REREAD_AFTER_MS = 10 * 60_000
 
 /**
  * Steam's own files cost nothing to read, so a page opened on a Steam game reads them again when the
- * last read is old and shows what the game has just done. Once per game per mount.
+ * last read is old and shows what the game has just done. Once per game per mount. The key's list is
+ * read here only when it never was (a game just matched to Steam); after that the background does it.
  */
 export function useAchievementReread(
   gameId: string,
@@ -17,10 +18,14 @@ export function useAchievementReread(
   const done = useRef<string | null>(null)
   useEffect(() => {
     if (!data || done.current === gameId) return
-    if (data.providerId !== LOCAL_STEAM_PROVIDER) return
+    const firstKeyedRead =
+      data.providerId === KEYED_STEAM_PROVIDER &&
+      !data.items.length &&
+      !data.sync?.lastAttemptAt
+    if (data.providerId !== LOCAL_STEAM_PROVIDER && !firstKeyedRead) return
     const available = data.providers.some(
       (provider) =>
-        provider.id === LOCAL_STEAM_PROVIDER &&
+        provider.id === data.providerId &&
         (provider.availability === 'available' ||
           provider.availability === 'degraded'),
     )

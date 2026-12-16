@@ -10,18 +10,25 @@ export function ProfileNumbers({
   stats: ProfileStats
   className?: string
 }) {
-  const items: [string, string][] = [
+  const items: [string, string, string?][] = [
     ['Hours played', hoursText(stats.hoursMs)],
     ['Games', stats.games.toLocaleString()],
     ['Completed', stats.completed.toLocaleString()],
-    ['Achievements unlocked', stats.achievementsUnlocked.toLocaleString()],
+    [
+      'Achievements unlocked',
+      stats.achievementsUnlocked.toLocaleString(),
+      stats.achievementsByHand > 0
+        ? `${stats.achievementsByHand.toLocaleString()} ticked by you`
+        : undefined,
+    ],
   ]
   return (
     <ul className={className} aria-label="Your numbers">
-      {items.map(([label, value]) => (
+      {items.map(([label, value, note]) => (
         <li key={label}>
           <b>{label}</b>
           <span>{value}</span>
+          {note ? <small>{note}</small> : null}
         </li>
       ))}
     </ul>
