@@ -38,6 +38,7 @@ import { TvHints } from './tv-hints'
 import { Bumper } from './tv-library'
 import { TvAchievements } from './tv-achievements'
 import { TvSessions } from './tv-sessions'
+import { TvStoreMatch } from './tv-store-match'
 import { SquareArt } from '@/features/artwork/square-art'
 import './tv.css'
 
@@ -252,6 +253,7 @@ export function TvDetails() {
           >
             Saves
           </button>
+          <TvStoreMatch gameId={gameId} />
           <button
             type="button"
             className="tv-button"

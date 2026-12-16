@@ -91,6 +91,26 @@ pub(crate) async fn merge(
             .execute(&mut **tx)
             .await?;
     }
+    for statement in [
+        "INSERT INTO art_matches SELECT ?1,store_app_id,rank,title,score,image_url,linked,chosen,updated_at,release_year FROM art_matches \
+         WHERE game_id=?2 AND NOT EXISTS (SELECT 1 FROM art_matches WHERE game_id=?1)",
+        "INSERT OR IGNORE INTO store_match_states SELECT ?1,source,confidence,searched_title,checked_at FROM store_match_states WHERE game_id=?2",
+    ] {
+        sqlx::query(statement)
+            .bind(winner)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
+    }
+    for statement in [
+        "DELETE FROM art_matches WHERE game_id=?",
+        "DELETE FROM store_match_states WHERE game_id=?",
+    ] {
+        sqlx::query(statement)
+            .bind(loser)
+            .execute(&mut **tx)
+            .await?;
+    }
     sqlx::query("UPDATE metadata_audit SET game_id=? WHERE game_id=?")
         .bind(winner)
         .bind(loser)

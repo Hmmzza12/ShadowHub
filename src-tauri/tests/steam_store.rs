@@ -47,7 +47,15 @@ impl SteamStoreClient for FakeSteam {
             publishers: vec!["Pub House".into()],
             release_date: Some("1 Oct, 2007".into()),
             genres: vec!["Action".into()],
+            full_game: (app_id == "2848330").then(|| "1627720".into()),
+            source: None,
         }))
+    }
+    async fn players(&self, _app_id: &str) -> Result<Option<u64>, String> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err("offline".into());
+        }
+        Ok(Some(1_234))
     }
     async fn news(&self, _app_id: &str) -> Result<Vec<NewsItem>, String> {
         self.news.fetch_add(1, Ordering::SeqCst);
@@ -68,6 +76,7 @@ impl SteamStoreClient for FakeSteam {
 struct Fixture {
     _temporary: TempDir,
     service: SteamStoreService,
+    pool: sqlx::SqlitePool,
     steam: Arc<FakeSteam>,
     now: Arc<AtomicI64>,
 }
@@ -109,6 +118,7 @@ async fn fixture() -> Fixture {
     Fixture {
         _temporary: temporary,
         service,
+        pool: database.pool().clone(),
         steam,
         now,
     }
@@ -319,6 +329,69 @@ async fn a_steam_games_information_is_asked_once_a_week_and_kept_when_steam_cann
     assert_eq!(f.steam.infos.load(Ordering::SeqCst), 2);
     // A game that is not a Steam or Epic game has none.
     assert!(f.service.info("g-gog", true).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_dlcs_full_game_is_learnt_once_also_for_information_kept_by_an_older_version() {
+    let f = fixture().await;
+    let kept = |pool: sqlx::SqlitePool, app: &'static str| async move {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT json_extract(payload_json,'$.fullGame') FROM game_info_cache WHERE app_id=?",
+        )
+        .bind(app)
+        .fetch_optional(&pool)
+        .await
+        .unwrap()
+        .flatten()
+    };
+    // Kept before the full game was: asked once more, then known for good, also when it is no DLC.
+    sqlx::query(
+        "INSERT INTO game_info_cache(app_id,payload_json,fetched_at) VALUES('2848330','{\"description\":\"x\"}',?)",
+    )
+    .bind(f.now.load(Ordering::SeqCst))
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        f.service.learn_full_game("2848330").await;
+        f.service.learn_full_game("620").await;
+    }
+    assert_eq!(f.steam.infos.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        kept(f.pool.clone(), "2848330").await.as_deref(),
+        Some("1627720")
+    );
+    assert_eq!(kept(f.pool.clone(), "620").await, None);
+    // Only a DLC points at another game.
+    let page = |kind: &str| serde_json::json!({"7":{"success":true,"data":{"type":kind,"short_description":"x","fullgame":{"appid":"9","name":"Nine"}}}});
+    let full = |kind: &str| parse_info(&page(kind), "7").unwrap().full_game;
+    assert_eq!(full("dlc").as_deref(), Some("9"));
+    assert_eq!(full("demo"), None);
+}
+
+#[tokio::test]
+async fn a_game_matched_to_steam_has_its_information_news_and_players() {
+    let f = fixture().await;
+    assert!(f.service.players("g-gog", true).await.unwrap().is_none());
+    sqlx::query(
+        "INSERT INTO art_matches(game_id,store_app_id,rank,title,score,linked,chosen,updated_at) VALUES('g-gog','620',0,'Gog Game',1.0,1,0,1)",
+    )
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let info = f.service.info("g-gog", true).await.unwrap().unwrap();
+    assert_eq!(info.description.as_deref(), Some("About game 620"));
+    assert_eq!(info.source.as_deref(), Some("Steam"));
+    let extras = f.service.extras("g-gog", true).await.unwrap();
+    assert!(extras.steam && extras.reviews.is_some() && extras.news.len() == 1);
+    assert!(f.service.news_link("g-gog", "5120").await.is_ok());
+    assert_eq!(f.service.players("g-gog", true).await.unwrap(), Some(1_234));
+    // Asked at most every ten minutes, and not while a game runs.
+    f.steam.failing.store(true, Ordering::SeqCst);
+    assert_eq!(f.service.players("g-gog", true).await.unwrap(), Some(1_234));
+    f.now.fetch_add(11 * 60_000, Ordering::SeqCst);
+    assert_eq!(f.service.players("g-gog", false).await.unwrap(), None);
+    assert_eq!(f.service.players("g-gog", true).await.unwrap(), None);
 }
 
 #[tokio::test]

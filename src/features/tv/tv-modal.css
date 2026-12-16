@@ -73,6 +73,8 @@
 }
 .tv-modal p {
   margin: 8px 0 0;
+  /* A body can be several lines (an achievement's details). */
+  white-space: pre-line;
   color: var(--sh-text-2);
   font-size: 15px;
   line-height: 1.5;

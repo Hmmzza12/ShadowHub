@@ -929,6 +929,7 @@ impl LibraryPageRequest {
                     | "playing"
                     | "completed"
                     | "recent"
+                    | "unmatched"
             ))
             || search.len() > 256
         {
@@ -1089,6 +1090,8 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             "playing" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='playing')",
             "completed" => "EXISTS(SELECT 1 FROM collection_entries c WHERE c.game_id=games.id AND c.status='completed')",
             "recent" => "(EXISTS(SELECT 1 FROM play_sessions p WHERE p.game_id=games.id) OR EXISTS(SELECT 1 FROM reported_playtime r JOIN game_sources gs ON gs.id=r.game_source_id WHERE gs.game_id=games.id AND r.last_played_at IS NOT NULL))",
+            // Something on Steam looks like the game and its page asks: "Needs a match".
+            "unmatched" => "EXISTS(SELECT 1 FROM store_match_states m WHERE m.game_id=games.id AND m.source='unsure')",
             _ => "1=1",
         });
     }
@@ -1108,6 +1111,8 @@ pub struct LibraryCounts {
     pub completed: i64,
     /// Games the user hid (not ones removed from the library), for the "Hidden games" entry.
     pub hidden: i64,
+    /// Games whose page asks which Steam game they are.
+    pub unmatched: i64,
     pub sources: Vec<SourceCount>,
 }
 
@@ -1132,6 +1137,7 @@ impl LibraryStore {
             ("backlog", &mut totals.backlog),
             ("playing", &mut totals.playing),
             ("completed", &mut totals.completed),
+            ("unmatched", &mut totals.unmatched),
         ] {
             let mut query =
                 sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT COUNT(*) FROM games WHERE ");

@@ -7,6 +7,7 @@ import { tickToast } from '@/features/achievements/unlock-toasts'
 import { toasts } from '@/features/feedback/toast-queue'
 import { playSound } from '@/features/sound/engine'
 import { AchievementIcon } from './achievement-icon'
+import { AchievementDetailsDialog } from './achievement-details'
 import { CustomEditor, CustomIcon, TickControl } from './custom-achievements'
 import { useAchievementReread, useIconsArriving } from './achievement-reread'
 import {
@@ -65,6 +66,8 @@ export function AchievementPanel({
   // The custom achievement being made (null) or changed; undefined while the editor is closed.
   const [editing, setEditing] = useState<CustomAchievement | null | undefined>()
   const [deleting, setDeleting] = useState<CustomAchievement | null>(null)
+  // The achievement whose details are open, by id: what it shows follows the list.
+  const [opened, setOpened] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [correction, setCorrection] = useState<{
     item: AchievementItem
@@ -82,6 +85,7 @@ export function AchievementPanel({
     client.setQueryData(key, data)
     void client.invalidateQueries({ queryKey: ['achievements', 'details'] })
     void client.invalidateQueries({ queryKey: ['library'] })
+    void client.invalidateQueries({ queryKey: ['profile'] })
   }
   const select = useMutation({
     mutationFn: (providerId: string | null) =>
@@ -329,7 +333,9 @@ export function AchievementPanel({
 
   const warnings = (
     <>
-      {data.items.length && data.sync?.completeness === 'partial' ? (
+      {data.items.length &&
+      data.mode !== 'manual' &&
+      data.sync?.completeness === 'partial' ? (
         <p className="ach-warning">
           {data.sync.errorMessage ??
             'This result is incomplete. Existing unlocks were preserved.'}
@@ -410,6 +416,7 @@ export function AchievementPanel({
     )
   }
 
+  const openItem = data.items.find((item) => item.id === opened) ?? null
   const percent = Math.round(summary.ratio * 100)
   const circumference = 2 * Math.PI * 40
   return (
@@ -547,6 +554,7 @@ export function AchievementPanel({
               key={item.id}
               item={item}
               rank={studio ? index + 1 : null}
+              onOpen={() => setOpened(item.id)}
               local={data.providerKind === 'local'}
               correctionPending={correct.isPending}
               onTick={
@@ -587,6 +595,16 @@ export function AchievementPanel({
       )}
       {warnings}
 
+      <AchievementDetailsDialog
+        item={openItem}
+        busy={tick.isPending}
+        onTick={
+          openItem && canTickItem(data, openItem)
+            ? (unlocked, at) => tick.mutate({ item: openItem, unlocked, at })
+            : undefined
+        }
+        onClose={() => setOpened(null)}
+      />
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete “${deleting?.name ?? ''}”?`}
@@ -677,6 +695,7 @@ export function AchievementPanel({
 
 function AchievementRow({
   item,
+  onOpen,
   rank,
   local,
   correctionPending,
@@ -686,6 +705,8 @@ function AchievementRow({
   manage,
 }: {
   item: AchievementItem
+  /** Opens its details: anywhere on the row but its own controls. */
+  onOpen: () => void
   /** Studio numbers its rows like tracks (ST5). */
   rank: number | null
   local: boolean
@@ -713,7 +734,14 @@ function AchievementRow({
     item.progressTarget !== null &&
     item.progressTarget > 0
   return (
-    <li className={`ach-row ach-row--${item.state}`}>
+    // The name is the button for the keyboard; the mouse can use the whole row.
+    <li
+      className={`ach-row ach-row--${item.state}`}
+      onClick={(event) => {
+        if (!(event.target as Element).closest('button, input, label, a'))
+          onOpen()
+      }}
+    >
       {rank === null ? null : (
         <span className="ach-rank" aria-hidden="true">
           {String(rank).padStart(2, '0')}
@@ -737,7 +765,9 @@ function AchievementRow({
       )}
       <div className="ach-row__text">
         <div className="ach-row__name">
-          <strong>{concealed ? 'Hidden achievement' : item.name}</strong>
+          <button type="button" className="ach-row__open" onClick={onOpen}>
+            <strong>{concealed ? 'Hidden achievement' : item.name}</strong>
+          </button>
           {isRare(item) ? <span className="ach-tag">RARE</span> : null}
           {byHand ? (
             <span className="ach-tag ach-tag--plain">{byHand}</span>

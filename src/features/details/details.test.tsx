@@ -553,7 +553,9 @@ describe('games added by you', () => {
       }),
     )
     expect(screen.getByText('No news for games added by you')).toBeVisible()
-    expect(screen.getByText('News comes from a game’s store.')).toBeVisible()
+    expect(
+      screen.getByText('Match it to its Steam game to see news here.'),
+    ).toBeVisible()
     expect(screen.getByText('No description')).toBeVisible()
     expect(screen.queryByText(/Refresh metadata/)).toBeNull()
   })

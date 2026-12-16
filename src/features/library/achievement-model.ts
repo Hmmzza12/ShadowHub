@@ -15,6 +15,8 @@ export const SORTS: [Sort, string][] = [
 export const LOCAL_STEAM_PROVIDER = 'steam-local-achievements'
 /** Steam's list read with the person's own key. */
 export const KEYED_STEAM_PROVIDER = 'steam-achievements'
+/** Steam's public list through SHADOW HUB's Cloud: what there is to unlock, without a key. */
+export const PUBLIC_STEAM_PROVIDER = 'steam-public-list'
 
 /** Custom achievements have no rarity: no Rare filter, no rarity sort, and their own order by name. */
 export function filtersFor(data: Pick<AchievementDetails, 'mode'>): Filter[] {
@@ -51,18 +53,23 @@ export function canTickItem(
   return data.canTick && (item.state !== 'unlocked' || byHandTag(item) !== null)
 }
 
-/** The game is matched to a Steam app it is not in the library of, and only the Steam key can list it. */
+/**
+ * The game is matched to a Steam app it is not in the library of, and only the Steam key can list it: this
+ * build has no public list. Where it has one, a key is not what is missing, and the page says what is.
+ */
 export function needsSteamKey(
   data: Pick<
     AchievementDetails,
     'steamAppId' | 'inSteamLibrary' | 'steamKey' | 'items'
-  >,
+  > &
+    Partial<Pick<AchievementDetails, 'providers'>>,
 ) {
   return (
     data.steamAppId !== null &&
     !data.inSteamLibrary &&
     !data.steamKey &&
-    data.items.length === 0
+    data.items.length === 0 &&
+    !data.providers?.some((provider) => provider.id === PUBLIC_STEAM_PROVIDER)
   )
 }
 
@@ -178,14 +185,24 @@ export function sourceWords(
   data: Pick<
     AchievementDetails,
     'providerId' | 'providerName' | 'providerKind' | 'mode'
-  >,
+  > &
+    Partial<Pick<AchievementDetails, 'items'>>,
 ): [string, string] {
   if (data.mode === 'custom') return ['Custom', 'achievements you made']
-  if (data.mode === 'manual') return ['Manual', 'Steam’s list, ticked by you']
+  // Steam's unlocks stay Steam's, beside the ones ticked by hand.
+  const byHand = data.items?.some((item) => item.evidenceKind === 'manual')
+  const bySteam = data.items?.some(
+    (item) => item.state === 'unlocked' && byHandTag(item) === null,
+  )
+  if (bySteam && (byHand || data.mode === 'manual'))
+    return ['Steam list', 'Steam’s unlocks, and yours']
+  if (data.mode === 'manual') return ['Steam list', 'tracked by you']
   if (data.providerId === LOCAL_STEAM_PROVIDER)
     return ['Steam', 'read from this PC']
   if (data.providerId === 'steam-achievements')
     return ['Steam', 'with your Steam key']
+  if (data.providerId === PUBLIC_STEAM_PROVIDER)
+    return ['Steam list', 'your unlocks not read yet']
   if (data.providerKind === 'local')
     return [data.providerName ?? 'Local pack', 'a local pack on this PC']
   return [data.providerName ?? 'Unknown', 'official']
@@ -202,7 +219,8 @@ export function emptyReason(
       ? `Achievements for ${store} games aren't available yet.`
       : "Achievements aren't available for this game's store yet."
   if (data.sync?.errorMessage) return data.sync.errorMessage
-  if (!data.sync || !data.sync.lastAttemptAt)
+  // A read that never finished (the app was closed) says nothing about the game either.
+  if (!data.sync?.lastAttemptAt || data.sync.state === 'running')
     return 'Achievements have not been read for this game yet.'
   return 'This game has no achievements, or its store has not shared any.'
 }

@@ -382,6 +382,15 @@ function SidebarPanel({
             icon={<Icon name="download" />}
             value={count(c?.installed)}
           />
+          {/* Only while some game's page asks which Steam game it is. */}
+          {(c?.unmatched ?? 0) > 0 ? (
+            <NavItem
+              filter="unmatched"
+              label="Needs a match"
+              icon={<Icon name="search" />}
+              value={count(c?.unmatched)}
+            />
+          ) : null}
         </Section>
 
         <Section title="Discover">

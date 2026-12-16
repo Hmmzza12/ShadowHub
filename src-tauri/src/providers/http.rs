@@ -14,6 +14,8 @@ pub struct ProviderHttp {
     pub client: Client,
     next: Mutex<Instant>,
     slots: Semaphore,
+    /// Until when the server asked to be left alone (a 429 with a long Retry-After).
+    busy_until: std::sync::Mutex<Option<Instant>>,
 }
 
 impl ProviderHttp {
@@ -28,7 +30,14 @@ impl ProviderHttp {
                 .map_err(|_| failure("http_setup"))?,
             next: Mutex::new(Instant::now()),
             slots: Semaphore::new(2),
+            busy_until: std::sync::Mutex::new(None),
         })
+    }
+    /// Whether the server's last "too many requests" still holds. For callers that ask for many things.
+    pub fn is_busy(&self) -> bool {
+        self.busy_until
+            .lock()
+            .is_ok_and(|until| until.is_some_and(|until| Instant::now() < until))
     }
     pub async fn json<T: DeserializeOwned>(
         &self,
@@ -81,6 +90,12 @@ impl ProviderHttp {
                 if retry.is_some_and(|s| s > 30)
                     || (response.headers().contains_key("retry-after") && retry.is_none())
                 {
+                    if let (429, Some(seconds), Ok(mut until)) =
+                        (status, retry, self.busy_until.lock())
+                    {
+                        // At most an hour, whatever the server says.
+                        *until = Some(Instant::now() + Duration::from_secs(seconds.min(3_600)));
+                    }
                     return Err(failure("rate_limited"));
                 }
                 sleep(Duration::from_secs(

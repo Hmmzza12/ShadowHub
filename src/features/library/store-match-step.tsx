@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toasts } from '@/features/feedback/toast-queue'
 import { useTvWindow } from '@/features/details/properties-context'
 import { Btn, Field } from '@/features/details/properties-kit'
+import { refreshFor } from '@/lib/app-events'
 import { artMatchIpc, type StoreCandidate } from '@/lib/art-match-ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -94,9 +95,7 @@ export function StoreMatchStep({
         candidate.image,
       ),
     onSuccess: (_filled, candidate) => {
-      void client.invalidateQueries({ queryKey: ['art-match', gameId] })
-      void client.invalidateQueries({ queryKey: ['metadata'] })
-      void client.invalidateQueries({ queryKey: ['library'] })
+      void refreshFor(client, 'store-match')
       onChosen?.(candidate)
     },
   })
@@ -169,7 +168,7 @@ export function StoreMatchStep({
       ) : null}
       {link.isError ? (
         <p role="alert" className="sh-sm__error">
-          That game’s pictures could not be used. Try again in a moment.
+          That game could not be used. Try again in a moment.
         </p>
       ) : null}
       {message ? (

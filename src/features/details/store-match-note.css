@@ -1,0 +1,80 @@
+/* Which Steam game a game is, on its page: one quiet line, or a question with its picture and answers. */
+.sh-match {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.sh-match__line {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-match__line b {
+  color: var(--sh-foreground);
+  font-weight: 600;
+}
+.sh-match__link {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sh-accent-text, var(--sh-accent));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.sh-match--ask,
+.sh-match__picker {
+  padding: 16px 18px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-match--ask .sh-match__picker {
+  padding: 0;
+}
+.sh-match__picker {
+  display: grid;
+  gap: 14px;
+}
+.sh-match__ask {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.sh-match__text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.sh-match__text strong {
+  font-size: 15px;
+}
+.sh-match__text span {
+  color: var(--sh-text-2);
+}
+.sh-match__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sh-match__error {
+  margin: 0;
+  color: var(--sh-problems-text);
+  font-size: var(--sh-size-small);
+}
+.sh-source {
+  margin: 8px 0 0;
+  color: var(--sh-text-3);
+  font-size: 12px;
+}
+@media (max-width: 999px) {
+  .sh-match__ask {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+  .sh-match__ask .sh-match__actions {
+    grid-column: 1 / -1;
+  }
+}

@@ -56,6 +56,7 @@ const LIST_TITLES: Record<string, string> = {
   playing: 'Playing',
   completed: 'Beaten',
   hidden: 'Hidden games',
+  unmatched: 'Needs a match',
 }
 
 /**
@@ -124,10 +125,14 @@ export function LibraryPage({
   // The last hidden game was shown again: the sidebar entry is gone, so the
   // empty Hidden games view goes back to All games (as TV does).
   const hiddenLeft = counts.data?.hidden
+  const unmatchedLeft = counts.data?.unmatched
   useEffect(() => {
-    if (filter === 'hidden' && hiddenLeft === 0)
+    if (
+      (filter === 'hidden' && hiddenLeft === 0) ||
+      (filter === 'unmatched' && unmatchedLeft === 0)
+    )
       void navigate({ to: '/library', search: {}, replace: true })
-  }, [filter, hiddenLeft, navigate])
+  }, [filter, hiddenLeft, unmatchedLeft, navigate])
 
   useEffect(() => {
     if (revision.data === undefined) return

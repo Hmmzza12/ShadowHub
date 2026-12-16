@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { overviewIpc } from '@/lib/overview-ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
+import { artMatchIpc } from '@/lib/art-match-ipc'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { extrasIpc, libraryIpc, playIpc, type GameInfo } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
@@ -73,8 +74,21 @@ export function gameFacts(
     own.length ? own : (fallback ?? [])
   // The store writes its release date as text in the PC's language; it is a date only when it parses.
   const stored = info?.releaseDate ? new Date(info.releaseDate) : null
+  const origin = details?.fields?.find(
+    (candidate) => candidate.fieldName === 'summary',
+  )
   return {
     summary: own(summary) ?? info?.description ?? null,
+    /** Where the description comes from, in words: "Steam", "Epic Games", "IGDB", or "you". */
+    summarySource: own(summary)
+      ? origin?.providerId
+        ? origin.providerId === 'igdb'
+          ? 'IGDB'
+          : origin.providerId
+        : 'you'
+      : info?.description
+        ? (info.source ?? null)
+        : null,
     developers: list(strings(field(details, 'developers')), info?.developers),
     publishers: list(strings(field(details, 'publishers')), info?.publishers),
     genres: list(strings(field(details, 'genres')), info?.genres),
@@ -217,6 +231,26 @@ export function useGameOverview(gameId: string) {
   return useQuery({
     queryKey: ['overview', gameId],
     queryFn: () => overviewIpc.get(gameId),
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
+}
+
+/** Which Steam game this game is (a game not looked up yet is looked up when its page opens). */
+export function useStoreMatch(gameId: string) {
+  return useQuery({
+    queryKey: ['art-match', 'status', gameId],
+    queryFn: () => artMatchIpc.status(gameId),
+    retry: false,
+    staleTime: 60_000,
+  })
+}
+
+/** People playing it right now on Steam, asked again after ten minutes while the page is open. */
+export function usePlayers(gameId: string) {
+  return useQuery({
+    queryKey: ['players', gameId],
+    queryFn: () => extrasIpc.players(gameId),
     retry: false,
     staleTime: 10 * 60_000,
   })

@@ -1,9 +1,15 @@
 import { useEffect, useRef } from 'react'
 import type { AchievementDetails } from '@/lib/achievement-ipc'
-import { KEYED_STEAM_PROVIDER, LOCAL_STEAM_PROVIDER } from './achievement-model'
+import {
+  KEYED_STEAM_PROVIDER,
+  LOCAL_STEAM_PROVIDER,
+  PUBLIC_STEAM_PROVIDER,
+} from './achievement-model'
 
 /** A page that reads Steam's own files again when it opens, when the last read is older than this. */
 export const REREAD_AFTER_MS = 10 * 60_000
+/** Steam's public list hardly changes, and our Cloud keeps it for a week. One that failed is asked for sooner. */
+export const REREAD_LIST_AFTER_MS = 7 * 86_400_000
 
 /**
  * Steam's own files cost nothing to read, so a page opened on a Steam game reads them again when the
@@ -22,7 +28,13 @@ export function useAchievementReread(
       data.providerId === KEYED_STEAM_PROVIDER &&
       !data.items.length &&
       !data.sync?.lastAttemptAt
-    if (data.providerId !== LOCAL_STEAM_PROVIDER && !firstKeyedRead) return
+    const publicList = data.providerId === PUBLIC_STEAM_PROVIDER
+    if (
+      data.providerId !== LOCAL_STEAM_PROVIDER &&
+      !publicList &&
+      !firstKeyedRead
+    )
+      return
     const available = data.providers.some(
       (provider) =>
         provider.id === data.providerId &&
@@ -30,7 +42,12 @@ export function useAchievementReread(
           provider.availability === 'degraded'),
     )
     const last = data.sync?.lastAttemptAt ?? 0
-    if (!available || Date.now() - last < REREAD_AFTER_MS) return
+    // An empty answer is not kept a week: the game may have been matched to the wrong page.
+    const keep =
+      publicList && data.items.length && data.sync?.completeness === 'complete'
+        ? REREAD_LIST_AFTER_MS
+        : REREAD_AFTER_MS
+    if (!available || Date.now() - last < keep) return
     done.current = gameId
     reread()
   }, [data, gameId, reread])
@@ -45,7 +62,8 @@ export function iconsMissing(data: AchievementDetails | undefined) {
   if (!data?.items.length) return false
   if (
     data.providerId !== LOCAL_STEAM_PROVIDER &&
-    data.providerId !== 'steam-achievements'
+    data.providerId !== KEYED_STEAM_PROVIDER &&
+    data.providerId !== PUBLIC_STEAM_PROVIDER
   )
     return false
   return data.items.some(

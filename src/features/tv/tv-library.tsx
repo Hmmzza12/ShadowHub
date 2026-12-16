@@ -37,13 +37,16 @@ const FILTERS = [
   ['favorites', 'Favorites'],
   ['completed', 'Completed'],
   ['not_installed', 'Not installed'],
+  ['unmatched', 'Needs a match'],
   ['hidden', 'Hidden'],
 ] as const
 type Filter = (typeof FILTERS)[number][0]
 
-/** The filters on screen: Hidden only while any games are hidden. */
+/** The filters on screen: Hidden and Needs a match only while there are such games. */
 function shownFilters(count: (filter: Filter) => number | undefined) {
-  return FILTERS.filter(([id]) => id !== 'hidden' || (count('hidden') ?? 0) > 0)
+  return FILTERS.filter(
+    ([id]) => (id !== 'hidden' && id !== 'unmatched') || (count(id) ?? 0) > 0,
+  )
 }
 
 const HINTS: TvHint[] = [
@@ -99,8 +102,8 @@ export function TvLibrary() {
         ? c.all - c.installed
         : filter === 'all'
           ? c.all
-          : filter === 'hidden'
-            ? (c.hidden ?? 0)
+          : filter === 'hidden' || filter === 'unmatched'
+            ? (c[filter] ?? 0)
             : c[filter]
   return libraryStyle === 'landscape' ? (
     aurora ? (
@@ -141,9 +144,14 @@ function PortraitGrid({
   const [focused, setFocused] = useState<LibraryItem | null>(null)
   // The last hidden game was shown again: the Hidden tab goes away, back to All.
   const hiddenLeft = count('hidden')
+  const unmatchedLeft = count('unmatched')
   useEffect(() => {
-    if (filter === 'hidden' && hiddenLeft === 0) setFilter('all')
-  }, [filter, hiddenLeft])
+    if (
+      (filter === 'hidden' && hiddenLeft === 0) ||
+      (filter === 'unmatched' && unmatchedLeft === 0)
+    )
+      setFilter('all')
+  }, [filter, hiddenLeft, unmatchedLeft])
   const games = useGames(filter)
   const items = useMemo(
     () => games.data?.pages.flatMap((p) => p.items) ?? [],

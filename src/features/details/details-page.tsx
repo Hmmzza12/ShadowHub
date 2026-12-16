@@ -42,6 +42,7 @@ import {
   YourProgressCard,
 } from './overview-panels'
 import { NewsCard } from './news-card'
+import { StoreMatchNote } from './store-match-note'
 import {
   gameFacts,
   sentenceCase,
@@ -449,6 +450,7 @@ function Overview({
   const studio = useIsStudio()
   return (
     <>
+      <StoreMatchNote game={game} />
       <OverviewMedia overview={overview} />
       {rings ? <OverviewRings game={game} facts={facts} /> : null}
       {studio ? (
@@ -458,7 +460,16 @@ function Overview({
       )}
       <h2 className="sh-section-label">ABOUT</h2>
       {facts.summary ? (
-        <p className="sh-prose">{facts.summary}</p>
+        <>
+          <p className="sh-prose">{facts.summary}</p>
+          {facts.summarySource ? (
+            <p className="sh-source">
+              {facts.summarySource === 'you'
+                ? 'Written by you'
+                : `Info from ${facts.summarySource}`}
+            </p>
+          ) : null}
+        </>
       ) : (
         <p className="sh-prose sh-prose--muted">
           {addedByYou(game)

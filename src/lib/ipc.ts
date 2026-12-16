@@ -150,6 +150,8 @@ export interface LibraryCounts {
   completed: number
   /** Games the user hid (not ones removed from the library). */
   hidden?: number
+  /** Games whose page asks which Steam game they are. */
+  unmatched?: number
   sources: { sourceInstanceId: string; displayName: string; count: number }[]
 }
 
@@ -402,7 +404,7 @@ export interface NewsItem {
   excerpt?: string
 }
 export interface GameExtras {
-  /** False for games without a Steam copy: their cards keep the empty states. */
+  /** False for games that are not on Steam and not matched to it: their cards keep the empty states. */
   steam: boolean
   reviews: ReviewSummary | null
   news: NewsItem[]
@@ -416,12 +418,17 @@ export interface GameInfo {
   /** As the store writes it ("1 Oct, 2007"). */
   releaseDate: string | null
   genres: string[]
+  /** Who says it: "Steam" or "Epic Games". */
+  source?: string | null
 }
 
 /** Asked only when a game's details open; Steam is never asked while a game runs. */
 export const extrasIpc = {
   info: (gameId: string) => invoke<GameInfo | null>('game_info', { gameId }),
   get: (gameId: string) => invoke<GameExtras>('game_extras', { gameId }),
+  /** People playing it right now on Steam; null when Steam does not say. */
+  players: (gameId: string) =>
+    invoke<number | null>('game_players', { gameId }),
   openNews: (gameId: string, gid: string) =>
     invoke<void>('open_steam_news', { gameId, gid }),
 }

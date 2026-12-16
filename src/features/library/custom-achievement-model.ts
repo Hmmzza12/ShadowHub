@@ -27,6 +27,11 @@ export function dayValue(at: number) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
+/** This time of day, that many days ago. */
+export function daysAgo(days: number) {
+  return Date.now() - days * 86_400_000
+}
+
 /** The time in ms for a date input's value, at noon local time (null when empty or invalid). */
 export function dayTime(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)

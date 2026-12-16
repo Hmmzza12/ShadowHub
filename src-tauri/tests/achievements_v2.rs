@@ -441,7 +441,7 @@ async fn a_store_match_tracks_manually_then_syncs_when_owned_without_losing_manu
     )));
     let synced = service.refresh("bought", None).await.unwrap();
     assert_eq!((synced.mode.as_str(), synced.unlocked), ("synced", 2));
-    assert!(!synced.can_tick);
+    assert!(synced.can_tick);
     // Steam has no time for A: the date the person ticked is kept and used.
     assert_eq!(item(&synced, "A").unlocked_at, Some(1_000));
     assert_eq!(item(&synced, "A").evidence_kind, "official");
@@ -451,7 +451,8 @@ async fn a_store_match_tracks_manually_then_syncs_when_owned_without_losing_manu
         .await
         .unwrap();
     assert_eq!(kept.get("A"), Some(&1_000));
-    assert!(service.tick("bought", "B", true, None).await.is_err());
+    // What Steam unlocked is Steam's: it cannot be unticked by hand.
+    assert!(service.tick("bought", "A", false, None).await.is_err());
     assert_eq!(
         summary(&db, "bought").await,
         Some(("official".into(), 3, 2))
@@ -654,4 +655,297 @@ async fn the_migration_counts_old_unlocks_as_announced() {
     assert!(tracking.set_steam_account(Some(0), 1).await.is_err());
     tracking.set_steam_account(None, 2).await.unwrap();
     assert_eq!(tracking.steam_account().await.unwrap(), None);
+}
+
+const PUBLIC_STEAM: &str = "steam-public-list";
+
+/// Steam keeps files on this PC for games that are not in the library too. They are not a sync: the game is
+/// tracked by hand, and what the files do show unlocked stays Steam's.
+#[tokio::test]
+async fn a_matched_game_steams_files_know_can_still_be_ticked() {
+    let (temp, db) = database().await;
+    let local = Fake::new(LOCAL_STEAM);
+    let service = service(&db, &temp, vec![local.clone()]).await;
+    local.answer(Ok(AchievementRefreshResult::Complete(
+        AchievementSnapshot {
+            observations: vec![
+                observation("A", true, Some(5_000)),
+                observation("B", false, None),
+                observation("C", false, None),
+            ],
+            ..schema_only(100)
+        },
+    )));
+    let details = service.refresh("bought", None).await.unwrap();
+    assert_eq!((details.mode.as_str(), details.unlocked), ("manual", 1));
+    assert!(details.can_tick);
+    assert_eq!(
+        summary(&db, "bought").await,
+        Some(("official".into(), 3, 1))
+    );
+    let ticked = service
+        .tick("bought", "B", true, Some(7_000))
+        .await
+        .unwrap();
+    assert_eq!(ticked.unlocked, 2);
+    assert_eq!(summary(&db, "bought").await, Some(("manual".into(), 3, 2)));
+    let dated = service
+        .tick("bought", "B", true, Some(8_000))
+        .await
+        .unwrap();
+    let b = dated.items.iter().find(|item| item.id == "B").unwrap();
+    assert_eq!(
+        (b.evidence_kind.as_str(), b.unlocked_at),
+        ("manual", Some(8_000))
+    );
+    // Steam's own unlock is not the person's to change.
+    assert!(service.tick("bought", "A", false, None).await.is_err());
+    assert_eq!(
+        service
+            .tick("bought", "B", false, None)
+            .await
+            .unwrap()
+            .unlocked,
+        1
+    );
+}
+
+#[tokio::test]
+async fn without_a_key_a_game_steams_files_lack_gets_the_public_list_and_ticks_survive_a_key() {
+    let (temp, db) = database().await;
+    let local = Fake::new(LOCAL_STEAM);
+    let public = Fake::new(PUBLIC_STEAM);
+    let without_key = service(&db, &temp, vec![local.clone(), public.clone()]).await;
+    local.answer(Ok(AchievementRefreshResult::Unavailable {
+        reason: "no files".into(),
+    }));
+    public.answer(Ok(AchievementRefreshResult::Unavailable {
+        reason: "busy".into(),
+    }));
+    // Neither: the reason shown is the public list's, and nothing is invented.
+    assert!(without_key.refresh("bought", None).await.is_err());
+    let nothing = without_key.details("bought").await.unwrap();
+    assert_eq!(nothing.provider_id.as_deref(), Some(PUBLIC_STEAM));
+    assert_eq!(nothing.total, 0);
+    assert_eq!(nothing.sync.unwrap().error_message.as_deref(), Some("busy"));
+
+    public.answer(Ok(AchievementRefreshResult::Complete(schema_only(100))));
+    let listed = without_key.refresh("bought", None).await.unwrap();
+    assert_eq!(listed.provider_id.as_deref(), Some(PUBLIC_STEAM));
+    assert_eq!((listed.mode.as_str(), listed.total), ("manual", 3));
+    assert!(listed.can_tick && !listed.steam_key);
+    without_key
+        .tick("bought", "A", true, Some(1_000))
+        .await
+        .unwrap();
+
+    // Files that do have it come before the public list, and the tick is still there.
+    local.answer(Ok(AchievementRefreshResult::Complete(schema_only(150))));
+    let files = without_key.refresh("bought", None).await.unwrap();
+    assert_eq!(files.provider_id.as_deref(), Some(LOCAL_STEAM));
+    assert_eq!(files.unlocked, 1);
+
+    // The person's own key comes before both and syncs the real unlocks.
+    let keyed = Fake::new(KEYED);
+    keyed.answer(Ok(AchievementRefreshResult::Complete(
+        AchievementSnapshot {
+            observations: vec![observation("B", true, Some(2_000))],
+            ..schema_only(200)
+        },
+    )));
+    let with_key = service(
+        &db,
+        &temp,
+        vec![local.clone(), public.clone(), keyed.clone()],
+    )
+    .await;
+    let synced = with_key.refresh("bought", None).await.unwrap();
+    assert_eq!(synced.provider_id.as_deref(), Some(KEYED));
+    // The tick on A stays beside Steam's B.
+    assert_eq!((synced.mode.as_str(), synced.unlocked), ("synced", 2));
+}
+
+/// Owned on Steam with nothing unlocked: the person ticks by hand, then Steam reports its first unlocks.
+#[tokio::test]
+async fn steams_first_unlock_adds_to_the_ticks_and_never_takes_one_away() {
+    let (temp, db) = database().await;
+    let keyed = Fake::new(KEYED);
+    let service = service(&db, &temp, vec![keyed.clone()]).await;
+    let steam = |unlocked: &[(&str, i64)]| {
+        Ok(AchievementRefreshResult::Complete(AchievementSnapshot {
+            observations: ["A", "B", "C"]
+                .iter()
+                .map(|id| {
+                    let at = unlocked.iter().find(|(u, _)| u == id).map(|(_, at)| *at);
+                    observation(id, at.is_some(), at)
+                })
+                .collect(),
+            ..schema_only(100)
+        }))
+    };
+    let shown = |d: &shadow_hub_lib::application::achievement_service::AchievementDetails| {
+        d.items
+            .iter()
+            .filter(|i| i.state == "unlocked")
+            .map(|i| (i.id.clone(), i.evidence_kind.clone(), i.unlocked_at))
+            .collect::<Vec<_>>()
+    };
+    let row = |id: &str, kind: &str, at: i64| (id.to_owned(), kind.to_owned(), Some(at));
+    let stored = || async {
+        AchievementTracking::new(db.pool().clone())
+            .unlocks("bought", TickSource::Manual)
+            .await
+            .unwrap()
+    };
+
+    keyed.answer(steam(&[]));
+    let before = service.refresh("bought", None).await.unwrap();
+    assert_eq!(before.mode, "manual");
+    service
+        .tick("bought", "A", true, Some(1_000))
+        .await
+        .unwrap();
+    service
+        .tick("bought", "B", true, Some(2_000))
+        .await
+        .unwrap();
+
+    // Steam's first unlock is one the person had not ticked.
+    keyed.answer(steam(&[("C", 9_000)]));
+    let first = service.refresh("bought", None).await.unwrap();
+    assert_eq!(first.mode, "synced");
+    assert_eq!(
+        shown(&first),
+        [
+            row("A", "manual", 1_000),
+            row("B", "manual", 2_000),
+            row("C", "official", 9_000)
+        ]
+    );
+    assert_eq!(summary(&db, "bought").await, Some(("manual".into(), 3, 3)));
+
+    // Then one they had: Steam's date is shown, and the tick itself is untouched.
+    keyed.answer(steam(&[("C", 9_000), ("A", 9_500)]));
+    let second = service.refresh("bought", None).await.unwrap();
+    assert_eq!(
+        shown(&second),
+        [
+            row("A", "official", 9_500),
+            row("B", "manual", 2_000),
+            row("C", "official", 9_000)
+        ]
+    );
+    let ticks = stored().await;
+    assert_eq!((ticks.len(), ticks["A"], ticks["B"]), (2, 1_000, 2_000));
+
+    // Steam unreachable, or the profile made private: nothing is lost either.
+    for trouble in [
+        Err(ProviderError::Safe {
+            code: "network_unavailable",
+        }),
+        Ok(AchievementRefreshResult::Incomplete {
+            snapshot: schema_only(300),
+            reason: "private".into(),
+        }),
+    ] {
+        keyed.answer(trouble);
+        let _ = service.refresh("bought", None).await;
+        let details = service.details("bought").await.unwrap();
+        assert!(shown(&details).contains(&row("B", "manual", 2_000)));
+        assert_eq!(stored().await.len(), 2);
+    }
+
+    // Ticks still work and can still be corrected.
+    let off = service.tick("bought", "B", false, None).await.unwrap();
+    assert!(!shown(&off).iter().any(|(id, ..)| id == "B"));
+    let on = service
+        .tick("bought", "B", true, Some(3_000))
+        .await
+        .unwrap();
+    assert!(shown(&on).contains(&row("B", "manual", 3_000)));
+}
+
+/// The folder copy merged into the Steam copy: its ticks come along and still count.
+#[tokio::test]
+async fn ticks_on_a_game_that_is_now_in_the_steam_library_still_count() {
+    let (temp, db) = database().await;
+    let keyed = Fake::new(KEYED);
+    let service = service(&db, &temp, vec![keyed.clone()]).await;
+    keyed.answer(Ok(AchievementRefreshResult::Complete(
+        AchievementSnapshot {
+            observations: vec![
+                observation("A", false, None),
+                observation("B", false, None),
+                observation("C", true, Some(9_000)),
+            ],
+            ..schema_only(100)
+        },
+    )));
+    // A library game nobody ticked stays Steam's alone.
+    let plain = service.refresh("steam", None).await.unwrap();
+    assert!(plain.in_steam_library && !plain.can_tick);
+    assert!(service.tick("steam", "A", true, None).await.is_err());
+    AchievementTracking::new(db.pool().clone())
+        .set_unlock(
+            "steam",
+            TickSource::Manual,
+            "A",
+            true,
+            Some(1_000),
+            10_000_000_000_000,
+        )
+        .await
+        .unwrap();
+    let merged = service.refresh("steam", None).await.unwrap();
+    assert_eq!((merged.unlocked, merged.can_tick), (2, true));
+}
+
+/// The list a game gets is read for the app it is; what was asked for is kept for the test.
+#[tokio::test]
+async fn a_game_matched_to_a_dlc_reads_its_full_games_list() {
+    let (_temp, db) = database().await;
+    let store = AchievementStore::new(db.pool().clone());
+    let app = |store: AchievementStore| async move {
+        store.steam_app("bought").await.unwrap().unwrap().app_id
+    };
+    assert_eq!(app(store.clone()).await, 440);
+    // Known, and not a DLC: the app itself.
+    sqlx::query("INSERT INTO game_info_cache(app_id,payload_json,fetched_at) VALUES('440',?,1)")
+        .bind(r#"{"description":"x","fullGame":null}"#)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(app(store.clone()).await, 440);
+    sqlx::query("UPDATE game_info_cache SET payload_json=?")
+        .bind(r#"{"description":"x","fullGame":"570"}"#)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(app(store.clone()).await, 570);
+    assert_eq!(store.matched_app("bought").await.unwrap(), Some(440));
+}
+
+#[tokio::test]
+async fn a_list_that_cannot_be_stored_is_a_failed_read_and_never_stays_running() {
+    let (temp, db) = database().await;
+    let fake = Fake::new("steam-public-list");
+    let mut odd = definition("A", 5.0);
+    odd.icon_url = Some("https://elsewhere.example/a.jpg".into());
+    fake.answer(Ok(AchievementRefreshResult::Complete(
+        AchievementSnapshot {
+            definitions: vec![odd],
+            observations: vec![],
+            observed_at: 10,
+        },
+    )));
+    let service = service(&db, &temp, vec![fake.clone()]).await;
+    assert!(service.refresh("bought", None).await.is_err());
+    let state: (String, Option<String>) = sqlx::query_as(
+        "SELECT state,error_message FROM achievement_sync_state WHERE game_id='bought' AND provider_id='steam-public-list'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(state.0, "failed");
+    assert!(state.1.unwrap().contains("could not be saved"));
 }

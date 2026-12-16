@@ -1,6 +1,6 @@
 //! "Something changed" events for the page (idle CPU, ui-direction §9). Screens refresh when one
 //! arrives instead of polling while nothing happens. Each event carries only a topic: "scan",
-//! "launch", "saves", "metadata", "artwork", "cloud" or "wishlist"; never data, paths or identifiers.
+//! "launch", "saves", "metadata", "artwork", "cloud", "wishlist", "achievements" or "store-match"; never data, paths or identifiers.
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter};
 

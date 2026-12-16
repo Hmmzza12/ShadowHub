@@ -73,19 +73,19 @@ export function NewsCard({
         </ul>
       ) : (
         (() => {
-          const [title, text] = addedByYou(game)
+          const [title, text] = steam
             ? [
-                'No news for games added by you',
-                'News comes from a game’s store.',
+                'No news yet',
+                'Steam news for this game shows here when there is some.',
               ]
-            : steam
+            : addedByYou(game)
               ? [
-                  'No news yet',
-                  'Steam news for this game shows here when there is some.',
+                  'No news for games added by you',
+                  'Match it to its Steam game to see news here.',
                 ]
               : [
                   `Not available for ${store} games yet`,
-                  'News comes from the store, and this store doesn’t share any yet.',
+                  'This store shares none. Match it to its Steam game to see news here.',
                 ]
           // The News tab is a centred card; the Overview's short list keeps its one line.
           return compact ? (
