@@ -284,8 +284,20 @@
 .ach-row:has(.ach-rank) {
   grid-template-columns: 2rem 44px minmax(0, 1fr) minmax(150px, auto);
 }
+.ach-row {
+  cursor: pointer;
+}
 .ach-row:hover {
   background: var(--sh-raise);
+}
+.ach-row__open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .ach-rank {
   color: var(--sh-text-3);
@@ -380,6 +392,49 @@
   height: 100%;
   border-radius: 2px;
   background: var(--sh-accent);
+}
+
+/* One achievement, opened */
+.ach-detail {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 4px;
+}
+.ach-detail .ach-icon {
+  width: 64px;
+  height: 64px;
+}
+.ach-detail__text {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.ach-detail__text p {
+  margin: 0;
+  color: var(--sh-text-2);
+}
+.ach-detail__text dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.ach-detail__text dl > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+}
+.ach-detail__text dt {
+  color: var(--sh-text-3);
+}
+.ach-detail__text dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.ach-detail .ach-tick {
+  justify-items: start;
 }
 
 /* Nothing to show: one compact card */

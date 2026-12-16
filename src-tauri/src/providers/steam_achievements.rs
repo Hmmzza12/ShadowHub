@@ -415,6 +415,36 @@ fn number_or_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f
 }
 
 /// The one Steam app a game is (the default Steam source, exactly one), for the other Steam provider.
+/// Where Steam's achievement pictures are fetched from. Steam names them on an older host
+/// (`steamcdn-a.akamaihd.net`) that serves the same files. The app's own check is not widened: whatever it
+/// still refuses (another host, not https) is dropped, so one odd picture never costs the whole list.
+const ICON_HOST: &str = "cdn.akamai.steamstatic.com";
+const OLD_ICON_HOST: &str = "steamcdn-a.akamaihd.net";
+const ICON_PATH: &str = "/steamcommunity/public/images/apps/";
+
+pub(super) fn steam_icon(raw: Option<String>) -> Option<String> {
+    let mut url = reqwest::Url::parse(&raw?).ok()?;
+    if url.host_str()? == OLD_ICON_HOST && url.path().starts_with(ICON_PATH) {
+        url.set_host(Some(ICON_HOST)).ok()?;
+    }
+    let url = url.to_string();
+    crate::persistence::metadata_snapshot::validate_artwork_url(&url)
+        .is_ok()
+        .then_some(url)
+}
+
+/// The text cut to at most this many bytes, at a whole character: what the library can store.
+pub(super) fn clip(mut text: String, bytes: usize) -> String {
+    if text.len() > bytes {
+        let mut end = bytes;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
+}
+
 pub(super) fn steam_app_id(game: &GameIdentity) -> Option<u32> {
     SteamAchievementProvider::app_id(game)
 }
@@ -462,8 +492,8 @@ fn schema_definitions(
             display_name: row.display_name,
             description: row.description,
             hidden: row.hidden == 1,
-            icon_url: row.icon,
-            icon_locked_url: row.icongray,
+            icon_url: steam_icon(row.icon),
+            icon_locked_url: steam_icon(row.icongray),
             global_percent: None,
         };
         if seen.insert(id, definition).is_some() {
@@ -540,6 +570,31 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn only_steams_own_pictures_over_https() {
+        let icon = |raw: &str| steam_icon(Some(raw.to_owned()));
+        let served =
+            "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/440/a.jpg";
+        assert_eq!(
+            icon("https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg")
+                .as_deref(),
+            Some(served)
+        );
+        assert_eq!(icon(served).as_deref(), Some(served));
+        for refused in [
+            "http://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg",
+            "https://steamcdn-a.akamaihd.net/elsewhere/a.jpg",
+            "https://steamcdn-b.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg",
+            "https://steamcdn-a.akamaihd.net.example/steamcommunity/public/images/apps/440/a.jpg",
+            "https://user@steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg",
+            "https://elsewhere.example/a.jpg",
+            "nonsense",
+        ] {
+            assert_eq!(icon(refused), None, "{refused}");
+        }
+        assert_eq!(clip("éé".into(), 3), "é");
+    }
 
     struct Credentials;
     impl CredentialStore for Credentials {

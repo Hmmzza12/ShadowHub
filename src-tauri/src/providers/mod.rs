@@ -4,6 +4,7 @@ pub mod local_achievements;
 pub mod settings;
 pub mod steam_achievements;
 pub mod steam_local_achievements;
+pub mod steam_public_list;
 pub mod steamgriddb;
 
 pub fn failure(code: &'static str) -> crate::domain::ProviderError {

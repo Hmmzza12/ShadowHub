@@ -5,8 +5,9 @@
 use async_trait::async_trait;
 use shadow_hub_lib::{
     application::{
+        steam_store::year_of,
         store_service::{Assets, Browse, FeedItem, StoreFeed, StorePrice},
-        title_art::{PictureFetcher, TitleArtService},
+        title_art::{PictureFetcher, ReleaseYears, TitleArtService},
     },
     domain::*,
     infrastructure::storage::StoragePaths,
@@ -98,11 +99,32 @@ impl StoreFeed for Store {
                 item("2050650", "Resident Evil 4"),
                 item("1196590", "Resident Evil Village"),
             ],
+            // Only the Remaster is sold, and an old game with the same name.
+            "horizon zero dawn" | "horizon zero dawn complete edition" => vec![
+                item("2561580", "Horizon Zero Dawn™ Remastered"),
+                item("1151640", "Horizon Zero Dawn™ Complete Edition"),
+            ],
+            "dead space" => vec![item("1693980", "Dead Space")],
+            "the evil within" => vec![item("268050", "The Evil Within")],
             _ => vec![],
         })
     }
     async fn prices(&self, _: &[String]) -> Result<HashMap<String, StorePrice>, String> {
         Ok(HashMap::new())
+    }
+}
+
+/// The release years the tests' store page says.
+struct Years;
+#[async_trait]
+impl ReleaseYears for Years {
+    async fn year(&self, app_id: &str) -> Result<Option<i32>, String> {
+        Ok(match app_id {
+            "1693980" => year_of("27 Jan, 2023"),
+            "268050" => year_of("2014年10月13日"),
+            "3764200" => Some(2026),
+            _ => None,
+        })
     }
 }
 
@@ -237,7 +259,8 @@ async fn world() -> World {
         store.clone(),
         Arc::new(Fetch),
         Arc::new(move || ticking.load(Ordering::SeqCst)),
-    );
+    )
+    .with_years(Arc::new(Years));
     World {
         _data: data,
         _folder: folder,
@@ -298,9 +321,11 @@ async fn games_no_store_manages_are_looked_up_by_title_and_filled() {
         "{searched:?}"
     );
 
-    // Looked up once: not again for a week, and then again for what is still missing.
+    // Looked up once: what Steam did not know is looked up again after a month, not before.
     assert!(w.service.pending().await.unwrap().is_empty());
     w.clock.store(1_000 + 8 * 24 * 3_600_000, Ordering::SeqCst);
+    assert!(w.service.pending().await.unwrap().is_empty());
+    w.clock.store(1_000 + 31 * 24 * 3_600_000, Ordering::SeqCst);
     let again: Vec<String> = w
         .service
         .pending()
@@ -373,14 +398,17 @@ async fn a_game_and_its_demo_are_one_game_and_the_copy_of_the_kind_asked_for_is_
 }
 
 #[tokio::test]
-async fn numerals_are_the_same_number_and_a_subtitle_on_one_side_is_the_same_title() {
+async fn numerals_are_the_same_number_and_a_subtitle_on_one_side_is_asked_about() {
     let (w, game, filled) = looked_up("Final Fantasy 7").await;
     assert_eq!(filled, 4);
     // Not the Remake: it is a different game.
     assert!(selected(&w.db, &game).await[0].2.starts_with("39140-"));
+    // Only an equal title is matched on its own: a subtitle on one side is a question.
     let (w, game, filled) = looked_up("Hollow Tide").await;
-    assert_eq!(filled, 4);
-    assert!(selected(&w.db, &game).await[0].2.starts_with("200-"));
+    assert_eq!(filled, 0);
+    let status = w.service.status(&game).await.unwrap();
+    assert_eq!(status.state, "unsure");
+    assert_eq!(status.suggestion.unwrap().app_id, "200");
     // Two games with the same main title are no sure thing: nothing is applied, both are kept.
     let (w2, game2, filled2) = looked_up("Wolfenstein").await;
     assert_eq!(filled2, 0);
@@ -458,4 +486,241 @@ async fn choosing_another_game_replaces_the_pictures_an_earlier_match_put_there(
     let art = selected(&w.db, &w.elden).await;
     assert_eq!(art.len(), 4);
     assert!(art.iter().all(|(_, _, path)| path.starts_with("2622380-")));
+}
+
+async fn decided(db: &Database, game: &str) -> Option<(String, Option<f64>, i64)> {
+    sqlx::query_as("SELECT source,confidence,checked_at FROM store_match_states WHERE game_id=?")
+        .bind(game)
+        .fetch_optional(db.pool())
+        .await
+        .unwrap()
+}
+
+async fn unmatched(db: &Database) -> i64 {
+    LibraryStore::new(db.pool().clone())
+        .counts()
+        .await
+        .unwrap()
+        .unmatched
+}
+
+#[tokio::test]
+async fn games_of_other_stores_are_matched_too_and_steam_games_never() {
+    let w = world().await;
+    let path = w._folder.path();
+    let epic = add(&w.db, "epic-local", "epic", "e1", "The Evil Within", path).await;
+    let rom = add(&w.db, "roms", "emulation", "r1", "Elden Ring", path).await;
+    w.service.run_once(false).await.unwrap();
+    assert_eq!(
+        decided(&w.db, &epic).await,
+        Some(("auto".into(), Some(1.0), 1_000))
+    );
+    let status = w.service.status(&epic).await.unwrap();
+    assert_eq!(status.state, "auto");
+    assert_eq!(status.linked.unwrap().app_id, "268050");
+    assert_eq!(decided(&w.db, &w.steam).await, None);
+    assert_eq!(w.service.status(&w.steam).await.unwrap().state, "steam");
+    assert_eq!(decided(&w.db, &rom).await, None);
+    assert_eq!(w.service.status(&rom).await.unwrap().state, "unsupported");
+    // "Hades" has only a sequel and a soundtrack on Steam: nothing worth asking about.
+    assert_eq!(w.service.status(&w.hades).await.unwrap().state, "nothing");
+    assert_eq!(unmatched(&w.db).await, 0);
+}
+
+#[tokio::test]
+async fn a_known_year_has_to_agree_and_a_remaster_is_another_game() {
+    // The title says 2008; the only "Dead Space" found is from 2023.
+    let (w, game, filled) = looked_up("Dead Space (2008)").await;
+    assert_eq!(filled, 0);
+    let status = w.service.status(&game).await.unwrap();
+    assert_eq!(status.state, "unsure");
+    let asked = status.suggestion.unwrap();
+    assert_eq!((asked.app_id.as_str(), asked.year), ("1693980", Some(2023)));
+    assert_eq!(unmatched(&w.db).await, 1);
+    // The same year, in brackets or at the end of the title, is the same game.
+    for title in ["Dead Space (2023)", "Dead Space 2023", "Dead Space.exe"] {
+        let (w, game, _) = looked_up(title).await;
+        assert_eq!(
+            w.service.status(&game).await.unwrap().state,
+            "auto",
+            "{title}"
+        );
+    }
+    // The edition the title means, not the Remaster beside it; words written together are found.
+    for title in ["Horizon Zero Dawn Complete Edition", "HorizonZeroDawn"] {
+        let (w, game, _) = looked_up(title).await;
+        let status = w.service.status(&game).await.unwrap();
+        assert_eq!(status.linked.unwrap().app_id, "1151640", "{title}");
+    }
+}
+
+#[tokio::test]
+async fn not_on_steam_is_remembered_and_a_match_the_person_chose_is_never_replaced() {
+    let (w, game, _) = looked_up("Resident evil 9").await;
+    assert_eq!(w.service.status(&game).await.unwrap().state, "unsure");
+    w.service.set_skipped(&game, true).await.unwrap();
+    assert_eq!(w.service.status(&game).await.unwrap().state, "none");
+    assert_eq!(unmatched(&w.db).await, 0);
+    let searches = w.store.searches.lock().unwrap().len();
+    // Not asked again, however long it is and whatever it is called.
+    w.clock.store(90 * 24 * 3_600_000, Ordering::SeqCst);
+    sqlx::query("UPDATE games SET title='Elden Ring' WHERE id=?")
+        .bind(&game)
+        .execute(w.db.pool())
+        .await
+        .unwrap();
+    assert!(!w
+        .service
+        .pending()
+        .await
+        .unwrap()
+        .iter()
+        .any(|(id, _)| id == &game));
+    w.service.fill(&game, "Elden Ring").await.unwrap();
+    assert_eq!(w.store.searches.lock().unwrap().len(), searches);
+
+    // The person's own choice: kept though the title is exactly another game's.
+    w.service
+        .link(&game, "3764200", "Resident Evil Requiem", None)
+        .await
+        .unwrap();
+    w.service.fill(&game, "Elden Ring").await.unwrap();
+    let status = w.service.status(&game).await.unwrap();
+    assert_eq!(status.state, "user");
+    assert_eq!(status.linked.unwrap().app_id, "3764200");
+    assert_eq!(w.store.searches.lock().unwrap().len(), searches);
+    // Put back to automatic, a choice of their own still stays.
+    w.service.set_skipped(&game, false).await.unwrap();
+    assert_eq!(w.service.status(&game).await.unwrap().state, "user");
+}
+
+#[tokio::test]
+async fn a_renamed_game_is_looked_up_again() {
+    let (w, game, _) = looked_up("Resident evil 9").await;
+    sqlx::query("UPDATE games SET title='Elden Ring' WHERE id=?")
+        .bind(&game)
+        .execute(w.db.pool())
+        .await
+        .unwrap();
+    assert!(w
+        .service
+        .pending()
+        .await
+        .unwrap()
+        .contains(&(game.clone(), "Elden Ring".to_owned())));
+    assert_eq!(w.service.fill(&game, "Elden Ring").await.unwrap(), 4);
+    assert_eq!(w.service.status(&game).await.unwrap().state, "auto");
+}
+
+#[tokio::test]
+async fn another_match_never_shows_the_last_ones_achievements_and_ticks_come_back_with_it() {
+    let (w, game, _) = looked_up("Elden Ring").await;
+    let run = |sql: &'static str| {
+        let (pool, game) = (w.db.pool().clone(), game.clone());
+        async move { sqlx::query(sql).bind(game).execute(&pool).await.unwrap() }
+    };
+    run("INSERT INTO achievement_providers SELECT 'steam-achievements','Steam','official',1 WHERE ?1<>'' AND NOT EXISTS(SELECT 1 FROM achievement_providers WHERE id='steam-achievements')").await;
+    run("INSERT INTO achievement_definitions VALUES(?,'steam-achievements','ACH_1','First','',0,NULL,NULL,NULL,NULL,NULL,1)").await;
+    run("INSERT INTO achievement_observations VALUES(?,'steam-achievements','ACH_1','official','locked',NULL,NULL,NULL,9)").await;
+    run("INSERT INTO achievement_manual_unlocks VALUES(?,'manual','ACH_1',5,6,6)").await;
+    run("INSERT INTO achievement_manual_unlocks VALUES(?,'custom','own',5,6,6)").await;
+    let ticks = || async {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT achievement_id FROM achievement_manual_unlocks WHERE game_id=? ORDER BY source,achievement_id",
+        )
+        .bind(&game)
+        .fetch_all(w.db.pool())
+        .await
+        .unwrap();
+        ids
+    };
+    let definitions = || async {
+        let n: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM achievement_definitions WHERE game_id=?")
+                .bind(&game)
+                .fetch_one(w.db.pool())
+                .await
+                .unwrap();
+        n
+    };
+    // Choosing the same game again changes nothing.
+    w.service
+        .link(&game, "1245620", "ELDEN RING", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (ticks().await, definitions().await),
+        (vec!["own".into(), "ACH_1".into()], 1)
+    );
+    w.service
+        .link(&game, "2622380", "ELDEN RING NIGHTREIGN", None)
+        .await
+        .unwrap();
+    assert_eq!(definitions().await, 0);
+    assert_eq!(ticks().await, ["own", "app:1245620:ACH_1"]);
+    // Removed, and later the first game again: what they ticked on it is back.
+    w.service.set_skipped(&game, true).await.unwrap();
+    assert!(selected(&w.db, &game).await.is_empty());
+    assert_eq!(ticks().await, ["own", "app:1245620:ACH_1"]);
+    w.service
+        .link(&game, "1245620", "ELDEN RING", None)
+        .await
+        .unwrap();
+    assert_eq!(ticks().await, ["own", "ACH_1"]);
+    assert_eq!(selected(&w.db, &game).await.len(), 4);
+}
+
+#[tokio::test]
+async fn the_migration_keeps_choices_and_exact_matches_and_looks_the_rest_up_again() {
+    let (_temp, db) = database().await;
+    sqlx::raw_sql(
+        "INSERT INTO games VALUES('chosen','Mine','mine',1,1); \
+         INSERT INTO games VALUES('skipped','Left Out','left out',1,1); \
+         INSERT INTO games VALUES('exact','Exact','exact',1,1); \
+         INSERT INTO games VALUES('loose','Loose','loose',1,1); \
+         INSERT INTO art_matches(game_id,store_app_id,rank,title,score,linked,chosen,updated_at) VALUES \
+           ('chosen','1',0,'Other',0.0,1,1,7),('exact','2',0,'Exact',1.0,1,0,8),('loose','3',0,'Loose: Part One',0.9,1,0,9),('skipped','4',0,'Left Out',1.0,1,0,9); \
+         INSERT INTO art_match_skips VALUES('skipped',10),('chosen',11);",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let migration = include_str!("../migrations/0049_store_match_states.sql");
+    let seeds: Vec<&str> = migration
+        .split_inclusive(';')
+        .filter(|statement| {
+            statement.contains("INTO store_match_states")
+                || statement.contains("UPDATE art_matches")
+        })
+        .collect();
+    assert_eq!(seeds.len(), 4);
+    for seed in seeds {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(seed.to_owned()))
+            .execute(db.pool())
+            .await
+            .unwrap();
+    }
+    assert_eq!(decided(&db, "chosen").await, Some(("user".into(), None, 7)));
+    assert_eq!(
+        decided(&db, "skipped").await,
+        Some(("none".into(), None, 10))
+    );
+    assert_eq!(
+        decided(&db, "exact").await,
+        Some(("auto".into(), Some(1.0), 8))
+    );
+    assert_eq!(decided(&db, "loose").await, None);
+    let linked: Vec<String> =
+        sqlx::query_scalar("SELECT game_id FROM art_matches WHERE linked=1 ORDER BY game_id")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(linked, ["chosen", "exact", "loose"]);
+    // Only the five decisions, and a confidence between 0 and 1.
+    for bad in [
+        "INSERT INTO store_match_states VALUES('x','maybe',NULL,'',1)",
+        "INSERT INTO store_match_states VALUES('x','auto',1.5,'',1)",
+    ] {
+        assert!(sqlx::query(bad).execute(db.pool()).await.is_err());
+    }
 }

@@ -1,6 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { achievementIpc, type AchievementDetails } from '@/lib/achievement-ipc'
 import { AchievementPanel } from './achievement-panel'
 import { emptyReason, summarize } from './achievement-model'
@@ -172,7 +179,7 @@ it('counts every filter and sorts rarest first by default, unknown rarity last (
   ])
   fireEvent.click(screen.getByRole('button', { name: /^Rare/ }))
   expect(names()).toEqual(['Hidden achievement'])
-  fireEvent.click(screen.getByRole('button', { name: /^Hidden/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Hidden \d/ }))
   expect(names()).toEqual(['Hidden achievement'])
   fireEvent.click(screen.getByRole('button', { name: /^Unlocked/ }))
   expect(names()).toEqual(['Open the Door'])
@@ -439,4 +446,124 @@ it('the model names the reason there is nothing, and finds the rarest and the ne
   expect(summary.next?.id).toBe('herbs')
   expect(summary.lastUnlockedAt).toBe(1_700_000_000_000)
   expect(summarize([]).next).toBeNull()
+})
+
+describe('a game tracked by hand, from Steam’s public list', () => {
+  const locked = {
+    ...base,
+    id: 'A',
+    name: 'Got it',
+    description: 'Find all of them.',
+    hidden: false,
+    state: 'locked' as const,
+    evidenceKind: 'official' as const,
+    unlockedAt: null,
+    globalPercent: 4.1,
+  }
+  const listed = {
+    ...official,
+    providerId: 'steam-public-list',
+    providerName: 'Steam (public list)',
+    providers: [
+      {
+        id: 'steam-public-list',
+        name: 'Steam (public list)',
+        kind: 'official' as const,
+        availability: 'available' as const,
+        message: 'Available.',
+        cached: false,
+      },
+    ],
+    mode: 'manual' as const,
+    steamAppId: 440,
+    inSteamLibrary: false,
+    steamKey: false,
+    canTick: true,
+    total: 1,
+    unlocked: 0,
+    completionPercent: 0,
+    items: [locked],
+  }
+
+  it('a click on a row opens its details, and the tick works in both places', async () => {
+    const when = Date.UTC(2026, 10, 20, 12)
+    const done = {
+      ...listed,
+      unlocked: 1,
+      items: [
+        {
+          ...locked,
+          state: 'unlocked' as const,
+          evidenceKind: 'manual' as const,
+          unlockedAt: when,
+        },
+      ],
+    }
+    vi.spyOn(achievementIpc, 'details').mockResolvedValue(listed)
+    const tick = vi.spyOn(achievementIpc, 'tick').mockResolvedValue(done)
+    show()
+    const list = await screen.findByRole('list', { name: 'Achievements' })
+    fireEvent.click(within(list).getByText('Find all of them.'))
+    const dialog = await screen.findByRole('dialog', { name: 'Got it' })
+    expect(dialog).toHaveTextContent('4.1% of players')
+    expect(dialog).toHaveTextContent('Not yet')
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    await waitFor(() =>
+      expect(tick).toHaveBeenCalledWith('game', 'A', true, null),
+    )
+    await waitFor(() => expect(dialog).toHaveTextContent('Manual'))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(list).toHaveTextContent('Manual')
+    // The row's own tick does not open the details.
+    fireEvent.click(within(list).getByRole('checkbox'))
+    await waitFor(() => expect(tick).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('dialog', { name: 'Got it' })).toBeNull()
+  })
+
+  it('says why when the list could not be loaded, and when Steam has none', async () => {
+    const failed = {
+      ...listed,
+      items: [],
+      total: 0,
+      sync: {
+        ...official.sync!,
+        completeness: 'unknown' as const,
+        errorMessage: 'Too many lists were asked for just now.',
+        lastAttemptAt: Date.now(),
+      },
+    }
+    vi.spyOn(achievementIpc, 'details').mockResolvedValue(failed)
+    show()
+    expect(await screen.findByText(/Too many lists/)).toBeVisible()
+    cleanup()
+    vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+      ...failed,
+      sync: {
+        ...failed.sync,
+        completeness: 'complete' as const,
+        errorMessage: null,
+      },
+    })
+    show()
+    expect(
+      await screen.findByText(/This game has no achievements/),
+    ).toBeVisible()
+    expect(screen.queryByText(/Add your Steam API key/)).toBeNull()
+    // Nor when Steam's own files were asked first, or a read never finished: the key is not what is missing.
+    for (const [sync, words] of [
+      [{ errorMessage: 'Steam has not listed it.' }, /Steam has not listed/],
+      [{ errorMessage: null, state: 'running' }, /not been read/],
+    ] as const) {
+      cleanup()
+      vi.spyOn(achievementIpc, 'details').mockResolvedValue({
+        ...failed,
+        providerId: 'steam-local-achievements',
+        sync: { ...failed.sync, ...sync },
+      })
+      show()
+      expect(await screen.findByText(words)).toBeVisible()
+      expect(screen.queryByText(/Add your Steam API key/)).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Open Settings' })).toBeNull()
+    }
+  })
 })

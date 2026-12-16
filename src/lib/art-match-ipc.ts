@@ -10,6 +10,29 @@ export interface StoreCandidate {
   image: string | null
   /** Its pictures are the ones the game has. */
   linked: boolean
+  /** The year it came out, when it is known. */
+  year?: number | null
+}
+
+/**
+ * How a game stands with Steam's store: "steam" (a Steam game), "unsupported" (an emulated game), "unchecked",
+ * "auto" (matched on its own), "user" (the person chose), "none" (not on Steam), "unsure" (the page asks), "nothing".
+ */
+export type StoreMatchState =
+  | 'steam'
+  | 'unsupported'
+  | 'unchecked'
+  | 'auto'
+  | 'user'
+  | 'none'
+  | 'unsure'
+  | 'nothing'
+export interface StoreMatch {
+  state: StoreMatchState
+  linked: StoreCandidate | null
+  /** When unsure: the game to ask about. */
+  suggestion: StoreCandidate | null
+  checkedAt: number | null
 }
 
 /** What is known of a game's match: the one its pictures came from, and the others that were close. */
@@ -19,8 +42,10 @@ export interface ArtMatch {
 }
 
 export const artMatchIpc = {
-  /** Whether the game is left out of automatic matching ("Don't match this game"). */
-  skipped: (gameId: string) => invoke<boolean>('art_match_skipped', { gameId }),
+  /** The game's match; one not looked up yet is looked up now (never while a game runs). */
+  status: (gameId: string) =>
+    invoke<StoreMatch>('store_match_status', { gameId }),
+  /** "Not on Steam": any match goes and nothing asks again; false looks the game up like a new one. */
   setSkipped: (gameId: string, skip: boolean) =>
     invoke<void>('art_match_set_skipped', { gameId, skip }),
   /** The game's page on Steam's store, in the default browser. */

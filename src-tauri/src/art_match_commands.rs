@@ -1,6 +1,6 @@
 use crate::application::{
     store_service::valid_id,
-    title_art::{ArtMatch, Candidate, TitleArtService},
+    title_art::{ArtMatch, Candidate, StoreMatch, TitleArtService},
 };
 use tauri::State;
 
@@ -14,23 +14,40 @@ pub async fn art_match_candidates(
     art.candidates(&game_id).await
 }
 
-/// Whether the game is left out of automatic matching ("Don't match this game").
+/// How the game stands with Steam's store: matched (on its own or by the person), not on Steam, or a question to
+/// ask. A game not looked up yet is looked up now, unless a game is running.
 #[tauri::command]
-pub async fn art_match_skipped(
+pub async fn store_match_status(
     game_id: String,
     art: State<'_, TitleArtService>,
-) -> Result<bool, String> {
-    art.skipped(&game_id).await
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<StoreMatch, String> {
+    let playing = launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running");
+    if playing {
+        art.status(&game_id).await
+    } else {
+        art.check_now(&game_id).await
+    }
 }
 
-/// "Don't match this game": nothing looks it up on its own, and what it has is kept; or back to matching it.
+/// "Not on Steam": the match goes with what it brought and nothing asks again; or back to matching it on its own.
 #[tauri::command]
 pub async fn art_match_set_skipped(
     game_id: String,
     skip: bool,
     art: State<'_, TitleArtService>,
 ) -> Result<(), String> {
-    art.set_skipped(&game_id, skip).await
+    art.set_skipped(&game_id, skip).await?;
+    if !skip {
+        art.wake();
+    }
+    crate::events::notify("store-match");
+    crate::events::notify("artwork");
+    Ok(())
 }
 
 /// Opens the game's page on Steam's store in the default browser. Only a Steam game's number is taken.
@@ -70,6 +87,7 @@ pub async fn art_match_link(
     let filled = art
         .link(&game_id, &app_id, &title, image.as_deref())
         .await?;
+    crate::events::notify("store-match");
     crate::events::notify("artwork");
     Ok(filled)
 }

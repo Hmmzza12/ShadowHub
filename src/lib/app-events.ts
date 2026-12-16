@@ -14,6 +14,17 @@ const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
   cloud: [['cloud'], ['library'], ['saves']],
   wishlist: [['store'], ['library']],
   achievements: [['achievements'], ['library'], ['profile']],
+  // Another Steam game for a game: everything its page shows from Steam is read again.
+  'store-match': [
+    ['art-match'],
+    ['game-info'],
+    ['overview'],
+    ['extras'],
+    ['players'],
+    ['achievements'],
+    ['metadata'],
+    ['library'],
+  ],
 }
 
 let live = false

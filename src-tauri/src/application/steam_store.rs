@@ -16,6 +16,8 @@ pub const REVIEWS_TTL_MS: i64 = 24 * 3_600_000;
 const OVERVIEW_TTL_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 /// What Steam says about a game (its description, makers, release, genres) is kept a week.
 pub const INFO_TTL_MS: i64 = 7 * 24 * 3_600_000;
+/// Player counts change all the time: asked again after ten minutes.
+const PLAYERS_TTL_MS: i64 = 10 * 60_000;
 const MAX_NEWS: usize = 10;
 
 /// "Very positive · 92% of 12,345 reviews · Steam".
@@ -55,6 +57,12 @@ pub struct GameInfo {
     /// As the store writes it, in the PC's language ("1 Oct, 2007").
     pub release_date: Option<String>,
     pub genres: Vec<String>,
+    /// The Steam app of the full game, when this page is a DLC: Steam keeps its achievements there.
+    #[serde(default)]
+    pub full_game: Option<String>,
+    /// Who says it ("Steam", "Epic Games"), set when it is handed out; never kept.
+    #[serde(default, skip_deserializing)]
+    pub source: Option<String>,
 }
 
 impl GameInfo {
@@ -104,6 +112,22 @@ fn names(value: Option<&serde_json::Value>, key: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// The app a DLC belongs to. Demos, soundtracks and the rest are left as they are.
+fn full_game(data: &serde_json::Value) -> Option<String> {
+    if data.get("type")?.as_str()? != "dlc" {
+        return None;
+    }
+    let id = data.get("fullgame")?.get("appid")?;
+    let id = id
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| id.as_u64().map(|id| id.to_string()))?;
+    id.parse::<u32>()
+        .ok()
+        .filter(|id| *id > 0)
+        .map(|id| id.to_string())
+}
+
 /// `appdetails` for one app: `{ "<id>": { "success": true, "data": { ... } } }`. None when Steam has
 /// no page for it or says nothing useful.
 pub fn parse_info(value: &serde_json::Value, app_id: &str) -> Option<GameInfo> {
@@ -125,6 +149,8 @@ pub fn parse_info(value: &serde_json::Value, app_id: &str) -> Option<GameInfo> {
             .and_then(|d| d.as_str())
             .and_then(|d| plain_text(d, 40)),
         genres: names(data.get("genres"), Some("description")),
+        full_game: full_game(data),
+        source: None,
     };
     (!info.is_empty()).then_some(info)
 }
@@ -147,7 +173,7 @@ pub fn info_url(app_id: &str, country: Option<&str>, language: &str) -> Option<r
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameExtras {
-    /// Set for Steam games only; the UI shows the empty states otherwise.
+    /// Set for Steam games and games matched to one; the UI shows the empty states otherwise.
     pub steam: bool,
     pub reviews: Option<ReviewSummary>,
     pub news: Vec<NewsItem>,
@@ -159,6 +185,10 @@ pub trait SteamStoreClient: Send + Sync {
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String>;
     /// The store's own description, makers, release and genres; none when it has no page for the game.
     async fn info(&self, _app_id: &str) -> Result<Option<GameInfo>, String> {
+        Ok(None)
+    }
+    /// How many people play it right now, everywhere; none when Steam does not say.
+    async fn players(&self, _app_id: &str) -> Result<Option<u64>, String> {
         Ok(None)
     }
     /// The store page's trailers, screenshots, requirements and languages; none when it has no page for the game.
@@ -244,6 +274,21 @@ impl SteamStoreClient for HttpSteamStore {
             .await
             .map_err(|_| "Steam news could not be read.")?;
         Ok(parse_news(&value))
+    }
+    async fn players(&self, app_id: &str) -> Result<Option<u64>, String> {
+        let url = format!(
+            "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid={app_id}"
+        );
+        let value: serde_json::Value = self
+            .http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| "Steam's player count could not be read.")?;
+        Ok(value
+            .get("response")
+            .filter(|r| r.get("result").and_then(|r| r.as_i64()) == Some(1))
+            .and_then(|r| r.get("player_count"))
+            .and_then(|count| count.as_u64()))
     }
 }
 
@@ -411,6 +456,9 @@ pub fn parse_news(value: &serde_json::Value) -> Vec<NewsItem> {
         .collect()
 }
 
+/// Player counts by app: when asked, and what Steam said.
+type PlayerCounts = std::collections::HashMap<String, (i64, Option<u64>)>;
+
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 #[derive(Clone)]
@@ -420,6 +468,8 @@ pub struct SteamStoreService {
     clock: Clock,
     /// One Steam request sequence at a time across the app.
     single: Arc<Mutex<()>>,
+    /// The last player counts, for a few minutes each; they are never kept on disk.
+    counts: Arc<Mutex<PlayerCounts>>,
     /// Epic's own catalog cache on this PC (the launcher keeps a description and developer per game).
     epic_catalog: Option<Arc<dyn Fn() -> Option<std::path::PathBuf> + Send + Sync>>,
 }
@@ -431,6 +481,7 @@ impl SteamStoreService {
             client,
             clock,
             single: Arc::new(Mutex::new(())),
+            counts: Arc::default(),
             epic_catalog: None,
         }
     }
@@ -468,28 +519,89 @@ impl SteamStoreService {
         .await;
     }
 
-    /// What the store says about one game: Steam's public page for a Steam game (kept a week, asked
-    /// when the game's page opens), the launcher's own catalog for an Epic game. With `network` false
-    /// (a game is running) only what is kept answers.
+    /// What the store says about one game: Steam's public page for a Steam game or one matched to it (kept a
+    /// week, asked when the game's page opens), else the launcher's own catalog for an Epic game. With
+    /// `network` false (a game is running) only what is kept answers.
     pub async fn info(&self, game_id: &str, network: bool) -> Result<Option<GameInfo>, String> {
+        let from = |info: GameInfo, who: &str| GameInfo {
+            source: Some(who.to_owned()),
+            ..info
+        };
         if let Some(app_id) = self.app_id(game_id).await? {
-            let now = (self.clock)();
-            let cached = self.cached_info(&app_id).await;
-            if let Some((info, at)) = &cached {
-                if now >= *at && now - *at < INFO_TTL_MS {
-                    return Ok(info.clone());
-                }
+            if let Some(info) = self.app_info(&app_id, network).await.1 {
+                return Ok(Some(from(info, "Steam")));
             }
-            if network {
-                let _turn = self.single.lock().await;
-                if let Ok(info) = self.client.info(&app_id).await {
-                    self.store_info(&app_id, &info, now).await;
-                    return Ok(info);
-                }
-            }
-            return Ok(cached.and_then(|(info, _)| info));
         }
-        Ok(self.epic_info(game_id).await)
+        Ok(self
+            .epic_info(game_id)
+            .await
+            .map(|info| from(info, "Epic Games")))
+    }
+
+    /// Steam's information for an app, from the cache while it is fresh: whether it could be answered (kept,
+    /// or Steam was reached), and what it says.
+    async fn app_info(&self, app_id: &str, network: bool) -> (bool, Option<GameInfo>) {
+        let now = (self.clock)();
+        let cached = self.cached_info(app_id).await;
+        if let Some((info, at)) = &cached {
+            if now >= *at && now - *at < INFO_TTL_MS {
+                return (true, info.clone());
+            }
+        }
+        if network {
+            let _turn = self.single.lock().await;
+            if let Ok(info) = self.client.info(app_id).await {
+                self.store_info(app_id, &info, now).await;
+                return (true, info);
+            }
+        }
+        let kept = cached.and_then(|(info, _)| info);
+        (kept.is_some(), kept)
+    }
+
+    /// Makes sure it is known whether this app is a DLC, and of which game (kept with its information,
+    /// where `AchievementStore::steam_app` reads it). Steam is asked once; unreachable, nothing changes.
+    pub async fn learn_full_game(&self, app_id: &str) {
+        let known: Result<bool, _> = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_info_cache WHERE app_id=? AND \
+             (json_type(payload_json,'$.fullGame') IS NOT NULL OR (json_type(payload_json)='null' AND fetched_at>?)))",
+        )
+        .bind(app_id)
+        .bind((self.clock)() - INFO_TTL_MS)
+        .fetch_one(&self.pool)
+        .await;
+        if !matches!(known, Ok(false)) {
+            return;
+        }
+        let _turn = self.single.lock().await;
+        if let Ok(info) = self.client.info(app_id).await {
+            self.store_info(app_id, &info, (self.clock)()).await;
+        }
+    }
+
+    /// How many people play the game right now on Steam (asked at most every ten minutes per game).
+    pub async fn players(&self, game_id: &str, network: bool) -> Result<Option<u64>, String> {
+        let Some(app_id) = self.app_id(game_id).await? else {
+            return Ok(None);
+        };
+        let now = (self.clock)();
+        let kept = self.counts.lock().await.get(&app_id).copied();
+        if let Some((at, count)) = kept {
+            if now >= at && now - at < PLAYERS_TTL_MS {
+                return Ok(count);
+            }
+        }
+        if !network {
+            return Ok(None);
+        }
+        let _turn = self.single.lock().await;
+        let count = self.client.players(&app_id).await.unwrap_or(None);
+        let mut counts = self.counts.lock().await;
+        if counts.len() > 500 {
+            counts.clear();
+        }
+        counts.insert(app_id, (now, count));
+        Ok(count)
     }
 
     /// The Steam page's trailers, screenshots, requirements and languages for the game's page (D101): for a Steam
@@ -500,23 +612,8 @@ impl SteamStoreService {
         game_id: &str,
         network: bool,
     ) -> Result<Option<super::steam_overview::Overview>, String> {
-        let app_id = match self.app_id(game_id).await? {
-            Some(id) => id,
-            None => {
-                let linked: Option<String> = sqlx::query_scalar(
-                    "SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1",
-                )
-                .bind(game_id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|_| "The game's Steam id could not be read.")?;
-                match linked.filter(|id| {
-                    (1..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
-                }) {
-                    Some(id) => id,
-                    None => return Ok(None),
-                }
-            }
+        let Some(app_id) = self.app_id(game_id).await? else {
+            return Ok(None);
         };
         let now = (self.clock)();
         let cached: Option<(String, i64)> = sqlx::query_as(
@@ -579,12 +676,13 @@ impl SteamStoreService {
     pub async fn backfill_one(&self) -> bool {
         let now = (self.clock)();
         let app_id: Option<String> = sqlx::query_scalar(
-            "SELECT gs.external_id FROM game_sources gs \
-             JOIN source_instances si ON si.id=gs.source_instance_id \
-             WHERE si.source_type_id='steam' AND gs.external_id NOT GLOB '*[^0-9]*' \
-               AND length(gs.external_id) BETWEEN 1 AND 16 \
-               AND NOT EXISTS (SELECT 1 FROM game_info_cache c WHERE c.app_id=gs.external_id AND c.fetched_at>?) \
-             ORDER BY gs.id LIMIT 1",
+            "SELECT app_id FROM ( \
+               SELECT gs.external_id AS app_id, gs.id AS ord FROM game_sources gs \
+               JOIN source_instances si ON si.id=gs.source_instance_id WHERE si.source_type_id='steam' \
+               UNION ALL SELECT store_app_id, 'z'||game_id FROM art_matches WHERE linked=1 \
+             ) game WHERE game.app_id NOT GLOB '*[^0-9]*' AND length(game.app_id) BETWEEN 1 AND 16 \
+               AND NOT EXISTS (SELECT 1 FROM game_info_cache c WHERE c.app_id=game.app_id AND c.fetched_at>?) \
+             ORDER BY ord LIMIT 1",
         )
         .bind(now - INFO_TTL_MS)
         .fetch_optional(&self.pool)
@@ -606,11 +704,15 @@ impl SteamStoreService {
         true
     }
 
+    /// The Steam game a game is: its own in the Steam library, else the one it is matched to.
     async fn app_id(&self, game_id: &str) -> Result<Option<String>, String> {
         let id: Option<String> = sqlx::query_scalar(
-            "SELECT gs.external_id FROM game_sources gs \
-             JOIN source_instances si ON si.id=gs.source_instance_id \
-             WHERE gs.game_id=? AND si.source_type_id='steam' ORDER BY gs.id LIMIT 1",
+            "SELECT app_id FROM ( \
+               SELECT gs.external_id AS app_id, 0 AS step, gs.id AS ord FROM game_sources gs \
+               JOIN source_instances si ON si.id=gs.source_instance_id \
+               WHERE gs.game_id=?1 AND si.source_type_id='steam' \
+               UNION ALL SELECT store_app_id, 1, '' FROM art_matches WHERE game_id=?1 AND linked=1 \
+             ) ORDER BY step, ord LIMIT 1",
         )
         .bind(game_id)
         .fetch_optional(&self.pool)
@@ -710,4 +812,27 @@ impl SteamStoreService {
             .filter(|url| steam_link(url))
             .ok_or_else(|| "That news post is no longer available.".to_owned())
     }
+}
+
+#[async_trait]
+impl super::title_art::ReleaseYears for SteamStoreService {
+    /// From the same kept store page the game's own page uses.
+    async fn year(&self, app_id: &str) -> Result<Option<i32>, String> {
+        let (answered, info) = self.app_info(app_id, true).await;
+        if !answered {
+            return Err("Steam could not be reached.".into());
+        }
+        Ok(info
+            .and_then(|info| info.release_date)
+            .as_deref()
+            .and_then(year_of))
+    }
+}
+
+/// The year in a release date as the store writes it, in any language ("1 Oct, 2007", "2007年10月1日").
+pub fn year_of(date: &str) -> Option<i32> {
+    date.split(|c: char| !c.is_ascii_digit())
+        .filter(|part| part.len() == 4)
+        .filter_map(|part| part.parse::<i32>().ok())
+        .find(|year| (1950..=2100).contains(year))
 }

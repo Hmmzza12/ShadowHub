@@ -21,6 +21,7 @@ import {
   useAchievements,
   useSaveSummary,
   type GameFacts,
+  usePlayers,
 } from './details-data'
 import './details.css'
 
@@ -211,8 +212,8 @@ export function ProgressCard({
         </div>
       ) : addedByYou(game) ? (
         <EmptyLine
-          title="No achievements for games added by you"
-          text="Achievements come from a game's store."
+          title="No achievements yet"
+          text="Match it to its Steam game, or make your own, in the Achievements tab."
         />
       ) : data && data.providers.length === 0 ? (
         <EmptyLine
@@ -284,6 +285,7 @@ export function InformationCard({
 }) {
   // A game no store manages: what SHADOW HUB itself knows, never a "Refresh metadata" hint.
   const own = unlinked(game)
+  const players = usePlayers(game.id)
   const added = useQuery({
     queryKey: ['manual', 'facts', game.id],
     queryFn: () => manualIpc.addedFacts(game.id),
@@ -299,6 +301,8 @@ export function InformationCard({
     rows.push(['Release date', longDate(facts.releaseDate)])
   else if (facts.releaseText) rows.push(['Release date', facts.releaseText])
   if (facts.genres.length) rows.push(['Genre', facts.genres.join(', ')])
+  if (players.data)
+    rows.push(['Playing now', `${players.data.toLocaleString()} on Steam`])
   if (controller)
     rows.push([
       'Controller',

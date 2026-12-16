@@ -6,6 +6,10 @@
 //! background, logo and icon are fetched. Nothing is guessed: when no result is confidently the game, the
 //! title tile stays and the best four results are kept (`art_matches`) for the person to choose from.
 //!
+//! Since the store match is used everywhere (description, news, players, achievements), every game that is not from
+//! Steam is looked up, Epic and GOG games too, and only an exactly equal title is matched on its own; anything
+//! less is asked on the game's page. What was decided is one row in `store_match_states`.
+//!
 //! Only kinds with no selected art are filled, so anything the person picked (or any other provider
 //! supplied) is never replaced. A game is looked up once and again after a week if art is still
 //! missing, and every game that has none is looked at once after this arrives. Paused while a game runs.
@@ -18,7 +22,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -35,8 +39,13 @@ const PROVIDER: &str = "steam-store";
 /// (they are scored, no longer compared exactly), so games the old way had looked up are looked up again once.
 const ATTEMPT: &str = "steam-title-2";
 const RETRY_MS: i64 = 7 * 24 * 3_600_000;
+/// A game nothing on Steam resembled is looked up again after this long (it may come out there).
+const NOTHING_AGAIN_MS: i64 = 30 * 24 * 3_600_000;
 /// Games looked up in one pass.
 const BATCH: i64 = 12;
+/// Between two games, and after Steam could not be reached: Steam is asked gently.
+const PACE: Duration = Duration::from_secs(4);
+const BACK_OFF: Duration = Duration::from_secs(5 * 60);
 
 /// Fetches a picture into the cache. The cache's own download in the app; the tests' own pictures there.
 #[async_trait]
@@ -75,8 +84,21 @@ const EDITIONS: [&str; 19] = [
     "directors cut",
 ];
 
-/// The title as a person typed a folder or a game: no brackets, no version, no dots standing for spaces.
+/// The release year of a Steam game, when its store page says one.
+#[async_trait]
+pub trait ReleaseYears: Send + Sync {
+    async fn year(&self, app_id: &str) -> Result<Option<i32>, String>;
+}
+
+/// The title as a person typed a folder or a game: no brackets, no version, no dots standing for spaces, no ".exe".
 pub fn search_term(title: &str) -> String {
+    let title = title.trim();
+    let title = match title.len().checked_sub(4) {
+        Some(at) if title.is_char_boundary(at) && title[at..].eq_ignore_ascii_case(".exe") => {
+            &title[..at]
+        }
+        _ => title,
+    };
     let characters: Vec<char> = title.chars().collect();
     let mut depth = 0u32;
     let mut plain = String::new();
@@ -311,6 +333,146 @@ pub fn confident(title: &str, scored: &[Scored]) -> Option<usize> {
     }
 }
 
+/// Words that make another game of it, not an edition of the same one.
+fn is_remaster(title: &str) -> bool {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| matches!(word, "remastered" | "remaster" | "remake"))
+}
+
+/// The result that can be matched without asking: its title is exactly the game's (case, marks, numerals and edition
+/// words aside), it is the only such game, and it is a remaster only when the title says so.
+pub fn certain(title: &str, scored: &[Scored]) -> Option<usize> {
+    let wanted = is_remaster(title);
+    let alike: Vec<usize> = (0..scored.len())
+        .filter(|&i| is_remaster(&scored[i].item.title) == wanted)
+        .collect();
+    let list: Vec<Scored> = alike.iter().map(|&i| scored[i].clone()).collect();
+    let index = confident(title, &list)?;
+    (list[index].score >= 1.0 - 1e-9).then(|| alike[index])
+}
+
+/// Things sold beside a game: never what a game is asked to be.
+const EXTRAS: [&str; 20] = [
+    "soundtrack",
+    "ost",
+    "artbook",
+    "costume",
+    "costumes",
+    "pack",
+    "bundle",
+    "dlc",
+    "skin",
+    "season",
+    "pass",
+    "weapon",
+    "kit",
+    "upgrade",
+    "expansion",
+    "wallpaper",
+    "wallpapers",
+    "supporter",
+    "demo",
+    "playtest",
+];
+
+/// The result worth asking about ("Is this … ?"): more than half alike, not something sold beside the game, and not
+/// another number of the series. None when nothing is close enough to ask.
+pub fn suggestion(title: &str, scored: &[Scored]) -> Option<usize> {
+    let plain = |text: &str| -> Vec<String> {
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .map(str::to_owned)
+            .collect()
+    };
+    let numbers = |text: &str| -> Vec<String> {
+        words(text)
+            .into_iter()
+            .filter(|word| word.chars().all(|c| c.is_ascii_digit()))
+            .collect()
+    };
+    let (asked, wanted) = (plain(title), numbers(&search_term(title)));
+    scored.iter().position(|entry| {
+        let found = numbers(&entry.item.title);
+        entry.score > 0.5
+            && (found.is_empty() || found == wanted)
+            && !plain(&entry.item.title)
+                .iter()
+                .any(|word| EXTRAS.contains(&word.as_str()) && !asked.contains(word))
+    })
+}
+
+/// "HorizonZeroDawn" as words, when a title is one word written together.
+fn spaced(term: &str) -> Option<String> {
+    if term.contains(' ') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut last = ' ';
+    for c in term.chars() {
+        if (c.is_uppercase() && last.is_lowercase()) || (c.is_ascii_digit() && last.is_alphabetic())
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        last = c;
+    }
+    out.contains(' ').then_some(out)
+}
+
+/// The release year a title carries: in brackets ("Hades (2020)"), or at its end ("Resident Evil 2 2019"), then with
+/// the title without it. A year that is the whole title, or part of a name, is not one.
+fn year_in(title: &str) -> (Option<String>, Option<i32>) {
+    let year = |text: &str| -> Option<i32> {
+        (text.len() == 4)
+            .then(|| text.parse::<i32>().ok())
+            .flatten()
+            .filter(|y| (1980..=2035).contains(y))
+    };
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[']) {
+        let inner = &rest[open + 1..];
+        let Some(close) = inner.find([')', ']']) else {
+            break;
+        };
+        if let Some(found) = year(inner[..close].trim()) {
+            return (None, Some(found));
+        }
+        rest = &inner[close + 1..];
+    }
+    let term = search_term(title);
+    if let Some((main, last)) = term.rsplit_once(' ') {
+        if let Some(found) = year(last) {
+            return (Some(main.to_owned()), Some(found));
+        }
+    }
+    (None, None)
+}
+
+/// What a look-up came to.
+struct Decision {
+    scored: Vec<Scored>,
+    /// Matched on its own, or else the one to ask about.
+    linked: Option<usize>,
+    suggested: Option<usize>,
+    years: HashMap<String, i32>,
+}
+
+/// How a game stands with Steam's store.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreMatch {
+    /// "steam" (a Steam game: nothing to match), "unsupported" (an emulated game), "unchecked", "auto", "user",
+    /// "none" (not on Steam), "unsure" or "nothing".
+    pub state: String,
+    /// The Steam game it is matched to.
+    pub linked: Option<Candidate>,
+    /// When unsure: the game to ask about.
+    pub suggestion: Option<Candidate>,
+    pub checked_at: Option<i64>,
+}
+
 /// A game on Steam the title may be, for the person to choose from.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -323,6 +485,8 @@ pub struct Candidate {
     pub image: Option<String>,
     /// Its pictures are the ones the game has.
     pub linked: bool,
+    /// The year it came out, when it is known.
+    pub year: Option<i32>,
 }
 
 /// What is known of a game's match: the one its pictures came from, and the others that were close.
@@ -340,6 +504,9 @@ pub struct TitleArtService {
     fetcher: Arc<dyn PictureFetcher>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     wake: Arc<Notify>,
+    years: Option<Arc<dyn ReleaseYears>>,
+    /// One look-up at a time, whoever asks.
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl TitleArtService {
@@ -355,7 +522,15 @@ impl TitleArtService {
             fetcher,
             clock,
             wake: Arc::new(Notify::new()),
+            years: None,
+            turn: Arc::default(),
         }
+    }
+
+    /// Where the year of a Steam game is read (its store page, from the same cache the game page uses).
+    pub fn with_years(mut self, years: Arc<dyn ReleaseYears>) -> Self {
+        self.years = Some(years);
+        self
     }
 
     /// A game was just added: look it up now instead of at the next pass.
@@ -363,96 +538,108 @@ impl TitleArtService {
         self.wake.notify_one();
     }
 
-    /// Games added by hand or by a folder scan (no store has them) that lack some art and were not looked
-    /// up lately: (game id, title).
-    /// Whether the person said this game is not to be matched on its own.
-    pub async fn skipped(&self, game_id: &str) -> Result<bool, String> {
-        let found: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM art_match_skips WHERE game_id=?")
-                .bind(game_id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|_| "The setting could not be read.".to_owned())?;
-        Ok(found.is_some())
-    }
-
-    /// "Don't match this game": it is left out of automatic matching (what it has is kept), or put back.
-    pub async fn set_skipped(&self, game_id: &str, skip: bool) -> Result<(), String> {
-        let failed = |_| "The setting could not be saved.".to_owned();
-        if skip {
-            sqlx::query(
-                "INSERT INTO art_match_skips (game_id,created_at) VALUES (?,?) ON CONFLICT(game_id) DO NOTHING",
-            )
-            .bind(game_id)
-            .bind((self.clock)())
-            .execute(&self.pool)
-            .await
-            .map_err(failed)?;
-        } else {
-            sqlx::query("DELETE FROM art_match_skips WHERE game_id=?")
-                .bind(game_id)
-                .execute(&self.pool)
-                .await
-                .map_err(failed)?;
-            // Looked up again on the next round.
-            sqlx::query("DELETE FROM artwork_attempts WHERE game_id=? AND provider_id=?")
-                .bind(game_id)
-                .bind(ATTEMPT)
-                .execute(&self.pool)
-                .await
-                .map_err(failed)?;
-        }
-        Ok(())
-    }
-
-    pub async fn pending(&self) -> Result<Vec<(String, String)>, String> {
-        let since = (self.clock)() - RETRY_MS;
+    /// The decision kept for a game: (source, the title it was looked up by, when).
+    async fn state(&self, game_id: &str) -> Result<Option<(String, String, i64)>, String> {
         sqlx::query_as(
-            "SELECT g.id, g.title FROM games g \
-             WHERE EXISTS (SELECT 1 FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
-                           WHERE gs.game_id=g.id AND si.source_type_id IN ('manual','folder')) \
-               AND NOT EXISTS (SELECT 1 FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
-                               WHERE gs.game_id=g.id AND si.source_type_id NOT IN ('manual','folder')) \
-               AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
-                    AND a.kind IN ('cover','hero','logo','icon')) < 4 \
-               AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id=?1 AND t.attempted_at > ?2) \
-               AND NOT EXISTS (SELECT 1 FROM art_match_skips s WHERE s.game_id=g.id) \
-             ORDER BY g.created_at DESC, g.id LIMIT ?3",
+            "SELECT source,searched_title,checked_at FROM store_match_states WHERE game_id=?",
         )
+        .bind(game_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| "The store match could not be read.".to_owned())
+    }
+
+    /// "Not on Steam": the match (if any) goes with what it brought, and nothing asks or looks again. `false`
+    /// forgets that, so the game is looked up like a new one.
+    pub async fn set_skipped(&self, game_id: &str, skip: bool) -> Result<(), String> {
+        let db = |_| "The setting could not be saved.".to_owned();
+        let now = (self.clock)();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        bump(&mut tx).await?;
+        if skip {
+            let old = linked_app(&mut tx, game_id).await?;
+            sqlx::query("UPDATE art_matches SET linked=0,chosen=0 WHERE game_id=?")
+                .bind(game_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            if old.is_some() {
+                release_pictures(&mut tx, game_id).await?;
+            }
+            switch_app(&mut tx, game_id, old.as_deref(), None).await?;
+            keep_state(&mut tx, game_id, "none", None, None, now).await?;
+        } else {
+            for statement in [
+                "DELETE FROM store_match_states WHERE game_id=? AND source<>'user'",
+                "DELETE FROM artwork_attempts WHERE game_id=? AND provider_id='steam-title-2'",
+            ] {
+                sqlx::query(statement)
+                    .bind(game_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// Games that are not from Steam (or emulated) and are due: not looked up yet, renamed since, nothing found a
+    /// month ago, or matched and still missing some art for a week. (game id, title), the newest first.
+    pub async fn pending(&self) -> Result<Vec<(String, String)>, String> {
+        let now = (self.clock)();
+        sqlx::query_as(
+            "SELECT g.id, g.title FROM games g LEFT JOIN store_match_states s ON s.game_id=g.id \
+             WHERE EXISTS (SELECT 1 FROM game_sources gs WHERE gs.game_id=g.id) \
+               AND NOT EXISTS (SELECT 1 FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+                               WHERE gs.game_id=g.id AND si.source_type_id IN ('steam','emulation')) \
+               AND (s.game_id IS NULL \
+                    OR (s.source IN ('auto','unsure','nothing') AND s.searched_title<>g.title) \
+                    OR (s.source='nothing' AND s.checked_at<=?1) \
+                    OR (s.source IN ('auto','user') \
+                        AND (SELECT COUNT(DISTINCT a.kind) FROM artwork_assets a WHERE a.game_id=g.id AND a.selected=1 \
+                             AND a.kind IN ('cover','hero','logo','icon')) < 4 \
+                        AND NOT EXISTS (SELECT 1 FROM artwork_attempts t WHERE t.game_id=g.id AND t.provider_id=?2 AND t.attempted_at>?3))) \
+             ORDER BY (s.game_id IS NULL) DESC, g.created_at DESC, g.id LIMIT ?4",
+        )
+        .bind(now - NOTHING_AGAIN_MS)
         .bind(ATTEMPT)
-        .bind(since)
+        .bind(now - RETRY_MS)
         .bind(BATCH)
         .fetch_all(&self.pool)
         .await
-        .map_err(|_| "Games missing art could not be read.".to_owned())
+        .map_err(|_| "Games to match could not be read.".to_owned())
     }
 
-    /// Looks one game up and fills the kinds it lacks. Returns how many kinds were filled. A look-up
-    /// that could not be made (Steam unreachable) is not recorded, so it is made again at the next pass. When the
-    /// person chose which game it is, only that game's pictures are looked at again.
+    /// Matches one game when it is due and fills the art it lacks. Returns how many kinds were filled. A look-up
+    /// that could not be made (Steam unreachable) is not recorded, so it is made again at the next pass. A game the
+    /// person matched, or said is not on Steam, is never looked up.
     pub async fn fill(&self, game_id: &str, title: &str) -> Result<usize, String> {
+        Ok(self.check(game_id, title).await?.unwrap_or(0))
+    }
+
+    /// `fill`, saying when Steam could not be reached (none).
+    async fn check(&self, game_id: &str, title: &str) -> Result<Option<usize>, String> {
+        let _turn = self.turn.lock().await;
+        let state = self.state(game_id).await?;
+        let settled = match state.as_ref() {
+            Some((source, ..)) if source == "none" => return Ok(Some(0)),
+            Some((source, ..)) if source == "user" => true,
+            Some((source, searched, _)) if source == "auto" => searched == title,
+            _ => false,
+        };
+        if !settled {
+            let Some(decision) = self.decide(game_id, title).await else {
+                return Ok(None);
+            };
+            self.remember(game_id, title, &decision).await?;
+            crate::events::notify("store-match");
+        }
         let mut filled = 0;
-        if let Some(app) = self.chosen_app(game_id).await? {
+        if let Some(app) = self.linked(game_id).await? {
             let Ok(count) = self.apply(game_id, &app).await else {
-                return Ok(0);
+                return Ok(None);
             };
             filled = count;
-        } else {
-            let term = search_term(title);
-            if !term.is_empty() {
-                let Some(scored) = self.look_up(title, &term).await else {
-                    return Ok(0);
-                };
-                let winner = confident(title, &scored);
-                if let Some(index) = winner {
-                    let Ok(count) = self.apply(game_id, &scored[index].item.external_id).await
-                    else {
-                        return Ok(0);
-                    };
-                    filled = count;
-                }
-                self.remember(game_id, &scored, winner).await?;
-            }
         }
         sqlx::query(
             "INSERT INTO artwork_attempts(game_id,provider_id,attempted_at) VALUES(?,?,?) \
@@ -464,7 +651,150 @@ impl TitleArtService {
         .execute(&self.pool)
         .await
         .map_err(|_| "Artwork progress could not be saved.")?;
-        Ok(filled)
+        Ok(Some(filled))
+    }
+
+    /// Looks a title up: as it is, as words when it is written together, and without a year at its end (which then has
+    /// to be the game's). None when Steam cannot be reached.
+    async fn decide(&self, game_id: &str, title: &str) -> Option<Decision> {
+        let (without_year, title_year) = year_in(title);
+        let known = match title_year {
+            Some(year) => Some(year),
+            None => self.known_year(game_id).await,
+        };
+        let term = search_term(title);
+        let mut forms = vec![title.to_owned()];
+        forms.extend(spaced(&term));
+        forms.extend(without_year.clone());
+        let mut best: Option<Decision> = None;
+        for form in forms {
+            let term = search_term(&form);
+            if term.is_empty() {
+                continue;
+            }
+            let scored = self.look_up(&form, &term).await?;
+            let mut decision = Decision {
+                linked: certain(&form, &scored),
+                suggested: None,
+                years: HashMap::new(),
+                scored,
+            };
+            if let Some(index) = decision.linked {
+                // A known year has to agree; one taken off the title has to be confirmed.
+                if let (Some(wanted), Some(years)) = (known, self.years.as_ref()) {
+                    let app = decision.scored[index].item.external_id.clone();
+                    let found = years.year(&app).await.ok()?;
+                    if let Some(year) = found {
+                        decision.years.insert(app, year);
+                    }
+                    let taken_off = without_year.as_deref() == Some(form.as_str());
+                    if found.map_or(taken_off, |year| year != wanted) {
+                        decision.linked = None;
+                        decision.suggested = Some(index);
+                    }
+                }
+            } else {
+                decision.suggested = suggestion(&form, &decision.scored);
+            }
+            if decision.linked.is_some() {
+                best = Some(decision);
+                break;
+            }
+            if best
+                .as_ref()
+                .is_none_or(|kept| kept.suggested.is_none() && decision.suggested.is_some())
+            {
+                best = Some(decision);
+            }
+        }
+        let mut decision = best.unwrap_or(Decision {
+            scored: Vec::new(),
+            linked: None,
+            suggested: None,
+            years: HashMap::new(),
+        });
+        // The question names the year; without it the question is still asked.
+        if let (Some(index), Some(years)) = (decision.suggested, self.years.as_ref()) {
+            let app = decision.scored[index].item.external_id.clone();
+            if let std::collections::hash_map::Entry::Vacant(slot) = decision.years.entry(app) {
+                if let Ok(Some(year)) = years.year(slot.key()).await {
+                    slot.insert(year);
+                }
+            }
+        }
+        Some(decision)
+    }
+
+    /// The year the library already knows for a game (IGDB's release date, in seconds).
+    async fn known_year(&self, game_id: &str) -> Option<i32> {
+        let json: String = sqlx::query_scalar(
+            "SELECT value_json FROM metadata_values WHERE game_id=? AND field_name='release_date'",
+        )
+        .bind(game_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()?;
+        let seconds = serde_json::from_str::<serde_json::Value>(&json)
+            .ok()?
+            .as_i64()?;
+        // Average Gregorian year: exact enough away from New Year, and a wrong year only means asking.
+        let year = 1970.0 + seconds as f64 / 31_556_952.0;
+        Some(year.floor() as i32).filter(|year| (1950..=2100).contains(year))
+    }
+
+    /// How a game stands with Steam's store, for its page and its Properties.
+    pub async fn status(&self, game_id: &str) -> Result<StoreMatch, String> {
+        let kinds: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT si.source_type_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id WHERE gs.game_id=?",
+        )
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "The store match could not be read.".to_owned())?;
+        let plain = |state: &str| StoreMatch {
+            state: state.into(),
+            linked: None,
+            suggestion: None,
+            checked_at: None,
+        };
+        if kinds.iter().any(|kind| kind == "steam") {
+            return Ok(plain("steam"));
+        }
+        if kinds.is_empty() || kinds.iter().any(|kind| kind == "emulation") {
+            return Ok(plain("unsupported"));
+        }
+        let Some((source, _, checked_at)) = self.state(game_id).await? else {
+            return Ok(plain("unchecked"));
+        };
+        let known = self.candidates(game_id).await?;
+        Ok(StoreMatch {
+            suggestion: (source == "unsure")
+                .then(|| known.candidates.first().cloned())
+                .flatten(),
+            linked: known.linked,
+            state: source,
+            checked_at: Some(checked_at),
+        })
+    }
+
+    /// The game's page opened before it was looked up: look now instead of waiting for its turn.
+    pub async fn check_now(&self, game_id: &str) -> Result<StoreMatch, String> {
+        let status = self.status(game_id).await?;
+        if status.state != "unchecked" {
+            return Ok(status);
+        }
+        let title: Option<String> = sqlx::query_scalar("SELECT title FROM games WHERE id=?")
+            .bind(game_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| "The game could not be read.".to_owned())?;
+        if let Some(title) = title {
+            if self.check(game_id, &title).await?.unwrap_or(0) > 0 {
+                crate::events::notify("artwork");
+            }
+        }
+        self.status(game_id).await
     }
 
     /// The scored results for a title: Steam's search for it as typed, and when that finds no confident game,
@@ -526,30 +856,45 @@ impl TitleArtService {
         Ok(filled)
     }
 
-    /// Keeps the best results of a look-up (and which one the pictures came from) in place of the last ones,
-    /// except a match the person chose.
+    /// Keeps the best results of a look-up in place of the last ones, with what was decided, in one step. A match the
+    /// person chose while this looked is never replaced.
     async fn remember(
         &self,
         game_id: &str,
-        scored: &[Scored],
-        linked: Option<usize>,
+        title: &str,
+        decision: &Decision,
     ) -> Result<(), String> {
         let db = |_| "The store match could not be saved.".to_owned();
+        let now = (self.clock)();
         let mut tx = self.pool.begin().await.map_err(db)?;
-        sqlx::query("DELETE FROM art_matches WHERE game_id=? AND chosen=0")
+        bump(&mut tx).await?;
+        let theirs: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM store_match_states WHERE game_id=? AND source IN ('user','none'))",
+        )
+        .bind(game_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if theirs {
+            return Ok(());
+        }
+        let old = linked_app(&mut tx, game_id).await?;
+        sqlx::query("DELETE FROM art_matches WHERE game_id=?")
             .bind(game_id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        for (rank, entry) in scored
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.score >= LEAST)
-            .take(KEPT)
-        {
+        // The match, or the one to ask about, comes first; then the others that are alike.
+        let first = decision.linked.or(decision.suggested);
+        let order = first.into_iter().chain(
+            (0..decision.scored.len())
+                .filter(|&i| Some(i) != first && decision.scored[i].score >= LEAST),
+        );
+        for (rank, index) in order.take(KEPT).enumerate() {
+            let entry = &decision.scored[index];
             sqlx::query(
-                "INSERT INTO art_matches(game_id,store_app_id,rank,title,score,image_url,linked,chosen,updated_at) \
-                 VALUES(?,?,?,?,?,?,?,0,?) ON CONFLICT(game_id,store_app_id) DO NOTHING",
+                "INSERT INTO art_matches(game_id,store_app_id,rank,title,score,image_url,linked,chosen,updated_at,release_year) \
+                 VALUES(?,?,?,?,?,?,?,0,?,?) ON CONFLICT(game_id,store_app_id) DO NOTHING",
             )
             .bind(game_id)
             .bind(&entry.item.external_id)
@@ -557,31 +902,44 @@ impl TitleArtService {
             .bind(entry.item.title.chars().take(400).collect::<String>())
             .bind(entry.score.clamp(0.0, 1.0))
             .bind(entry.item.header.clone())
-            .bind(i64::from(linked == Some(rank)))
-            .bind((self.clock)())
+            .bind(i64::from(decision.linked == Some(index)))
+            .bind(now)
+            .bind(decision.years.get(&entry.item.external_id))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
         }
-        tx.commit().await.map_err(db)?;
-        Ok(())
+        let new = decision
+            .linked
+            .map(|index| decision.scored[index].item.external_id.as_str());
+        if old.is_some() && new.is_some() && old.as_deref() != new {
+            release_pictures(&mut tx, game_id).await?;
+        }
+        switch_app(&mut tx, game_id, old.as_deref(), new).await?;
+        let source = match (decision.linked, decision.suggested) {
+            (Some(_), _) => "auto",
+            (None, Some(_)) => "unsure",
+            (None, None) => "nothing",
+        };
+        let confidence = first.map(|index| decision.scored[index].score.clamp(0.0, 1.0));
+        keep_state(&mut tx, game_id, source, confidence, Some(title), now).await?;
+        tx.commit().await.map_err(db)
     }
 
-    /// The Steam game the person chose for this game, if they did.
-    async fn chosen_app(&self, game_id: &str) -> Result<Option<String>, String> {
-        sqlx::query_scalar(
-            "SELECT store_app_id FROM art_matches WHERE game_id=? AND chosen=1 AND linked=1",
-        )
-        .bind(game_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| "The store match could not be read.".to_owned())
+    /// The Steam game this game is matched to.
+    async fn linked(&self, game_id: &str) -> Result<Option<String>, String> {
+        sqlx::query_scalar("SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1")
+            .bind(game_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| "The store match could not be read.".to_owned())
     }
 
     /// What is known of the game's match: the one its pictures came from, and the other candidates.
     pub async fn candidates(&self, game_id: &str) -> Result<ArtMatch, String> {
-        let rows: Vec<(String, String, f64, Option<String>, i64)> = sqlx::query_as(
-            "SELECT store_app_id,title,score,image_url,linked FROM art_matches WHERE game_id=? ORDER BY linked DESC, rank, score DESC",
+        type Row = (String, String, f64, Option<String>, i64, Option<i32>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT store_app_id,title,score,image_url,linked,release_year FROM art_matches WHERE game_id=? ORDER BY linked DESC, rank, score DESC",
         )
         .bind(game_id)
         .fetch_all(&self.pool)
@@ -589,13 +947,14 @@ impl TitleArtService {
         .map_err(|_| "The store match could not be read.".to_owned())?;
         let mut linked = None;
         let mut candidates = Vec::new();
-        for (app_id, title, score, image, is_linked) in rows {
+        for (app_id, title, score, image, is_linked, year) in rows {
             let candidate = Candidate {
                 app_id,
                 title,
                 score,
                 image,
                 linked: is_linked == 1,
+                year,
             };
             if candidate.linked {
                 linked = Some(candidate);
@@ -623,6 +982,7 @@ impl TitleArtService {
                 score: similarity(term, &item.title),
                 image: item.header.clone(),
                 linked: false,
+                year: None,
             })
             .collect())
     }
@@ -637,15 +997,12 @@ impl TitleArtService {
         title: &str,
         image: Option<&str>,
     ) -> Result<usize, String> {
-        let all = self.feed.assets(&[app_id.to_owned()]).await?;
-        let own = all.get(app_id).cloned().unwrap_or_default();
-        if own.portrait.is_none() && own.hero.is_none() && own.logo.is_none() && own.icon.is_none()
-        {
-            return Err("Steam has no pictures for that game.".into());
-        }
         let db = |_| "The store match could not be saved.".to_owned();
+        let _turn = self.turn.lock().await;
         let mut tx = self.pool.begin().await.map_err(db)?;
-        sqlx::query("UPDATE art_matches SET linked=0 WHERE game_id=?")
+        bump(&mut tx).await?;
+        let old = linked_app(&mut tx, game_id).await?;
+        sqlx::query("UPDATE art_matches SET linked=0,chosen=0 WHERE game_id=?")
             .bind(game_id)
             .execute(&mut *tx)
             .await
@@ -683,14 +1040,9 @@ impl TitleArtService {
         .await
         .map_err(db)?;
         // The pictures an earlier match put there make room; the person's own stay.
-        sqlx::query(
-            "UPDATE artwork_assets SET selected=0 WHERE game_id=? AND selected=1 AND manual=0 AND provider_id=?",
-        )
-        .bind(game_id)
-        .bind(PROVIDER)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        release_pictures(&mut tx, game_id).await?;
+        switch_app(&mut tx, game_id, old.as_deref(), Some(app_id)).await?;
+        keep_state(&mut tx, game_id, "user", known, None, (self.clock)()).await?;
         sqlx::query(
             "INSERT INTO artwork_attempts(game_id,provider_id,attempted_at) VALUES(?,?,?) \
              ON CONFLICT(game_id,provider_id) DO UPDATE SET attempted_at=excluded.attempted_at",
@@ -702,9 +1054,8 @@ impl TitleArtService {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        self.apply(game_id, app_id)
-            .await
-            .map_err(|_| "Steam could not be reached.".to_owned())
+        // The choice is kept; pictures Steam cannot give now are asked for again later.
+        Ok(self.apply(game_id, app_id).await.unwrap_or(0))
     }
 
     async fn taken(&self, game_id: &str, kind: &str) -> Result<bool, String> {
@@ -773,6 +1124,22 @@ impl TitleArtService {
         .map_err(|_| "Artwork could not be read.".to_owned())
     }
 
+    /// One game of the background work.
+    async fn step(&self) -> Result<Step, String> {
+        let Some((game, title)) = self.pending().await?.into_iter().next() else {
+            return Ok(Step::Idle);
+        };
+        Ok(match self.check(&game, &title).await? {
+            None => Step::Unreachable,
+            Some(filled) => {
+                if filled > 0 {
+                    crate::events::notify("artwork");
+                }
+                Step::Worked
+            }
+        })
+    }
+
     /// One pass over the games that are pending; returns the kinds filled. Skipped while a game runs.
     pub async fn run_once(&self, playing: bool) -> Result<usize, String> {
         if playing {
@@ -803,13 +1170,143 @@ impl TitleArtService {
                 .await
                 .iter()
                 .any(|status| status.state == "running");
-            if let Err(error) = self.run_once(playing).await {
-                tracing::warn!(event = "title_art_pass_failed", message = %error, "Title art pass skipped");
+            let mut wait = Duration::from_secs(30);
+            if !playing {
+                match self.step().await {
+                    Ok(Step::Idle) => {}
+                    Ok(Step::Worked) => wait = PACE,
+                    Ok(Step::Unreachable) => wait = BACK_OFF,
+                    Err(error) => {
+                        tracing::warn!(event = "title_art_pass_failed", message = %error, "Title art pass skipped");
+                    }
+                }
             }
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+                _ = tokio::time::sleep(wait) => {}
                 _ = self.wake.notified() => {}
             }
         }
     }
+}
+
+enum Step {
+    Idle,
+    Worked,
+    Unreachable,
+}
+
+const NOT_SAVED: &str = "The store match could not be saved.";
+
+/// The Steam game a game is matched to, inside a transaction.
+async fn linked_app(
+    tx: &mut sqlx::SqliteConnection,
+    game_id: &str,
+) -> Result<Option<String>, String> {
+    sqlx::query_scalar("SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1")
+        .bind(game_id)
+        .fetch_optional(tx)
+        .await
+        .map_err(|_| NOT_SAVED.to_owned())
+}
+
+/// The pictures an earlier match put there are no longer used; the person's own and other stores' stay.
+async fn release_pictures(tx: &mut sqlx::SqliteConnection, game_id: &str) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE artwork_assets SET selected=0 WHERE game_id=? AND selected=1 AND manual=0 AND provider_id=?",
+    )
+    .bind(game_id)
+    .bind(PROVIDER)
+    .execute(tx)
+    .await
+    .map(|_| ())
+    .map_err(|_| NOT_SAVED.to_owned())
+}
+
+/// Another Steam game (or none) from now on: the old one's achievement list is not this game's, so it is forgotten
+/// and read again. What the person ticked on it is put aside under that Steam game, and comes back if they return to it.
+async fn switch_app(
+    tx: &mut sqlx::SqliteConnection,
+    game_id: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> Result<(), String> {
+    if old == new {
+        return Ok(());
+    }
+    let failed = |_| NOT_SAVED.to_owned();
+    if let Some(old) = old {
+        for statement in [
+            "DELETE FROM achievement_observations WHERE game_id=? AND provider_id IN ('steam-achievements','steam-local-achievements','steam-public-list')",
+            "DELETE FROM achievement_sync_state WHERE game_id=? AND provider_id IN ('steam-achievements','steam-local-achievements','steam-public-list')",
+            "DELETE FROM achievement_definitions WHERE game_id=? AND provider_id IN ('steam-achievements','steam-local-achievements','steam-public-list')",
+            "DELETE FROM achievement_unlock_notices WHERE game_id=?",
+            "DELETE FROM achievement_game_summary WHERE game_id=? AND source<>'custom'",
+        ] {
+            sqlx::query(statement)
+                .bind(game_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(failed)?;
+        }
+        sqlx::query(
+            "UPDATE OR REPLACE achievement_manual_unlocks SET achievement_id='app:'||?||':'||achievement_id \
+             WHERE game_id=? AND source='manual' AND achievement_id NOT GLOB 'app:[0-9]*:*' AND length(achievement_id)<=480",
+        )
+        .bind(old)
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+    }
+    if let Some(new) = new {
+        let mark = format!("app:{new}:");
+        sqlx::query(
+            "UPDATE OR REPLACE achievement_manual_unlocks SET achievement_id=substr(achievement_id,?) \
+             WHERE game_id=? AND source='manual' AND substr(achievement_id,1,?)=? AND length(achievement_id)>?",
+        )
+        .bind(mark.len() as i64 + 1)
+        .bind(game_id)
+        .bind(mark.len() as i64)
+        .bind(&mark)
+        .bind(mark.len() as i64)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// Writes what was decided for a game. Without a title, the game's own is kept as the one it was decided for.
+async fn keep_state(
+    tx: &mut sqlx::SqliteConnection,
+    game_id: &str,
+    source: &str,
+    confidence: Option<f64>,
+    title: Option<&str>,
+    now: i64,
+) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO store_match_states(game_id,source,confidence,searched_title,checked_at) \
+         VALUES(?1,?2,?3,COALESCE(?4,(SELECT title FROM games WHERE id=?1),''),?5) \
+         ON CONFLICT(game_id) DO UPDATE SET source=excluded.source,confidence=excluded.confidence,searched_title=excluded.searched_title,checked_at=excluded.checked_at",
+    )
+    .bind(game_id)
+    .bind(source)
+    .bind(confidence)
+    .bind(title)
+    .bind(now)
+    .execute(tx)
+    .await
+    .map(|_| ())
+    .map_err(|_| NOT_SAVED.to_owned())
+}
+
+/// The library changed. Also the first statement of each save: a transaction that starts by writing waits its turn,
+/// one that reads first can be refused when something else writes at the same moment.
+async fn bump(tx: &mut sqlx::SqliteConnection) -> Result<(), String> {
+    sqlx::query("UPDATE library_meta SET library_revision=library_revision+1 WHERE singleton=1")
+        .execute(tx)
+        .await
+        .map(|_| ())
+        .map_err(|_| NOT_SAVED.to_owned())
 }

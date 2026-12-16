@@ -400,7 +400,8 @@ pub fn run() -> Result<(), StartupError> {
         Arc::new(application::store_service::HttpStoreFeed::new().map_err(StartupError::Metadata)?),
         Arc::new(cache.clone()),
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
-    );
+    )
+    .with_years(Arc::new(steam_store.clone()));
     tauri::async_runtime::spawn(title_art.clone().run(
         launches.clone(),
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -472,6 +473,19 @@ pub fn run() -> Result<(), StartupError> {
             .map_err(|error| StartupError::Metadata(error.to_string()))?,
         ),
     ];
+    // Without a key: Steam's public lists through our Cloud, in builds that name it.
+    if let Some(endpoint) = providers::steam_public_list::endpoint() {
+        match providers::steam_public_list::SteamPublicListProvider::new(
+            &endpoint,
+            infrastructure::region::user_steam_language(),
+        ) {
+            Ok(provider) => achievement_providers.push(Arc::new(provider)),
+            Err(_) => tracing::warn!(
+                event = "public_list_address_refused",
+                "The Cloud address for achievement lists is not usable; lists need a Steam key"
+            ),
+        }
+    }
     achievement_providers.extend(
         tauri::async_runtime::block_on(local_engine.providers()).unwrap_or_else(|_| vec![]),
     );
@@ -489,6 +503,7 @@ pub fn run() -> Result<(), StartupError> {
         achievement_providers,
     )?);
     let icon_launches = launches.clone();
+    let full_games = steam_store.clone();
     let achievements =
         tauri::async_runtime::block_on(application::achievement_service::AchievementService::new(
             persistence::achievements::AchievementStore::new(database.pool().clone()),
@@ -506,6 +521,10 @@ pub fn run() -> Result<(), StartupError> {
                     .iter()
                     .any(|status| status.state == "running")
             })
+        }))
+        .with_full_game(Arc::new(move |app_id| {
+            let steam = full_games.clone();
+            Box::pin(async move { steam.learn_full_game(&app_id.to_string()).await })
         }));
     // Steam's achievements for every Steam game, from this PC's own Steam files, slowly and never while
     // a game runs: a few seconds after start, one game at a time, each looked at again after six hours.
@@ -884,7 +903,7 @@ pub fn run() -> Result<(), StartupError> {
             art_picker_commands::artwork_animated_bytes,
             art_picker_commands::artwork_preferences,
             art_picker_commands::set_artwork_preferences,
-            art_match_commands::art_match_skipped,
+            art_match_commands::store_match_status,
             art_match_commands::art_match_set_skipped,
             art_match_commands::art_match_open_store_page,
             window_commands::power_action,
@@ -940,6 +959,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::open_install_folder,
             commands::game_folder,
             commands::game_extras,
+            commands::game_players,
             commands::game_info,
             commands::game_overview,
             commands::open_steam_news,

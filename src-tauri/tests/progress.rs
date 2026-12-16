@@ -125,27 +125,3 @@ async fn the_profile_counts_what_was_beaten_and_orders_its_shelves() {
     assert_eq!(shelves.want_to_play.len(), 1);
     assert_eq!(shelves.want_to_play[0].game_id, "c");
 }
-
-#[tokio::test]
-async fn a_game_left_out_of_matching_is_listed_and_can_be_put_back() {
-    use shadow_hub_lib::application::title_art::TitleArtService;
-    let _ = TitleArtService::skipped; // the service is built by the app; the table is what is checked here
-    let (_keep, database) = database().await;
-    sqlx::query("INSERT INTO art_match_skips (game_id,created_at) VALUES ('a',1)")
-        .execute(database.pool())
-        .await
-        .unwrap();
-    let skipped: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM art_match_skips WHERE game_id='a'")
-            .fetch_optional(database.pool())
-            .await
-            .unwrap();
-    assert!(skipped.is_some());
-    // One row per game.
-    assert!(
-        sqlx::query("INSERT INTO art_match_skips (game_id,created_at) VALUES ('a',2)")
-            .execute(database.pool())
-            .await
-            .is_err()
-    );
-}

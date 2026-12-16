@@ -23,7 +23,9 @@ import {
   useAchievementReread,
   useIconsArriving,
 } from '@/features/library/achievement-reread'
+import { daysAgo } from '@/features/library/custom-achievement-model'
 import { CustomIcon } from '@/features/library/custom-achievements'
+import { rarityWords, unlockWords } from '@/features/library/achievement-words'
 import { tickToast } from '@/features/achievements/unlock-toasts'
 import { couchIpcFree } from '@/features/artwork/desktop-switch'
 import { toasts } from '@/features/feedback/toast-queue'
@@ -67,8 +69,8 @@ const RING_LENGTH = 2 * Math.PI * RING_RADIUS
  * The TV Achievements tab, the same data as the desktop tab (ach.html): a header with the ring, the
  * count and the facts, the filters in one row, then the achievements, each with its icon, when it
  * unlocked or how far it is, and how rare. Rows and filters take focus, so the D-pad walks them and
- * the panel scrolls. On achievements the person tracks themselves ("Manual", "Custom"), A asks and then
- * ticks or unticks; making and editing them is the desktop's (Round 3A).
+ * the panel scrolls. A opens an achievement's details; on ones the person tracks themselves ("Manual",
+ * "Custom") it can be ticked, unticked or dated there. Making and editing them is the desktop's (Round 3A).
  */
 export function TvAchievements({
   gameId,
@@ -90,12 +92,21 @@ export function TvAchievements({
     onError: () => void achievements.refetch(),
   })
   const tick = useMutation({
-    mutationFn: ({ item, on }: { item: AchievementItem; on: boolean }) =>
-      achievementIpc.tick(gameId, item.id, on),
+    mutationFn: ({
+      item,
+      on,
+      at = null,
+    }: {
+      item: AchievementItem
+      on: boolean
+      at?: number | null
+    }) => achievementIpc.tick(gameId, item.id, on, at),
     onSuccess: (fresh, { item, on }) => {
       client.setQueryData(['achievements', 'details', gameId], fresh)
       void client.invalidateQueries({ queryKey: ['library'] })
-      if (!on) return
+      void client.invalidateQueries({ queryKey: ['profile'] })
+      // A changed date is not a new unlock.
+      if (!on || item.state === 'unlocked') return
       playSound('achievement')
       toasts.done(tickToast(item.name))
     },
@@ -106,28 +117,59 @@ export function TvAchievements({
         buttons: [{ id: 'ok', label: 'Close' }],
       }),
   })
-  const askTick = async (item: AchievementItem) => {
-    if (tick.isPending) return
-    const on = item.state !== 'unlocked'
-    const name = isConcealed(item)
-      ? 'this hidden achievement'
-      : `“${item.name}”`
+  const open = async (item: AchievementItem) => {
+    if (tick.isPending || !data) return
+    const secret = isConcealed(item)
+    const unlocked = item.state === 'unlocked'
+    const hand = byHandTag(item)
+    const tickable = canTickItem(data, item)
     const answer = await tvModal.ask({
-      icon: on ? { glyph: '★', tone: 'ok' } : undefined,
-      title: on ? `Mark ${name} as unlocked?` : `Mark ${name} as locked?`,
-      body: on
-        ? 'It is dated today. You can change the date on the desktop.'
-        : 'Its unlock date is removed.',
+      icon: { glyph: '★', tone: unlocked ? 'ok' : 'info' },
+      title: secret ? 'Hidden achievement' : item.name,
+      body: [
+        secret
+          ? 'Its name and description are hidden until it is unlocked.'
+          : item.description,
+        `Rarity: ${rarityWords(item)}`,
+        `Unlocked: ${unlockWords(item)}${hand ? ` · ${hand}` : ''}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
       buttons: [
-        { id: 'no', label: 'Cancel', safe: true },
-        {
-          id: 'yes',
-          label: on ? 'Mark as unlocked' : 'Mark as locked',
-          tone: on ? 'primary' : 'danger',
-        },
+        { id: 'close', label: 'Close', safe: true },
+        ...(tickable && unlocked
+          ? [
+              { id: 'date', label: 'Change date' },
+              { id: 'off', label: 'Mark as locked', tone: 'danger' as const },
+            ]
+          : []),
+        ...(tickable && !unlocked
+          ? [{ id: 'on', label: 'Mark as unlocked', tone: 'primary' as const }]
+          : []),
       ],
     })
-    if (answer === 'yes') tick.mutate({ item, on })
+    if (answer === 'on') tick.mutate({ item, on: true })
+    else if (answer === 'off') tick.mutate({ item, on: false })
+    else if (answer === 'date') {
+      const when = await tvModal.pick({
+        title: 'When did you unlock it?',
+        options: [
+          { id: '0', label: 'Today' },
+          { id: '1', label: 'Yesterday' },
+          { id: '7', label: 'A week ago' },
+          { id: '30', label: 'A month ago' },
+          { id: '365', label: 'A year ago' },
+          {
+            id: 'other',
+            label: 'Another date',
+            hint: 'Typing a date needs the desktop',
+          },
+        ],
+      })
+      if (when === 'other') couchIpcFree()
+      else if (when !== null)
+        tick.mutate({ item, on: true, at: daysAgo(Number(when)) })
+    }
   }
   useAchievementReread(gameId, data, refresh.mutate)
   useIconsArriving(data, achievements.refetch)
@@ -250,24 +292,19 @@ export function TvAchievements({
           const target = item.progressTarget
           const current = item.progressCurrent
           const byHand = byHandTag(item)
-          const tickable = canTickItem(data, item)
           return (
             <li
               key={item.id}
               className="tv-ach__item"
               data-state={item.state}
               tabIndex={0}
-              onClick={tickable ? () => void askTick(item) : undefined}
-              onKeyDown={
-                tickable
-                  ? (event) => {
-                      // The controller's A clicks; a keyboard's Enter on a row does not by itself.
-                      if (event.key !== 'Enter') return
-                      event.preventDefault()
-                      void askTick(item)
-                    }
-                  : undefined
-              }
+              onClick={() => void open(item)}
+              onKeyDown={(event) => {
+                // The controller's A clicks; a keyboard's Enter on a row does not by itself.
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                void open(item)
+              }}
             >
               {concealed ? (
                 <span

@@ -146,6 +146,29 @@ impl AchievementStore {
         if !parsed.is_empty() {
             return Ok(None);
         }
+        let Some(matched) = self.matched_app(game_id).await? else {
+            return Ok(None);
+        };
+        // A DLC has no achievements of its own: they are in its full game's list.
+        let full: Option<String> = sqlx::query_scalar(
+            "SELECT json_extract(payload_json,'$.fullGame') FROM game_info_cache WHERE app_id=?",
+        )
+        .bind(matched.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_error)?
+        .flatten();
+        Ok(Some(SteamApp {
+            app_id: full
+                .and_then(|id| id.parse::<u32>().ok())
+                .filter(|id| *id > 0)
+                .unwrap_or(matched),
+            in_library: false,
+        }))
+    }
+
+    /// The Steam app a game is matched to, exactly as matched (a DLC stays the DLC).
+    pub async fn matched_app(&self, game_id: &str) -> Result<Option<u32>, String> {
         let matched: Option<String> = sqlx::query_scalar(
             "SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1 LIMIT 1",
         )
@@ -155,16 +178,14 @@ impl AchievementStore {
         .map_err(db_error)?;
         Ok(matched
             .and_then(|id| id.trim().parse::<u32>().ok())
-            .filter(|id| *id > 0)
-            .map(|app_id| SteamApp {
-                app_id,
-                in_library: false,
-            }))
+            .filter(|id| *id > 0))
     }
 
     /// Whether any provider has ever stored achievements for this game.
+    /// Whether anything that can know the person's unlocks was read before. Steam's public list cannot,
+    /// so after it alone the first real read still only records.
     pub async fn has_definitions(&self, game_id: &str) -> Result<bool, String> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM achievement_definitions WHERE game_id=?)")
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM achievement_definitions WHERE game_id=? AND provider_id<>'steam-public-list')")
             .bind(game_id)
             .fetch_one(&self.pool)
             .await

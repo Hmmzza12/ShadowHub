@@ -49,6 +49,7 @@ const LIST_NAMES: Record<string, string> = {
   playing: 'Playing',
   completed: 'Beaten',
   hidden: 'Hidden games',
+  unmatched: 'Needs a match',
 }
 const PAGE_NAMES: Record<string, string> = {
   store: 'Store',

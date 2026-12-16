@@ -115,6 +115,20 @@ pub async fn game_overview(
         .any(|status| status.state == "running");
     steam.overview(&game_id, !playing).await
 }
+/// How many people play the game right now on Steam (a Steam game, or one matched to it). Not asked while a game runs.
+#[tauri::command]
+pub async fn game_players(
+    game_id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+    steam: State<'_, crate::application::steam_store::SteamStoreService>,
+) -> Result<Option<u64>, String> {
+    let playing = launches
+        .statuses()
+        .await
+        .iter()
+        .any(|status| status.state == "running");
+    steam.players(&game_id, !playing).await
+}
 /// Steam reviews and news for one game's details (D30). Never asks Steam while a game runs.
 #[tauri::command]
 pub async fn game_extras(
