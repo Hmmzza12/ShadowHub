@@ -612,9 +612,19 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
             )
         ) && !url
             .host_str()
-            .is_some_and(|host| host.ends_with(".steamstatic.com"))
+            .is_some_and(|host| host.ends_with(".steamstatic.com") || gog_image_host(host))
     {
         return Err("artwork URL host or scheme");
     }
     Ok(())
+}
+
+/// GOG's own picture host (`images.gog-statics.com`, `images-<n>.gog-statics.com`), for the Store tab's
+/// official pictures.
+fn gog_image_host(host: &str) -> bool {
+    host == "images.gog-statics.com"
+        || host
+            .strip_prefix("images-")
+            .and_then(|rest| rest.strip_suffix(".gog-statics.com"))
+            .is_some_and(|n| !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()))
 }

@@ -21,39 +21,55 @@ import {
   sgdbError,
   type PickerCandidate,
   type PickerKind,
-  type SgdbImage,
 } from '@/lib/art-picker-ipc'
+import { KIND_RATIO, pickKey, type Chosen } from './pick'
+import { PickPreview } from './pick-preview'
 import { SgdbPanel } from './sgdb-panel'
+import { StorePanel } from './store-panel'
+import { WebPanel } from './web-panel'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import './artwork-picker.css'
 
-const KINDS: readonly (readonly [PickerKind, string, string])[] = [
-  ['cover', 'Cover', '2 / 3'],
-  ['wide', 'Wide', '92 / 43'],
-  ['hero', 'Background', '16 / 9'],
-  ['logo', 'Logo', '16 / 9'],
-  ['icon', 'Icon', '1 / 1'],
-  ['square', 'Square', '1 / 1'],
+const KINDS: readonly (readonly [PickerKind, string])[] = [
+  ['cover', 'Cover'],
+  ['wide', 'Wide'],
+  ['hero', 'Background'],
+  ['logo', 'Logo'],
+  ['icon', 'Icon'],
+  ['square', 'Square'],
 ]
 
-/** Where pictures come from (Round 3C): Steam's store, SteamGridDB (your own key), or your own files. */
-type Source = 'steam' | 'sgdb' | 'files'
+/**
+ * Where pictures come from: Steam's store, the game's own store (shown only when it has pictures), SteamGridDB
+ * (your own key), a web search, or your own files.
+ */
+type Source = 'steam' | 'store' | 'sgdb' | 'web' | 'files'
 const SOURCES: readonly (readonly [Source, string])[] = [
   ['steam', 'Steam'],
+  ['store', 'Store'],
   ['sgdb', 'SteamGridDB'],
+  ['web', 'Web'],
   ['files', 'My files'],
 ]
-type Chosen =
-  { from: 'steam'; url: string } | { from: 'sgdb'; image: SgdbImage }
+
+/** What the person is told on the card when a picture cannot be used. */
+function reasonOf(error: unknown) {
+  return typeof error === 'string' && error.startsWith('sgdb_')
+    ? sgdbError(error)
+    : typeof error === 'string'
+      ? error
+      : 'That picture could not be used.'
+}
 
 /**
  * The artwork picker (design 05, D102; v2 in Round 3C): one picker for every kind (Cover, Wide, Background, Logo, Icon,
  * Square) and three sources: the Steam store's pictures (no key needed), SteamGridDB's community art (with the
- * person's own key), and their own files or a pasted picture. A click chooses, Apply keeps it; what you pick is yours
- * and survives every refresh, and "Reset to automatic" gives the default back. In Shadow Mode the D-pad moves through
- * it, L1 / R1 change the source, L2 / R2 the kind, Y shows the filters; typing needs the desktop.
+ * person's own key), and their own files or a pasted picture. A card opens a large preview, Apply there keeps it, Esc
+ * goes back; a picture that cannot be used says why on its card. What you pick is yours and survives every refresh,
+ * and "Reset to automatic" gives the default back. In Shadow Mode the D-pad moves through it, A previews and A again
+ * applies, B goes back, L1 / R1 change the source, L2 / R2 the kind, Y shows the filters; typing needs the desktop.
  */
 export function ArtworkPicker({
   game,
@@ -73,6 +89,10 @@ export function ArtworkPicker({
   const [source, setSource] = useState<Source>('steam')
   const [asked, setAsked] = useState(game.title)
   const [chosen, setChosen] = useState<Chosen | null>(null)
+  // The large preview a card opened, and why the cards that failed cannot be used (by `pickKey`).
+  const [preview, setPreview] = useState<Chosen | null>(null)
+  const [failed, setFailed] = useState<Record<string, string>>({})
+  const opened = useRef<HTMLElement | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
   // What needs the desktop (a file, a key or a name to type), when asked in Shadow Mode.
   const [needsDesktop, setNeedsDesktop] = useState<string | null>(null)
@@ -84,6 +104,21 @@ export function ArtworkPicker({
     retry: false,
   })
   const items: PickerCandidate[] = found.data ?? []
+  // The game's own store's official pictures, every kind at once; no tab when there are none.
+  const store = useQuery({
+    queryKey: ['art-picker', 'store', game.id],
+    queryFn: () => artPickerIpc.store(game.id),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const storeImages = store.data ?? []
+  const sources = SOURCES.filter(
+    ([id]) => id !== 'store' || storeImages.length > 0,
+  )
+  const sourcesRef = useRef(sources)
+  useEffect(() => {
+    sourcesRef.current = sources
+  })
   usePictureCounts(
     'artwork-picker',
     items.map((item) => item.url),
@@ -103,16 +138,12 @@ export function ArtworkPicker({
     mutationFn: (pick: Chosen) =>
       pick.from === 'sgdb'
         ? artPickerIpc.sgdbApply(game.id, kind, pick.image)
-        : artPickerIpc.applyUrl(game.id, kind, pick.url),
+        : pick.from === 'web'
+          ? artPickerIpc.webApply(game.id, kind, pick.image)
+          : artPickerIpc.applyUrl(game.id, kind, pick.url),
     onSuccess: done,
-    onError: (error: unknown) =>
-      setMessage(
-        typeof error === 'string' && error.startsWith('sgdb_')
-          ? sgdbError(error)
-          : typeof error === 'string'
-            ? error
-            : 'That picture could not be used.',
-      ),
+    onError: (error: unknown, pick: Chosen) =>
+      setFailed((now) => ({ ...now, [pickKey(pick)]: reasonOf(error) })),
   })
   const reset = useMutation({
     mutationFn: () => metadataIpc.resetArtwork(game.id, kind),
@@ -159,26 +190,49 @@ export function ArtworkPicker({
       if (action === 'pageUp' || action === 'pageDown') {
         setKind((now) => step(KINDS, now, action === 'pageDown') as PickerKind)
       } else if (action === 'previous' || action === 'next') {
-        setSource((now) => step(SOURCES, now, action === 'next') as Source)
+        setSource(
+          (now) => step(sourcesRef.current, now, action === 'next') as Source,
+        )
       } else if (action === 'favorite') {
         setFiltersOpen((open) => !open)
         playSound('tab')
         return
       } else return
+      // Another kind or source: its own cards, without the last one's preview or messages.
       setChosen(null)
+      setPreview(null)
+      setFailed({})
       playSound('tab')
     }
     window.addEventListener(ACTION_EVENT, onAction)
     return () => window.removeEventListener(ACTION_EVENT, onAction)
   }, [tv])
 
-  // A click chooses (Apply keeps it); in Shadow Mode A on a card applies it at once.
+  // A card (click, Enter or A) opens its large preview; Apply there keeps it.
   const choose = (pick: Chosen) => {
+    opened.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     setChosen(pick)
-    if (tv && !apply.isPending) apply.mutate(pick)
+    setPreview(pick)
+  }
+  // Back to the cards, on the card the preview came from.
+  const closePreview = () => {
+    setPreview(null)
+    requestAnimationFrame(() => {
+      if (opened.current?.isConnected)
+        opened.current.focus({ preventScroll: true })
+    })
+  }
+  const leave = () => {
+    setChosen(null)
+    setPreview(null)
+    setFailed({})
   }
   const back = () => {
     if (needsDesktop) setNeedsDesktop(null)
+    else if (preview) closePreview()
     else if (filtersOpen) setFiltersOpen(false)
     else onClose()
   }
@@ -204,7 +258,39 @@ export function ArtworkPicker({
       )
     }
   }
-  /** A picture on the clipboard, or a link to one on Steam's or SteamGridDB's pictures. */
+  /** A picture or a link dropped on the picker: a picture file is used as one of the person's files, a link
+   * is fetched like a pasted one (from the public internet only). */
+  const drop = async (data: DataTransfer) => {
+    setMessage(null)
+    try {
+      const file = [...data.files].find((item) =>
+        item.type.startsWith('image/'),
+      )
+      if (file) {
+        if (file.size > 20 * 1024 * 1024) {
+          setMessage('This image is larger than 20 MB. Choose a smaller one.')
+          return
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        await artPickerIpc.applyBytes(game.id, kind, bytes)
+        done()
+        return
+      }
+      const link = (
+        data.getData('text/uri-list').split(/\r?\n/)[0] ||
+        data.getData('text/plain')
+      ).trim()
+      if (/^https:\/\//i.test(link)) {
+        await artPickerIpc.applyUrl(game.id, kind, link)
+        done()
+        return
+      }
+      setMessage('Drop a picture, or a link to one (https).')
+    } catch (error) {
+      setMessage(reasonOf(error))
+    }
+  }
+  /** A picture on the clipboard, or a link to one (Steam's, SteamGridDB's or another site's). */
   const paste = async () => {
     setMessage(null)
     try {
@@ -225,7 +311,7 @@ export function ArtworkPicker({
         done()
         return
       }
-      setMessage('Copy a picture (or a link to one on Steam) first.')
+      setMessage('Copy a picture (or a link to one) first.')
     } catch (error) {
       setMessage(
         typeof error === 'string'
@@ -247,8 +333,9 @@ export function ArtworkPicker({
       all[0]!.focus()
     }
   }
-  const ratio = KINDS.find(([id]) => id === kind)![2]
+  const ratio = KIND_RATIO[kind]
   const busy = apply.isPending || reset.isPending
+  const pending = preview ?? chosen
   const frame = (
     <dialog
       ref={dialog}
@@ -293,7 +380,7 @@ export function ArtworkPicker({
               data-safe-choice={kind === id || undefined}
               onClick={() => {
                 setKind(id)
-                setChosen(null)
+                leave()
               }}
             >
               {label}
@@ -307,7 +394,7 @@ export function ArtworkPicker({
           aria-label="Where pictures come from"
         >
           {tv ? <span className="sh-ap__kbd">L1</span> : null}
-          {SOURCES.map(([id, label]) => (
+          {sources.map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -315,7 +402,7 @@ export function ArtworkPicker({
               aria-selected={source === id}
               onClick={() => {
                 setSource(id)
-                setChosen(null)
+                leave()
                 setMessage(null)
               }}
             >
@@ -324,112 +411,175 @@ export function ArtworkPicker({
           ))}
           {tv ? <span className="sh-ap__kbd">R1</span> : null}
         </div>
-        {source === 'steam' ? (
-          <>
-            <div className="sh-ap__bar">
-              <Field
-                label="Search the Steam store by name"
-                value={asked}
-                placeholder={game.title}
-                maxLength={200}
-                onCommit={(text) => {
-                  setAsked(text || game.title)
-                  setChosen(null)
-                }}
-              />
-              <Btn tone="primary" onClick={() => setChosen(null)}>
-                Search
-              </Btn>
-            </div>
-            {found.isPending ? (
-              <p role="status" className="sh-ap__note">
-                Looking…
-              </p>
-            ) : null}
-            {found.isError ? (
-              <p role="alert" className="sh-ap__note">
-                The Steam store could not be reached. You can still choose a
-                file.
-              </p>
-            ) : null}
-            {found.isSuccess && items.length === 0 ? (
-              <p className="sh-ap__note">
-                {kind === 'square'
-                  ? 'Steam has no square art. Try SteamGridDB, or one of your files.'
-                  : 'Nothing on Steam for that name. Search again, or try SteamGridDB.'}
-              </p>
-            ) : null}
-            <div
-              className="sh-ap__grid"
-              data-kind={kind}
-              role="group"
-              aria-label="Pictures"
-            >
-              {items.map((item) => (
-                <button
-                  key={item.url}
-                  type="button"
-                  className="sh-ap__opt"
-                  style={{ aspectRatio: ratio }}
-                  aria-pressed={
-                    chosen?.from === 'steam' && chosen.url === item.url
-                  }
-                  aria-label={`${item.title}${item.current ? ' (current)' : ''}`}
-                  onClick={() => choose({ from: 'steam', url: item.url })}
-                >
-                  <CachedArtwork
-                    preview={item.url}
-                    alt=""
-                    className="sh-ap__image"
-                    skeleton
-                    fallback={<span className="sh-ap__none">No picture</span>}
+        <div
+          className="sh-ap__body"
+          onDragOver={(event) => {
+            if (!tv) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (tv) return
+            event.preventDefault()
+            void drop(event.dataTransfer)
+          }}
+        >
+          <div className="sh-ap__content" inert={preview ? true : undefined}>
+            {source === 'steam' ? (
+              <>
+                <div className="sh-ap__bar">
+                  <Field
+                    label="Search the Steam store by name"
+                    value={asked}
+                    placeholder={game.title}
+                    maxLength={200}
+                    onCommit={(text) => {
+                      setAsked(text || game.title)
+                      leave()
+                    }}
                   />
-                  <span className="sh-ap__meta">{item.title}</span>
-                  {item.current ? (
-                    <span className="sh-ap__cur">CURRENT</span>
-                  ) : null}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : source === 'sgdb' ? (
-          <SgdbPanel
-            game={game}
-            kind={kind}
-            tv={tv}
-            chosen={chosen?.from === 'sgdb' ? chosen.image.id : null}
-            filtersOpen={filtersOpen}
-            onChoose={(image) => choose({ from: 'sgdb', image })}
-            onNeedsDesktop={() =>
-              setNeedsDesktop('Typing a key or a name needs the desktop.')
-            }
-          />
-        ) : (
-          <div className="sh-ap__files">
-            <p className="sh-ap__note">
-              A PNG, JPEG or WebP picture of your own (20 MB at most), or one
-              you copied.
-            </p>
-            <div className="sh-ap__r">
-              <Btn tone="primary" onClick={() => void chooseFile()}>
-                Choose file
-              </Btn>
-              {tv ? (
-                <Btn
-                  onClick={() =>
-                    setNeedsDesktop(
-                      'Pasting a picture or link needs the desktop.',
-                    )
-                  }
+                  <Btn tone="primary" onClick={leave}>
+                    Search
+                  </Btn>
+                </div>
+                {found.isPending ? (
+                  <p role="status" className="sh-ap__note">
+                    Looking…
+                  </p>
+                ) : null}
+                {found.isError ? (
+                  <p role="alert" className="sh-ap__note">
+                    The Steam store could not be reached. You can still choose a
+                    file.
+                  </p>
+                ) : null}
+                {found.isSuccess && items.length === 0 ? (
+                  <p className="sh-ap__note">
+                    {kind === 'square'
+                      ? 'Steam has no square art. Try SteamGridDB, or one of your files.'
+                      : 'Nothing on Steam for that name. Search again, or try SteamGridDB.'}
+                  </p>
+                ) : null}
+                <div
+                  className="sh-ap__grid"
+                  data-kind={kind}
+                  role="group"
+                  aria-label="Pictures"
                 >
-                  Paste image or link
-                </Btn>
-              ) : (
-                <Btn onClick={() => void paste()}>Paste image or link</Btn>
-              )}
-            </div>
+                  {items.map((item) => (
+                    <button
+                      key={item.url}
+                      type="button"
+                      className="sh-ap__opt"
+                      style={{ aspectRatio: ratio }}
+                      aria-pressed={
+                        chosen?.from === 'steam' && chosen.url === item.url
+                      }
+                      aria-label={`${item.title}${item.current ? ' (current)' : ''}`}
+                      onClick={() => choose({ from: 'steam', url: item.url })}
+                    >
+                      <CachedArtwork
+                        preview={item.url}
+                        alt=""
+                        className="sh-ap__image"
+                        skeleton
+                        fallback={
+                          <span className="sh-ap__none">No picture</span>
+                        }
+                      />
+                      {failed[`steam:${item.url}`] ? (
+                        <span className="sh-ap__fail">
+                          Can&apos;t use this one: {failed[`steam:${item.url}`]}
+                        </span>
+                      ) : (
+                        <span className="sh-ap__meta">{item.title}</span>
+                      )}
+                      {item.current ? (
+                        <span className="sh-ap__cur">CURRENT</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : source === 'store' ? (
+              <StorePanel
+                kind={kind}
+                images={storeImages}
+                chosen={chosen?.from === 'store' ? chosen.url : null}
+                failed={failed}
+                onChoose={(image) =>
+                  choose({ from: 'store', url: image.url, image })
+                }
+              />
+            ) : source === 'web' ? (
+              <WebPanel
+                game={game}
+                kind={kind}
+                tv={tv}
+                chosen={chosen?.from === 'web' ? chosen.image.image : null}
+                failed={failed}
+                onChoose={(image) => choose({ from: 'web', image })}
+                onNeedsDesktop={() =>
+                  setNeedsDesktop('Typing a search needs the desktop.')
+                }
+              />
+            ) : source === 'sgdb' ? (
+              <SgdbPanel
+                game={game}
+                kind={kind}
+                tv={tv}
+                chosen={chosen?.from === 'sgdb' ? chosen.image.id : null}
+                filtersOpen={filtersOpen}
+                failed={failed}
+                onGameChange={leave}
+                onChoose={(image) => choose({ from: 'sgdb', image })}
+                onNeedsDesktop={() =>
+                  setNeedsDesktop('Typing a key or a name needs the desktop.')
+                }
+              />
+            ) : (
+              <div className="sh-ap__files">
+                <p className="sh-ap__note">
+                  A PNG, JPEG or WebP picture of your own (20 MB at most), one
+                  you copied, or a link to one. You can also drop a picture or a
+                  link anywhere on this window.
+                </p>
+                <div className="sh-ap__r">
+                  <Btn tone="primary" onClick={() => void chooseFile()}>
+                    Choose file
+                  </Btn>
+                  {tv ? (
+                    <Btn
+                      onClick={() =>
+                        setNeedsDesktop(
+                          'Pasting a picture or link needs the desktop.',
+                        )
+                      }
+                    >
+                      Paste image or link
+                    </Btn>
+                  ) : (
+                    <Btn onClick={() => void paste()}>Paste image or link</Btn>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        )}
+          {preview ? (
+            <PickPreview
+              key={pickKey(preview)}
+              game={game}
+              kind={kind}
+              pick={preview}
+              failed={failed[pickKey(preview)]}
+              busy={busy}
+              tv={tv}
+              onApply={() => apply.mutate(preview)}
+              onBack={closePreview}
+              onFailed={(reason) =>
+                setFailed((now) => ({ ...now, [pickKey(preview)]: reason }))
+              }
+            />
+          ) : null}
+        </div>
         {message ? (
           <p role="alert" className="sh-ap__note">
             {message}
@@ -446,8 +596,8 @@ export function ArtworkPicker({
             <Btn onClick={onClose}>Cancel</Btn>
             <Btn
               tone="primary"
-              disabled={busy || !chosen}
-              onClick={() => chosen && apply.mutate(chosen)}
+              disabled={busy || !pending || !!failed[pickKey(pending)]}
+              onClick={() => pending && apply.mutate(pending)}
             >
               Apply
             </Btn>
@@ -456,11 +606,18 @@ export function ArtworkPicker({
         {tv ? (
           <div className="sh-ap__hints">
             <TvHints
-              hints={[
-                { action: 'confirm', label: 'Apply' },
-                { action: 'favorite', label: 'Filters' },
-                { action: 'back', label: 'Close' },
-              ]}
+              hints={
+                preview
+                  ? [
+                      { action: 'confirm', label: 'Apply' },
+                      { action: 'back', label: 'Back' },
+                    ]
+                  : [
+                      { action: 'confirm', label: 'Preview' },
+                      { action: 'favorite', label: 'Filters' },
+                      { action: 'back', label: 'Close' },
+                    ]
+              }
             />
           </div>
         ) : null}

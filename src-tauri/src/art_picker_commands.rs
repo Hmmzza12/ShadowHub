@@ -3,6 +3,7 @@ use crate::application::{
     steam_art::cdn_url,
     store_service::{valid_id, HttpStoreFeed, StoreFeed},
     title_art::TitleArtService,
+    web_images::WebImages,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -127,9 +128,111 @@ pub async fn art_picker_apply_url(
     kind: String,
     url: String,
     editor: State<'_, MediaEditor>,
+    web: State<'_, WebImages>,
 ) -> Result<(), String> {
     check_kind(&kind)?;
-    editor.set_from_url(&game_id, &kind, &url).await
+    if crate::persistence::metadata_snapshot::validate_artwork_url(&url).is_ok() {
+        return editor.set_from_url(&game_id, &kind, &url).await;
+    }
+    // A link to another site (pasted or dropped): from the public internet only, kept as a web pick.
+    let bytes = web.download(&url).await?;
+    let domain = crate::application::web_images::domain_of(&url).unwrap_or_default();
+    editor.set_from_web(&game_id, &kind, bytes, &domain).await
+}
+
+/// Searches the web for pictures (DuckDuckGo, else Google Images; SafeSearch on). Only when the person
+/// opens the Web tab or presses Search; at least two seconds apart.
+#[tauri::command]
+pub async fn web_image_search(
+    query: String,
+    web: State<'_, WebImages>,
+) -> Result<Vec<crate::application::web_images::WebImage>, String> {
+    web.search(&query).await
+}
+
+/// A web result's thumbnail, converted and not stored.
+#[tauri::command]
+pub async fn web_image_thumbnail(
+    url: String,
+    web: State<'_, WebImages>,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(web.thumbnail(&url).await?))
+}
+
+/// A web result as Apply would keep it for this kind (downloaded from the public internet, not stored).
+#[tauri::command]
+pub async fn web_image_preview(
+    kind: String,
+    url: String,
+    web: State<'_, WebImages>,
+) -> Result<tauri::ipc::Response, String> {
+    check_kind(&kind)?;
+    let bytes = web.download(&url).await?;
+    let size = crate::application::media_editor::fit(&kind);
+    let png = tokio::task::spawn_blocking(move || {
+        crate::infrastructure::artwork::convert_pick(&bytes, size)
+    })
+    .await
+    .map_err(|_| "This picture could not be opened.".to_owned())??;
+    Ok(tauri::ipc::Response::new(png))
+}
+
+/// Uses a web result for one kind. The page's site (else the picture's) is kept as its attribution.
+#[tauri::command]
+pub async fn web_image_apply(
+    game_id: String,
+    kind: String,
+    url: String,
+    page: Option<String>,
+    editor: State<'_, MediaEditor>,
+    web: State<'_, WebImages>,
+) -> Result<(), String> {
+    check_kind(&kind)?;
+    let bytes = web.download(&url).await?;
+    let domain = page
+        .as_deref()
+        .and_then(crate::application::web_images::domain_of)
+        .or_else(|| crate::application::web_images::domain_of(&url))
+        .unwrap_or_default();
+    editor.set_from_web(&game_id, &kind, bytes, &domain).await
+}
+
+/// Opens the same image search in the browser (when the picker's search cannot answer).
+#[tauri::command]
+pub fn web_image_open_search(query: String) -> Result<(), String> {
+    crate::infrastructure::external_lookup::open_web_image_search(&query)
+}
+
+/// The official pictures of the game's own stores (Epic's local catalog, GOG's public product data), every
+/// kind at once; empty when its stores have none, and the picker then hides the Store tab.
+#[tauri::command]
+pub async fn art_picker_store(
+    game_id: String,
+    database: State<'_, crate::persistence::Database>,
+    store: State<'_, crate::application::store_art::StoreArt>,
+) -> Result<Vec<crate::application::store_art::StoreImage>, String> {
+    let sources: Vec<(String, String)> = sqlx::query_as(
+        "SELECT si.source_type_id, gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+         WHERE gs.game_id=? AND si.source_type_id IN ('epic','gog') ORDER BY gs.id",
+    )
+    .bind(&game_id)
+    .fetch_all(database.pool())
+    .await
+    .map_err(|_| "The store's pictures could not be listed.".to_owned())?;
+    Ok(store.images(&sources).await)
+}
+
+/// A picture the picker offers (Steam's or SteamGridDB's), converted as Apply would keep it for this kind.
+#[tauri::command]
+pub async fn art_picker_preview(
+    kind: String,
+    url: String,
+    editor: State<'_, MediaEditor>,
+) -> Result<tauri::ipc::Response, String> {
+    check_kind(&kind)?;
+    Ok(tauri::ipc::Response::new(
+        editor.preview(&kind, &url).await?,
+    ))
 }
 
 /// Uses a picture pasted from the clipboard for one kind.
@@ -162,14 +265,47 @@ use crate::application::{
     sgdb_browser::{SgdbBrowser, SgdbFilters, SgdbGame, SgdbImage},
 };
 
-/// What the picker needs to know first: whether a key is saved, the Steam app the game is (when known) and
-/// the SteamGridDB game for it.
+/// What the picker needs to know first: whether a key is saved, the Steam app the game is (when known), the
+/// SteamGridDB game for it and how it was found: `steam`, `egs`, `gog`, `uplay`, `origin` or `bnet` (the
+/// game's own store ID), `store` (its Steam Store match) or `name`. A game added by hand is matched by the
+/// person, with the chooser.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SgdbStart {
     pub has_key: bool,
     pub steam_app_id: Option<u32>,
     pub game: Option<SgdbGame>,
+    pub matched_by: Option<&'static str>,
+    pub added_by_hand: bool,
+}
+
+/// The SteamGridDB platform and ID for one of the game's store sources: Epic's app name (the third part of
+/// `[namespace, catalogItemId, appName]`), GOG's product ID, Ubisoft's launcher ID, EA's offer ID,
+/// Battle.net's product code or the Steam app.
+fn sgdb_platform(source_type: &str, external_id: &str) -> Option<(&'static str, String)> {
+    let id = external_id.trim();
+    match source_type {
+        "steam" => Some(("steam", id.to_owned())),
+        "epic" => serde_json::from_str::<Vec<String>>(id)
+            .ok()?
+            .get(2)
+            .filter(|name| !name.is_empty())
+            .map(|name| ("egs", name.clone())),
+        "gog" => Some(("gog", id.to_owned())),
+        "ubisoft" => Some(("uplay", id.to_owned())),
+        "ea" => Some(("origin", id.to_owned())),
+        "battle-net" => Some(("bnet", id.to_owned())),
+        _ => None,
+    }
+}
+
+/// Errors that end the lookup (no key, a refused key, a rate limit, the keychain); anything else only means
+/// this ID found nothing and the next way is tried.
+fn sgdb_stops(error: &str) -> bool {
+    matches!(
+        error,
+        "sgdb_no_key" | "sgdb_bad_key" | "sgdb_rate_limited" | "sgdb_keychain"
+    )
 }
 
 #[tauri::command]
@@ -179,29 +315,139 @@ pub async fn sgdb_start(
     browser: State<'_, SgdbBrowser>,
 ) -> Result<SgdbStart, String> {
     let has_key = browser.key_state()?;
-    let app: Option<String> = sqlx::query_scalar(
-        "SELECT app_id FROM ( \
-           SELECT gs.external_id AS app_id, 0 AS ord FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
-           WHERE si.source_type_id='steam' AND gs.game_id=?1 \
-           UNION ALL SELECT store_app_id, 1 FROM art_matches WHERE game_id=?1 AND linked=1 \
-         ) ORDER BY ord LIMIT 1",
+    let read = |_| "sgdb_unreachable".to_owned();
+    let pool = database.pool();
+    let sources: Vec<(String, String)> = sqlx::query_as(
+        "SELECT si.source_type_id, gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+         WHERE gs.game_id=? ORDER BY gs.id",
     )
     .bind(&game_id)
-    .fetch_optional(database.pool())
+    .fetch_all(pool)
     .await
-    .map_err(|_| "sgdb_unreachable".to_owned())?;
-    let steam_app_id = app
-        .and_then(|id| id.trim().parse::<u32>().ok())
-        .filter(|id| *id > 0);
-    let game = match (has_key, steam_app_id) {
-        (true, Some(app)) => browser.game_for_steam(app).await?,
-        _ => None,
-    };
+    .map_err(read)?;
+    let store_match: Option<String> = sqlx::query_scalar(
+        "SELECT store_app_id FROM art_matches WHERE game_id=? AND linked=1 ORDER BY chosen DESC LIMIT 1",
+    )
+    .bind(&game_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(read)?;
+    let chosen: Option<String> = sqlx::query_scalar(
+        "SELECT match_id FROM provider_matches WHERE game_id=? AND provider_id='steamgriddb' AND manual=1 AND disabled=0",
+    )
+    .bind(&game_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(read)?
+    .flatten();
+    let title: Option<String> = sqlx::query_scalar("SELECT title FROM games WHERE id=?")
+        .bind(&game_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(read)?;
+    let app_number = |id: &str| id.trim().parse::<u32>().ok().filter(|id| *id > 0);
+    let steam_app_id = sources
+        .iter()
+        .find(|(kind, _)| kind == "steam")
+        .and_then(|(_, id)| app_number(id))
+        .or_else(|| store_match.as_deref().and_then(app_number));
+    let added_by_hand = !sources
+        .iter()
+        .any(|(kind, id)| sgdb_platform(kind, id).is_some());
+    let mut game = None;
+    let mut matched_by = None;
+    if has_key {
+        // 0. The game the person chose before.
+        if let Some(id) = chosen.as_deref().and_then(|id| id.parse::<u64>().ok()) {
+            match browser.game_by_id(id).await {
+                Ok(Some(found)) => {
+                    game = Some(found);
+                    matched_by = Some("choice");
+                }
+                Ok(None) => {}
+                Err(error) if sgdb_stops(&error) => return Err(error),
+                Err(_) => {}
+            }
+        }
+        // 1. The game's own store ID (each of its stores in turn).
+        let by_choice = game.is_some();
+        for (kind, id) in sources.iter().filter(|_| !by_choice) {
+            let Some((platform, id)) = sgdb_platform(kind, id) else {
+                continue;
+            };
+            match browser.game_for_platform(platform, &id).await {
+                Ok(Some(found)) => {
+                    game = Some(found);
+                    matched_by = Some(platform);
+                    break;
+                }
+                Ok(None) => {}
+                Err(error) if sgdb_stops(&error) => return Err(error),
+                Err(_) => {}
+            }
+        }
+        // 2. Its Steam Store match.
+        if game.is_none() {
+            if let Some(app) = store_match.as_deref().and_then(app_number) {
+                match browser.game_for_steam(app).await {
+                    Ok(Some(found)) => {
+                        game = Some(found);
+                        matched_by = Some("store");
+                    }
+                    Ok(None) => {}
+                    Err(error) if sgdb_stops(&error) => return Err(error),
+                    Err(_) => {}
+                }
+            }
+        }
+        // 3. Its name, only when the best result is clearly the same title (a game added by hand chooses).
+        if game.is_none() && !added_by_hand {
+            if let Some(title) = title.as_deref().filter(|t| !t.trim().is_empty()) {
+                let term: String = title.chars().take(200).collect();
+                if let Ok(found) = browser.search(&term).await {
+                    let best = found.into_iter().next().filter(|candidate| {
+                        crate::application::title_art::similarity(title, &candidate.name) >= 0.9
+                    });
+                    if let Some(best) = best {
+                        game = Some(best);
+                        matched_by = Some("name");
+                    }
+                }
+            }
+        }
+    }
     Ok(SgdbStart {
         has_key,
         steam_app_id,
         game,
+        matched_by,
+        added_by_hand,
     })
+}
+
+/// Saves the SteamGridDB game the person chose for this game ("matched by your choice"), as the manual
+/// SteamGridDB match the metadata editor also uses.
+#[tauri::command]
+pub async fn sgdb_choose_game(
+    game_id: String,
+    sgdb_game_id: u64,
+    metadata: State<'_, crate::application::metadata_service::MetadataService>,
+) -> Result<(), String> {
+    if sgdb_game_id == 0 {
+        return Err("sgdb_not_found".into());
+    }
+    metadata
+        .remember_match(&game_id, "steamgriddb", &sgdb_game_id.to_string())
+        .await
+}
+
+/// A game's card art in the chooser (its first cover and logo on SteamGridDB).
+#[tauri::command]
+pub async fn sgdb_game_art(
+    sgdb_game_id: u64,
+    browser: State<'_, SgdbBrowser>,
+) -> Result<crate::application::sgdb_browser::SgdbGameArt, String> {
+    browser.game_art(sgdb_game_id).await
 }
 
 #[tauri::command]

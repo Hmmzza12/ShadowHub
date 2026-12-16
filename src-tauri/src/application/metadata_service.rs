@@ -98,6 +98,19 @@ impl MetadataService {
         }
         Ok(matches)
     }
+    /// Remembers the person's match for a provider (the artwork picker's chosen SteamGridDB game) without
+    /// fetching anything: the same manual match the metadata editor saves.
+    pub async fn remember_match(&self, game: &str, provider: &str, id: &str) -> Result<(), String> {
+        let _guard = self
+            .scans
+            .mutation_guard()
+            .await
+            .map_err(|_| "Restore pending; restart first.")?;
+        self.store
+            .choose_match(game, provider, Some(id), true, None)
+            .await
+            .map(|_| ())
+    }
     pub async fn choose(
         &self,
         game: &str,

@@ -67,7 +67,7 @@ pub fn kind_spec(kind: &str) -> Option<KindSpec> {
             dimensions: &[],
             styles: &["official", "custom"],
             recommended: (256, 256),
-            mimes: &["image/png"],
+            mimes: &["image/png", "image/vnd.microsoft.icon"],
         },
         _ => return None,
     })
@@ -174,6 +174,18 @@ struct RawImage {
 pub struct SgdbBrowser {
     settings: ProviderSettings,
     http: std::sync::Arc<ProviderHttp>,
+    /// The chooser's card art (one cover, one logo) per SteamGridDB game, asked once per run.
+    game_art: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u64, SgdbGameArt>>>,
+    /// The chooser asks for card art three games at a time.
+    gentle: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+/// A game's card in the chooser: its first cover and logo thumbnails on SteamGridDB, when it has them.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SgdbGameArt {
+    pub cover: Option<String>,
+    pub logo: Option<String>,
 }
 
 /// The picker's error codes: no key, a key SteamGridDB refused, a rate limit, or anything else.
@@ -204,6 +216,8 @@ impl SgdbBrowser {
             http: std::sync::Arc::new(
                 ProviderHttp::new().map_err(|_| "sgdb_unreachable".to_owned())?,
             ),
+            game_art: std::sync::Arc::default(),
+            gentle: std::sync::Arc::new(tokio::sync::Semaphore::new(3)),
         })
     }
 
@@ -270,14 +284,115 @@ impl SgdbBrowser {
 
     /// The SteamGridDB game for a Steam app (none when SteamGridDB has no such game).
     pub async fn game_for_steam(&self, app_id: u32) -> Result<Option<SgdbGame>, String> {
+        self.game_for_platform("steam", &app_id.to_string()).await
+    }
+
+    /// The SteamGridDB game for a store's own ID (`steam`, `egs` with Epic's app name, `gog`, `uplay`,
+    /// `origin`, `bnet`); none when SteamGridDB knows no game by that ID.
+    pub async fn game_for_platform(
+        &self,
+        platform: &str,
+        id: &str,
+    ) -> Result<Option<SgdbGame>, String> {
+        let known = matches!(
+            platform,
+            "steam" | "egs" | "gog" | "uplay" | "origin" | "bnet"
+        );
+        let safe = !id.is_empty()
+            && id.len() <= 128
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'));
+        if !known || !safe {
+            return Ok(None);
+        }
+        match self.get::<RawGame>(&["games", platform, id], &[]).await {
+            Ok(game) => Ok(Some(game_view(game))),
+            Err(error) if error == "sgdb_not_found" => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// A SteamGridDB game by its own ID (the person's saved choice); none when it is gone.
+    pub async fn game_by_id(&self, id: u64) -> Result<Option<SgdbGame>, String> {
         match self
-            .get::<RawGame>(&["games", "steam", &app_id.to_string()], &[])
+            .get::<RawGame>(&["games", "id", &id.to_string()], &[])
             .await
         {
             Ok(game) => Ok(Some(game_view(game))),
             Err(error) if error == "sgdb_not_found" => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// A game's card art for the chooser: the first portrait cover and the first logo (thumbnails, static,
+    /// without NSFW, humor or epilepsy-flagged images). Asked three games at a time and once per run.
+    pub async fn game_art(&self, id: u64) -> Result<SgdbGameArt, String> {
+        if let Some(known) = self
+            .game_art
+            .lock()
+            .ok()
+            .and_then(|art| art.get(&id).cloned())
+        {
+            return Ok(known);
+        }
+        let _turn = self
+            .gentle
+            .acquire()
+            .await
+            .map_err(|_| "sgdb_unreachable".to_owned())?;
+        if let Some(known) = self
+            .game_art
+            .lock()
+            .ok()
+            .and_then(|art| art.get(&id).cloned())
+        {
+            return Ok(known);
+        }
+        let safe = |extra: &[(&'static str, &str)]| {
+            let mut query: Vec<(&str, String)> = vec![
+                ("types", "static".into()),
+                ("nsfw", "false".into()),
+                ("humor", "false".into()),
+                ("epilepsy", "false".into()),
+                ("limit", "1".into()),
+            ];
+            query.extend(extra.iter().map(|(k, v)| (*k, (*v).to_owned())));
+            query
+        };
+        let first = |found: Result<Vec<RawImage>, String>| -> Result<Option<String>, String> {
+            match found {
+                Ok(images) => Ok(images.into_iter().find_map(|image| {
+                    image
+                        .thumb
+                        .filter(|thumb| validate_artwork_url(thumb).is_ok())
+                        .or_else(|| {
+                            validate_artwork_url(&image.url)
+                                .is_ok()
+                                .then_some(image.url)
+                        })
+                })),
+                Err(error) if error == "sgdb_not_found" => Ok(None),
+                Err(error) => Err(error),
+            }
+        };
+        let id_text = id.to_string();
+        let cover = first(
+            self.get(
+                &["grids", "game", &id_text],
+                &safe(&[("dimensions", "600x900,342x482,660x930")]),
+            )
+            .await,
+        )?;
+        let logo = first(self.get(&["logos", "game", &id_text], &safe(&[])).await)?;
+        let art = SgdbGameArt { cover, logo };
+        if let Ok(mut known) = self.game_art.lock() {
+            if known.len() > 500 {
+                known.clear();
+            }
+            known.insert(id, art.clone());
+        }
+        Ok(art)
     }
 
     /// Games whose name matches, for the game chooser.
@@ -302,7 +417,7 @@ impl SgdbBrowser {
         let raw: Vec<RawImage> = self
             .get(&[spec.endpoint, "game", &game_id.to_string()], &query)
             .await?;
-        let mut images = shape(raw, &spec, filters);
+        let mut images = shape(raw, kind, &spec, filters);
         if filters.sort == "newest" {
             // SteamGridDB orders by score; newer uploads have higher IDs.
             images.sort_by_key(|image| std::cmp::Reverse(image.id));
@@ -373,10 +488,26 @@ pub fn image_query(
     Ok(query)
 }
 
+/// Whether a picture's shape suits the kind (a wide picture never shows among covers). Pictures of
+/// unknown size (icons) and logos, which come in every shape, always do.
+fn fits(kind: &str, width: u32, height: u32) -> bool {
+    if width == 0 || height == 0 {
+        return true;
+    }
+    let ratio = f64::from(width) / f64::from(height);
+    match kind {
+        "cover" => ratio < 0.85,
+        "wide" | "hero" => ratio > 1.6,
+        "square" => (0.9..=1.1).contains(&ratio),
+        _ => true,
+    }
+}
+
 /// Only pictures on SteamGridDB's hosts, without the flags the person hides; each with its badges.
-fn shape(raw: Vec<RawImage>, spec: &KindSpec, filters: &SgdbFilters) -> Vec<SgdbImage> {
+fn shape(raw: Vec<RawImage>, kind: &str, spec: &KindSpec, filters: &SgdbFilters) -> Vec<SgdbImage> {
     raw.into_iter()
         .filter(|image| validate_artwork_url(&image.url).is_ok())
+        .filter(|image| fits(kind, image.width, image.height))
         .filter(|image| {
             (filters.show_nsfw || !image.nsfw)
                 && (filters.show_humor || !image.humor)
@@ -491,7 +622,7 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        let shaped = shape(raw, &kind_spec("cover").unwrap(), &filters());
+        let shaped = shape(raw, "cover", &kind_spec("cover").unwrap(), &filters());
         assert_eq!(shaped.iter().map(|i| i.id).collect::<Vec<_>>(), [1, 5]);
         assert!(shaped[0].hd && !shaped[0].animated);
         assert_eq!(shaped[0].artist.as_deref(), Some("Artist"));

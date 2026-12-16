@@ -17,6 +17,19 @@ const KINDS: [&str; 6] = ["cover", "hero", "logo", "icon", "wide", "square"];
 /// Kinds kept in `artwork_variants` (the artwork table lists only the first four).
 const VARIANTS: [&str; 2] = ["wide", "square"];
 
+/// The largest a picked picture is kept for each kind (width, height): bigger ones are scaled down to
+/// fit, smaller ones are kept as they are.
+pub fn fit(kind: &str) -> (u32, u32) {
+    match kind {
+        "cover" => (1200, 1800),
+        "wide" => (1920, 1080),
+        "square" => (1024, 1024),
+        "hero" => (2560, 1440),
+        "icon" => (512, 512),
+        _ => (1600, 1600),
+    }
+}
+
 /// A SteamGridDB picture the person picked in the artwork picker (Round 3C).
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -105,13 +118,62 @@ impl MediaEditor {
     pub async fn set_from_url(&self, game_id: &str, kind: &str, url: &str) -> Result<(), String> {
         Self::check(kind)?;
         self.game_exists(game_id).await?;
-        let relative = self.cache.download_for_page(url).await?;
-        let attribution = if url.contains("steamgriddb") {
+        let relative = self.cache.download_pick(url, fit(kind)).await?;
+        let host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        let attribution = if host.ends_with("steamgriddb.com") {
             "SteamGridDB"
+        } else if host == "cdn1.epicgames.com" {
+            "Epic Games Store"
+        } else if host.ends_with(".gog-statics.com") {
+            "GOG"
         } else {
             "Steam store"
         };
         self.place(game_id, kind, relative, Some(url), attribution)
+            .await
+    }
+
+    /// A picture the picker offers, as it would be kept for this kind: the large preview before Apply, and
+    /// the reason it cannot be used when it cannot.
+    pub async fn preview(&self, kind: &str, url: &str) -> Result<Vec<u8>, String> {
+        Self::check(kind)?;
+        let relative = self.cache.download_pick(url, fit(kind)).await?;
+        self.cache.read(&relative)
+    }
+
+    /// Uses a picture the person picked from a web search (or a link to another site): downloaded from the
+    /// public internet by the caller, then checked, converted and scaled like any pick. It is kept on this
+    /// PC only, like a file the person chose (never synced); the site's name is its attribution.
+    pub async fn set_from_web(
+        &self,
+        game_id: &str,
+        kind: &str,
+        bytes: Vec<u8>,
+        domain: &str,
+    ) -> Result<(), String> {
+        Self::check(kind)?;
+        self.game_exists(game_id).await?;
+        let size = fit(kind);
+        let cache = self.cache.clone();
+        let relative = tokio::task::spawn_blocking(move || {
+            cache.store_converted(crate::infrastructure::artwork::convert_pick(&bytes, size)?)
+        })
+        .await
+        .map_err(|_| "This picture could not be opened.".to_owned())??;
+        let domain: String = domain
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+            .take(80)
+            .collect();
+        let attribution = if domain.is_empty() {
+            "Web".to_owned()
+        } else {
+            format!("Web · {domain}")
+        };
+        self.place(game_id, kind, relative, None, &attribution)
             .await
     }
 
@@ -239,7 +301,7 @@ impl MediaEditor {
             };
             (still, Some(original))
         } else {
-            (self.cache.download_for_page(&pick.url).await?, None)
+            (self.cache.download_pick(&pick.url, fit(kind)).await?, None)
         };
         let artist = pick
             .artist

@@ -54,6 +54,19 @@ export interface SgdbFilters {
 export interface SgdbStart {
   hasKey: boolean
   steamAppId: number | null
+  /** How the game was found: its own store ID, its Steam Store match ('store') or its name. */
+  matchedBy:
+    | 'choice'
+    | 'steam'
+    | 'egs'
+    | 'gog'
+    | 'uplay'
+    | 'origin'
+    | 'bnet'
+    | 'store'
+    | 'name'
+    | null
+  addedByHand: boolean
   game: SgdbGame | null
 }
 
@@ -93,11 +106,65 @@ export const SGDB_DIMENSIONS: Record<PickerKind, readonly string[]> = {
   icon: [],
 }
 
+/** An official picture from the game's own store (Store tab), for one kind. */
+export interface StoreImage {
+  kind: PickerKind
+  /** "Epic Games Store" or "GOG". */
+  store: string
+  label: string
+  url: string
+  width: number
+  height: number
+}
+
+/** A web image search result (Web tab); the full picture is downloaded only when picked. */
+export interface WebImage {
+  image: string
+  thumb: string
+  page: string | null
+  domain: string
+  title: string
+  width: number
+  height: number
+  provider: 'duckduckgo' | 'google'
+}
+
+/** What the Web tab says when a search cannot be made. */
+export function webError(error: unknown): string {
+  if (error === 'web_bad_query') return 'Type a few words to search for.'
+  if (error === 'web_unavailable') return 'Web search is unavailable right now.'
+  return typeof error === 'string'
+    ? error
+    : 'Web search is unavailable right now.'
+}
+
 export const artPickerIpc = {
   candidates: (gameId: string, kind: PickerKind, term: string | null) =>
     invoke<PickerCandidate[]>('art_picker_candidates', { gameId, kind, term }),
   applyUrl: (gameId: string, kind: PickerKind, url: string) =>
     invoke<void>('art_picker_apply_url', { gameId, kind, url }),
+  /** A picture the picker offers, converted as Apply would keep it for this kind (PNG bytes). */
+  preview: (kind: PickerKind, url: string) =>
+    invoke<ArrayBuffer>('art_picker_preview', { kind, url }),
+  /** The official pictures of the game's own stores, every kind at once (empty: no Store tab). */
+  store: (gameId: string) =>
+    invoke<StoreImage[]>('art_picker_store', { gameId }),
+  /** A web image search (DuckDuckGo, else Google Images; SafeSearch on). */
+  webSearch: (query: string) =>
+    invoke<WebImage[]>('web_image_search', { query }),
+  webThumbnail: (url: string) =>
+    invoke<ArrayBuffer>('web_image_thumbnail', { url }),
+  webPreview: (kind: PickerKind, url: string) =>
+    invoke<ArrayBuffer>('web_image_preview', { kind, url }),
+  webApply: (gameId: string, kind: PickerKind, image: WebImage) =>
+    invoke<void>('web_image_apply', {
+      gameId,
+      kind,
+      url: image.image,
+      page: image.page,
+    }),
+  webOpenSearch: (query: string) =>
+    invoke<void>('web_image_open_search', { query }),
   /** A picture pasted from the clipboard. */
   applyBytes: (gameId: string, kind: PickerKind, bytes: Uint8Array) =>
     invoke<void>('art_picker_apply_bytes', bytes, {
@@ -105,6 +172,14 @@ export const artPickerIpc = {
     }),
   sgdbStart: (gameId: string) => invoke<SgdbStart>('sgdb_start', { gameId }),
   sgdbSearch: (term: string) => invoke<SgdbGame[]>('sgdb_search', { term }),
+  /** A game's card in the chooser: its first cover and logo thumbnails on SteamGridDB. */
+  sgdbGameArt: (sgdbGameId: number) =>
+    invoke<{ cover: string | null; logo: string | null }>('sgdb_game_art', {
+      sgdbGameId,
+    }),
+  /** Saves the SteamGridDB game the person chose for this game. */
+  sgdbChooseGame: (gameId: string, sgdbGameId: number) =>
+    invoke<void>('sgdb_choose_game', { gameId, sgdbGameId }),
   /** Checks a key with SteamGridDB, then saves it (a refused key is not saved). */
   sgdbSaveKey: (key: string) =>
     invoke<{ checked: boolean }>('sgdb_save_key', { key }),

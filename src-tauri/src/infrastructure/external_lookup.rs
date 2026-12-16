@@ -16,6 +16,22 @@ pub fn open_steamgriddb_api_page() -> Result<(), String> {
     open("https://www.steamgriddb.com/profile/preferences/api")
 }
 
+/// An image search for these words in the browser (DuckDuckGo, SafeSearch on), when the picker's own web
+/// search cannot answer. The address is built here from the words; nothing else is opened.
+pub fn open_web_image_search(query: &str) -> Result<(), String> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() > 200 || query.chars().any(char::is_control) {
+        return Err("web_bad_query".into());
+    }
+    let mut url = reqwest::Url::parse("https://duckduckgo.com/").map_err(|_| "web_unavailable")?;
+    url.query_pairs_mut()
+        .append_pair("q", query)
+        .append_pair("iax", "images")
+        .append_pair("ia", "images")
+        .append_pair("kp", "1");
+    open(url.as_str())
+}
+
 fn open(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {

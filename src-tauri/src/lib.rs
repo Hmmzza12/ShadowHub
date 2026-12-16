@@ -224,6 +224,13 @@ pub fn run() -> Result<(), StartupError> {
     // The artwork picker's SteamGridDB tab, with the same saved key (Round 3C).
     let sgdb_browser = application::sgdb_browser::SgdbBrowser::new(metadata_settings.clone())
         .map_err(StartupError::Metadata)?;
+    // The artwork picker's Store tab: Epic's local catalog and GOG's public product images.
+    let store_art = application::store_art::StoreArt::new(Arc::new(
+        application::launcher_art::native_epic_catalog,
+    ))
+    .map_err(StartupError::Metadata)?;
+    // The artwork picker's Web tab (a search the person starts).
+    let web_images = application::web_images::WebImages::new().map_err(StartupError::Metadata)?;
     let mut metadata_providers: Vec<Arc<dyn plugins::MetadataProvider>> = vec![
         Arc::new(
             providers::igdb::Igdb::new(metadata_settings.clone())
@@ -687,6 +694,8 @@ pub fn run() -> Result<(), StartupError> {
         .manage(steam_art)
         .manage(media_editor)
         .manage(sgdb_browser)
+        .manage(store_art)
+        .manage(web_images)
         .manage(executables)
         .manage(title_art)
         .manage(picture_cache)
@@ -797,6 +806,15 @@ pub fn run() -> Result<(), StartupError> {
             art_match_commands::art_match_link,
             art_picker_commands::art_picker_candidates,
             art_picker_commands::art_picker_apply_url,
+            art_picker_commands::art_picker_preview,
+            art_picker_commands::art_picker_store,
+            art_picker_commands::sgdb_choose_game,
+            art_picker_commands::sgdb_game_art,
+            art_picker_commands::web_image_search,
+            art_picker_commands::web_image_thumbnail,
+            art_picker_commands::web_image_preview,
+            art_picker_commands::web_image_apply,
+            art_picker_commands::web_image_open_search,
             art_picker_commands::art_picker_apply_bytes,
             art_picker_commands::sgdb_start,
             art_picker_commands::sgdb_search,

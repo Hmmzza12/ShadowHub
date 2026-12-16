@@ -6,18 +6,26 @@
 //! (no network). Then Steam's public image server fills the rest, several games at a time, games
 //! on screen first, faster while many are missing. Everything pauses while a game runs, and the
 //! library shows the progress ("Getting artwork · 42 of 180").
+//!
+//! Icons: Steam's high-resolution client icon first (an `.ico` with pictures up to 256 px, named by a
+//! hash in Steam's app info cache, kept in Steam's own folder and on its CDN), and the 32 px library
+//! icon only when there is none. A 32 px icon chosen earlier is replaced by the high-resolution one;
+//! the person's own pick and other providers' icons never are.
 
-use crate::infrastructure::{artwork::ArtworkCache, launch::reparse};
+use crate::infrastructure::{
+    artwork::{convert_pick, ArtworkCache},
+    launch::reparse,
+};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 const PROVIDER: &str = "steam";
@@ -33,6 +41,10 @@ const QUIET_CONCURRENCY: usize = 3;
 const BUSY_THRESHOLD: usize = 50;
 /// How many games on screen are remembered as "fetch first".
 const MAX_PRIORITY: usize = 120;
+/// Icons are kept at 256 px at most, the largest picture Steam's client icons hold.
+const ICON_FIT: (u32, u32) = (256, 256);
+/// Icons fetched from the network in one upgrade step, so the worker keeps checking for a running game.
+const ICON_STEP: usize = 12;
 
 /// What the library shows while artwork is being fetched.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -50,6 +62,20 @@ struct Shared {
     priority: Mutex<Vec<String>>,
     /// Games whose local cache was read this session (local reads don't count as attempts).
     local_read: Mutex<HashSet<String>>,
+    /// Each app's client icon hash from Steam's app info cache: the Steam folder and the file's time
+    /// when it was read, so a changed file is read again.
+    client_icons: Mutex<Option<ClientIcons>>,
+    /// Games whose 32 px icon was already tried for an upgrade this session (game, with the network).
+    icon_checked: Mutex<HashSet<(String, bool)>>,
+}
+
+type ClientIcons = (PathBuf, Option<SystemTime>, Arc<HashMap<u32, String>>);
+
+/// Steam's high-resolution client icon for an app, on its CDN.
+pub fn client_icon_url(app_id: &str, hash: &str) -> String {
+    format!(
+        "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{app_id}/{hash}.ico"
+    )
 }
 
 /// Steam's public image server, by art kind. Icons need a per-app hash, so they come from the
@@ -241,6 +267,7 @@ impl SteamArtService {
             filled += self.fill_with(&game, &app, false, false).await?;
             tokio::task::yield_now().await;
         }
+        filled += self.upgrade_icons(false).await?.0;
         Ok(filled)
     }
 
@@ -350,6 +377,16 @@ impl SteamArtService {
             if taken {
                 continue;
             }
+            if kind == "icon" {
+                if let Some((url, relative)) =
+                    self.hires_icon(root.as_deref(), app_id, network).await
+                {
+                    if self.select(game_id, kind, &url, &relative).await? {
+                        filled += 1;
+                    }
+                    continue;
+                }
+            }
             let Some(url) = cdn_url(app_id, kind) else {
                 continue;
             };
@@ -384,6 +421,156 @@ impl SteamArtService {
         .await
         .map_err(|_| "Artwork progress could not be saved.")?;
         Ok(filled)
+    }
+
+    /// The app's client icon hash, from Steam's app info cache (read again when the file changes).
+    fn client_icon_hash(&self, root: &Path, app_id: &str) -> Option<String> {
+        let app: u32 = app_id.parse().ok()?;
+        let modified = std::fs::metadata(root.join("appcache").join("appinfo.vdf"))
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        let mut known = self.shared.client_icons.lock().expect("art icons");
+        let fresh = known
+            .as_ref()
+            .is_some_and(|(folder, time, _)| folder == root && *time == modified);
+        if !fresh {
+            let icons = crate::sources::steam::appinfo::client_icons(root).unwrap_or_default();
+            *known = Some((root.to_path_buf(), modified, Arc::new(icons)));
+        }
+        known.as_ref()?.2.get(&app).cloned()
+    }
+
+    /// Steam's high-resolution icon for an app: its `.ico` in Steam's own folder, else (with the
+    /// network) from Steam's CDN. The largest picture inside is kept, as a PNG of 256 px at most.
+    async fn hires_icon(
+        &self,
+        root: Option<&Path>,
+        app_id: &str,
+        network: bool,
+    ) -> Option<(String, String)> {
+        let root = root?;
+        let hash = self.client_icon_hash(root, app_id)?;
+        let url = client_icon_url(app_id, &hash);
+        let local = read_local(&root.join("steam").join("games").join(format!("{hash}.ico")));
+        let relative = match local {
+            Some(bytes) => {
+                let cache = self.cache.clone();
+                tokio::task::spawn_blocking(move || {
+                    cache.store_converted(convert_pick(&bytes, ICON_FIT)?)
+                })
+                .await
+                .ok()?
+                .ok()?
+            }
+            None if network => self.cache.download_pick(&url, ICON_FIT).await.ok()?,
+            None => return None,
+        };
+        Some((url, relative))
+    }
+
+    /// Games still showing Steam's 32 px icon get Steam's high-resolution one. Only that automatic icon
+    /// is replaced: the person's own pick and other providers' icons stay. Each game is tried once a
+    /// session locally and once with the network (a few at a time). Returns how many were upgraded and
+    /// whether games are left to try.
+    pub async fn upgrade_icons(&self, network: bool) -> Result<(usize, bool), String> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT a.game_id, a.source_url, (SELECT gs.external_id FROM game_sources gs JOIN source_instances si ON si.id=gs.source_instance_id \
+                    WHERE gs.game_id=a.game_id AND si.source_type_id='steam' ORDER BY gs.id LIMIT 1) AS app_id \
+             FROM artwork_assets a \
+             WHERE a.kind='icon' AND a.selected=1 AND a.manual=0 AND a.provider_id='steam' \
+               AND a.source_url LIKE '%/icon.jpg' AND app_id IS NOT NULL \
+             LIMIT ?",
+        )
+        .bind(BATCH)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| "Games' icons could not be read.".to_owned())?;
+        let root = (self.steam_root)();
+        let (mut upgraded, mut tried) = (0, 0);
+        let mut more = false;
+        for (game, old_url, app) in rows {
+            if !valid_app(&app) {
+                continue;
+            }
+            if network && tried >= ICON_STEP {
+                more = true;
+                break;
+            }
+            if !self
+                .shared
+                .icon_checked
+                .lock()
+                .expect("art icons")
+                .insert((game.clone(), network))
+            {
+                continue;
+            }
+            tried += 1;
+            if let Some((url, relative)) = self.hires_icon(root.as_deref(), &app, network).await {
+                if self.replace_icon(&game, &old_url, &url, &relative).await? {
+                    upgraded += 1;
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+        if upgraded > 0 {
+            crate::events::notify("artwork");
+        }
+        Ok((upgraded, more))
+    }
+
+    /// Swaps a game's automatic 32 px Steam icon for the high-resolution one, unless something else
+    /// was chosen for it in the meantime.
+    async fn replace_icon(
+        &self,
+        game_id: &str,
+        old_url: &str,
+        url: &str,
+        relative: &str,
+    ) -> Result<bool, String> {
+        let db = |_| "Artwork could not be saved.".to_owned();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let still: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM artwork_assets WHERE game_id=? AND kind='icon' AND selected=1 \
+             AND manual=0 AND provider_id='steam' AND source_url=?)",
+        )
+        .bind(game_id)
+        .bind(old_url)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !still {
+            return Ok(false);
+        }
+        sqlx::query(
+            "UPDATE artwork_assets SET selected=0 WHERE game_id=? AND kind='icon' AND selected=1",
+        )
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO artwork_assets(id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) \
+             VALUES(?,?,?,'icon',?,?,'Steam',1,0,?) \
+             ON CONFLICT(game_id,provider_id,kind,source_url) DO UPDATE SET relative_path=excluded.relative_path,selected=1,updated_at=excluded.updated_at",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(game_id)
+        .bind(PROVIDER)
+        .bind(url)
+        .bind(relative)
+        .bind((self.clock)())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        sqlx::query(
+            "UPDATE library_meta SET library_revision=library_revision+1 WHERE singleton=1",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(true)
     }
 
     /// Adds the asset and selects it only if nothing is selected for that kind by now.
@@ -478,7 +665,18 @@ impl SteamArtService {
                     0
                 }
             };
-            if waiting > 0 {
+            let upgrading = if waiting == 0 && self.use_cdn {
+                match self.upgrade_icons(true).await {
+                    Ok((_, more)) => more,
+                    Err(error) => {
+                        tracing::warn!(event = "steam_icon_upgrade_failed", message = %error, "Steam icon upgrade skipped");
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            if waiting > 0 || upgrading {
                 idle = 1;
                 tokio::time::sleep(Duration::from_millis(150)).await;
             } else {

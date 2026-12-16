@@ -566,6 +566,196 @@ pub fn convert(bytes: &[u8], max_input: usize) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
+
+/// Largest picture the artwork picker applies: SteamGridDB backgrounds reach 19 MB as WebP.
+pub const MAX_PICK: usize = 32 * 1024 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+impl ArtworkCache {
+    /// Downloads a picture the person picked in the artwork picker and stores it scaled down to fit
+    /// `fit` (width, height). Unlike `download`, it takes Windows icons and pictures up to 32 MB, and
+    /// what the file is comes from its bytes, not from the server's header (SteamGridDB sends icons as
+    /// `image/x-icon`). The messages are the ones the picker shows on the card.
+    pub async fn download_pick(&self, url: &str, fit: (u32, u32)) -> Result<String, String> {
+        validate_artwork_url(url)
+            .map_err(|_| "This picture's address is not allowed.".to_owned())?;
+        // The preview and then Apply ask for the same picture at the same size: it is fetched once.
+        let known = format!("pick:{}x{}:{url}", fit.0, fit.1);
+        if let Some(relative) = self.remembered(&known) {
+            return Ok(relative);
+        }
+        let permit = self
+            .page_slots
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "Artwork cancelled.")?;
+        if let Some(relative) = self.remembered(&known) {
+            return Ok(relative);
+        }
+        let unreachable = || {
+            "The picture could not be downloaded. Check the connection and try again.".to_owned()
+        };
+        let mut response = self.fetch(url).await.map_err(|_| unreachable())?;
+        if !response.status().is_success() {
+            return Err("The site did not send this picture.".into());
+        }
+        let mime = response
+            .headers()
+            .get("content-type")
+            .and_then(|s| s.to_str().ok())
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if !(mime.is_empty()
+            || mime.starts_with("image/")
+            || matches!(
+                mime.as_str(),
+                "application/octet-stream" | "binary/octet-stream"
+            ))
+        {
+            return Err("This file is not a picture.".into());
+        }
+        let too_big = || "This picture is larger than 32 MB.".to_owned();
+        if response
+            .content_length()
+            .is_some_and(|n| n > MAX_PICK as u64)
+        {
+            return Err(too_big());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| unreachable())? {
+            if bytes.len() + chunk.len() > MAX_PICK {
+                return Err(too_big());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let cache = self.clone();
+        let relative = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            cache.store_converted(convert_pick(&bytes, fit)?)
+        })
+        .await
+        .map_err(|_| "This picture could not be opened.".to_owned())??;
+        // Kept for this run only: the next run drops it, as it is not a picture address.
+        if let Ok(mut recent) = self.recent.lock() {
+            recent.insert(known, relative.clone());
+        }
+        Ok(relative)
+    }
+}
+
+/// Checks a picked picture (PNG, JPEG, WebP or a Windows icon) and re-encodes it as PNG, scaled down
+/// with a high-quality filter to fit `fit` and never scaled up. A PNG that would still be too large to
+/// keep is made smaller until it fits.
+pub fn convert_pick(bytes: &[u8], fit: (u32, u32)) -> Result<Vec<u8>, String> {
+    if bytes.len() > MAX_PICK {
+        return Err("This picture is larger than 32 MB.".into());
+    }
+    let frame;
+    let bytes = if bytes.starts_with(&[0, 0, 1, 0]) {
+        frame = largest_icon_frame(bytes).ok_or("This icon file is damaged.")?;
+        &frame[..]
+    } else {
+        bytes
+    };
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| "This picture could not be opened.")?;
+    if !matches!(
+        reader.format(),
+        Some(
+            image::ImageFormat::Png
+                | image::ImageFormat::Jpeg
+                | image::ImageFormat::WebP
+                | image::ImageFormat::Ico
+        )
+    ) {
+        return Err("This picture's format is not supported (PNG, JPEG, WebP or ICO).".into());
+    }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    // A 6661 × 2538 logo needs 68 MB once decoded.
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+    let decoded = reader
+        .decode()
+        .map_err(|_| "This picture is damaged or too large to open.")?;
+    let mut image = if decoded.width() > fit.0 || decoded.height() > fit.1 {
+        decoded.resize(fit.0, fit.1, image::imageops::FilterType::Lanczos3)
+    } else {
+        decoded
+    };
+    for _ in 0..5 {
+        let mut output = Cursor::new(Vec::new());
+        image
+            .write_to(&mut output, image::ImageFormat::Png)
+            .map_err(|_| "This picture could not be converted.")?;
+        let png = output.into_inner();
+        if png.len() <= MAX_DOWNLOAD {
+            return Ok(png);
+        }
+        let (width, height) = (image.width() * 3 / 4, image.height() * 3 / 4);
+        image = image.resize(width, height, image::imageops::FilterType::Lanczos3);
+    }
+    Err("This picture is too large to keep, even scaled down.".into())
+}
+
+/// The biggest picture inside a Windows icon file: its PNG, or a one-picture icon around it. The image
+/// crate picks by colour depth before size, and many icons list their 256 px PNG with a depth of 0, so a
+/// 48 px picture would win.
+fn largest_icon_frame(bytes: &[u8]) -> Option<Vec<u8>> {
+    let count = usize::from(u16::from_le_bytes([*bytes.get(4)?, *bytes.get(5)?]));
+    if count == 0 || count > 256 {
+        return None;
+    }
+    // (area, colour depth), the picture's bytes, its directory entry.
+    type Frame<'a> = ((u64, u16), &'a [u8], [u8; 16]);
+    let mut best: Option<Frame> = None;
+    for index in 0..count {
+        let entry: [u8; 16] = bytes
+            .get(6 + index * 16..22 + index * 16)?
+            .try_into()
+            .ok()?;
+        let size = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
+        let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+        let Some(data) = offset
+            .checked_add(size)
+            .and_then(|end| bytes.get(offset..end))
+        else {
+            continue;
+        };
+        let side = |byte: u8| if byte == 0 { 256 } else { u32::from(byte) };
+        let (width, height) = if data.starts_with(&PNG_SIGNATURE) && data.len() >= 24 {
+            (
+                u32::from_be_bytes(data[16..20].try_into().ok()?),
+                u32::from_be_bytes(data[20..24].try_into().ok()?),
+            )
+        } else {
+            (side(entry[0]), side(entry[1]))
+        };
+        let score = (
+            u64::from(width) * u64::from(height),
+            u16::from_le_bytes([entry[6], entry[7]]),
+        );
+        if best.as_ref().is_none_or(|(known, _, _)| score > *known) {
+            best = Some((score, data, entry));
+        }
+    }
+    let (_, data, mut entry) = best?;
+    if data.starts_with(&PNG_SIGNATURE) {
+        return Some(data.to_vec());
+    }
+    entry[12..16].copy_from_slice(&22u32.to_le_bytes());
+    let mut single = vec![0, 0, 1, 0, 1, 0];
+    single.extend_from_slice(&entry);
+    single.extend_from_slice(data);
+    Some(single)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
