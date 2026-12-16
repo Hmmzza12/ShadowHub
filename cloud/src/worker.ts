@@ -1,3 +1,4 @@
+import { achievementList, isAchievementRoute } from './achievements.ts'
 import { api } from './api.ts'
 import { applyEntitlement, login, productionBilling } from './auth.ts'
 import { reply, requireValue, safe } from './http.ts'
@@ -25,6 +26,9 @@ export default {
         await applyEntitlement(env, await productionBilling.verify(request))
         return reply({ accepted: true })
       }
+      // Public: no account, so it comes before anything that asks who is calling.
+      if (isAchievementRoute(path) && request.method === 'GET')
+        return achievementList(request, env)
       authConfig(env)
       if (path.startsWith('/v1/billing/')) return billingRoute(request, env)
       return api(request, env)

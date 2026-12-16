@@ -1,9 +1,11 @@
 // Separate local entrypoint, never imported by worker.ts or the production bundle.
+import { achievementList, isAchievementRoute } from './achievements.ts'
 import { api } from './api.ts'
 import { applyEntitlement, authenticate, login } from './auth.ts'
 import { Fault, integer, json, reply, requireValue, safe } from './http.ts'
 import type { Account, Env, IdentityProvider } from './types.ts'
 import { BillingService, billingRoute } from './billing/service.ts'
+import type { Fetcher } from './billing/paddle.ts'
 import { scheduledJobs } from './scheduled.ts'
 import { checkoutPage } from './billing/checkout-page.ts'
 
@@ -29,6 +31,18 @@ const identity: IdentityProvider = {
       mfaEnrolled: false,
     }
   },
+}
+
+// A made-up Steam on this PC (STEAM_FIXTURE, loopback only), so a local run needs no key. Only this development
+// entrypoint can send the list requests anywhere else; the deployed Worker has Steam's address fixed.
+function fixtureSteam(env: Env): Fetcher | undefined {
+  const base = (env as Env & { STEAM_FIXTURE?: string }).STEAM_FIXTURE
+  if (!base) return undefined
+  requireValue(/^http:\/\/127\.0\.0\.1:\d+$/.test(base), 'invalid_fixture')
+  return (input) => {
+    const asked = new URL(new Request(input).url)
+    return fetch(`${base}${asked.pathname}${asked.search}`)
+  }
 }
 
 export default {
@@ -95,6 +109,8 @@ export default {
         return new BillingService(env).receive(request)
       if (url.pathname.startsWith('/v1/billing/'))
         return billingRoute(request, env)
+      if (isAchievementRoute(url.pathname) && request.method === 'GET')
+        return achievementList(request, env, fixtureSteam(env))
       return api(request, env)
     })
   },

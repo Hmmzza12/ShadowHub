@@ -184,6 +184,11 @@ before(async () => {
     'utf8',
   )
   await env.DB.exec(grantedSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
+  const listsSql = await readFile(
+    new URL('../migrations/0008_achievement_lists.sql', import.meta.url),
+    'utf8',
+  )
+  await env.DB.exec(listsSql.replace(/^--.*$/gm, '').replace(/\r?\n/g, ' '))
   alice = await signIn('fixture-alice', 'Desktop')
   laptop = await signIn('fixture-alice', 'Laptop')
   bob = await signIn('fixture-bob', 'Other account')
