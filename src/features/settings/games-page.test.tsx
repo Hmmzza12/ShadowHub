@@ -82,8 +82,9 @@ describe('Games & launching (Batch E4)', () => {
         expect.anything(),
       ),
     )
-    // What the app cannot do yet says so; the shortcut is shown as a key.
-    expect(screen.getAllByText('Later update')).toHaveLength(4)
+    // Rows the app cannot do yet are not shown; the shortcut is shown as a key.
+    expect(screen.queryByText('Later update')).toBeNull()
+    expect(screen.queryByText('Start with Windows')).toBeNull()
     expect(screen.getByText('F11')).toBeVisible()
   })
 })

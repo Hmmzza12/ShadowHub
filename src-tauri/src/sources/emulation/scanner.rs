@@ -186,6 +186,11 @@ fn discover(
                 .metadata()
                 .map_err(|_| "A ROM entry could not be inspected.")?;
             if metadata.is_dir() {
+                // Windows' own hidden system folders (System Volume Information, $RECYCLE.BIN when a whole
+                // drive is chosen) hold no games, and reading them is refused: skip them.
+                if hidden_system(&metadata) {
+                    continue;
+                }
                 if config.recursive {
                     pending.push((path, depth + 1));
                 }
@@ -531,6 +536,50 @@ fn normalize_title(value: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn hidden_system(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x6 == 0x6
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+/// "Found N games in this folder" (Add a ROM folder): the same walk and limits as a scan, but nothing is
+/// written. Files with the same name in the same folder (a .cue and its .bin, discs) count as one game.
+pub fn count_games(
+    directory: &str,
+    extensions: &[String],
+    recursive: bool,
+) -> Result<usize, String> {
+    let extensions: BTreeSet<String> = extensions
+        .iter()
+        .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if extensions.is_empty() {
+        return Ok(0);
+    }
+    let config = Config {
+        id: String::new(),
+        directory_path: directory.into(),
+        platform: String::new(),
+        supported_extensions_json: String::new(),
+        recursive,
+    };
+    let context = ScanContext::new(std::num::NonZeroUsize::MIN);
+    let files = discover(&config, &extensions, &context)?;
+    Ok(files
+        .iter()
+        .map(|file| file.group_key.as_str())
+        .collect::<BTreeSet<_>>()
+        .len())
 }
 
 fn reparse(path: &Path) -> bool {

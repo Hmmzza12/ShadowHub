@@ -1,5 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
+import {
+  Chip,
+  RowActions,
+  Segmented,
+  SettingRow,
+  SettingsSection,
+  Toggle,
+} from '@/features/settings/settings-controls'
+import { ago } from '@/features/shell/shell-data'
 import {
   cloudError,
   cloudIpc as ipc,
@@ -113,143 +123,170 @@ export function LibrarySync({
     },
     onSettled: refresh,
   })
-  if (!paid)
-    return (
-      <section className="settings-panel" aria-labelledby="library-sync-title">
-        <h3 id="library-sync-title">Library and settings sync</h3>
-        <p>Available with Cloud and Cloud Plus.</p>
-      </section>
-    )
   const data = status.data
   const busy = sync.isPending || toggle.isPending || undo.isPending
   const error = sync.error ?? toggle.error ?? undo.error ?? data?.errorCode
+  const on = !!data?.enabled
+  const lines = review ? summaryLines(review.summary) : []
   return (
-    <section className="settings-panel" aria-labelledby="library-sync-title">
-      <h3 id="library-sync-title">Library and settings sync</h3>
-      <p>
-        Shares favorites, hidden games, status, your edited titles and details,
-        playtime, and your theme and layout between your PCs. Everything is
-        encrypted on this PC before upload. Paths, installs and controller
-        settings stay on each PC.
-      </p>
+    <>
+      <SettingsSection title="What syncs">
+        <SettingRow
+          title="Game saves"
+          description="A copy goes up after you play. Each game's Cloud saves are below."
+        >
+          <Chip tone={paid ? 'ok' : undefined}>
+            {paid ? 'Per game' : 'Cloud plan'}
+          </Chip>
+        </SettingRow>
+        <SettingRow
+          id="library-sync"
+          title="Library"
+          description={
+            paid
+              ? `Favorites, hidden games, status, your edited titles and details, and play time. Paths and installs stay on each PC.${on ? (data?.lastSync ? ` Last synced ${ago(data.lastSync)}.` : ' Not synced yet.') : ''}`
+              : 'Favorites, status and play time on every PC. Available with Cloud and Cloud Plus.'
+          }
+        >
+          <RowActions>
+            {on ? (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => sync.mutate(null)}
+              >
+                Sync now
+              </Button>
+            ) : null}
+            <Toggle
+              label="Sync this PC's library and settings"
+              describedBy="library-sync-desc"
+              checked={on}
+              disabled={!paid || busy || !data}
+              onChange={(next) => toggle.mutate(next)}
+            />
+          </RowActions>
+        </SettingRow>
+        <SettingRow
+          title="Settings and themes"
+          description="Your theme, layout and preferences. They sync together with your library."
+        >
+          <Chip tone={on ? 'ok' : undefined}>{on ? 'On' : 'Off'}</Chip>
+        </SettingRow>
+      </SettingsSection>
       {grace && (
-        <p role="status">
+        <p className="sh-set-note" role="status">
           Your plan is in its grace period: this PC can receive changes but not
           send them.
         </p>
       )}
-      <label>
-        <input
-          type="checkbox"
-          checked={!!data?.enabled}
-          disabled={busy || !data}
-          onChange={(e) => toggle.mutate(e.target.checked)}
-        />
-        Sync this PC&apos;s library and settings
-      </label>
-      {data?.enabled && (
-        <>
-          <p>
-            {data.lastSync
-              ? `Last synced ${new Date(data.lastSync).toLocaleString()}.`
-              : 'Not synced yet.'}
-          </p>
-          <button
-            className="settings-button secondary"
-            disabled={busy}
-            onClick={() => sync.mutate(null)}
-          >
-            {data.pendingReview && !review ? 'Review changes' : 'Sync now'}
-          </button>
-          {data.pendingReview && !review && (
-            <p role="status">
-              Changes from your other PCs are waiting for your review.
-            </p>
-          )}
-        </>
-      )}
-      {review && (
-        <fieldset className="settings-form">
-          <legend>
-            {review.firstSync
-              ? 'First sync on this PC'
-              : 'Review changes from your other PCs'}
-          </legend>
-          <p>
-            {review.firstSync
-              ? "This PC's library is merged with your other PCs. Nothing is removed from this PC, and you can undo for 7 days."
-              : 'Many games would change. You can undo for 7 days.'}
-          </p>
-          {summaryLines(review.summary).length ? (
-            <ul aria-label="Changes on this PC">
-              {summaryLines(review.summary).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          ) : (
-            <p>Nothing on this PC changes.</p>
-          )}
-          {review.settingsDiffer && (
-            <div role="radiogroup" aria-label="Settings">
-              <label>
-                <input
-                  type="radio"
-                  name="library-settings"
-                  checked={choice === 'keep_local'}
-                  onChange={() => setChoice('keep_local')}
-                />
-                Keep this PC&apos;s settings
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="library-settings"
-                  checked={choice === 'use_cloud'}
-                  onChange={() => setChoice('use_cloud')}
-                />
-                Use the settings from your other PCs
-              </label>
-            </div>
-          )}
-          <button
-            className="settings-button"
-            disabled={busy}
-            onClick={() =>
-              sync.mutate({
-                accept: true,
-                ...(review.settingsDiffer ? { settings: choice } : {}),
-              })
+
+      {review || (on && data?.pendingReview) ? (
+        <SettingsSection title="Changes from your other PCs">
+          <SettingRow
+            title={
+              review
+                ? review.firstSync
+                  ? 'First sync on this PC'
+                  : 'Review changes from your other PCs'
+                : 'Changes are waiting'
+            }
+            description={
+              review
+                ? review.firstSync
+                  ? "This PC's library is merged with your other PCs. Nothing is removed from this PC, and you can undo for 7 days."
+                  : 'Nothing changes on this PC until you apply. You can undo for 7 days.'
+                : 'Changes from your other PCs are waiting for your review.'
+            }
+            extra={
+              review ? (
+                <div className="sh-set-form">
+                  {lines.length ? (
+                    <ul
+                      className="sh-set-changes"
+                      aria-label="Changes on this PC"
+                    >
+                      {lines.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="sh-set-row__desc">
+                      Nothing on this PC changes.
+                    </p>
+                  )}
+                  {review.settingsDiffer ? (
+                    <Segmented
+                      label="Settings"
+                      value={choice}
+                      options={[
+                        ['keep_local', "Keep this PC's settings"],
+                        ['use_cloud', 'Use the settings from your other PCs'],
+                      ]}
+                      onChange={setChoice}
+                    />
+                  ) : null}
+                  <div className="sh-set-form__foot">
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        sync.mutate({
+                          accept: true,
+                          ...(review.settingsDiffer
+                            ? { settings: choice }
+                            : {}),
+                        })
+                      }
+                    >
+                      Apply all
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setReview(null)}
+                    >
+                      Not now
+                    </Button>
+                  </div>
+                </div>
+              ) : undefined
             }
           >
-            Apply
-          </button>
+            {!review ? (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => sync.mutate(null)}
+              >
+                Review changes
+              </Button>
+            ) : null}
+          </SettingRow>
+        </SettingsSection>
+      ) : null}
+
+      {data?.undoUntil ? (
+        <p className="sh-set-note">
           <button
-            className="settings-button secondary"
+            type="button"
+            className="sh-set-link"
             disabled={busy}
-            onClick={() => setReview(null)}
+            onClick={() => undo.mutate()}
           >
-            Not now
-          </button>
-        </fieldset>
-      )}
-      {data?.undoUntil && (
-        <button
-          className="settings-button secondary"
-          disabled={busy}
-          onClick={() => undo.mutate()}
-        >
-          Undo the last sync from your other PCs (until{' '}
-          {new Date(data.undoUntil).toLocaleDateString()})
-        </button>
-      )}
+            Undo the last sync from your other PCs
+          </button>{' '}
+          (until {new Date(data.undoUntil).toLocaleDateString()})
+        </p>
+      ) : null}
       {!!remote.data?.length && (
-        <details>
+        <details className="sh-set-more">
           <summary>Games from your other PCs ({remote.data.length})</summary>
-          <p className="field-help">
+          <p className="sh-set-note">
             Not on this PC. Their favorites, status and playtime are kept and
             arrive when you install or add the game here.
           </p>
-          <ul aria-label="Games from your other PCs">
+          <ul className="sh-set-changes" aria-label="Games from your other PCs">
             {remote.data.map((game) => (
               <li key={game.key}>
                 {game.name ?? 'Unnamed game'}
@@ -260,8 +297,16 @@ export function LibrarySync({
           </ul>
         </details>
       )}
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{cloudError(error)}</p>}
-    </section>
+      {notice && (
+        <p className="sh-set-note" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="sh-set-error" role="alert">
+          {cloudError(error)}
+        </p>
+      )}
+    </>
   )
 }

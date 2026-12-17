@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { progressIpc } from '@/lib/progress-ipc'
 import {
-  LaterUpdate,
   Segmented,
   SettingRow,
   SettingsSection,
@@ -64,12 +63,6 @@ export function GamesPage() {
             }
           />
         </SettingRow>
-        <SettingRow
-          title="While playing"
-          description="Animations, artwork downloads and refreshes pause. Saves are backed up when the game closes."
-        >
-          <LaterUpdate />
-        </SettingRow>
       </SettingsSection>
       {ui.saveError ? (
         <p className="sh-set-error" role="alert">
@@ -79,31 +72,10 @@ export function GamesPage() {
 
       <SettingsSection title="Starting SHADOW HUB">
         <SettingRow
-          title="Start with Windows"
-          description="Opens minimized in the notification area."
-        >
-          <LaterUpdate />
-        </SettingRow>
-        <SettingRow
-          title="Open in Shadow Mode when a controller connects"
-          description="Only when SHADOW HUB is already running."
-        >
-          <LaterUpdate />
-        </SettingRow>
-        <SettingRow
           title="Switch between desktop and Shadow Mode"
           description="Keyboard shortcut."
         >
           <kbd className="sh-set-key">F11</kbd>
-        </SettingRow>
-      </SettingsSection>
-
-      <SettingsSection title="Close button">
-        <SettingRow
-          title="When you click ✕"
-          description="SHADOW HUB closes. Keeping it running in the notification area comes in a later update."
-        >
-          <LaterUpdate now="Quit" />
         </SettingRow>
       </SettingsSection>
     </>

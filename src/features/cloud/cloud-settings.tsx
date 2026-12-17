@@ -284,33 +284,16 @@ export function CloudSettings() {
           )}
           <div className="sh-sum" role="group" aria-label="Cloud summary">
             <div className="sh-sum__card">
-              <div className="sh-sum__k">CLOUD</div>
-              <div className="sh-sum__v">
-                {!status.data
-                  ? 'Checking…'
-                  : grace
-                    ? 'Download only'
-                    : overLimit
-                      ? 'Uploads paused'
-                      : paid
-                        ? account?.recoveryConfirmed
-                          ? 'On'
-                          : 'Waiting for your recovery key'
-                        : 'Signed in'}
-              </div>
-              <div className="sh-sum__m">
-                {paid
-                  ? `${status.data?.devices_in_use ?? live.length} of ${status.data?.device_limit ?? 0} PCs syncing`
-                  : 'No Cloud plan on this account'}
-              </div>
-            </div>
-            <div className="sh-sum__card">
               <div className="sh-sum__k">PLAN</div>
               <div className="sh-sum__v">
                 {status.data ? levelName(level, status.data.granted) : '…'}
               </div>
               <div className="sh-sum__m">
-                {paid && status.data && !grace ? `${historyText(days)} · ` : ''}
+                {status.data?.granted && status.data.grant_ends_at
+                  ? `Until ${new Date(status.data.grant_ends_at).toLocaleDateString()} · `
+                  : paid && status.data && !grace
+                    ? `${historyText(days)} · `
+                    : ''}
                 <button
                   type="button"
                   className="sh-set-link"
@@ -321,7 +304,7 @@ export function CloudSettings() {
               </div>
             </div>
             <div className="sh-sum__card">
-              <div className="sh-sum__k">STORED</div>
+              <div className="sh-sum__k">STORAGE</div>
               <div className="sh-sum__v">
                 {status.data ? cloudSize(used) : '…'}
               </div>
@@ -346,19 +329,53 @@ export function CloudSettings() {
                 </>
               ) : null}
             </div>
+            <div className="sh-sum__card">
+              <div className="sh-sum__k">THIS PC AND OTHERS</div>
+              <div className="sh-sum__v">
+                {paid
+                  ? `${status.data?.devices_in_use ?? live.length}`
+                  : `${live.length}`}
+              </div>
+              <div className="sh-sum__m">
+                {paid
+                  ? `of ${status.data?.device_limit ?? 0} PCs`
+                  : `${live.length === 1 ? 'PC' : 'PCs'} signed in`}
+              </div>
+            </div>
           </div>
-
-          {status.data && (
-            <p className="sh-set-note">
-              Plan: {levelName(level, status.data.granted)}
-              {status.data.granted && status.data.grant_ends_at
-                ? ` until ${new Date(status.data.grant_ends_at).toLocaleDateString()}`
-                : ''}
-              . Entitlement:{' '}
-              {grace ? 'Download-only grace' : status.data.entitlement}.
-              {paid &&
-                ` PCs syncing: ${status.data.devices_in_use ?? 0} / ${status.data.device_limit ?? 0}. ${historyText(days)}.`}
-            </p>
+          <p className="sh-set-note" role="status">
+            {!status.data
+              ? 'Checking Cloud…'
+              : grace
+                ? 'Download only'
+                : overLimit
+                  ? 'Uploads paused'
+                  : paid
+                    ? account?.recoveryConfirmed
+                      ? 'Cloud is on'
+                      : 'Waiting for your recovery key'
+                    : 'Signed in · no Cloud plan on this account'}
+          </p>
+          {status.data && !paid && !grace && (
+            <div className="sh-plus sh-cloud-off">
+              <span className="sh-plus__ic" aria-hidden="true">
+                ☁
+              </span>
+              <span className="sh-plus__text">
+                <span className="sh-plus__t">
+                  Keep your saves and library on every PC
+                </span>
+                <span className="sh-plus__d">
+                  Local backup stays free. A Cloud plan adds encrypted copies of
+                  your saves and syncs your library between your PCs.
+                </span>
+              </span>
+              <span className="sh-plus__actions">
+                <Button variant="primary" onClick={() => go('plans')}>
+                  See plans
+                </Button>
+              </span>
+            </div>
           )}
           {overLimit && (
             <div className="sh-alert sh-alert--warning" role="status">
@@ -405,24 +422,24 @@ export function CloudSettings() {
             </div>
           )}
 
-          <section className="sh-set-sec" aria-labelledby="cloud-syncs">
-            <h2 className="sh-set-sec__label" id="cloud-syncs">
-              What syncs
-            </h2>
-            {account?.recoveryConfirmed ? (
-              <>
-                <LibrarySync paid={paid} grace={grace} />
-                <CloudSaves />
-              </>
-            ) : (
+          {account?.recoveryConfirmed ? (
+            <>
+              <LibrarySync paid={paid} grace={grace} />
+              <CloudSaves />
+            </>
+          ) : (
+            <section className="sh-set-sec" aria-labelledby="cloud-syncs">
+              <h2 className="sh-set-sec__label" id="cloud-syncs">
+                What syncs
+              </h2>
               <div className="sh-set-grp sh-glist--empty">
                 <p>
                   <b>Nothing syncs yet.</b> Save your recovery key under
                   Encryption first; Cloud never uploads before that.
                 </p>
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className="sh-set-sec" aria-labelledby="cloud-devices">
             <h2 className="sh-set-sec__label" id="cloud-devices">

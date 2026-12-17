@@ -1,3 +1,4 @@
+import { Button } from '@/components/feedback/button'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { diagnosticIpc } from '@/lib/ipc'
 
@@ -60,14 +61,14 @@ export function DiagnosticLogPanel() {
         </p>
       ) : null}
       {logs.hasNextPage ? (
-        <button
-          className="text-action"
-          type="button"
-          disabled={logs.isFetchingNextPage}
+        <Button
+          variant="ghost"
+          busy={logs.isFetchingNextPage}
+          busyLabel="Loading…"
           onClick={() => void logs.fetchNextPage()}
         >
-          {logs.isFetchingNextPage ? 'Loading…' : 'Load older entries'}
-        </button>
+          Load older entries
+        </Button>
       ) : null}
     </div>
   )

@@ -24,7 +24,9 @@ import { GamesPage } from './games-page'
 import { LibrarySourcesPage } from './library-sources-page'
 import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
-import { SaveHistoryPage, SavesPage } from './saves-pages'
+import { ConnectedAccounts } from './connected-accounts'
+import { SaveHistoryPage, SaveRulesPage, SavesPage } from './saves-pages'
+import { useDeveloperOptions } from './ui-preferences'
 import { PrivacyPage, SoundPage } from './sound-privacy-pages'
 import { AboutPage, SystemPage } from './system-pages'
 import './settings.css'
@@ -41,6 +43,7 @@ export type SettingsPageId =
   | 'saveguard'
   | 'restore-pc'
   | 'cloud'
+  | 'connected'
   | 'plans'
   | 'account'
   | 'privacy'
@@ -48,6 +51,7 @@ export type SettingsPageId =
   | 'emulators'
   | 'extensions'
   | 'achievements'
+  | 'save-rules'
   | 'system'
   | 'about'
 
@@ -64,6 +68,8 @@ interface SettingsPageEntry {
   parent?: SettingsPageId
   /** Not finished: the list and the title carry a small PREVIEW chip beside the name. */
   preview?: boolean
+  /** Listed (under ADVANCED) only while Developer options is on (Settings › System). */
+  developer?: boolean
 }
 
 /**
@@ -205,10 +211,9 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     id: 'saveguard',
     icon: 'restore',
     label: 'Save Guard & Discord',
-    preview: true,
     group: 'YOUR DATA',
-    lead: 'A safety copy at every Play, and your Discord status. Not finished yet.',
-    keywords: ['save guard', 'discord', 'status', 'preview', 'safety copy'],
+    lead: 'A safety copy at every Play, and your Discord status.',
+    keywords: ['save guard', 'discord', 'status', 'safety copy'],
     render: () => <SaveGuardDiscord />,
   },
   {
@@ -226,14 +231,39 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'cloud',
     label: 'Cloud & devices',
     group: 'YOUR DATA',
-    lead: 'Your saves and settings on every PC you play on, encrypted before they leave this one.',
-    keywords: ['cloud', 'sync', 'devices', 'recovery key', 'encryption'],
+    lead: 'Your saves and library on every PC you sign in to, encrypted before they leave this one.',
+    keywords: [
+      'cloud',
+      'sync',
+      'devices',
+      'recovery key',
+      'encryption',
+      'what syncs',
+      'cloud saves',
+    ],
     render: () =>
       __BETA__ ? (
         <CloudAfterBeta what="Cloud will keep your saves and settings on every PC you play on, encrypted before they leave this one." />
       ) : (
         <CloudSettings />
       ),
+  },
+  {
+    id: 'connected',
+    icon: 'link',
+    label: 'Connected accounts',
+    group: 'YOUR DATA',
+    lead: 'Store accounts SHADOW HUB can read your games and achievements from.',
+    keywords: [
+      'connected accounts',
+      'steam',
+      'web api key',
+      'epic',
+      'xbox',
+      'gog',
+      'retroachievements',
+    ],
+    render: () => <ConnectedAccounts />,
   },
   {
     id: 'plans',
@@ -286,7 +316,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'eyeoff',
     label: 'Privacy & diagnostics',
     group: 'YOUR DATA',
-    lead: 'Nothing about you or your games leaves this PC unless you send it.',
+    lead: 'What SHADOW HUB’s server sees, and the logs that help when something goes wrong.',
     keywords: ['privacy', 'diagnostics', 'logs', 'crash reports', 'export'],
     render: () => <PrivacyPage />,
   },
@@ -295,14 +325,16 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'image',
     label: 'Metadata & artwork',
     group: 'ADVANCED',
-    lead: 'Where descriptions, release dates and artwork come from.',
+    lead: 'Where SHADOW HUB gets game details and pictures, and how artwork behaves.',
     keywords: [
       'metadata',
       'artwork',
       'igdb',
       'steamgriddb',
-      'provider',
       'api key',
+      'animated artwork',
+      'nsfw',
+      'style my library',
     ],
     render: () => <MetadataSettings />,
   },
@@ -311,8 +343,8 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'chip',
     label: 'Emulators',
     group: 'ADVANCED',
-    lead: 'Emulators and the ROM folders they play.',
-    keywords: ['emulator', 'rom', 'retroarch'],
+    lead: 'Play games you own through the emulators on this PC.',
+    keywords: ['emulator', 'rom', 'retroarch', 'pcsx2', 'dolphin', 'scan'],
     render: () => <EmulationSettings />,
   },
   {
@@ -320,6 +352,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'puzzle',
     label: 'Extensions',
     group: 'ADVANCED',
+    developer: true,
     lead: 'Programs that read or add to your library through SHADOW HUB’s local API.',
     keywords: ['extensions', 'api', 'grant', 'plugin'],
     render: () => <ExtensionSettings />,
@@ -329,22 +362,35 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'trophy',
     label: 'Local achievements',
     group: 'ADVANCED',
+    developer: true,
     lead: 'Achievements you define for games that have none.',
     keywords: ['achievements', 'local', 'custom'],
     render: () => <LocalAchievements />,
   },
   {
+    id: 'save-rules',
+    icon: 'shield',
+    label: 'Save rules',
+    group: 'ADVANCED',
+    developer: true,
+    lead: 'Save definitions as JSON, approved folders, and the total limit for backups.',
+    keywords: ['save rules', 'json', 'approved folders', 'definitions'],
+    render: () => <SaveRulesPage />,
+  },
+  {
     id: 'system',
     icon: 'gear',
-    label: 'System & updates',
+    label: 'System',
     group: 'ABOUT',
-    lead: 'This copy of SHADOW HUB and where it keeps its data.',
+    lead: 'Version, where your data lives, and backups of your library.',
     keywords: [
       'system',
-      'updates',
       'version',
       'data folder',
       'snapshot',
+      'export',
+      'restore',
+      'developer options',
       'portable',
     ],
     render: () => <SystemPage />,
@@ -385,6 +431,7 @@ export function SettingsPage() {
   }
   const page = settingsPage(search.page)
   const [term, setTerm] = useState('')
+  const developer = useDeveloperOptions().on
   const main = useRef<HTMLDivElement>(null)
   // D66 (32): the page slides in from the direction of the item picked (further down the list is up
   // from below) and the highlight glides to the new row.
@@ -413,13 +460,16 @@ export function SettingsPage() {
   }, [topId])
   const matches = useMemo(() => {
     const words = term.trim().toLowerCase()
-    if (!words) return SETTINGS_PAGES
-    return SETTINGS_PAGES.filter((entry) =>
+    const listed = SETTINGS_PAGES.filter(
+      (entry) => developer || !entry.developer,
+    )
+    if (!words) return listed
+    return listed.filter((entry) =>
       [entry.label, ...entry.keywords].some((text) =>
         text.toLowerCase().includes(words),
       ),
     )
-  }, [term])
+  }, [term, developer])
   const open = (id: SettingsPageId) => {
     void navigate({ to: '/settings', search: { page: id } })
     main.current?.scrollTo?.({ top: 0 })

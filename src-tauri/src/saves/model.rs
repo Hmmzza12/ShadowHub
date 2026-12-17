@@ -265,6 +265,10 @@ pub struct Settings {
     pub keep_latest: i64,
     pub daily_days: i64,
     pub cap_bytes: Option<i64>,
+    /// Size limit per game (Settings redesign): a bigger save is skipped, and its Saves card says why.
+    #[serde(default)]
+    #[sqlx(default)]
+    pub game_cap_bytes: Option<i64>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -273,6 +277,7 @@ impl Default for Settings {
             keep_latest: 10,
             daily_days: 30,
             cap_bytes: None,
+            game_cap_bytes: None,
         }
     }
 }
@@ -281,6 +286,7 @@ impl Settings {
         if !(2..=1000).contains(&self.keep_latest)
             || !(0..=3650).contains(&self.daily_days)
             || self.cap_bytes.is_some_and(|v| v < 1048576)
+            || self.game_cap_bytes.is_some_and(|v| v < 1048576)
         {
             Err("invalid_save_policy".into())
         } else {

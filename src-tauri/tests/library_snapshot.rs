@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use shadow_hub_lib::{
     application::{LibrarySnapshotService, SnapshotError},
     infrastructure::storage::StoragePaths,
-    persistence::Database,
+    persistence::{latest_schema_version, Database},
 };
 use tempfile::TempDir;
 
@@ -100,7 +100,7 @@ async fn export_and_preview_round_trip_includes_supported_library_data() {
     let preview = fixture.snapshots.preview_json(&json).unwrap();
 
     assert_eq!(preview.format_version, 11);
-    assert_eq!(preview.schema_version, 49);
+    assert_eq!(preview.schema_version, latest_schema_version());
     assert_eq!(preview.library_revision, 1);
     assert_eq!(preview.sources, 1);
     assert_eq!(preview.games, 1);
@@ -179,6 +179,29 @@ async fn malformed_and_future_snapshots_are_rejected() {
     assert!(matches!(
         fixture.snapshots.preview_json(&unsupported),
         Err(SnapshotError::UnsupportedVersion(99))
+    ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_schema_cap_follows_the_newest_migration() {
+    let fixture = Fixture::new().await;
+    fixture.seed().await;
+    let json = fixture.snapshots.export_json().await.unwrap();
+    let latest = latest_schema_version();
+    assert!(latest >= 50);
+    // A snapshot from this build's newest schema is accepted…
+    let mut current: Value = serde_json::from_str(&json).unwrap();
+    current["dataset"]["schemaVersion"] = json!(latest);
+    fixture
+        .snapshots
+        .preview_json(&current.to_string())
+        .unwrap();
+    // …one from a newer build than this one is not.
+    let mut newer = current;
+    newer["dataset"]["schemaVersion"] = json!(latest + 1);
+    assert!(matches!(
+        fixture.snapshots.preview_json(&newer.to_string()),
+        Err(SnapshotError::Invalid("dataset metadata"))
     ));
 }
 

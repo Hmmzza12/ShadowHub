@@ -12,4 +12,6 @@ export interface AppAbout {
 
 export const appIpc = {
   about: () => invoke<AppAbout>('app_about'),
+  /** Shows this copy's data folder in File Explorer. */
+  openDataFolder: () => invoke<void>('open_data_folder'),
 }

@@ -767,3 +767,19 @@
 .sh-pill-chip:empty {
   display: none;
 }
+
+/* Settings redesign: the save folder on the Saves card, and the size-limit note. */
+.sh-card__folder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-card__folder .sh-card__path {
+  margin: 0;
+}
+.sh-card__warn {
+  color: var(--sh-warning-text);
+}

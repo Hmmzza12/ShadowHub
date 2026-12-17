@@ -188,28 +188,17 @@ pub fn metadata_settings_status(
     settings.statuses()
 }
 #[tauri::command]
-pub async fn save_metadata_settings(
-    provider_id: String,
-    client_id: String,
-    secret: String,
-    settings: State<'_, ProviderSettings>,
-    metadata: State<'_, MetadataService>,
-) -> Result<(), String> {
-    metadata.cancel().await?;
-    settings
-        .save(&provider_id, &client_id, &secret)
-        .map_err(|e| crate::application::metadata_service::safe_error(&e).into())
-}
-#[tauri::command]
 pub async fn remove_metadata_settings(
     provider_id: String,
     settings: State<'_, ProviderSettings>,
     metadata: State<'_, MetadataService>,
+    database: State<'_, crate::persistence::Database>,
 ) -> Result<(), String> {
     metadata.cancel().await?;
     settings
         .remove(&provider_id)
-        .map_err(|e| crate::application::metadata_service::safe_error(&e).into())
+        .map_err(|e| -> String { crate::application::metadata_service::safe_error(&e).into() })?;
+    crate::application::provider_keys::forget(database.pool(), &provider_id).await
 }
 #[tauri::command]
 pub fn metadata_providers(

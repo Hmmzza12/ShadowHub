@@ -49,6 +49,15 @@ export interface SaveSettings {
   keepLatest: number
   dailyDays: number
   capBytes: number | null
+  /** Size limit per game (Settings redesign): bigger saves are skipped. Null: no limit. */
+  gameCapBytes?: number | null
+}
+/** A game whose last backup was skipped because its saves are over the size limit per game. */
+export interface SaveSizeSkip {
+  profileId: string
+  sizeBytes: number
+  limitBytes: number
+  skippedAt: number
 }
 export interface SaveProfileView {
   profile: SaveProfile
@@ -64,6 +73,7 @@ export interface SaveView {
   storedBytes?: number | null
   busy: boolean
   gameTitles: Record<string, string>
+  sizeSkips?: SaveSizeSkip[]
 }
 export interface SaveEntry {
   rootId: string
@@ -209,10 +219,12 @@ export function saveError(error: unknown): string {
     save_folder_missing:
       'The save folder was not found. It may have moved; choose it again in the game’s Saves.',
     save_folder_open_failed: 'File Explorer could not be opened.',
+    save_game_cap_reached:
+      'These saves are bigger than the size limit per game, so they weren’t backed up. Raise the limit in Settings › Saves & backups.',
   }
   if (exact[code]) return exact[code]
   if (code.includes('cap_reached'))
-    return 'Local backup cap reached. Existing versions were kept. Increase the cap in Save Management settings.'
+    return 'The total limit for all backups is reached. Existing copies were kept. Raise it in Settings › Save rules (Developer options).'
   if (
     code.includes('busy') ||
     code.includes('running') ||

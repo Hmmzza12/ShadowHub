@@ -226,7 +226,7 @@ it('game details explain that Cloud is optional without a purchase dialog', asyn
     await screen.findByText(/Cloud backup is not enabled/),
   ).toBeInTheDocument()
   expect(
-    screen.getByText(/Local backup: free, no account required/),
+    screen.getByText(/Local backup is free and needs no account/),
   ).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
@@ -314,7 +314,9 @@ it('requires confirmation with reviewed heads before a cloud restore and support
       ],
     },
   )
-  fireEvent.click(await screen.findByText('Synthetic saves · conflict'))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Choose version…' }),
+  )
   expect(
     await screen.findByText(/Cloud file summary: 1 files/),
   ).toHaveTextContent('12 bytes')
@@ -356,11 +358,9 @@ it('shows plan limits, pauses uploads above them and trims protected history onl
     history_days: 30,
     history_protect_before: 1000,
   })
-  expect(
-    await screen.findByText(
-      /Plan: Cloud\. .* PCs syncing: 3 \/ 2\. 30-day history\./,
-    ),
-  ).toBeInTheDocument()
+  const summary = await screen.findByRole('group', { name: 'Cloud summary' })
+  await waitFor(() => expect(summary).toHaveTextContent('of 2 PCs'))
+  expect(summary).toHaveTextContent('30-day history')
   expect(
     screen.getByText(/Uploads are paused/).closest('[role="status"]'),
   ).toHaveTextContent('Nothing was deleted')
@@ -382,7 +382,8 @@ it('shows plan limits, pauses uploads above them and trims protected history onl
 })
 it('a free account sees no PC or history limits and no trim action', async () => {
   show(connected, false, local, { level: 'free_account' })
-  expect(await screen.findByText(/Plan: Free account\./)).toBeInTheDocument()
+  const summary = await screen.findByRole('group', { name: 'Cloud summary' })
+  await waitFor(() => expect(summary).toHaveTextContent('Free account'))
   expect(screen.queryByText(/PCs syncing/)).toBeNull()
   expect(
     screen.queryByRole('button', { name: 'Trim Cloud history to my plan' }),
@@ -398,9 +399,10 @@ it('a plan an administrator granted is named as granted, with the date it ends',
     devices_in_use: 1,
     history_days: 365,
   })
-  expect(
-    await screen.findByText(/Plan: Plus \(granted\) until .*\. Entitlement/),
-  ).toBeInTheDocument()
+  const summary = await screen.findByRole('group', { name: 'Cloud summary' })
+  await waitFor(() =>
+    expect(summary).toHaveTextContent(/Until .*Plans & billing/),
+  )
   expect(screen.getByText('Plus (granted)')).toBeInTheDocument()
 })
 

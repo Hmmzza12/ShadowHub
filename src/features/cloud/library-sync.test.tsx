@@ -45,8 +45,10 @@ function show(status: LibrarySyncStatus, paid = true) {
 
 it('is offered only with a Cloud plan', () => {
   show(off, false)
-  expect(screen.getByText('Available with Cloud and Cloud Plus.')).toBeTruthy()
-  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.getByText(/Available with Cloud and Cloud Plus\./)).toBeTruthy()
+  expect(
+    screen.getByRole('switch', { name: "Sync this PC's library and settings" }),
+  ).toBeDisabled()
 })
 
 it('turning sync on starts a first sync that shows a preview and a settings choice', async () => {
@@ -58,10 +60,10 @@ it('turning sync on starts a first sync that shows a preview and a settings choi
     firstSync: true,
     settingsDiffer: true,
   })
-  const box = await screen.findByRole('checkbox', {
+  const box = await screen.findByRole('switch', {
     name: "Sync this PC's library and settings",
   })
-  await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false))
+  await waitFor(() => expect(box).not.toBeDisabled())
   fireEvent.click(box)
   await waitFor(() => expect(enable).toHaveBeenCalledWith(true))
   expect(await screen.findByText('First sync on this PC')).toBeTruthy()
@@ -78,17 +80,18 @@ it('turning sync on starts a first sync that shows a preview and a settings choi
   )
   // Keeping this PC's settings is the default; the user picks the Cloud's.
   expect(
-    (screen.getByLabelText("Keep this PC's settings") as HTMLInputElement)
-      .checked,
-  ).toBe(true)
-  fireEvent.click(screen.getByLabelText('Use the settings from your other PCs'))
+    screen.getByRole('radio', { name: "Keep this PC's settings" }),
+  ).toBeChecked()
+  fireEvent.click(
+    screen.getByRole('radio', { name: 'Use the settings from your other PCs' }),
+  )
   sync.mockResolvedValue({
     state: 'synced',
     summary,
     uploaded: true,
     downloadOnly: false,
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply all' }))
   await waitFor(() =>
     expect(sync).toHaveBeenLastCalledWith({
       accept: true,

@@ -43,6 +43,33 @@ export function useUiPreferences() {
   }
 }
 
+export const DEVELOPER_OPTIONS_KEY = ['developer-options'] as const
+
+/** Developer options (this PC only): off until turned on in Settings › System. */
+export function useDeveloperOptions() {
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: DEVELOPER_OPTIONS_KEY,
+    queryFn: uiIpc.developerOptions,
+    retry: false,
+  })
+  const save = useMutation({
+    mutationFn: uiIpc.setDeveloperOptions,
+    onMutate: (on: boolean) => {
+      const previous = queryClient.getQueryData<boolean>(DEVELOPER_OPTIONS_KEY)
+      queryClient.setQueryData(DEVELOPER_OPTIONS_KEY, on)
+      return { previous }
+    },
+    onError: (_cause, _on, context) =>
+      queryClient.setQueryData(DEVELOPER_OPTIONS_KEY, context?.previous),
+  })
+  return {
+    on: query.data ?? false,
+    set: (on: boolean) => save.mutate(on),
+    saveError: save.isError ? saveMessage(save.error) : null,
+  }
+}
+
 function saveMessage(cause: unknown) {
   return typeof cause === 'string' && cause.length > 0
     ? cause

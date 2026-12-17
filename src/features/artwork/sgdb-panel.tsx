@@ -21,6 +21,7 @@ import {
 import type { LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { KIND_RATIO, STYLE_NAMES } from './pick'
+import { useSgdbKeyRemove, useSgdbKeySave } from './sgdb-key'
 
 const RATIOS = KIND_RATIO
 
@@ -77,19 +78,14 @@ export function SgdbPanel({
   // "Key saved" after a save (and whether SteamGridDB could check it); the key form while changing it.
   const [saved, setSaved] = useState<{ checked: boolean } | null>(null)
   const [changing, setChanging] = useState(false)
-  const remove = useMutation({
-    mutationFn: artPickerIpc.sgdbRemoveKey,
-    onSuccess: () => {
-      setSaved(null)
-      setChanging(false)
-      void client.invalidateQueries({ queryKey: ['sgdb'] })
-    },
+  // The shared key flow (sgdb-key.ts): the same check, save and refresh as Settings.
+  const remove = useSgdbKeyRemove(() => {
+    setSaved(null)
+    setChanging(false)
   })
   const keySaved = (checked: boolean) => {
     setSaved({ checked })
     setChanging(false)
-    // The status is asked again at once, so the results load right away.
-    void client.invalidateQueries({ queryKey: ['sgdb'] })
   }
   const [choosing, setChoosing] = useState(false)
   // The chosen game is saved (as the manual SteamGridDB match), so the picker opens on it next time.
@@ -694,12 +690,9 @@ function NoKey({
   onNeedsDesktop: () => void
 }) {
   const [key, setKey] = useState('')
-  const save = useMutation({
-    mutationFn: () => artPickerIpc.sgdbSaveKey(key),
-    onSuccess: (result) => {
-      setKey('')
-      onSaved(result.checked)
-    },
+  const save = useSgdbKeySave((checked) => {
+    setKey('')
+    onSaved(checked)
   })
   return (
     <div className="sh-sgdb__nokey" role="group" aria-label="SteamGridDB key">
@@ -728,7 +721,7 @@ function NoKey({
           className="sh-sgdb__keyform"
           onSubmit={(event) => {
             event.preventDefault()
-            save.mutate()
+            save.mutate(key)
           }}
         >
           <label>

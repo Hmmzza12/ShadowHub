@@ -26,6 +26,7 @@ mod executable_commands;
 mod extension_commands;
 pub mod extensions;
 pub mod infrastructure;
+mod key_commands;
 mod launch_prefs_commands;
 mod launch_settings_commands;
 mod local_achievement_commands;
@@ -832,6 +833,8 @@ pub fn run() -> Result<(), StartupError> {
             display_commands::save_ui_preferences,
             display_commands::onboarding_state,
             display_commands::set_onboarding_state,
+            display_commands::developer_options,
+            display_commands::set_developer_options,
             display_commands::set_couch_fullscreen,
             achievement_commands::achievement_details,
             achievement_commands::set_achievement_provider,
@@ -910,6 +913,10 @@ pub fn run() -> Result<(), StartupError> {
             appearance_commands::import_theme,
             appearance_commands::remove_theme,
             emulation_commands::emulator_presets,
+            emulation_commands::emulator_detect,
+            emulation_commands::rom_folder_suggestions,
+            emulation_commands::emulator_identify,
+            emulation_commands::rom_folder_count,
             emulation_commands::emulator_profiles,
             emulation_commands::save_emulator_profile,
             emulation_commands::delete_emulator_profile,
@@ -922,6 +929,7 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::open_completion_time_lookup,
             metadata_commands::artwork_progress,
             manual_commands::pick_game_program,
+            manual_commands::pick_emulator_program,
             manual_commands::pick_cover_image,
             manual_commands::pick_folder,
             manual_commands::save_recovery_key_file,
@@ -949,7 +957,10 @@ pub fn run() -> Result<(), StartupError> {
             metadata_commands::artwork_bytes,
             metadata_commands::artwork_preview,
             metadata_commands::metadata_settings_status,
-            metadata_commands::save_metadata_settings,
+            key_commands::provider_keys,
+            key_commands::igdb_save_keys,
+            key_commands::check_provider_key,
+            key_commands::open_key_help,
             metadata_commands::remove_metadata_settings,
             commands::list_library,
             commands::launch_choices,
@@ -1009,12 +1020,14 @@ pub fn run() -> Result<(), StartupError> {
             commands::start_source_scan,
             commands::open_logs_folder,
             app_info::app_about,
+            app_info::open_data_folder,
             diagnostics_export::diagnostics_export_prepare,
             diagnostics_export::diagnostics_export_save,
             commands::cancel_source_scan,
             commands::diagnostic_logs,
             commands::export_library_snapshot,
             commands::preview_library_snapshot,
+            commands::compare_library_snapshot,
             commands::restore_library_snapshot,
             commands::steam_settings_status,
             commands::save_steam_settings,

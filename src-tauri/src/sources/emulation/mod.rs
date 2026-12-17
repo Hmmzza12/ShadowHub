@@ -1,8 +1,11 @@
+pub mod detect;
+pub mod rom_suggestions;
 mod scanner;
 mod service;
 mod source;
 mod template;
 
+pub use scanner::count_games;
 pub use service::{
     EmulationGameDetails, EmulationService, EmulatorPreset, EmulatorProfileInput,
     EmulatorProfileView, RomFileView, RomSourceInput, RomSourceView,

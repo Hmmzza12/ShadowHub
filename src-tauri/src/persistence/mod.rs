@@ -23,6 +23,7 @@ pub use library::{
     LibraryPersistenceError, LibrarySort, LibrarySourceState, LibraryStore, PageRequestError,
     SaveStatus, SourceCount,
 };
+pub use migrations::latest_version as latest_schema_version;
 pub use scan_runs::{ScanRunPersistenceError, ScanRunStore};
 pub use snapshot::{
     DatasetSnapshot, FieldProvenanceSnapshot, GameSnapshot, GameSourceSnapshot,

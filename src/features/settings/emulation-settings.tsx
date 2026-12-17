@@ -1,72 +1,260 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
+import { ago, useLibraryCounts } from '@/features/shell/shell-data'
 import {
   emulationIpc,
+  type DetectedEmulator,
   type EmulatorPreset,
   type EmulatorProfile,
-  type EmulatorProfileInput,
   type RomSource,
-  type RomSourceInput,
+  type RomFolderSuggestion,
 } from '@/lib/emulation-ipc'
 import { sourceIpc } from '@/lib/ipc'
-import './settings-tools.css'
+import { manualIpc } from '@/lib/manual-ipc'
+import {
+  fileStem,
+  folderOf,
+  playOptions,
+  samePath,
+  SYSTEMS,
+  systemName,
+  systemShort,
+  systemsOf,
+  type GameSystem,
+} from './emulator-systems'
+import { ConfirmRemove } from './metadata-settings'
+import {
+  Chip,
+  RowActions,
+  SettingRow,
+  SettingsSection,
+} from './settings-controls'
 
-const EMULATION_KEY = ['settings', 'emulation'] as const
-const emptyProfile: EmulatorProfileInput = {
-  id: null,
-  name: '',
-  presetKind: null,
-  platform: '',
-  executablePath: '',
-  argumentTemplate: '"{rom}"',
-  workingDirectory: null,
-  supportedExtensions: [],
-}
-const emptySource: RomSourceInput = {
-  id: null,
-  label: '',
-  directoryPath: '',
-  platform: '',
-  emulatorProfileId: '',
-  supportedExtensions: [],
-  recursive: true,
-  enabled: true,
+const KEY = ['settings', 'emulation'] as const
+const SOURCE = 'emulation-local'
+const FIRST_SYSTEM = 'playstation-2'
+
+/** An emulator on this PC: found by the search, picked by hand, or already added (Settings redesign). */
+interface Emulator {
+  executablePath: string
+  /** The preset it matches; null for a program the presets don't know. */
+  preset: EmulatorPreset | null
+  cores: string[]
+  profiles: EmulatorProfile[]
 }
 
+/** Settings › Emulators: emulators on this PC, ROM folders, and the scan. */
 export function EmulationSettings() {
   const client = useQueryClient()
-  const profiles = useQuery({
-    queryKey: [...EMULATION_KEY, 'profiles'],
-    queryFn: emulationIpc.profiles,
-    retry: false,
-  })
-  const sources = useQuery({
-    queryKey: [...EMULATION_KEY, 'sources'],
-    queryFn: emulationIpc.sources,
-    retry: false,
-  })
+  const [picked, setPicked] = useState<DetectedEmulator[]>([])
   const presets = useQuery({
-    queryKey: [...EMULATION_KEY, 'presets'],
+    queryKey: [...KEY, 'presets'],
     queryFn: emulationIpc.presets,
     staleTime: Infinity,
     retry: false,
   })
-  const scanStatus = useQuery({
-    queryKey: ['sources', 'emulation-status'],
-    queryFn: sourceIpc.statuses,
-    refetchInterval: 1_000,
+  const profiles = useQuery({
+    queryKey: [...KEY, 'profiles'],
+    queryFn: emulationIpc.profiles,
     retry: false,
   })
-  const active = scanStatus.data?.find(
-    (status) =>
-      status.sourceInstanceId === 'emulation-local' &&
-      (status.state === 'queued' || status.state === 'running'),
+  const sources = useQuery({
+    queryKey: [...KEY, 'sources'],
+    queryFn: emulationIpc.sources,
+    retry: false,
+  })
+  const found = useQuery({
+    queryKey: [...KEY, 'found'],
+    queryFn: emulationIpc.detect,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
+  const emulators = useMemo(
+    () =>
+      gather(
+        [...(found.data ?? []), ...picked],
+        profiles.data ?? [],
+        presets.data ?? [],
+      ),
+    [found.data, picked, profiles.data, presets.data],
   )
-  const latest = scanStatus.data?.find(
-    (status) => status.sourceInstanceId === 'emulation-local',
+  // A profile's program that the search did not find (picked by hand earlier): its cores are read again.
+  const missing = emulators.filter(
+    (emulator) =>
+      emulator.preset?.id === 'retroarch' && emulator.cores.length === 0,
   )
+  const identified = useQuery({
+    queryKey: [...KEY, 'identify', missing.map((e) => e.executablePath)],
+    queryFn: () =>
+      Promise.all(
+        missing.map((emulator) =>
+          emulationIpc.identify(emulator.executablePath).catch(() => null),
+        ),
+      ),
+    enabled: missing.length > 0,
+    retry: false,
+  })
+  const detected = useMemo(
+    () => [
+      ...(found.data ?? []),
+      ...picked,
+      ...(identified.data ?? []).filter(
+        (item): item is DetectedEmulator => item != null,
+      ),
+    ],
+    [found.data, picked, identified.data],
+  )
+
+  const refresh = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: KEY }),
+      client.invalidateQueries({ queryKey: ['sources'] }),
+      client.invalidateQueries({ queryKey: ['library'] }),
+    ])
+  }
+
+  const loading = presets.isPending || profiles.isPending || sources.isPending
+  const failed = presets.isError || profiles.isError || sources.isError
+
+  return (
+    <>
+      <ScanLine enabled={!!sources.data?.some((source) => source.enabled)} />
+      {failed ? (
+        <p className="sh-set-error" role="alert">
+          Emulator settings could not be loaded.
+        </p>
+      ) : loading ? (
+        <p className="sh-set-note" role="status">
+          Loading emulator settings…
+        </p>
+      ) : (
+        <>
+          <FoundEmulators
+            emulators={gather(
+              detected,
+              profiles.data ?? [],
+              presets.data ?? [],
+            )}
+            searching={found.isFetching}
+            searchFailed={found.isError}
+            sources={sources.data ?? []}
+            onPicked={(emulator) =>
+              setPicked((list) =>
+                list.some((item) =>
+                  samePath(item.executablePath, emulator.executablePath),
+                )
+                  ? list
+                  : [...list, emulator],
+              )
+            }
+            onChanged={refresh}
+          />
+          <RomFolders
+            sources={sources.data ?? []}
+            profiles={profiles.data ?? []}
+            presets={presets.data ?? []}
+            detected={detected}
+            onChanged={refresh}
+          />
+        </>
+      )}
+      <p className="sh-set-note">
+        Use games you own. SHADOW HUB never downloads emulators, BIOS files or
+        games.
+      </p>
+    </>
+  )
+}
+
+/** Each program once, with the presets it matches and the profiles already made for it. */
+function gather(
+  detected: DetectedEmulator[],
+  profiles: EmulatorProfile[],
+  presets: EmulatorPreset[],
+): Emulator[] {
+  const list: Emulator[] = []
+  const at = (path: string) =>
+    list.find((item) => samePath(item.executablePath, path))
+  for (const item of detected) {
+    const known = at(item.executablePath)
+    if (known) {
+      if (known.cores.length === 0) known.cores = item.cores
+      continue
+    }
+    list.push({
+      executablePath: item.executablePath,
+      preset: presets.find((preset) => preset.id === item.presetId) ?? null,
+      cores: item.cores,
+      profiles: [],
+    })
+  }
+  for (const profile of profiles) {
+    let entry = at(profile.executablePath)
+    if (!entry) {
+      entry = {
+        executablePath: profile.executablePath,
+        preset:
+          presets.find((preset) => preset.id === profile.presetKind) ?? null,
+        cores: [],
+        profiles: [],
+      }
+      list.push(entry)
+    }
+    entry.profiles.push(profile)
+  }
+  return list
+}
+
+function emulatorName(emulator: Emulator) {
+  return (
+    emulator.preset?.name ??
+    emulator.profiles[0]?.name ??
+    fileStem(emulator.executablePath)
+  )
+}
+
+function emulatorSystems(emulator: Emulator) {
+  if (emulator.preset?.id === 'retroarch') return 'Many systems'
+  const ids = new Set([
+    ...(emulator.preset ? systemsOf(emulator.preset.id).map((s) => s.id) : []),
+    ...emulator.profiles.map((profile) => profile.platform),
+  ])
+  return [...ids].map(systemName).join(', ') || 'No system yet'
+}
+
+/** "Last scan 2 hours ago · 35 games" and Scan now. */
+function ScanLine({ enabled }: { enabled: boolean }) {
+  const client = useQueryClient()
+  const counts = useLibraryCounts()
+  const status = useQuery({
+    queryKey: ['sources', 'emulation-status'],
+    queryFn: sourceIpc.statuses,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (item) =>
+          item.sourceInstanceId === SOURCE &&
+          (item.state === 'queued' || item.state === 'running'),
+      )
+        ? 1_000
+        : 10_000,
+    retry: false,
+  })
+  const latest = status.data?.find((item) => item.sourceInstanceId === SOURCE)
+  const active =
+    latest && (latest.state === 'queued' || latest.state === 'running')
+      ? latest
+      : null
   const scan = useMutation({
-    mutationFn: () => sourceIpc.start('emulation-local'),
+    mutationFn: () => sourceIpc.start(SOURCE),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ['sources', 'emulation-status'] }),
   })
@@ -75,632 +263,954 @@ export function EmulationSettings() {
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ['sources', 'emulation-status'] }),
   })
-
-  async function refresh() {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: EMULATION_KEY }),
-      client.invalidateQueries({ queryKey: ['sources'] }),
-      client.invalidateQueries({ queryKey: ['library'] }),
-    ])
-  }
-
+  const games = counts.data?.sources.find(
+    (item) => item.sourceInstanceId === SOURCE,
+  )?.count
+  const line = active
+    ? 'Scanning your ROM folders…'
+    : latest?.lastCompletedAt
+      ? `Last scan ${ago(latest.lastCompletedAt)}${games != null ? ` · ${games.toLocaleString()} ${games === 1 ? 'game' : 'games'}` : ''}`
+      : enabled
+        ? 'Not scanned yet'
+        : 'Add a ROM folder to scan it'
   return (
-    <section
-      className="settings-tools emulation-page"
-      aria-labelledby="emulation-title"
-    >
-      <h2 id="emulation-title" className="sr-only">
-        Emulation
-      </h2>
-      <p className="settings-tools__lead">
-        Play your own ROMs through the emulators on this PC. Emulator paths and
-        ROM folders stay local. SHADOW HUB never bundles emulators, downloads
-        ROMs or BIOS files, or runs a shell command.
-      </p>
-      {profiles.isError || sources.isError || presets.isError ? (
-        <p className="form-error" role="alert">
-          Emulation settings could not be loaded.
-        </p>
+    <div className="sh-set-scanline">
+      <span role="status">{line}</span>
+      {latest?.errorMessage && !active ? (
+        <span className="sh-set-error">{latest.errorMessage}</span>
       ) : null}
-      {profiles.isPending || sources.isPending || presets.isPending ? (
-        <p role="status">Loading emulation settings…</p>
-      ) : (
-        <div className="emulation-settings-grid">
-          <ProfileList
-            profiles={profiles.data ?? []}
-            presets={presets.data ?? []}
-            onSaved={refresh}
-          />
-          <SourceList
-            profiles={profiles.data ?? []}
-            sources={sources.data ?? []}
-            onSaved={refresh}
-          />
-          <Systems
-            profiles={profiles.data ?? []}
-            sources={sources.data ?? []}
-          />
-        </div>
-      )}
-      <div className="source-control">
-        <div>
-          <h3>ROM library refresh</h3>
-          <p>
-            {latest
-              ? `${label(latest.state)} · ${latest.committedObservations.toLocaleString()} committed`
-              : 'Never refreshed'}
-          </p>
-          {latest?.errorMessage ? (
-            <p className="form-error" role="status">
-              {latest.errorMessage}
-            </p>
-          ) : null}
-          {scan.isError || cancel.isError ? (
-            <p className="form-error" role="alert">
-              {error(scan.error ?? cancel.error)}
-            </p>
-          ) : null}
-        </div>
-        <div className="form-actions">
-          <button
-            className="primary-action"
-            type="button"
-            disabled={
-              !sources.data?.some((source) => source.enabled) || !!active
-            }
-            onClick={() => scan.mutate()}
-          >
-            {active ? 'Scanning…' : 'Scan ROM directories'}
-          </button>
-          {active ? (
-            <button
-              className="text-action danger"
-              type="button"
-              disabled={cancel.isPending || active.cancellationRequested}
-              onClick={() => cancel.mutate()}
-            >
-              {active.cancellationRequested ? 'Cancelling…' : 'Cancel scan'}
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function ProfileList({
-  profiles,
-  presets,
-  onSaved,
-}: {
-  profiles: EmulatorProfile[]
-  presets: EmulatorPreset[]
-  onSaved: () => Promise<void>
-}) {
-  const [draft, setDraft] = useState<EmulatorProfileInput | null>(null)
-  return (
-    <section aria-labelledby="emulator-profiles-title">
-      <h3 id="emulator-profiles-title" className="settings-tools__label">
-        Emulators on this PC
-      </h3>
-      <p className="field-help">
-        Each emulator describes one program, its system and a safe argument
-        template.
-      </p>
-      {profiles.length === 0 ? <p>No emulator profiles configured.</p> : null}
-      {profiles.map((profile) => (
-        <div className="source-control tool-row" key={profile.id}>
-          <div>
-            <h3>{profile.name}</h3>
-            <p>
-              <span
-                className={`tool-dot tool-dot--${profile.status}`}
-                aria-hidden="true"
-              />
-              {profile.platform} · {profile.status}
-              {profile.statusMessage ? ` — ${profile.statusMessage}` : ''}
-            </p>
-            <p className="path-value">{profile.executablePath}</p>
-          </div>
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => setDraft(profile)}
-          >
-            Edit profile
-          </button>
-        </div>
-      ))}
-      {draft ? (
-        <ProfileForm
-          initial={draft}
-          presets={presets}
-          onCancel={() => setDraft(null)}
-          onSaved={async () => {
-            setDraft(null)
-            await onSaved()
-          }}
-        />
-      ) : (
-        <button
-          className="text-action"
-          type="button"
-          onClick={() => setDraft(emptyProfile)}
+      {scan.isError || cancel.isError ? (
+        <span className="sh-set-error" role="alert">
+          {message(scan.error ?? cancel.error, 'The scan could not start.')}
+        </span>
+      ) : null}
+      {active ? (
+        <Button
+          variant="ghost"
+          disabled={cancel.isPending || active.cancellationRequested}
+          onClick={() => cancel.mutate()}
         >
-          Add emulator profile
-        </button>
+          {active.cancellationRequested ? 'Cancelling…' : 'Cancel scan'}
+        </Button>
+      ) : (
+        <Button
+          variant="secondary"
+          disabled={!enabled}
+          busy={scan.isPending}
+          busyLabel="Starting…"
+          onClick={() => scan.mutate()}
+        >
+          Scan now
+        </Button>
       )}
-    </section>
+    </div>
   )
 }
 
-function ProfileForm({
-  initial,
-  presets,
-  onCancel,
-  onSaved,
+function FoundEmulators({
+  emulators,
+  searching,
+  searchFailed,
+  sources,
+  onPicked,
+  onChanged,
 }: {
-  initial: EmulatorProfileInput
-  presets: EmulatorPreset[]
-  onCancel: () => void
-  onSaved: () => Promise<void>
+  emulators: Emulator[]
+  searching: boolean
+  searchFailed: boolean
+  sources: RomSource[]
+  onPicked: (emulator: DetectedEmulator) => void
+  onChanged: () => Promise<void>
 }) {
-  const [draft, setDraft] = useState(initial)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const save = useMutation({
-    mutationFn: (profile: EmulatorProfileInput) =>
-      emulationIpc.saveProfile(profile),
-    onSuccess: onSaved,
+  const [editing, setEditing] = useState<string | null>(null)
+  const [custom, setCustom] = useState<string | null>(null)
+  const [pickError, setPickError] = useState('')
+  const pick = useMutation({
+    mutationFn: async () => {
+      const path = await emulationIpc.pickProgram()
+      if (!path) return null
+      return { path, known: await emulationIpc.identify(path) }
+    },
+    onSuccess: (result) => {
+      setPickError('')
+      if (!result) return
+      if (result.known) onPicked(result.known)
+      else setCustom(result.path)
+    },
+    onError: (error) =>
+      setPickError(message(error, 'The program could not be checked.')),
+  })
+  return (
+    <SettingsSection title="Found on this PC">
+      {emulators.length === 0 ? (
+        <SettingRow
+          title={searching ? 'Looking for emulators…' : 'No emulators found'}
+          description={
+            searchFailed
+              ? 'The search could not finish. Choose the emulator’s program below.'
+              : searching
+                ? 'Checking the usual install places and your drives.'
+                : 'SHADOW HUB looked in the usual install places and on every drive. Choose the program below if yours is somewhere else.'
+          }
+        />
+      ) : null}
+      {emulators.map((emulator) => (
+        <EmulatorRow
+          key={emulator.executablePath}
+          emulator={emulator}
+          sources={sources}
+          editing={editing === emulator.executablePath}
+          onEdit={(on) => setEditing(on ? emulator.executablePath : null)}
+          onChanged={onChanged}
+        />
+      ))}
+      <SettingRow
+        title="Not listed?"
+        description="Choose the emulator’s program (.exe) on this PC, in any folder or on any drive."
+        extra={
+          custom ? (
+            <CustomEmulatorForm
+              path={custom}
+              onCancel={() => setCustom(null)}
+              onSaved={async () => {
+                setCustom(null)
+                await onChanged()
+              }}
+            />
+          ) : pickError ? (
+            <p className="sh-set-error" role="alert">
+              {pickError}
+            </p>
+          ) : undefined
+        }
+      >
+        <Button
+          variant="secondary"
+          busy={pick.isPending}
+          busyLabel="Checking…"
+          onClick={() => pick.mutate()}
+        >
+          Add another emulator…
+        </Button>
+      </SettingRow>
+    </SettingsSection>
+  )
+}
+
+function EmulatorRow({
+  emulator,
+  sources,
+  editing,
+  onEdit,
+  onChanged,
+}: {
+  emulator: Emulator
+  sources: RomSource[]
+  editing: boolean
+  onEdit: (on: boolean) => void
+  onChanged: () => Promise<void>
+}) {
+  const added = emulator.profiles.length > 0
+  const preset = emulator.preset
+  const plays: { system: GameSystem; core: string | null }[] =
+    preset?.id === 'retroarch'
+      ? SYSTEMS.flatMap((system) => {
+          const core = system.cores.find((item) =>
+            emulator.cores.includes(item),
+          )
+          return core ? [{ system, core }] : []
+        })
+      : preset
+        ? systemsOf(preset.id).map((system) => ({ system, core: null }))
+        : []
+  const add = useMutation({
+    mutationFn: async () => {
+      for (const { system } of plays) {
+        const option = playOptions(
+          system,
+          system.id,
+          [
+            {
+              presetId: preset!.id,
+              executablePath: emulator.executablePath,
+              cores: emulator.cores,
+            },
+          ],
+          emulator.profiles,
+          [preset!],
+        )[0]
+        if (option?.create) await emulationIpc.saveProfile(option.create)
+      }
+    },
+    onSuccess: onChanged,
+  })
+  const canAdd = plays.length > 0
+  return (
+    <SettingRow
+      icon={<span>{emulatorName(emulator).slice(0, 2)}</span>}
+      title={emulatorName(emulator)}
+      description={
+        <>
+          {emulatorSystems(emulator)} ·{' '}
+          <span className="sh-set-path-inline">
+            {folderOf(emulator.executablePath)}
+          </span>
+          {preset?.id === 'retroarch' && !added && !canAdd ? (
+            <span className="sh-set-keyline">
+              No cores in its cores folder yet. Install cores in RetroArch
+              first.
+            </span>
+          ) : null}
+          {emulator.profiles.some((p) => p.status !== 'available') ? (
+            <span className="sh-set-keyline sh-set-warnline">
+              {emulator.profiles.find((p) => p.status !== 'available')
+                ?.statusMessage ?? 'The program can’t be found.'}
+            </span>
+          ) : null}
+        </>
+      }
+      extra={
+        editing ? (
+          <EmulatorEditor
+            emulator={emulator}
+            sources={sources}
+            onClose={() => onEdit(false)}
+            onChanged={onChanged}
+          />
+        ) : add.isError ? (
+          <p className="sh-set-error" role="alert">
+            {message(add.error, 'The emulator could not be added.')}
+          </p>
+        ) : undefined
+      }
+    >
+      <RowActions>
+        {added ? <Chip tone="ok">Added</Chip> : <Chip tone="info">Found</Chip>}
+        {added ? (
+          !editing ? (
+            <Button variant="secondary" onClick={() => onEdit(true)}>
+              Edit
+            </Button>
+          ) : null
+        ) : (
+          <Button
+            variant="primary"
+            disabled={!canAdd}
+            busy={add.isPending}
+            busyLabel="Adding…"
+            onClick={() => add.mutate()}
+          >
+            Add
+          </Button>
+        )}
+      </RowActions>
+    </SettingRow>
+  )
+}
+
+/** Edit an added emulator: its program, its launch options per system, or remove it. */
+function EmulatorEditor({
+  emulator,
+  sources,
+  onClose,
+  onChanged,
+}: {
+  emulator: Emulator
+  sources: RomSource[]
+  onClose: () => void
+  onChanged: () => Promise<void>
+}) {
+  const [removing, setRemoving] = useState(false)
+  const inUse = sources.filter((source) =>
+    emulator.profiles.some((p) => p.id === source.emulatorProfileId),
+  )
+  const change = useMutation({
+    mutationFn: async () => {
+      const path = await emulationIpc.pickProgram()
+      if (!path) return
+      for (const profile of emulator.profiles)
+        await emulationIpc.saveProfile({ ...profile, executablePath: path })
+    },
+    onSuccess: onChanged,
   })
   const remove = useMutation({
-    mutationFn: () => emulationIpc.deleteProfile(initial.id!),
-    onSuccess: onSaved,
+    mutationFn: async () => {
+      for (const profile of emulator.profiles)
+        await emulationIpc.deleteProfile(profile.id)
+    },
+    onSuccess: async () => {
+      onClose()
+      await onChanged()
+    },
   })
-  const preset = presets.find((value) => value.id === draft.presetKind)
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    save.mutate(draft)
-  }
-  return (
-    <form className="settings-form emulation-form" onSubmit={submit}>
-      <label htmlFor="emulator-preset">Starting preset</label>
-      <select
-        id="emulator-preset"
-        value={draft.presetKind ?? ''}
-        onChange={(event) => {
-          const next = presets.find((value) => value.id === event.target.value)
-          setDraft(
-            next
-              ? {
-                  ...draft,
-                  name: next.name,
-                  presetKind: next.id,
-                  platform: next.platform,
-                  argumentTemplate: next.argumentTemplate,
-                  supportedExtensions: [...next.supportedExtensions],
-                }
-              : { ...draft, presetKind: null },
-          )
-        }}
-      >
-        <option value="">Custom profile</option>
-        {presets.map((value) => (
-          <option key={value.id} value={value.id}>
-            {value.name}
-          </option>
-        ))}
-      </select>
-      {preset ? <p className="field-help">{preset.note}</p> : null}
-      <TextField
-        id="emulator-name"
-        label="Profile name"
-        value={draft.name}
-        onChange={(name) => setDraft({ ...draft, name })}
-      />
-      <TextField
-        id="emulator-platform"
-        label="Platform ID"
-        value={draft.platform}
-        onChange={(platform) => setDraft({ ...draft, platform })}
-        help="Use a stable value such as playstation-2 or gamecube."
-      />
-      <TextField
-        id="emulator-path"
-        label="Emulator executable"
-        value={draft.executablePath}
-        onChange={(executablePath) => setDraft({ ...draft, executablePath })}
-        help="Absolute .exe path. Saving does not launch it."
-      />
-      <TextField
-        id="emulator-arguments"
-        label="Argument template"
-        value={draft.argumentTemplate}
-        onChange={(argumentTemplate) =>
-          setDraft({ ...draft, argumentTemplate })
+  if (removing)
+    return (
+      <ConfirmRemove
+        text={
+          inUse.length > 0
+            ? `Remove ${emulatorName(emulator)}? ${inUse.length === 1 ? 'A ROM folder plays' : `${inUse.length} ROM folders play`} with it: change or remove ${inUse.length === 1 ? 'that folder' : 'those folders'} first.`
+            : `Remove ${emulatorName(emulator)} from SHADOW HUB? The emulator stays installed.`
         }
-        help={
-          'Supported placeholders: {rom}, {rom_directory}, {game_title}. {rom} is required exactly once.'
+        busy={remove.isPending}
+        error={
+          remove.isError
+            ? message(remove.error, 'The emulator could not be removed.')
+            : null
         }
+        onConfirm={() => remove.mutate()}
+        onCancel={() => setRemoving(false)}
       />
-      <TextField
-        id="emulator-working-directory"
-        label="Working directory (optional)"
-        value={draft.workingDirectory ?? ''}
-        onChange={(workingDirectory) =>
-          setDraft({ ...draft, workingDirectory: workingDirectory || null })
-        }
-      />
-      <TextField
-        id="emulator-extensions"
-        label="Supported extensions"
-        value={draft.supportedExtensions.join(', ')}
-        onChange={(value) =>
-          setDraft({ ...draft, supportedExtensions: extensions(value) })
-        }
-        help="Comma-separated, without dots."
-      />
-      {(save.isError || remove.isError) && (
-        <p className="form-error" role="alert">
-          {error(save.error ?? remove.error)}
-        </p>
-      )}
-      <div className="form-actions">
-        <button
-          className="primary-action"
-          disabled={save.isPending || remove.isPending}
-        >
-          {save.isPending ? 'Saving…' : 'Save profile'}
-        </button>
-        <button
-          className="text-action"
-          type="button"
-          disabled={save.isPending || remove.isPending}
-          onClick={onCancel}
-        >
-          Cancel
-        </button>
-        {initial.id && !confirmDelete ? (
-          <button
-            className="text-action danger"
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete profile
-          </button>
-        ) : null}
-      </div>
-      {confirmDelete ? (
-        <div
-          className="confirmation"
-          role="group"
-          aria-label="Confirm profile deletion"
-        >
-          <p>Delete this profile? Profiles in use cannot be deleted.</p>
-          <button
-            type="button"
-            className="text-action danger"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
-            Confirm delete
-          </button>
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => setConfirmDelete(false)}
-          >
-            Keep profile
-          </button>
-        </div>
-      ) : null}
-    </form>
-  )
-}
-
-function SourceList({
-  profiles,
-  sources,
-  onSaved,
-}: {
-  profiles: EmulatorProfile[]
-  sources: RomSource[]
-  onSaved: () => Promise<void>
-}) {
-  const [draft, setDraft] = useState<RomSourceInput | null>(null)
-  return (
-    <section aria-labelledby="rom-sources-title">
-      <h3 id="rom-sources-title" className="settings-tools__label">
-        ROM folders
-      </h3>
-      <p className="field-help">
-        Each folder has its own system, file types and default emulator.
-      </p>
-      {sources.length === 0 ? <p>No ROM directories configured.</p> : null}
-      {sources.map((source) => (
-        <div className="source-control tool-row" key={source.id}>
-          <div>
-            <h3>{source.label}</h3>
-            <p>
-              {source.platform} · {source.status}
-              {source.statusMessage ? ` — ${source.statusMessage}` : ''}
-            </p>
-            <p className="path-value">{source.directoryPath}</p>
-          </div>
-          <button
-            className="text-action"
-            type="button"
-            onClick={() => setDraft(source)}
-          >
-            Edit directory
-          </button>
-        </div>
-      ))}
-      {draft ? (
-        <SourceForm
-          initial={draft}
-          profiles={profiles}
-          onCancel={() => setDraft(null)}
-          onSaved={async () => {
-            setDraft(null)
-            await onSaved()
-          }}
-        />
-      ) : (
-        <button
-          className="text-action"
-          type="button"
-          disabled={profiles.length === 0}
-          onClick={() => setDraft(emptySource)}
-        >
-          Add ROM directory
-        </button>
-      )}
-      {profiles.length === 0 ? (
-        <p className="field-help">Create an emulator profile first.</p>
-      ) : null}
-    </section>
-  )
-}
-
-/** H3: which emulator plays each system, read from the ROM folders already set up. */
-function Systems({
-  profiles,
-  sources,
-}: {
-  profiles: EmulatorProfile[]
-  sources: RomSource[]
-}) {
-  if (sources.length === 0) return null
-  const rows = new Map<string, string>()
-  for (const source of sources)
-    rows.set(
-      source.platform,
-      profiles.find((profile) => profile.id === source.emulatorProfileId)
-        ?.name ?? 'No emulator',
     )
   return (
-    <section aria-labelledby="rom-systems-title">
-      <h3 id="rom-systems-title" className="settings-tools__label">
-        Systems · which emulator plays what
-      </h3>
-      <ul className="tool-systems">
-        {[...rows].map(([platform, emulator]) => (
-          <li key={platform}>
-            <span>{platform}</span>
-            <span>{emulator}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <div className="sh-set-form">
+      <div className="sh-set-row__desc">
+        Program:{' '}
+        <span className="sh-set-path-inline">{emulator.executablePath}</span>
+      </div>
+      {emulator.profiles.map((profile) => (
+        <LaunchOptions
+          key={profile.id}
+          profile={profile}
+          onChanged={onChanged}
+        />
+      ))}
+      <div className="sh-set-form__foot">
+        <Button
+          variant="secondary"
+          busy={change.isPending}
+          busyLabel="Saving…"
+          onClick={() => change.mutate()}
+        >
+          Change program…
+        </Button>
+        <Button variant="ghost" onClick={() => setRemoving(true)}>
+          Remove
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+      {change.isError ? (
+        <p className="sh-set-error" role="alert">
+          {message(change.error, 'The program could not be changed.')}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
-function SourceForm({
-  initial,
-  profiles,
+/** One system's launch options (advanced: most people never change them). */
+function LaunchOptions({
+  profile,
+  onChanged,
+}: {
+  profile: EmulatorProfile
+  onChanged: () => Promise<void>
+}) {
+  const id = useId()
+  const [value, setValue] = useState(profile.argumentTemplate)
+  const save = useMutation({
+    mutationFn: () =>
+      emulationIpc.saveProfile({ ...profile, argumentTemplate: value }),
+    onSuccess: onChanged,
+  })
+  return (
+    <div className="sh-field">
+      <label htmlFor={id}>
+        {systemName(profile.platform)} · launch options ({'{rom}'} is the game
+        file)
+      </label>
+      <div className="sh-set-inline">
+        <input
+          id={id}
+          className="sh-input"
+          spellCheck={false}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value)
+            save.reset()
+          }}
+        />
+        <Button
+          variant="secondary"
+          disabled={value === profile.argumentTemplate || !value.trim()}
+          busy={save.isPending}
+          busyLabel="Saving…"
+          onClick={() => save.mutate()}
+        >
+          Save
+        </Button>
+      </div>
+      {save.isError ? (
+        <p className="sh-set-error" role="alert">
+          {message(save.error, 'The launch options could not be saved.')}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** A program the presets don't know: its name, the system it plays and how to start a game with it. */
+function CustomEmulatorForm({
+  path,
   onCancel,
   onSaved,
 }: {
-  initial: RomSourceInput
-  profiles: EmulatorProfile[]
+  path: string
   onCancel: () => void
   onSaved: () => Promise<void>
 }) {
-  const [draft, setDraft] = useState(initial)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const selected = useMemo(
-    () => profiles.find((profile) => profile.id === draft.emulatorProfileId),
-    [draft.emulatorProfileId, profiles],
-  )
+  const id = useId()
+  const [name, setName] = useState(fileStem(path))
+  const [system, setSystem] = useState(FIRST_SYSTEM)
+  const [args, setArgs] = useState('"{rom}"')
+  const extensions =
+    SYSTEMS.find((item) => item.id === system)?.extensions ?? []
   const save = useMutation({
-    mutationFn: (source: RomSourceInput) => emulationIpc.saveSource(source),
+    mutationFn: () =>
+      emulationIpc.saveProfile({
+        id: null,
+        name: name.trim(),
+        presetKind: null,
+        platform: system,
+        executablePath: path,
+        argumentTemplate: args,
+        workingDirectory: null,
+        supportedExtensions: extensions,
+      }),
     onSuccess: onSaved,
   })
-  const remove = useMutation({
-    mutationFn: () => emulationIpc.deleteSource(initial.id!),
-    onSuccess: onSaved,
-  })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    save.mutate()
+  }
   return (
-    <form
-      className="settings-form emulation-form"
-      onSubmit={(event) => {
-        event.preventDefault()
-        save.mutate(draft)
-      }}
-    >
-      <TextField
-        id="rom-source-label"
-        label="Directory label"
-        value={draft.label}
-        onChange={(label) => setDraft({ ...draft, label })}
-      />
-      <TextField
-        id="rom-source-path"
-        label="ROM directory"
-        value={draft.directoryPath}
-        onChange={(directoryPath) => setDraft({ ...draft, directoryPath })}
-        help="Absolute path. Reparse points are not traversed."
-      />
-      <label htmlFor="rom-source-profile">Default emulator profile</label>
-      <select
-        id="rom-source-profile"
-        required
-        value={draft.emulatorProfileId}
-        onChange={(event) => {
-          const profile = profiles.find(
-            (value) => value.id === event.target.value,
-          )
-          setDraft({
-            ...draft,
-            emulatorProfileId: event.target.value,
-            platform: profile?.platform ?? draft.platform,
-            supportedExtensions: profile
-              ? [...profile.supportedExtensions]
-              : draft.supportedExtensions,
-          })
-        }}
-      >
-        <option value="">Choose a profile</option>
-        {profiles.map((profile) => (
-          <option key={profile.id} value={profile.id}>
-            {profile.name} · {profile.platform}
-          </option>
-        ))}
-      </select>
-      <TextField
-        id="rom-source-platform"
-        label="Platform ID"
-        value={draft.platform}
-        onChange={(platform) => setDraft({ ...draft, platform })}
-      />
-      <TextField
-        id="rom-source-extensions"
-        label="Scanned extensions"
-        value={draft.supportedExtensions.join(', ')}
-        onChange={(value) =>
-          setDraft({ ...draft, supportedExtensions: extensions(value) })
-        }
-        help={
-          selected
-            ? `Must be a subset of ${selected.supportedExtensions.join(', ')}.`
-            : 'Comma-separated, without dots.'
-        }
-      />
-      <label>
-        <input
-          type="checkbox"
-          checked={draft.recursive}
-          onChange={(event) =>
-            setDraft({ ...draft, recursive: event.target.checked })
-          }
-        />{' '}
-        Scan nested directories
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={draft.enabled}
-          onChange={(event) =>
-            setDraft({ ...draft, enabled: event.target.checked })
-          }
-        />{' '}
-        Source enabled
-      </label>
-      {(save.isError || remove.isError) && (
-        <p className="form-error" role="alert">
-          {error(save.error ?? remove.error)}
-        </p>
-      )}
-      <div className="form-actions">
-        <button
-          className="primary-action"
-          disabled={save.isPending || remove.isPending}
-        >
-          {save.isPending ? 'Saving…' : 'Save directory'}
-        </button>
-        <button className="text-action" type="button" onClick={onCancel}>
-          Cancel
-        </button>
-        {initial.id && !confirmDelete ? (
-          <button
-            className="text-action danger"
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-          >
-            Delete directory
-          </button>
-        ) : null}
-      </div>
-      {confirmDelete ? (
-        <div className="confirmation">
-          <p>
-            Delete this directory configuration? Imported sources must be
-            disabled instead so identities and sessions are preserved.
-          </p>
-          <button
-            type="button"
-            className="text-action danger"
-            onClick={() => remove.mutate()}
-          >
-            Confirm delete
-          </button>
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => setConfirmDelete(false)}
-          >
-            Keep directory
-          </button>
+    <form className="sh-set-form" onSubmit={submit}>
+      <p className="sh-set-row__desc">
+        SHADOW HUB doesn’t know this program yet:{' '}
+        <span className="sh-set-path-inline">{path}</span>
+      </p>
+      <div className="sh-set-fields">
+        <div className="sh-field">
+          <label htmlFor={`${id}-name`}>Name</label>
+          <input
+            id={`${id}-name`}
+            className="sh-input"
+            value={name}
+            maxLength={128}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
+        <div className="sh-field">
+          <label htmlFor={`${id}-system`}>System</label>
+          <select
+            id={`${id}-system`}
+            className="sh-input"
+            value={system}
+            onChange={(event) => setSystem(event.target.value)}
+          >
+            {SYSTEMS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="sh-field">
+          <label htmlFor={`${id}-args`}>
+            Launch options ({'{rom}'} is the game file)
+          </label>
+          <input
+            id={`${id}-args`}
+            className="sh-input"
+            spellCheck={false}
+            value={args}
+            onChange={(event) => setArgs(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="sh-set-form__foot">
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!name.trim() || !args.trim()}
+          busy={save.isPending}
+          busyLabel="Adding…"
+        >
+          Add emulator
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      {save.isError ? (
+        <p className="sh-set-error" role="alert">
+          {message(save.error, 'The emulator could not be added.')}
+        </p>
       ) : null}
     </form>
   )
 }
 
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  help,
+function RomFolders({
+  sources,
+  profiles,
+  presets,
+  detected,
+  onChanged,
 }: {
-  id: string
-  label: string
-  value: string
-  onChange: (value: string) => void
-  help?: string
+  sources: RomSource[]
+  profiles: EmulatorProfile[]
+  presets: EmulatorPreset[]
+  detected: DetectedEmulator[]
+  onChanged: () => Promise<void>
 }) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [notNow, setNotNow] = useState<string[]>([])
+  const props = { profiles, presets, detected }
+  // Folders the emulators already list in their own settings: shown to confirm, never added by themselves.
+  const suggested = useQuery({
+    queryKey: [...KEY, 'suggestions'],
+    queryFn: emulationIpc.romSuggestions,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const suggestions = (suggested.data ?? []).filter(
+    (item) =>
+      !sources.some((source) => samePath(source.directoryPath, item.path)) &&
+      !notNow.some((path) => samePath(path, item.path)),
+  )
   return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        required={label !== 'Working directory (optional)'}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-describedby={help ? `${id}-help` : undefined}
-      />
-      {help ? (
-        <p id={`${id}-help`} className="field-help">
-          {help}
-        </p>
+    <SettingsSection title="ROM folders">
+      {sources.length === 0 && editing !== 'new' ? (
+        <SettingRow
+          title="No ROM folders yet"
+          description="Add the folder where you keep your games for one system."
+        />
       ) : null}
-    </>
+      {sources.map((source) => (
+        <RomFolderRow
+          key={source.id}
+          source={source}
+          profile={profiles.find((p) => p.id === source.emulatorProfileId)}
+          editing={editing === source.id}
+          onEdit={(on) => setEditing(on ? source.id : null)}
+          form={
+            <RomFolderForm
+              initial={source}
+              {...props}
+              onCancel={() => setEditing(null)}
+              onSaved={async () => {
+                setEditing(null)
+                await onChanged()
+              }}
+            />
+          }
+        />
+      ))}
+      {suggestions.map((item) => {
+        const key = `suggest:${item.path}`
+        const emulator =
+          presets.find((preset) => preset.id === item.presetId)?.name ??
+          item.presetId
+        return (
+          <SettingRow
+            key={key}
+            title={`Suggested from ${emulator}’s settings`}
+            description={
+              <>
+                <span className="sh-set-path-inline">{item.path}</span>
+                {item.systemId ? ` · ${systemName(item.systemId)}` : ''}
+              </>
+            }
+            extra={
+              editing === key ? (
+                <RomFolderForm
+                  initial={null}
+                  suggested={item}
+                  {...props}
+                  onCancel={() => setEditing(null)}
+                  onSaved={async () => {
+                    setEditing(null)
+                    await onChanged()
+                  }}
+                />
+              ) : undefined
+            }
+          >
+            {editing !== key ? (
+              <RowActions>
+                <Chip tone="info">Suggested</Chip>
+                <Button variant="secondary" onClick={() => setEditing(key)}>
+                  Review and add…
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => setNotNow((list) => [...list, item.path])}
+                >
+                  Not now
+                </Button>
+              </RowActions>
+            ) : null}
+          </SettingRow>
+        )
+      })}
+      <SettingRow
+        title="Add a ROM folder"
+        description="One folder per system. Games are added at the next scan."
+        extra={
+          editing === 'new' ? (
+            <RomFolderForm
+              initial={null}
+              {...props}
+              onCancel={() => setEditing(null)}
+              onSaved={async () => {
+                setEditing(null)
+                await onChanged()
+              }}
+            />
+          ) : undefined
+        }
+      >
+        {editing !== 'new' ? (
+          <Button variant="secondary" onClick={() => setEditing('new')}>
+            Add a ROM folder…
+          </Button>
+        ) : null}
+      </SettingRow>
+    </SettingsSection>
   )
 }
-function extensions(value: string) {
-  return value
-    .split(',')
-    .map((item) => item.trim().replace(/^\./, '').toLowerCase())
-    .filter(Boolean)
+
+function RomFolderRow({
+  source,
+  profile,
+  editing,
+  onEdit,
+  form,
+}: {
+  source: RomSource
+  profile: EmulatorProfile | undefined
+  editing: boolean
+  onEdit: (on: boolean) => void
+  form: ReactNode
+}) {
+  const count = useQuery({
+    queryKey: [
+      ...KEY,
+      'count',
+      source.directoryPath,
+      source.supportedExtensions,
+      source.recursive,
+    ],
+    queryFn: () =>
+      emulationIpc.countGames(
+        source.directoryPath,
+        source.supportedExtensions,
+        source.recursive,
+      ),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const games =
+    count.data != null
+      ? ` · ${count.data.toLocaleString()} ${count.data === 1 ? 'game' : 'games'}`
+      : ''
+  return (
+    <SettingRow
+      icon={<span>{systemShort(source.platform)}</span>}
+      title={systemName(source.platform)}
+      description={
+        <>
+          <span className="sh-set-path-inline">{source.directoryPath}</span> ·
+          plays with {profile?.name ?? 'no emulator'}
+          {games}
+          {source.status !== 'available' ? (
+            <span className="sh-set-keyline sh-set-warnline">
+              {source.status === 'disabled'
+                ? 'Turned off: not scanned.'
+                : (source.statusMessage ?? 'This folder can’t be found.')}
+            </span>
+          ) : count.isError ? (
+            <span className="sh-set-keyline sh-set-warnline">
+              {message(count.error, 'This folder can’t be read completely.')}
+            </span>
+          ) : null}
+        </>
+      }
+      extra={editing ? form : undefined}
+    >
+      {!editing ? (
+        <Button variant="secondary" onClick={() => onEdit(true)}>
+          Edit
+        </Button>
+      ) : null}
+    </SettingRow>
+  )
 }
-function error(value: unknown) {
-  return typeof value === 'string'
-    ? value
-    : value instanceof Error
-      ? value.message
-      : 'The emulation setting could not be saved.'
+
+/** Add or change a ROM folder: folder, system, how to play it, file types, and a dry-run count. */
+function RomFolderForm({
+  initial,
+  suggested,
+  profiles,
+  presets,
+  detected,
+  onCancel,
+  onSaved,
+}: {
+  initial: RomSource | null
+  /** A folder from an emulator's own settings: fills the form, still saved only by the person. */
+  suggested?: RomFolderSuggestion
+  profiles: EmulatorProfile[]
+  presets: EmulatorPreset[]
+  detected: DetectedEmulator[]
+  onCancel: () => void
+  onSaved: () => Promise<void>
+}) {
+  const id = useId()
+  const [folder, setFolder] = useState(
+    initial?.directoryPath ?? suggested?.path ?? '',
+  )
+  const [systemId, setSystemId] = useState(
+    initial?.platform ??
+      suggested?.systemId ??
+      (suggested ? systemsOf(suggested.presetId)[0]?.id : undefined) ??
+      FIRST_SYSTEM,
+  )
+  const system = SYSTEMS.find((item) => item.id === systemId)
+  const options = useMemo(
+    () => playOptions(system, systemId, detected, profiles, presets),
+    [system, systemId, detected, profiles, presets],
+  )
+  const [play, setPlay] = useState(
+    initial
+      ? `profile:${initial.emulatorProfileId}`
+      : suggested
+        ? `${suggested.presetId}:${suggested.executablePath}`
+        : '',
+  )
+  const chosen =
+    options.find((option) => option.key === play) ??
+    options.find(
+      (option) =>
+        option.profileId != null &&
+        option.profileId === initial?.emulatorProfileId &&
+        play === `profile:${initial.emulatorProfileId}`,
+    ) ??
+    options[0]
+  const allTypes = useMemo(
+    () => [
+      ...new Set([
+        ...(system?.extensions ?? []),
+        ...(initial?.platform === systemId ? initial.supportedExtensions : []),
+      ]),
+    ],
+    [system, systemId, initial],
+  )
+  const [types, setTypes] = useState<string[]>(
+    initial?.supportedExtensions ?? system?.extensions ?? [],
+  )
+  const [removing, setRemoving] = useState(false)
+
+  // A new system starts with its own file types (a saved folder keeps its own).
+  const chooseSystem = (next: string) => {
+    setSystemId(next)
+    setPlay('')
+    setTypes(
+      initial?.platform === next
+        ? initial.supportedExtensions
+        : (SYSTEMS.find((item) => item.id === next)?.extensions ?? []),
+    )
+  }
+
+  const recursive = initial?.recursive ?? true
+  const [debounced, setDebounced] = useState({ folder, types })
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced({ folder, types }), 300)
+    return () => window.clearTimeout(timer)
+  }, [folder, types])
+  const count = useQuery({
+    queryKey: [...KEY, 'count', debounced.folder, debounced.types, recursive],
+    queryFn: () =>
+      emulationIpc.countGames(debounced.folder, debounced.types, recursive),
+    enabled: !!debounced.folder && debounced.types.length > 0,
+    retry: false,
+  })
+
+  const browse = useMutation({
+    mutationFn: () => manualIpc.pickFolder('Choose the ROM folder'),
+    onSuccess: (path) => {
+      if (path) setFolder(path)
+    },
+  })
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!chosen) throw new Error('none')
+      const profileId =
+        chosen.profileId ?? (await emulationIpc.saveProfile(chosen.create!)).id
+      await emulationIpc.saveSource({
+        id: initial?.id ?? null,
+        label: system?.name ?? systemId,
+        directoryPath: folder,
+        platform: systemId,
+        emulatorProfileId: profileId,
+        supportedExtensions: types,
+        recursive,
+        enabled: initial?.enabled ?? true,
+      })
+    },
+    onSuccess: onSaved,
+  })
+  const remove = useMutation({
+    mutationFn: () => emulationIpc.deleteSource(initial!.id),
+    onSuccess: onSaved,
+  })
+
+  if (removing && initial)
+    return (
+      <ConfirmRemove
+        text="Remove this ROM folder? Its games leave the library at the next scan. The files in the folder stay where they are."
+        busy={remove.isPending}
+        error={
+          remove.isError
+            ? message(remove.error, 'The folder could not be removed.')
+            : null
+        }
+        onConfirm={() => remove.mutate()}
+        onCancel={() => setRemoving(false)}
+      />
+    )
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    save.mutate()
+  }
+  return (
+    <form className="sh-set-form" onSubmit={submit}>
+      <div className="sh-set-fields">
+        <div className="sh-field">
+          <span id={`${id}-folder`}>Folder</span>
+          <div className="sh-set-inline" aria-labelledby={`${id}-folder`}>
+            <span className="sh-set-path-inline sh-set-pathbox">
+              {folder || 'No folder chosen'}
+            </span>
+            <Button
+              variant="secondary"
+              busy={browse.isPending}
+              onClick={() => browse.mutate()}
+            >
+              Browse…
+            </Button>
+          </div>
+        </div>
+        <div className="sh-field">
+          <label htmlFor={`${id}-system`}>System</label>
+          <select
+            id={`${id}-system`}
+            className="sh-input"
+            value={systemId}
+            onChange={(event) => chooseSystem(event.target.value)}
+          >
+            {SYSTEMS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+            {!system ? <option value={systemId}>{systemId}</option> : null}
+          </select>
+        </div>
+        <div className="sh-field">
+          <label htmlFor={`${id}-play`}>Play with</label>
+          <select
+            id={`${id}-play`}
+            className="sh-input"
+            value={chosen?.key ?? ''}
+            disabled={options.length === 0}
+            onChange={(event) => setPlay(event.target.value)}
+          >
+            {options.length === 0 ? (
+              <option value="">No emulator for this system</option>
+            ) : null}
+            {options.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="sh-field">
+        <span>File types</span>
+        <div className="sh-set-typechips" role="group" aria-label="File types">
+          {allTypes.map((type) => {
+            const on = types.includes(type)
+            return (
+              <button
+                key={type}
+                type="button"
+                className={`sh-set-chip sh-set-typechip${on ? ' sh-set-chip--accent' : ''}`}
+                aria-pressed={on}
+                onClick={() =>
+                  setTypes((list) =>
+                    on ? list.filter((item) => item !== type) : [...list, type],
+                  )
+                }
+              >
+                .{type}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      {options.length === 0 ? (
+        <p className="sh-set-note">
+          No emulator on this PC plays {system?.name ?? systemId} yet. Add one
+          above{system?.cores.length ? ', or a RetroArch core for it' : ''}.
+        </p>
+      ) : null}
+      <p className="sh-set-note" role="status">
+        {!folder || types.length === 0
+          ? 'Choose a folder and file types to see how many games it has.'
+          : count.isFetching
+            ? 'Counting games…'
+            : count.isError
+              ? message(count.error, 'This folder can’t be read completely.')
+              : count.data != null
+                ? `Found ${count.data.toLocaleString()} ${count.data === 1 ? 'game' : 'games'} in this folder`
+                : ''}
+      </p>
+      <div className="sh-set-form__foot">
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={!folder || types.length === 0 || !chosen}
+          busy={save.isPending}
+          busyLabel="Saving…"
+        >
+          {initial ? 'Save folder' : 'Add folder'}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        {initial ? (
+          <Button variant="ghost" onClick={() => setRemoving(true)}>
+            Remove folder
+          </Button>
+        ) : null}
+      </div>
+      {save.isError || browse.isError ? (
+        <p className="sh-set-error" role="alert">
+          {message(
+            save.error ?? browse.error,
+            'The folder could not be saved.',
+          )}
+        </p>
+      ) : null}
+    </form>
+  )
 }
-function label(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ')
+
+function message(error: unknown, fallback: string) {
+  return typeof error === 'string' && error.length > 0 ? error : fallback
 }

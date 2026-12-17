@@ -86,7 +86,12 @@ describe('Privacy & diagnostics (Batch E6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open logs folder' }))
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getAllByText('Later update')).toHaveLength(1)
+    // No crash-reports row until crash reports exist; what leaves this PC is said plainly.
+    expect(screen.queryByText('Later update')).toBeNull()
+    expect(screen.queryByText('Send crash reports')).toBeNull()
+    expect(
+      screen.getByText(/keeps only a hash of it for about a day/),
+    ).toBeVisible()
     expect(
       await screen.findByText('No diagnostic entries are available.'),
     ).toBeVisible()

@@ -39,6 +39,8 @@ export function SettingRow({
   children,
   stacked = false,
   id,
+  icon,
+  extra,
 }: {
   title: ReactNode
   description?: ReactNode
@@ -47,9 +49,25 @@ export function SettingRow({
   stacked?: boolean
   /** Lets a control point at the row's title and description. */
   id?: string
+  /** A small square before the text (a source's mark or letters). */
+  icon?: ReactNode
+  /** A full-width part under the row (an inline form, a list). */
+  extra?: ReactNode
 }) {
   return (
-    <div className={cn('sh-set-row', stacked && 'sh-set-row--stacked')}>
+    <div
+      className={cn(
+        'sh-set-row',
+        stacked && 'sh-set-row--stacked',
+        extra != null && 'sh-set-row--extra',
+        icon != null && 'sh-set-row--icon',
+      )}
+    >
+      {icon != null ? (
+        <span className="sh-set-row__icon" aria-hidden="true">
+          {icon}
+        </span>
+      ) : null}
       <div className="sh-set-row__text">
         <div className="sh-set-row__title" id={id ? `${id}-title` : undefined}>
           {title}
@@ -61,8 +79,14 @@ export function SettingRow({
         ) : null}
       </div>
       {children}
+      {extra != null ? <div className="sh-set-row__extra">{extra}</div> : null}
     </div>
   )
+}
+
+/** Buttons and chips at the end of a row, kept together. */
+export function RowActions({ children }: { children: ReactNode }) {
+  return <div className="sh-set-row__actions">{children}</div>
 }
 
 /** A switch with its state in words beside it (never colour only). */
@@ -228,12 +252,22 @@ export function LaterUpdate({ now }: { now?: string }) {
 export function Chip({
   children,
   accent = false,
+  tone,
 }: {
   children: ReactNode
   accent?: boolean
+  /** ok: lime (connected, synced, added); info: ice (built in, found, uploading); warn: amber. */
+  tone?: 'ok' | 'info' | 'warn'
 }) {
   return (
-    <span className={cn('sh-set-chip', accent && 'sh-set-chip--accent')}>
+    <span
+      className={cn(
+        'sh-set-chip',
+        (accent || tone === 'ok') && 'sh-set-chip--accent',
+        tone === 'info' && 'sh-set-chip--info',
+        tone === 'warn' && 'sh-set-chip--warn',
+      )}
+    >
       {children}
     </span>
   )

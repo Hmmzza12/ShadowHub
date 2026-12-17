@@ -819,6 +819,92 @@ describe('Set location… for a game whose save folder is unknown', () => {
   })
 })
 
+describe('the save folder on the Saves card (Settings redesign)', () => {
+  function withFolder(path: string): SaveView {
+    const view = saves(2)
+    view.profiles[0]!.roots = [
+      {
+        id: 'r-1',
+        profileId: 'p-1',
+        path,
+        kind: 'directory',
+        origin: 'user',
+        confidence: 'user',
+        filtersJson: '{}',
+      },
+    ]
+    return view
+  }
+
+  it('says a folder SHADOW HUB found is found automatically', async () => {
+    configure({ saves: withFolder('C:\\Users\\You\\Saved Games\\Star Drift') })
+    vi.spyOn(saveIpc, 'discover').mockResolvedValue([
+      {
+        definitionId: 'd-1',
+        profile: 'Saves',
+        path: 'C:\\Users\\You\\Saved Games\\Star Drift',
+        available: true,
+        message: '',
+        filters: { extensions: [], include: [], exclude: [] },
+      },
+    ])
+    await renderDetails()
+    expect(
+      await within(side()).findByText(/Save folder · found automatically/),
+    ).toBeVisible()
+    expect(
+      within(side()).queryByRole('button', { name: 'Use automatic' }),
+    ).toBeNull()
+  })
+
+  it('changes the folder: the new one is added and backed up, the old one stops being backed up', async () => {
+    configure({ saves: withFolder('D:\\Old Saves') })
+    vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
+    vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('E:\\New Saves')
+    const create = vi.spyOn(saveIpc, 'create').mockResolvedValue('p-new')
+    const configureProfile = vi
+      .spyOn(saveIpc, 'configure')
+      .mockResolvedValue(undefined)
+    const backup = vi.spyOn(saveIpc, 'backup').mockResolvedValue({
+      snapshotId: 's-new',
+      changedFiles: 1,
+      message: '',
+    })
+    await renderDetails()
+    expect(
+      await within(side()).findByText(/Save folder · chosen by you/),
+    ).toBeVisible()
+    fireEvent.click(
+      within(side()).getByRole('button', { name: 'Change folder…' }),
+    )
+    const question = await screen.findByRole('dialog', {
+      name: 'Back up this folder for Star Drift?',
+    })
+    expect(create).not.toHaveBeenCalled()
+    fireEvent.click(
+      within(question).getByRole('button', { name: 'Back up this folder' }),
+    )
+    await waitFor(() => expect(backup).toHaveBeenCalledWith('p-new'))
+    expect(create).toHaveBeenCalledWith('g-1', 'Saves', [
+      {
+        path: 'E:\\New Saves',
+        filters: { extensions: [], include: [], exclude: [] },
+      },
+    ])
+    // The old folder keeps its copies; it is only no longer backed up.
+    expect(configureProfile).toHaveBeenCalledWith(
+      'p-1',
+      'Main',
+      false,
+      true,
+      false,
+    )
+    expect(create.mock.invocationCallOrder[0]!).toBeLessThan(
+      configureProfile.mock.invocationCallOrder[0]!,
+    )
+  })
+})
+
 describe('details cards: saves and missing games', () => {
   it('shows the saves card for each account state', async () => {
     configure()
@@ -832,7 +918,7 @@ describe('details cards: saves and missing games', () => {
     ).toBeVisible()
     expect(card()).toHaveTextContent('6 snapshots · 48 MB')
     expect(
-      within(card()).getByRole('button', { name: 'View history' }),
+      within(card()).getByRole('button', { name: 'History' }),
     ).toBeVisible()
     fireEvent.click(within(card()).getByRole('button', { name: 'Back up now' }))
     await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p-1'))

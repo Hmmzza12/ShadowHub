@@ -700,6 +700,17 @@ pub async fn export_library_snapshot(
         .map_err(|_| "The library export could not be created.".to_owned())
 }
 
+/// "What will change" if this snapshot is restored, compared with this library. Writes nothing.
+#[tauri::command]
+pub async fn compare_library_snapshot(
+    json: String,
+    snapshots: State<'_, LibrarySnapshotService>,
+) -> Result<crate::application::RestoreChanges, String> {
+    snapshots.compare_json(&json).await.map_err(|_| {
+        "This file isn't a SHADOW HUB library snapshot this version can read.".to_owned()
+    })
+}
+
 #[tauri::command]
 pub fn preview_library_snapshot(
     json: String,
@@ -741,23 +752,69 @@ pub fn steam_settings_status(settings: State<'_, SteamSettingsService>) -> Steam
     settings.status().into()
 }
 
+/// Saves the SteamID and Web API key after the same format checks as before, and asks Steam once whether
+/// it accepts the key (Settings redesign). A key Steam refuses is not saved; when Steam cannot be reached
+/// the key is saved unchecked. The key is never logged.
+/// Asks Steam whether a SteamID and Web API key work, by reading that account's owned games once.
+/// A private library still proves the key works.
+pub(crate) async fn check_steam_key(
+    steam_id: &str,
+    api_key: &str,
+) -> crate::application::provider_keys::KeyCheck {
+    use crate::application::provider_keys::KeyCheck;
+    let Ok(client) = crate::sources::steam::SteamOwnedGamesClient::new() else {
+        return KeyCheck::Unreachable;
+    };
+    match client
+        .fetch(&SourceInstanceId::new("steam-key-check"), steam_id, api_key)
+        .await
+    {
+        Ok(_) | Err(crate::sources::steam::SteamApiError::InaccessibleLibrary) => {
+            KeyCheck::Accepted
+        }
+        Err(crate::sources::steam::SteamApiError::Authentication) => KeyCheck::Refused,
+        Err(_) => KeyCheck::Unreachable,
+    }
+}
+
 #[tauri::command]
-pub fn save_steam_settings(
+pub async fn save_steam_settings(
     steam_id: String,
     api_key: String,
     settings: State<'_, SteamSettingsService>,
+    database: State<'_, crate::persistence::Database>,
 ) -> Result<SteamSettingsStatusDto, String> {
+    settings
+        .precheck(&steam_id, &api_key)
+        .map_err(safe_settings_error)?;
+    use crate::application::provider_keys::KeyCheck;
+    let checked = match check_steam_key(&steam_id, &api_key).await {
+        KeyCheck::Accepted => true,
+        KeyCheck::Refused => {
+            return Err("Steam didn't accept this key. Check it and try again.".into())
+        }
+        KeyCheck::Unreachable => false,
+    };
     settings
         .save(&steam_id, &api_key)
         .map_err(safe_settings_error)?;
+    crate::application::provider_keys::record(
+        database.pool(),
+        "steam",
+        checked,
+        crate::extensions::service::now(),
+    )
+    .await?;
     Ok(settings.status().into())
 }
 
 #[tauri::command]
-pub fn remove_steam_settings(
+pub async fn remove_steam_settings(
     settings: State<'_, SteamSettingsService>,
+    database: State<'_, crate::persistence::Database>,
 ) -> Result<SteamSettingsStatusDto, String> {
     settings.remove().map_err(safe_settings_error)?;
+    crate::application::provider_keys::forget(database.pool(), "steam").await?;
     Ok(settings.status().into())
 }
 
