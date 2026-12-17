@@ -9,7 +9,6 @@ use crate::persistence::{Database, LibrarySnapshot, SnapshotPersistenceError, Sn
 
 const FORMAT: &str = "shadow-hub-library";
 const FORMAT_VERSION: u32 = 11;
-const MAX_SCHEMA_VERSION: i64 = 49;
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RECORDS_PER_COLLECTION: usize = 100_000;
 const MAX_TOTAL_RECORDS: usize = 500_000;
@@ -20,12 +19,31 @@ const MAX_PATH_CHARS: usize = 32_768;
 #[derive(Clone)]
 pub struct LibrarySnapshotService {
     store: SnapshotStore,
+    database: Database,
+}
+
+/// "What will change" before a restore (Settings › System): the snapshot compared with this library.
+/// Read-only: nothing is written.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreChanges {
+    pub snapshot: SnapshotPreview,
+    pub exported_at: i64,
+    /// Games in the snapshot that this library doesn't have.
+    pub games_added: usize,
+    /// Games in both: their details, ratings and play time come back as they were in the snapshot.
+    pub games_restored: usize,
+    /// Games in this library but not in the snapshot: they leave the library (their files stay).
+    pub games_leaving: usize,
+    /// Play sessions in the snapshot that this library doesn't have.
+    pub sessions_added: usize,
 }
 
 impl LibrarySnapshotService {
     pub fn new(database: &Database) -> Self {
         Self {
             store: SnapshotStore::new(database),
+            database: database.clone(),
         }
     }
 
@@ -37,6 +55,40 @@ impl LibrarySnapshotService {
             return Err(SnapshotError::TooLarge);
         }
         Ok(json)
+    }
+
+    pub async fn compare_json(&self, json: &str) -> Result<RestoreChanges, SnapshotError> {
+        let snapshot = parse_and_validate(json)?;
+        let pool = self.database.pool();
+        let games: HashSet<String> = sqlx::query_scalar("SELECT id FROM games")
+            .fetch_all(pool)
+            .await
+            .map_err(|_| SnapshotError::Invalid("current library"))?
+            .into_iter()
+            .collect();
+        let sessions: HashSet<String> = sqlx::query_scalar("SELECT id FROM play_sessions")
+            .fetch_all(pool)
+            .await
+            .map_err(|_| SnapshotError::Invalid("current play sessions"))?
+            .into_iter()
+            .collect();
+        let incoming: HashSet<&str> = snapshot.games.iter().map(|game| game.id.as_str()).collect();
+        let games_added = incoming.iter().filter(|id| !games.contains(**id)).count();
+        Ok(RestoreChanges {
+            snapshot: SnapshotPreview::from(&snapshot),
+            exported_at: snapshot.exported_at,
+            games_added,
+            games_restored: incoming.len() - games_added,
+            games_leaving: games
+                .iter()
+                .filter(|id| !incoming.contains(id.as_str()))
+                .count(),
+            sessions_added: snapshot
+                .play_sessions
+                .iter()
+                .filter(|session| !sessions.contains(&session.id))
+                .count(),
+        })
     }
 
     pub fn preview_json(&self, json: &str) -> Result<SnapshotPreview, SnapshotError> {
@@ -107,7 +159,8 @@ fn validate(snapshot: &LibrarySnapshot) -> Result<(), SnapshotError> {
     }
     if snapshot.exported_at < 0
         || Uuid::parse_str(&snapshot.dataset.id).is_err()
-        || !(1..=MAX_SCHEMA_VERSION).contains(&snapshot.dataset.schema_version)
+        || !(1..=crate::persistence::latest_schema_version())
+            .contains(&snapshot.dataset.schema_version)
         || snapshot.dataset.library_revision < 0
         || snapshot.dataset.created_at < 0
         || snapshot.dataset.updated_at < snapshot.dataset.created_at

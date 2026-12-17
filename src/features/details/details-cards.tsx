@@ -14,7 +14,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
-import { saveError, saveIpc } from '@/lib/save-ipc'
+import { saveError, saveIpc, type SaveCandidate } from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
 import {
   formatBytes,
@@ -118,6 +118,31 @@ export function SavesCard({
       <p className="sh-card__text" data-copies>
         {line}
       </p>
+      {saves.sizeSkip ? (
+        <p className="sh-card__text sh-card__warn" role="status">
+          The last backup was skipped: these saves are{' '}
+          {formatBytes(saves.sizeSkip.sizeBytes)}, over the{' '}
+          {formatBytes(saves.sizeSkip.limitBytes)} limit per game.{' '}
+          <button
+            type="button"
+            className="sh-link"
+            onClick={() =>
+              void navigate({ to: '/settings', search: { page: 'saves' } })
+            }
+          >
+            Change the limit
+          </button>
+        </p>
+      ) : null}
+      {!compact && saves.activeProfile && saves.activeRoot ? (
+        <SaveFolder
+          game={game}
+          profileId={saves.activeProfile.id}
+          profileName={saves.activeProfile.name}
+          autoBackup={saves.activeProfile.autoBackup}
+          path={saves.activeRoot.path}
+        />
+      ) : null}
       <div className="sh-card__actions">
         {saves.conflict ? (
           <Button variant="secondary" onClick={() => openTab('saves')}>
@@ -168,7 +193,7 @@ export function SavesCard({
               className="sh-link"
               onClick={() => openTab('saves')}
             >
-              View history
+              History
             </button>
           )
         ) : null}
@@ -357,14 +382,106 @@ function longDate(date: Date) {
 }
 
 /**
- * "Set location…": for a game whose save folder isn't known, the user picks it in Windows'
- * folder picker; after one question it is backed up like any other game's saves.
+ * The save folder on the Saves card (Settings redesign): where the saves are, whether SHADOW HUB found it
+ * or you chose it, and Change folder… / Open folder / Use automatic. Changing keeps the old folder's
+ * backups; the new folder is backed up at once.
  */
-export function SetSaveLocation({ game }: { game: LibraryItem }) {
+function SaveFolder({
+  game,
+  profileId,
+  profileName,
+  autoBackup,
+  path,
+}: {
+  game: LibraryItem
+  profileId: string
+  profileName: string
+  autoBackup: boolean
+  path: string
+}) {
+  const found = useQuery({
+    queryKey: ['saves', 'discover', game.id],
+    queryFn: () => saveIpc.discover(game.id, null),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const same = (a: string, b: string) =>
+    a.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() ===
+    b.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+  const candidates = (found.data ?? []).filter((c) => c.available)
+  const automatic = candidates.some((c) => same(c.path, path))
+  const suggestion = automatic ? null : (candidates[0] ?? null)
+  const [error, setError] = useState<string | null>(null)
+  const open = useMutation({
+    mutationFn: () => saveIpc.openFolder(profileId),
+    onError: (cause) => setError(saveError(cause)),
+  })
+  const replacing = { profileId, name: profileName, autoBackup }
+  return (
+    <div className="sh-card__folder">
+      <div className="sh-card__text">
+        Save folder ·{' '}
+        {found.isPending
+          ? '…'
+          : automatic
+            ? 'found automatically'
+            : 'chosen by you'}
+      </div>
+      <p className="sh-card__path" title={path}>
+        {path}
+      </p>
+      <div className="sh-card__actions">
+        <SetSaveLocation game={game} replacing={replacing} />
+        <button
+          type="button"
+          className="sh-link"
+          onClick={() => {
+            setError(null)
+            open.mutate()
+          }}
+        >
+          Open folder
+        </button>
+        {suggestion ? (
+          <SetSaveLocation
+            game={game}
+            replacing={replacing}
+            automatic={suggestion}
+          />
+        ) : null}
+      </div>
+      {error ? (
+        <p className="sh-field__message sh-field__message--error" role="alert">
+          <span aria-hidden="true">●</span> {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * "Set location…" for a game whose save folder isn't known, "Change folder…" for one that is, and
+ * "Use automatic" for the folder SHADOW HUB found: the user confirms the folder once, then it is backed
+ * up like any other game's saves. The folder it replaces stops being backed up; its copies stay.
+ */
+export function SetSaveLocation({
+  game,
+  replacing,
+  automatic,
+}: {
+  game: LibraryItem
+  replacing?: { profileId: string; name: string; autoBackup: boolean }
+  automatic?: SaveCandidate
+}) {
   const queryClient = useQueryClient()
   const [folder, setFolder] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const pick = async () => {
+    if (automatic) {
+      setError(null)
+      setFolder(automatic.path)
+      return
+    }
     const chosen = await manualIpc
       .pickFolder(`Choose where ${game.title} keeps its saves`)
       .catch(() => null)
@@ -375,29 +492,60 @@ export function SetSaveLocation({ game }: { game: LibraryItem }) {
   }
   const save = useMutation({
     mutationFn: async (path: string) => {
-      const profileId = await saveIpc.create(game.id, 'Saves', [
-        { path, filters: { extensions: [], include: [], exclude: [] } },
-      ])
+      const profileId = await saveIpc.create(
+        game.id,
+        automatic?.profile.trim() ? automatic.profile.slice(0, 80) : 'Saves',
+        [
+          {
+            path,
+            filters: automatic?.filters ?? {
+              extensions: [],
+              include: [],
+              exclude: [],
+            },
+          },
+        ],
+      )
+      if (replacing)
+        await saveIpc.configure(
+          replacing.profileId,
+          replacing.name,
+          false,
+          replacing.autoBackup,
+          false,
+        )
       return saveIpc.backup(profileId)
     },
     onSuccess: () => {
       setFolder(null)
-      void queryClient.invalidateQueries({ queryKey: ['saves'] })
-      void queryClient.invalidateQueries({ queryKey: ['library'] })
       toasts.done({ title: 'Save folder set · backed up', detail: game.title })
     },
     onError: (cause) => setError(saveError(cause)),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['saves'] })
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+    },
   })
   return (
     <>
-      <Button variant="ghost" onClick={() => void pick()}>
-        Set location…
-      </Button>
+      {replacing ? (
+        <button type="button" className="sh-link" onClick={() => void pick()}>
+          {automatic ? 'Use automatic' : 'Change folder…'}
+        </button>
+      ) : (
+        <Button variant="ghost" onClick={() => void pick()}>
+          Set location…
+        </Button>
+      )}
       {folder ? (
         <ModalDialog
           open
           title={`Back up this folder for ${game.title}?`}
-          description="Everything in it is copied into SHADOW HUB's backups now and after you play. Nothing in the folder is changed."
+          description={
+            replacing
+              ? 'Everything in it is copied into SHADOW HUB’s backups now and after you play. Nothing in the folder is changed. Copies of the old folder stay in History.'
+              : "Everything in it is copied into SHADOW HUB's backups now and after you play. Nothing in the folder is changed."
+          }
           onCancel={() => setFolder(null)}
           actions={
             <>

@@ -259,6 +259,205 @@
   flex: 1;
   min-width: 0;
 }
+/* Settings redesign: a source's tile before the text, an inline form under the row. */
+.sh-set-row--icon {
+  gap: 16px;
+}
+.sh-set-row--extra {
+  flex-wrap: wrap;
+}
+.sh-set-row__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-medium);
+  background: var(--sh-sunk);
+  color: var(--sh-foreground);
+  font-size: var(--sh-size-small);
+  font-weight: var(--sh-weight-heading);
+}
+.sh-set-row__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sh-set-row__extra {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sh-set-row--icon > .sh-set-row__extra {
+  margin-left: 56px;
+}
+/* An inline form inside a row (a key, a ROM folder): sunk panel, fields in a grid. */
+.sh-set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-large);
+  background: var(--sh-sunk);
+}
+.sh-set-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.sh-set-form__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sh-set-form__foot > .sh-set-link {
+  margin-left: auto;
+}
+/* "Key ending in 4f2a · checked 2 min ago" under a source's description. */
+.sh-set-keyline {
+  display: block;
+  margin-top: 2px;
+  color: var(--sh-text-3);
+}
+/* Emulators: the scan line, paths inside a description, file-type chips. */
+.sh-set-scanline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: -4px 0 20px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+.sh-set-scanline > [role='status'] {
+  margin-right: auto;
+}
+.sh-set-path-inline {
+  font-family: var(--sh-font-numbers);
+  font-size: var(--sh-size-meta);
+  overflow-wrap: anywhere;
+}
+.sh-set-warnline {
+  color: var(--sh-warning-text);
+}
+.sh-set-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sh-set-inline > .sh-input {
+  flex: 1;
+  min-width: 0;
+}
+.sh-set-pathbox {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--sh-line-2);
+  border-radius: calc(var(--sh-radius-card) / 1.5);
+  background: var(--sh-background);
+  color: var(--sh-text-2);
+}
+.sh-set-typechips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.sh-set-typechip {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.sh-set-typechip:focus-visible {
+  outline: 2px solid var(--sh-focus-ring);
+  outline-offset: 2px;
+}
+/* Saves & backups: the page's own buttons above the summary, the GB field. */
+.sh-set-pagehead {
+  margin: -4px 0 16px;
+}
+.sh-set-gb {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-set-gb > .sh-input {
+  width: 96px;
+  text-align: right;
+}
+.sh-set-gb > .sh-set-error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
+}
+/* Cloud: a list of changes inside a panel. */
+.sh-set-changes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--sh-size-small);
+  line-height: 1.6;
+  color: var(--sh-text-2);
+}
+/* The advanced part of a Cloud save row keeps its earlier form, inside a sunk panel. */
+.sh-cloud-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-large);
+  background: var(--sh-sunk);
+  font-size: var(--sh-size-small);
+  color: var(--sh-text-2);
+}
+/* About: the open-source licences list. */
+.sh-licences {
+  max-height: 360px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.sh-licences > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  border-top: 1px solid var(--sh-line);
+  font-size: var(--sh-size-small);
+}
+.sh-licences > li:first-child {
+  border-top: none;
+}
+.sh-licences__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--sh-foreground);
+}
+.sh-licences__meta,
+.sh-licences__licence {
+  color: var(--sh-text-3);
+}
+.sh-licences__licence {
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+}
+.sh-set-form .sh-set-note,
+.sh-set-form .sh-set-error {
+  margin: 0;
+}
 .sh-set-row__title {
   font-size: var(--sh-size-body);
   font-weight: var(--sh-weight-strong);
@@ -454,6 +653,14 @@
 .sh-set-chip--accent {
   background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
   color: var(--sh-accent-text);
+}
+.sh-set-chip--info {
+  background: color-mix(in srgb, var(--sh-saves) 16%, transparent);
+  color: var(--sh-saves-text);
+}
+.sh-set-chip--warn {
+  background: var(--sh-warning-surface);
+  color: var(--sh-warning-text);
 }
 .sh-set-link {
   padding: 0;

@@ -20,7 +20,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('System & updates and About (W-E4)', () => {
+describe('System and About', () => {
   it('says the version and where a portable copy keeps its data', async () => {
     vi.spyOn(appIpc, 'about').mockResolvedValue({
       version: '0.1.0',
@@ -30,12 +30,11 @@ describe('System & updates and About (W-E4)', () => {
     })
     vi.spyOn(recoveryIpc, 'exportSnapshot').mockResolvedValue('{}')
     render(<SystemPage />, { wrapper })
-    expect(await screen.findByText('0.1.0')).toBeVisible()
+    expect(await screen.findByText('SHADOW HUB 0.1.0 · portable')).toBeVisible()
     expect(screen.getByText('E:\\Shelf\\SHADOW HUB\\data')).toBeVisible()
-    expect(
-      screen.getByText(/Portable: the library, logs and backups/),
-    ).toBeVisible()
-    expect(screen.getByText('Later update')).toBeVisible()
+    // Updates stay hidden until auto-update exists.
+    expect(screen.queryByText('Updates')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open folder' })).toBeEnabled()
     expect(
       screen.getByRole('region', { name: 'Library snapshot' }),
     ).toBeInTheDocument()

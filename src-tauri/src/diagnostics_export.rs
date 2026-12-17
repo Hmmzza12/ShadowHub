@@ -66,11 +66,18 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "startup_animation",
             "library_tiles",
             "onboarding",
+            "developer_options",
         ],
     ),
     (
         "save_settings",
-        &["auto_backup", "keep_latest", "daily_days", "cap_bytes"],
+        &[
+            "auto_backup",
+            "keep_latest",
+            "daily_days",
+            "cap_bytes",
+            "game_cap_bytes",
+        ],
     ),
 ];
 

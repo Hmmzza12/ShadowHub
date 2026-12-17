@@ -6,6 +6,15 @@ use super::DatabaseError;
 
 pub(super) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// The newest migration this build carries: the highest schema a library snapshot may come from.
+pub fn latest_version() -> i64 {
+    MIGRATOR
+        .iter()
+        .map(|migration| migration.version)
+        .max()
+        .unwrap_or(0)
+}
+
 #[derive(Debug)]
 pub(super) struct MigrationState {
     pub current_version: i64,

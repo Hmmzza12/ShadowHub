@@ -28,6 +28,29 @@ pub struct Igdb {
     http: ProviderHttp,
     token: Mutex<Option<Token>>,
 }
+/// Asks Twitch whether a Client ID and secret work, before they are saved (Settings). Ok(false): Twitch
+/// refused them; Err: Twitch could not be reached. The secret is sent only to Twitch and never logged.
+pub async fn check_keys(client_id: &str, secret: &str) -> Result<bool, ProviderError> {
+    let http = ProviderHttp::new()?;
+    let result = http
+        .json::<TokenResponse>(
+            http.client
+                .post("https://id.twitch.tv/oauth2/token")
+                .form(&[
+                    ("client_id", client_id),
+                    ("client_secret", secret),
+                    ("grant_type", "client_credentials"),
+                ]),
+        )
+        .await;
+    match result {
+        Ok(response) => Ok(!response.access_token.is_empty()),
+        Err(ProviderError::Safe {
+            code: "credentials_rejected" | "request_rejected",
+        }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
 impl Igdb {
     pub fn new(settings: ProviderSettings) -> Result<Self, ProviderError> {
         Ok(Self {

@@ -622,6 +622,7 @@ pub async fn sgdb_save_key(
     browser: State<'_, SgdbBrowser>,
     settings: State<'_, crate::providers::settings::ProviderSettings>,
     metadata: State<'_, crate::application::metadata_service::MetadataService>,
+    database: State<'_, crate::persistence::Database>,
 ) -> Result<SgdbKeySaved, String> {
     let key: String = key.chars().filter(|c| !c.is_whitespace()).collect();
     if key.len() < 8
@@ -642,6 +643,13 @@ pub async fn sgdb_save_key(
     settings
         .save("steamgriddb", "", &key)
         .map_err(|_| "sgdb_keychain".to_owned())?;
+    crate::application::provider_keys::record(
+        database.pool(),
+        "steamgriddb",
+        checked,
+        crate::extensions::service::now(),
+    )
+    .await?;
     Ok(SgdbKeySaved { checked })
 }
 
@@ -650,9 +658,11 @@ pub async fn sgdb_save_key(
 pub async fn sgdb_remove_key(
     settings: State<'_, crate::providers::settings::ProviderSettings>,
     metadata: State<'_, crate::application::metadata_service::MetadataService>,
+    database: State<'_, crate::persistence::Database>,
 ) -> Result<(), String> {
     metadata.cancel().await?;
     settings
         .remove("steamgriddb")
-        .map_err(|_| "sgdb_keychain".to_owned())
+        .map_err(|_| "sgdb_keychain".to_owned())?;
+    crate::application::provider_keys::forget(database.pool(), "steamgriddb").await
 }

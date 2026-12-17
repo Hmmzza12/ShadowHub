@@ -46,8 +46,9 @@ describe('settings shell (Batch E)', () => {
     ).toEqual([
       'Saves & backups',
       'Disk space',
-      'Save Guard & Discord Preview',
+      'Save Guard & Discord',
       'Cloud & devices',
+      'Connected accounts',
       'Plans & billing',
       'Account & security',
       'Privacy & diagnostics',
@@ -61,7 +62,7 @@ describe('settings shell (Batch E)', () => {
     ).toBeVisible()
   })
 
-  it('lays every row out as the icon, then the name, and marks an unfinished page with a small chip (D73)', async () => {
+  it('lays every row out as the icon, then the name (D73)', async () => {
     configure()
     const nav = await renderAt('/settings')
     const row = within(nav).getByRole('button', {
@@ -75,7 +76,8 @@ describe('settings shell (Batch E)', () => {
     expect(row.querySelector('.sh-settings__label')!.textContent).toBe(
       'Save Guard & Discord',
     )
-    expect(row.querySelector('.sh-settings__tag')!.textContent).toBe('Preview')
+    // Built in round 3E: no Preview chip any more (Settings redesign).
+    expect(row.querySelector('.sh-settings__tag')).toBeNull()
     // The whole name is in the tooltip, for when a narrow row cuts it with an ellipsis.
     expect(row).toHaveAttribute('title', 'Save Guard & Discord')
     // Finished pages have no chip.
@@ -84,12 +86,11 @@ describe('settings shell (Batch E)', () => {
         .getByRole('button', { name: 'Appearance' })
         .querySelector('.sh-settings__tag'),
     ).toBeNull()
-    // The title of the page carries the chip too.
     fireEvent.click(row)
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Save Guard & Discord Preview',
+        name: 'Save Guard & Discord',
       }),
     ).toBeVisible()
   })

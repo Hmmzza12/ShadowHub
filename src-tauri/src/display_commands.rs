@@ -70,6 +70,21 @@ pub async fn save_ui_preferences(
     Ok(preferences)
 }
 
+/// Developer options (Settings › System): this PC only.
+#[tauri::command]
+pub async fn developer_options(database: State<'_, Database>) -> Result<bool, String> {
+    crate::application::ui_preferences::developer_options(database.pool()).await
+}
+
+#[tauri::command]
+pub async fn set_developer_options(
+    on: bool,
+    database: State<'_, Database>,
+) -> Result<bool, String> {
+    crate::application::ui_preferences::set_developer_options(database.pool(), on).await?;
+    Ok(on)
+}
+
 /// Whether the welcome still shows on this PC (onboarding, 5.9).
 #[tauri::command]
 pub async fn onboarding_state(database: State<'_, Database>) -> Result<String, String> {

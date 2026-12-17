@@ -242,6 +242,17 @@ export interface SnapshotPreview {
   playSessions: number
 }
 
+/** Settings › System's "What will change" before a library restore. */
+export interface SnapshotChanges {
+  snapshot: SnapshotPreview
+  /** Unix ms when the snapshot was made. */
+  exportedAt: number
+  gamesAdded: number
+  gamesRestored: number
+  gamesLeaving: number
+  sessionsAdded: number
+}
+
 export interface RestoreSchedule {
   restartRequired: boolean
   recoveryBackupCreated: boolean
@@ -379,6 +390,10 @@ export const recoveryIpc = {
   },
   previewSnapshot(json: string) {
     return invoke<SnapshotPreview>('preview_library_snapshot', { json })
+  },
+  /** What restoring this snapshot would change in this library; reads only, writes nothing. */
+  compareSnapshot(json: string) {
+    return invoke<SnapshotChanges>('compare_library_snapshot', { json })
   },
   restoreSnapshot(json: string, confirmed: boolean) {
     return invoke<RestoreSchedule>('restore_library_snapshot', {

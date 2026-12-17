@@ -32,6 +32,12 @@ pub fn app_about(about: State<'_, AppAbout>) -> AppAbout {
     about.inner().clone()
 }
 
+/// Shows this copy's data folder in File Explorer (Settings › System). The page passes no path.
+#[tauri::command]
+pub fn open_data_folder(about: State<'_, AppAbout>) -> Result<(), String> {
+    crate::infrastructure::explorer::open_folder(std::path::Path::new(&about.data_folder))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

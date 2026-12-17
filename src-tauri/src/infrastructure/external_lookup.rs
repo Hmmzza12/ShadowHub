@@ -16,6 +16,16 @@ pub fn open_steamgriddb_api_page() -> Result<(), String> {
     open("https://www.steamgriddb.com/profile/preferences/api")
 }
 
+/// Where a person gets their own keys for a service (fixed addresses): IGDB's account setup on Twitch, and
+/// Steam's Web API key page.
+pub fn open_key_help(service: &str) -> Result<(), String> {
+    match service {
+        "igdb" => open("https://api-docs.igdb.com/#account-creation"),
+        "steam" => open("https://steamcommunity.com/dev/apikey"),
+        _ => Err("That page is not available.".into()),
+    }
+}
+
 /// An image search for these words in the browser (DuckDuckGo, SafeSearch on), when the picker's own web
 /// search cannot answer. The address is built here from the words; nothing else is opened.
 pub fn open_web_image_search(query: &str) -> Result<(), String> {

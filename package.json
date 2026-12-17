@@ -13,6 +13,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node scripts/run-with-timeout.mjs 600 vitest run",
+    "licences": "node scripts/licences/generate-licences.mjs",
+    "prebuild": "node scripts/licences/generate-licences.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

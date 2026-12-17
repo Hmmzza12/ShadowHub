@@ -49,6 +49,8 @@ pub struct View {
     pub stored_bytes: Option<u64>,
     pub busy: bool,
     pub game_titles: std::collections::BTreeMap<String, String>,
+    /// Profiles whose last backup was skipped for the size limit per game (shown on the game's Saves card).
+    pub size_skips: Vec<super::store::SizeSkip>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,12 +219,20 @@ impl SaveEngine {
             .await
             .ok()
             .and_then(std::result::Result::ok);
+        let size_skips = self
+            .store
+            .size_skips()
+            .await?
+            .into_iter()
+            .filter(|skip| profiles.iter().any(|p| p.profile.id == skip.profile_id))
+            .collect();
         Ok(View {
             stored_bytes,
             game_titles:sqlx::query_as::<_,(String,String)>("SELECT g.id,g.title FROM games g WHERE EXISTS(SELECT 1 FROM save_profiles p WHERE p.game_id=g.id) ORDER BY g.id").fetch_all(&self.store.0).await.map_err(db)?.into_iter().collect(),
             profiles,
             jobs,
             settings: self.store.settings().await?,
+            size_skips,
             total_bytes: self.store.usage().await?,
             busy: self.gate.try_lock().is_err(),
         })
@@ -415,7 +425,12 @@ impl SaveEngine {
         let cancel = self.cancel.clone();
         let policy = self.store.settings().await?;
         let snapshot_reason = reason.to_owned();
-        let (manifest, changed) = tokio::task::spawn_blocking(move || {
+        // The size limit per game never blocks the safety copy a restore makes first.
+        let game_cap = policy
+            .game_cap_bytes
+            .filter(|_| reason != "pre_restore")
+            .and_then(|limit| u64::try_from(limit).ok());
+        let (manifest, changed, too_big) = tokio::task::spawn_blocking(move || {
             let mut captured = fs::capture(&roots, &data, &cancel)?;
             let content_hash = Manifest::content_identity(&captured.entries)?;
             if !force
@@ -423,9 +438,12 @@ impl SaveEngine {
                     m.content_hash == content_hash && fs::verify(&base, m, &cancel).is_ok()
                 })
             {
-                return Ok::<_, String>((None, 0));
+                return Ok::<_, String>((None, 0, None));
             }
             let total: u64 = captured.entries.iter().map(|e| e.size).sum();
+            if game_cap.is_some_and(|limit| total > limit) {
+                return Ok((None, 0, Some(total)));
+            }
             let manifest = Manifest {
                 version: 1,
                 id: id(),
@@ -452,10 +470,16 @@ impl SaveEngine {
                 return Err("save_tree_changed_retry".into());
             }
             fs::verify(&base, &manifest, &cancel)?;
-            Ok((Some(manifest), changed))
+            Ok((Some(manifest), changed, None))
         })
         .await
         .map_err(worker)??;
+        if let (Some(size), Some(limit)) = (too_big, game_cap) {
+            self.store.record_size_skip(profile, size, limit).await?;
+            crate::events::notify("saves");
+            return Err("save_game_cap_reached".into());
+        }
+        self.store.clear_size_skip(profile).await?;
         if let Some(m) = manifest {
             self.store.publish(&m, changed).await?;
             let result = BackupResult {

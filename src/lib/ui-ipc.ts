@@ -69,6 +69,10 @@ export const uiIpc = {
   onboarding: () => invoke<OnboardingState>('onboarding_state'),
   setOnboarding: (state: OnboardingState) =>
     invoke<OnboardingState>('set_onboarding_state', { state }),
+  /** Developer options (Settings › System): shows Extensions, Local achievements and Save rules. */
+  developerOptions: () => invoke<boolean>('developer_options'),
+  setDeveloperOptions: (on: boolean) =>
+    invoke<boolean>('set_developer_options', { on }),
 }
 export type OnboardingState = 'pending' | 'done'
 export const ONBOARDING_KEY = ['onboarding'] as const

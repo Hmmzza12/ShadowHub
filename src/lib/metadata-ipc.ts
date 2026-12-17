@@ -127,8 +127,6 @@ export const metadataIpc = {
     invoke<{ providerId: string; configured: boolean; unavailable: boolean }[]>(
       'metadata_settings_status',
     ),
-  saveSettings: (providerId: string, clientId: string, secret: string) =>
-    invoke<void>('save_metadata_settings', { providerId, clientId, secret }),
   removeSettings: (providerId: string) =>
     invoke<void>('remove_metadata_settings', { providerId }),
 }

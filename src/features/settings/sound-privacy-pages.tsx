@@ -5,7 +5,6 @@ import { diagnosticIpc } from '@/lib/ipc'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { ExportDiagnostics } from './export-diagnostics'
 import {
-  LaterUpdate,
   Segmented,
   SettingRow,
   SettingsSection,
@@ -98,6 +97,12 @@ export function PrivacyPage() {
   const open = useMutation({ mutationFn: diagnosticIpc.openFolder })
   return (
     <>
+      <SettingsSection title="Achievement lists">
+        <SettingRow
+          title="Fetched from SHADOW HUB's server"
+          description="Without a Steam key, a matched game's Steam app number and the app's language are sent to SHADOW HUB's server to fetch the game's public achievement list. The server sees your IP address and keeps only a hash of it for about a day. No account and no game names are sent."
+        />
+      </SettingsSection>
       <SettingsSection title="Diagnostics">
         <SettingRow
           title="Logs"
@@ -112,12 +117,6 @@ export function PrivacyPage() {
           description="A zip you can send with a bug report: logs, versions and a few settings. You see the file list before you save it."
         >
           <ExportDiagnostics />
-        </SettingRow>
-        <SettingRow
-          title="Send crash reports"
-          description="Off by default. Only the error, never your files or game list."
-        >
-          <LaterUpdate now="Off" />
         </SettingRow>
       </SettingsSection>
       {open.error ? (

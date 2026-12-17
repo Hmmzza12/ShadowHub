@@ -163,6 +163,15 @@ export function useSaveSummary(gameId: string) {
       null,
     ),
     conflict: bindings.some((binding) => binding.state === 'conflict'),
+    /** The active save folder's first root (Settings redesign: shown on the Saves card). */
+    activeRoot: profiles.find((view) => view.profile.active)?.roots[0] ?? null,
+    /** The last backup was skipped: the saves are over the size limit per game. */
+    sizeSkip:
+      (saves.data?.sizeSkips ?? []).find((skip) =>
+        profiles.some(
+          (view) => view.profile.active && view.profile.id === skip.profileId,
+        ),
+      ) ?? null,
   }
 }
 

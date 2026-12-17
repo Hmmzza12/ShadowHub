@@ -8,21 +8,20 @@ import {
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
-import { SaveStatus } from '@/components/library/save-status'
 import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { useLaunchStatuses } from '@/features/library/library-data'
-import { CachedArtwork } from '@/features/library/cached-artwork'
 import { SaveManagement } from '@/features/saves/save-management'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { RestorePoints } from '@/features/cloud/restore-points'
-import { appIpc } from '@/lib/app-ipc'
-import { libraryIpc, type LibraryItem } from '@/lib/ipc'
+import { libraryIpc } from '@/lib/ipc'
 import {
   saveError,
   saveIpc,
   type SaveProfileView,
+  type SaveSettings,
   type SaveSnapshot,
+  type SaveView,
 } from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
 import {
@@ -105,17 +104,11 @@ function useSavesView(gameId: string | null) {
   })
 }
 
-/** Settings › Saves & backups (Batch F1). */
+/** Settings › Saves & backups (Settings redesign): summary, backup settings, where save locations went. */
 export function SavesPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const view = useSavesView(null)
-  const about = useQuery({
-    queryKey: ['app', 'about'],
-    queryFn: appIpc.about,
-    staleTime: Infinity,
-    retry: false,
-  })
   const games = useInfiniteQuery({
     queryKey: ['library', 'saves-list'],
     initialPageParam: 0,
@@ -145,38 +138,34 @@ export function SavesPage() {
     void queryClient.invalidateQueries({ queryKey: ['saves'] })
     void queryClient.invalidateQueries({ queryKey: ['library'] })
   }
-  const backup = useMutation({
-    mutationFn: async (game: LibraryItem) => {
-      const profile = perGame.get(game.id)?.active
-      if (!profile) throw 'This game has no active save location.'
-      return saveIpc.backup(profile)
-    },
-    onSuccess: (_, game) =>
-      toasts.done({ title: 'Backed up', detail: game.title }),
-    onSettled: refresh,
-  })
   const backupAll = useMutation({
     mutationFn: async () => {
       let made = 0
+      let skipped = 0
       for (const [gameId, entry] of perGame) {
         if (!entry.active || running.has(gameId)) continue
-        await saveIpc.backup(entry.active)
-        made += 1
+        try {
+          await saveIpc.backup(entry.active)
+          made += 1
+        } catch (error) {
+          // Over the size limit per game: the game's Saves card says why; the others go on.
+          if (String(error) !== 'save_game_cap_reached') throw error
+          skipped += 1
+        }
       }
-      return made
+      return { made, skipped }
     },
-    onSuccess: (made) =>
+    onSuccess: ({ made, skipped }) =>
       toasts.done({
         title: 'Backed up',
-        detail: `${made} ${made === 1 ? 'game' : 'games'}`,
+        detail: `${made} ${made === 1 ? 'game' : 'games'}${skipped ? ` · ${skipped} over the size limit` : ''}`,
       }),
     onSettled: refresh,
   })
   const settings = useMutation({
-    mutationFn: saveIpc.settings,
+    mutationFn: (next: SaveSettings) => saveIpc.settings(next),
     onSettled: refresh,
   })
-  const [advanced, setAdvanced] = useState(false)
 
   if (view.isPending)
     return (
@@ -213,17 +202,38 @@ export function SavesPage() {
       ['prepared', 'applying', 'needs_recovery'].includes(j.state) ||
       j.errorCode,
   )
-  const openGame = (game: LibraryItem, tab?: 'saves') =>
-    void navigate({
-      to: '/game/$gameId',
-      params: { gameId: game.id },
-      search: tab ? { tab } : {},
-    })
-  const history = (game: LibraryItem) =>
-    void navigate({ to: '/settings', search: { page: 'saves', game: game.id } })
+  const skips = data.sizeSkips ?? []
+  const current = data.settings
+  const change = (next: Partial<SaveSettings>) =>
+    settings.mutate({ ...current, ...next })
 
   return (
     <>
+      <div className="sh-set-sec__head sh-set-pagehead">
+        <span />
+        <span className="sh-set-buttons">
+          <Button
+            variant="ghost"
+            onClick={() =>
+              void navigate({
+                to: '/settings',
+                search: { page: 'restore-pc' },
+              })
+            }
+          >
+            Restore this PC…
+          </Button>
+          <Button
+            variant="primary"
+            busy={backupAll.isPending}
+            busyLabel="Backing up…"
+            disabled={withLocation === 0}
+            onClick={() => backupAll.mutate()}
+          >
+            Back up all now
+          </Button>
+        </span>
+      </div>
       {interrupted.length ? (
         <div className="sh-alert sh-alert--warning" role="alert">
           <span>
@@ -231,7 +241,15 @@ export function SavesPage() {
             before backing up again.
           </span>
           <span className="sh-alert__actions">
-            <Button variant="secondary" onClick={() => setAdvanced(true)}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void navigate({
+                  to: '/settings',
+                  search: { page: 'save-rules' },
+                })
+              }
+            >
               Review…
             </Button>
           </span>
@@ -242,14 +260,13 @@ export function SavesPage() {
         <div className="sh-sum__card">
           <div className="sh-sum__k">PROTECTED</div>
           <div className="sh-sum__v">
-            {protectedGames} of {withLocation}{' '}
-            {withLocation === 1 ? 'game' : 'games'}
+            {protectedGames} {protectedGames === 1 ? 'game' : 'games'}
           </div>
           <div className="sh-sum__m">
             {withLocation === 0
               ? 'No save locations yet'
               : withLocation === protectedGames
-                ? 'Every game with a save location has a backup'
+                ? 'Every game with a save location'
                 : `${withLocation - protectedGames} not backed up yet`}
           </div>
         </div>
@@ -260,27 +277,19 @@ export function SavesPage() {
           </div>
           <div className="sh-sum__m">
             {latest
-              ? `${data.gameTitles[latest[0]] ?? 'A game'}, ${(REASON[latest[1].last!.reason] ?? '').toLowerCase().replace(' · automatic', '') || 'backed up'}`
-              : 'Play a game, or press Back up now'}
+              ? (data.gameTitles[latest[0]] ?? 'A game')
+              : 'Play a game, or press Back up all now'}
           </div>
         </div>
         <div className="sh-sum__card">
-          <div className="sh-sum__k">ON THIS PC</div>
+          <div className="sh-sum__k">SPACE USED</div>
           <div className="sh-sum__v">
             {copies === 0
               ? 'Nothing yet'
               : formatBytes(data.storedBytes ?? data.totalBytes)}
           </div>
           <div className="sh-sum__m">
-            {copies} {copies === 1 ? 'copy' : 'copies'}
-            {about.data ? (
-              <>
-                {' · '}
-                <span className="sh-set-path">
-                  {about.data.dataFolder}\saves
-                </span>
-              </>
-            ) : null}
+            {copies} {copies === 1 ? 'copy' : 'copies'} on this PC
           </div>
         </div>
       </div>
@@ -294,197 +303,74 @@ export function SavesPage() {
           <span className="sh-alert__actions">
             <Button
               variant="secondary"
-              onClick={() => openGame(conflict, 'saves')}
+              onClick={() =>
+                void navigate({
+                  to: '/game/$gameId',
+                  params: { gameId: conflict.id },
+                  search: { tab: 'saves' },
+                })
+              }
             >
               Resolve…
             </Button>
           </span>
         </div>
       ) : null}
-
-      <section className="sh-set-sec" aria-labelledby="saves-games">
-        <div className="sh-set-sec__head">
-          <h2 className="sh-set-sec__label" id="saves-games">
-            Games
-          </h2>
-          <span className="sh-set-buttons">
-            <Button
-              variant="ghost"
-              onClick={() =>
-                void navigate({
-                  to: '/settings',
-                  search: { page: 'restore-pc' },
-                })
-              }
-            >
-              Restore this PC…
-            </Button>
-            <Button
-              variant="secondary"
-              busy={backupAll.isPending}
-              busyLabel="Backing up…"
-              disabled={withLocation === 0}
-              onClick={() => backupAll.mutate()}
-            >
-              Back up all now
-            </Button>
-          </span>
-        </div>
-        {withLocation === 0 ? (
-          <div className="sh-set-grp sh-glist--empty">
-            <p>
-              <b>No save locations yet.</b> SHADOW HUB backs up a game once it
-              knows where the game keeps its saves. Open a game and choose{' '}
-              <i>Set location…</i> in its Saves card.
-            </p>
-          </div>
-        ) : (
-          <div
-            className="sh-set-grp"
-            role="table"
-            aria-label="Games with save backups"
-          >
-            <div className="sh-glist sh-glist--head" role="row">
-              <span role="columnheader">
-                <span className="sr-only">Cover</span>
-              </span>
-              <span role="columnheader">GAME</span>
-              <span role="columnheader">STATUS</span>
-              <span role="columnheader">LAST BACKUP</span>
-              <span role="columnheader">COPIES</span>
-              <span role="columnheader">
-                <span className="sr-only">Action</span>
-              </span>
-            </div>
-            {items.map((game) => {
-              const entry = perGame.get(game.id)
-              const busyRow =
-                backup.isPending && backup.variables?.id === game.id
-              return (
-                <div className="sh-glist" role="row" key={game.id}>
-                  <span
-                    role="cell"
-                    className="sh-glist__art"
-                    aria-hidden="true"
-                  >
-                    {game.coverId ? (
-                      <CachedArtwork
-                        id={game.coverId}
-                        alt=""
-                        className="sh-glist__img"
-                        fallback={null}
-                      />
-                    ) : null}
-                  </span>
-                  <span role="cell" className="sh-glist__name">
-                    {game.title}
-                  </span>
-                  <span role="cell">
-                    {entry?.last || game.saveStatus === 'conflict' ? (
-                      <SaveStatus status={game.saveStatus ?? 'local'} />
-                    ) : (
-                      <span className="sh-glist__muted">No backup yet</span>
-                    )}
-                  </span>
-                  <span role="cell" className="sh-glist__muted">
-                    {entry?.last ? ago(entry.last.createdAt) : 'Never'}
-                  </span>
-                  <span role="cell" className="sh-glist__muted">
-                    {entry?.copies ?? 0}
-                  </span>
-                  <span role="cell" className="sh-glist__action">
-                    {game.saveStatus === 'conflict' ? (
-                      <Button
-                        variant="secondary"
-                        onClick={() => openGame(game, 'saves')}
-                      >
-                        Resolve…
-                      </Button>
-                    ) : entry?.last ? (
-                      <button
-                        type="button"
-                        className="sh-set-link"
-                        onClick={() => history(game)}
-                      >
-                        History
-                      </button>
-                    ) : (
-                      <Button
-                        variant="secondary"
-                        busy={busyRow}
-                        busyLabel="Backing up…"
-                        disabled={!entry?.active || running.has(game.id)}
-                        title={
-                          running.has(game.id)
-                            ? `Close ${game.title} first`
-                            : undefined
-                        }
-                        onClick={() => backup.mutate(game)}
-                      >
-                        Back up now
-                      </Button>
-                    )}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
-        {games.hasNextPage ? (
-          <div className="sh-set-actions">
-            <Button
-              variant="ghost"
-              busy={games.isFetchingNextPage}
-              busyLabel="Loading…"
-              onClick={() => void games.fetchNextPage()}
-            >
-              Show more
-            </Button>
-          </div>
-        ) : null}
-        <p className="sh-set-note">
-          Games whose save location SHADOW HUB doesn’t know yet aren’t listed:
-          open one and choose <i>Set location…</i>.
+      {backupAll.error ? (
+        <p className="sh-set-error" role="alert">
+          {saveError(backupAll.error)}
         </p>
-        {backup.error || backupAll.error ? (
-          <p className="sh-set-error" role="alert">
-            {saveError(backup.error ?? backupAll.error)}
-          </p>
-        ) : null}
-      </section>
+      ) : null}
 
-      <SettingsSection title="Automatic backup">
+      <SettingsSection title="Backup settings">
         <SettingRow
           id="backup-after-playing"
           title="Back up after playing"
-          description="A copy is made each time a game closes."
+          description="A copy is made every time you quit a game."
         >
           <Toggle
             label="Back up after playing"
             describedBy="backup-after-playing-desc"
-            checked={data.settings.autoBackup}
+            checked={current.autoBackup}
             disabled={settings.isPending}
-            onChange={(on) =>
-              settings.mutate({ ...data.settings, autoBackup: on })
-            }
+            onChange={(on) => change({ autoBackup: on })}
           />
         </SettingRow>
         <SettingRow
           title="Copies kept per game"
-          description="Oldest removed first; kept copies and safety copies always stay."
+          description="The oldest copy is removed when a new one is made."
         >
           <Segmented
             label="Copies kept per game"
-            value={
-              KEEP.some(([id]) => Number(id) === data.settings.keepLatest)
-                ? String(data.settings.keepLatest)
-                : '1000'
-            }
-            options={KEEP}
+            value={String(current.keepLatest)}
+            options={withCurrent(KEEP, current.keepLatest, String)}
             disabled={settings.isPending}
-            onChange={(value) =>
-              settings.mutate({ ...data.settings, keepLatest: Number(value) })
-            }
+            onChange={(value) => change({ keepLatest: Number(value) })}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Also keep one copy per day"
+          description="Useful for going back further than your last few sessions."
+        >
+          <Segmented
+            label="Also keep one copy per day"
+            value={String(current.dailyDays)}
+            options={withCurrent(DAILY, current.dailyDays, (d) => `${d} days`)}
+            disabled={settings.isPending}
+            onChange={(value) => change({ dailyDays: Number(value) })}
+          />
+        </SettingRow>
+        <SettingRow
+          id="game-cap"
+          title="Size limit per game"
+          description="Bigger saves are skipped, and the game's Saves card tells you why. Leave it empty for no limit."
+        >
+          <GameCap
+            // A saved value starts the field again from what is stored.
+            key={String(current.gameCapBytes ?? '')}
+            bytes={current.gameCapBytes ?? null}
+            disabled={settings.isPending}
+            onChange={(gameCapBytes) => change({ gameCapBytes })}
           />
         </SettingRow>
       </SettingsSection>
@@ -493,17 +379,137 @@ export function SavesPage() {
           {saveError(settings.error)}
         </p>
       ) : null}
+      {skips.length ? (
+        <p className="sh-set-note" role="status">
+          {skips.length === 1
+            ? `${data.gameTitles[gameOf(data, skips[0]!.profileId) ?? ''] ?? 'A game'} was skipped at its last backup: its saves are over the limit.`
+            : `${skips.length} games were skipped at their last backup: their saves are over the limit.`}
+        </p>
+      ) : null}
 
-      <details
-        className="sh-set-more"
-        open={advanced}
-        onToggle={(event) => setAdvanced(event.currentTarget.open)}
-      >
-        <summary>Save locations, daily copies and a size limit</summary>
-        <SaveManagement />
-      </details>
+      <SettingsSection title="Save locations">
+        <SettingRow
+          title="Now on each game's page"
+          description="SHADOW HUB finds the save folder for most games on its own. If a game saves somewhere unusual, open the game and set it in its Saves card."
+        />
+        <SettingRow
+          title="Save rules in JSON and approved folders"
+          description={
+            <>
+              Moved to{' '}
+              <button
+                type="button"
+                className="sh-set-link"
+                onClick={() =>
+                  void navigate({
+                    to: '/settings',
+                    search: { page: 'system' },
+                  })
+                }
+              >
+                Developer options
+              </button>
+              .
+            </>
+          }
+        />
+      </SettingsSection>
     </>
   )
+}
+
+const DAILY = [
+  ['0', 'Off'],
+  ['7', '7 days'],
+  ['30', '30 days'],
+  ['90', '90 days'],
+] as const
+
+/**
+ * The presets, plus the stored value when it is none of them (set in an earlier version or in Save rules),
+ * so the control shows what is really saved and never rewrites it on its own.
+ */
+function withCurrent(
+  presets: readonly (readonly [string, string])[],
+  value: number,
+  label: (value: number) => string,
+): readonly (readonly [string, string])[] {
+  return presets.some(([id]) => Number(id) === value)
+    ? presets
+    : [...presets, [String(value), label(value)] as const].sort(
+        (a, b) => Number(a[0]) - Number(b[0]),
+      )
+}
+
+function gameOf(view: SaveView, profileId: string) {
+  return view.profiles.find((p) => p.profile.id === profileId)?.profile.gameId
+}
+
+const GIB = 1024 ** 3
+
+/** The size limit per game in GB; empty is no limit. Saved when the field is left or Enter is pressed. */
+function GameCap({
+  bytes,
+  disabled,
+  onChange,
+}: {
+  bytes: number | null
+  disabled: boolean
+  onChange: (bytes: number | null) => void
+}) {
+  const shown =
+    bytes == null ? '' : String(Math.round((bytes / GIB) * 100) / 100)
+  const [text, setText] = useState(shown)
+  const [problem, setProblem] = useState('')
+  const commit = () => {
+    const value = text.trim().replace(',', '.')
+    if (value === shown) return
+    if (value === '') {
+      setProblem('')
+      onChange(null)
+      return
+    }
+    const gb = Number(value)
+    if (!Number.isFinite(gb) || gb < 0.01 || gb > 10_000) {
+      setProblem('Use a number of GB from 0.01 to 10000.')
+      return
+    }
+    setProblem('')
+    onChange(Math.round(gb * GIB))
+  }
+  return (
+    <span className="sh-set-gb">
+      <input
+        className="sh-input"
+        inputMode="decimal"
+        aria-label="Size limit per game in GB"
+        aria-describedby="game-cap-desc"
+        aria-invalid={problem ? true : undefined}
+        placeholder="No limit"
+        value={text}
+        disabled={disabled}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit()
+        }}
+      />
+      <span aria-hidden="true">GB</span>
+      {problem ? (
+        <span className="sh-set-error" role="alert">
+          {problem}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * Settings › Save rules (Developer options): save definitions as JSON, approved folders and the total
+ * limit for all backups, moved here from Saves & backups.
+ */
+export function SaveRulesPage() {
+  return <SaveManagement />
 }
 
 /** Settings › Saves & backups › one game's save history (Batch F2). */

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
@@ -15,14 +16,8 @@ import {
   type SourceScanStatus,
 } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
-import {
-  LaterUpdate,
-  SettingRow,
-  SettingsSection,
-  Toggle,
-} from './settings-controls'
+import { SettingRow, SettingsSection, Toggle } from './settings-controls'
 import { SteamAccountRow } from './steam-account-row'
-import { SteamCredentials } from './steam-credentials'
 
 /**
  * Library sources that are not stores: game folders (below), games added by you, and emulated games
@@ -73,7 +68,7 @@ export function LibrarySourcesPage() {
     onSettled: refresh,
   })
   const [details, setDetails] = useState<SourceDescriptor | null>(null)
-  const [steamKey, setSteamKey] = useState(false)
+  const navigate = useNavigate()
 
   if (descriptors.isPending)
     return (
@@ -103,7 +98,11 @@ export function LibrarySourcesPage() {
             onDetails={() => setDetails(source)}
             onSteamKey={
               source.sourceTypeId === 'steam'
-                ? () => setSteamKey(true)
+                ? () =>
+                    void navigate({
+                      to: '/settings',
+                      search: { page: 'connected' },
+                    })
                 : undefined
             }
           />
@@ -131,12 +130,6 @@ export function LibrarySourcesPage() {
       ) : null}
 
       <SettingsSection title="Scanning">
-        <SettingRow
-          title="Scan when SHADOW HUB starts"
-          description="Finds new installs and removals. Runs quietly in the background."
-        >
-          <LaterUpdate />
-        </SettingRow>
         <ShowUninstalled />
       </SettingsSection>
 
@@ -167,22 +160,6 @@ export function LibrarySourcesPage() {
             </>
           }
         />
-      ) : null}
-      {steamKey ? (
-        <ModalDialog
-          open
-          layout="wide"
-          title="Steam: Web API key"
-          description="Optional. With it, Steam games you own but haven't installed show in your library."
-          onCancel={() => setSteamKey(false)}
-          actions={
-            <Button variant="ghost" onClick={() => setSteamKey(false)}>
-              Close
-            </Button>
-          }
-        >
-          <SteamCredentials />
-        </ModalDialog>
       ) : null}
     </>
   )

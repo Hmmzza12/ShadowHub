@@ -89,8 +89,8 @@ async function renderAt(path: string) {
 
 afterEach(() => vi.restoreAllMocks())
 
-describe('Saves & backups (Batch F1)', () => {
-  it('sums up the backups and lists each game with a save location', async () => {
+describe('Saves & backups (Settings redesign)', () => {
+  it('sums up the backups and offers the backup settings', async () => {
     const page = configure(
       view([
         profile('a', [copy('a-2', HOUR), copy('a-1', 30 * HOUR)]),
@@ -104,36 +104,65 @@ describe('Saves & backups (Batch F1)', () => {
     )
     await renderAt('/settings?page=saves')
     const summary = await screen.findByRole('group', { name: 'Summary' })
-    expect(summary.textContent).toContain('PROTECTED1 of 2 games')
+    expect(summary.textContent).toContain('PROTECTED1 game')
     expect(summary.textContent).toContain('1 not backed up yet')
     expect(summary.textContent).toContain('2 copies')
     expect(page).toHaveBeenCalledWith(0, 50, 'saves', '', {
       sort: 'name',
       installedOnly: false,
     })
-    const table = screen.getByRole('table', { name: 'Games with save backups' })
-    const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('Ashen Gate'),
-      expect.stringContaining('Iron Orchard'),
-      expect.stringContaining('Neon Harbor'),
-    ])
-    // A game with copies opens its history; one without offers a first backup;
-    // a conflict is resolved on the game's page (D34).
+    // Save locations moved to each game's page: no list of games here any more.
+    expect(screen.queryByRole('table')).toBeNull()
     expect(
-      within(rows[0]!).getByRole('button', { name: 'History' }),
+      await screen.findByText('Neon Harbor has a save conflict.'),
     ).toBeTruthy()
-    expect(
-      within(rows[1]!).getByRole('button', { name: 'Back up now' }),
-    ).toBeTruthy()
-    expect(within(rows[1]!).getByText('No backup yet')).toBeTruthy()
-    expect(
-      within(rows[2]!).getByRole('button', { name: 'Resolve…' }),
-    ).toBeTruthy()
-    expect(screen.getByText('Neon Harbor has a save conflict.')).toBeTruthy()
     expect(
       screen.getByRole('radiogroup', { name: 'Copies kept per game' }),
     ).toBeTruthy()
+    expect(
+      screen.getByRole('radiogroup', { name: 'Also keep one copy per day' }),
+    ).toBeTruthy()
+    expect(screen.getByLabelText('Size limit per game in GB')).toHaveValue('')
+    expect(screen.getByText("Now on each game's page")).toBeTruthy()
+  })
+
+  it('saves the size limit per game in bytes and keeps the other settings', async () => {
+    configure(view([profile('a', [copy('a-1', HOUR)])]), [
+      game('a', 'Ashen Gate'),
+    ])
+    const save = vi.spyOn(saveIpc, 'settings').mockResolvedValue(undefined)
+    await renderAt('/settings?page=saves')
+    const field = await screen.findByLabelText('Size limit per game in GB')
+    fireEvent.change(field, { target: { value: '2' } })
+    fireEvent.blur(field)
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        autoBackup: true,
+        keepLatest: 10,
+        dailyDays: 30,
+        capBytes: null,
+        gameCapBytes: 2 * 1024 ** 3,
+      }),
+    )
+  })
+
+  it('shows a stored value that is none of the presets without rewriting it', async () => {
+    const data = view([profile('a', [copy('a-1', HOUR)])])
+    configure(
+      { ...data, settings: { ...data.settings, keepLatest: 7, dailyDays: 14 } },
+      [game('a', 'Ashen Gate')],
+    )
+    const save = vi.spyOn(saveIpc, 'settings').mockResolvedValue(undefined)
+    await renderAt('/settings?page=saves')
+    const keep = await screen.findByRole('radiogroup', {
+      name: 'Copies kept per game',
+    })
+    expect(within(keep).getByRole('radio', { name: '7' })).toBeChecked()
+    const daily = screen.getByRole('radiogroup', {
+      name: 'Also keep one copy per day',
+    })
+    expect(within(daily).getByRole('radio', { name: '14 days' })).toBeChecked()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('opens Restore this PC as its own page, still marking Saves & backups', async () => {
@@ -157,11 +186,10 @@ describe('Saves & backups (Batch F1)', () => {
     ).toBeNull()
   })
 
-  it('says how to add a save location when no game has one', async () => {
+  it('says when no game has a save location yet', async () => {
     configure(view([]), [])
     await renderAt('/settings?page=saves')
-    expect(await screen.findByText('No save locations yet.')).toBeTruthy()
-    const summary = screen.getByRole('group', { name: 'Summary' })
+    const summary = await screen.findByRole('group', { name: 'Summary' })
     expect(summary.textContent).toContain('No save locations yet')
     expect(summary.textContent).toContain('Nothing yet')
     expect(summary.textContent).not.toContain('Every game with a save location')
@@ -185,8 +213,8 @@ describe('Save history (Batch F2)', () => {
     )
     const restore = vi.spyOn(saveIpc, 'restore').mockResolvedValue('job')
     const pin = vi.spyOn(saveIpc, 'pin').mockResolvedValue(undefined as never)
-    await renderAt('/settings?page=saves')
-    fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+    // History opens from the game's Saves card (Settings redesign), at this address.
+    await renderAt('/settings?page=saves&game=a')
     expect(
       await screen.findByRole('heading', {
         level: 1,

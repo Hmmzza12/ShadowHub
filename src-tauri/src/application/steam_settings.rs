@@ -78,6 +78,18 @@ impl SteamSettingsService {
             .and_then(|stored| stored.map(credentials_from_stored).transpose())
     }
 
+    /// The checks `save` makes, without saving (run before asking Steam about the key).
+    pub fn precheck(&self, steam_id: &str, api_key: &str) -> Result<(), SteamSettingsError> {
+        validate_steam_id(steam_id)?;
+        validate_api_key(api_key)?;
+        if let Some(existing) = self.credentials()? {
+            if existing.steam_id != steam_id {
+                return Err(SteamSettingsError::AccountReplacementRequiresRemoval);
+            }
+        }
+        Ok(())
+    }
+
     pub fn save(&self, steam_id: &str, api_key: &str) -> Result<(), SteamSettingsError> {
         validate_steam_id(steam_id)?;
         validate_api_key(api_key)?;

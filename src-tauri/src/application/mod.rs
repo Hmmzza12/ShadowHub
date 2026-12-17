@@ -10,7 +10,9 @@ mod steam_settings;
 pub use library_service::{LibraryService, LibraryServiceError};
 pub use restore_service::{LibraryRestoreService, RestoreError, RestoreSchedule};
 pub use scan_coordinator::{ScanCoordinator, ScanCoordinatorConfig, ScanCoordinatorError};
-pub use snapshot_service::{LibrarySnapshotService, SnapshotError, SnapshotPreview};
+pub use snapshot_service::{
+    LibrarySnapshotService, RestoreChanges, SnapshotError, SnapshotPreview,
+};
 pub use source_paths::SourcePathSettings;
 pub use steam_settings::{SteamCredentialStatus, SteamSettingsError, SteamSettingsService};
 pub mod couch_settings;
@@ -26,6 +28,7 @@ pub mod picture_cache;
 pub mod play_watcher;
 pub mod profile_service;
 pub mod progress;
+pub mod provider_keys;
 pub mod sgdb_browser;
 pub mod stats_service;
 pub mod steam_art;

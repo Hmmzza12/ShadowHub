@@ -1,3 +1,4 @@
+use crate::sources::emulation::detect::DetectedEmulator;
 use crate::{
     application::{launch_service::LaunchService, ScanCoordinator},
     sources::emulation::{
@@ -6,6 +7,57 @@ use crate::{
     },
 };
 use tauri::State;
+
+/// "Found on this PC": the known emulators installed in the usual places. Read-only.
+#[tauri::command]
+pub async fn emulator_detect() -> Result<Vec<DetectedEmulator>, String> {
+    tokio::task::spawn_blocking(crate::sources::emulation::detect::detect)
+        .await
+        .map_err(|_| "Emulators could not be looked for.".to_owned())
+}
+
+/// Game folders the found emulators already list in their own settings (PCSX2, DuckStation, Dolphin).
+/// Suggestions only: the page asks before any is added.
+#[tauri::command]
+pub async fn rom_folder_suggestions(
+) -> Result<Vec<crate::sources::emulation::rom_suggestions::RomFolderSuggestion>, String> {
+    tokio::task::spawn_blocking(|| {
+        let found = crate::sources::emulation::detect::detect();
+        crate::sources::emulation::rom_suggestions::suggestions(&found)
+    })
+    .await
+    .map_err(|_| "Emulator settings could not be read.".to_owned())
+}
+
+/// Which known emulator a program the person picked is (None: one the presets don't know).
+#[tauri::command]
+pub async fn emulator_identify(path: String) -> Result<Option<DetectedEmulator>, String> {
+    let program = std::path::PathBuf::from(&path);
+    if !crate::sources::local_support::safe_absolute(&program) {
+        return Err("Choose a program on this PC.".into());
+    }
+    tokio::task::spawn_blocking(move || crate::sources::emulation::detect::identify(&program))
+        .await
+        .map_err(|_| "The program could not be checked.".to_owned())
+}
+
+/// "Found N games in this folder": a count only; nothing is saved or added to the library.
+#[tauri::command]
+pub async fn rom_folder_count(
+    directory: String,
+    extensions: Vec<String>,
+    recursive: bool,
+) -> Result<usize, String> {
+    if extensions.len() > 32 {
+        return Err("Choose fewer file types.".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        crate::sources::emulation::count_games(&directory, &extensions, recursive)
+    })
+    .await
+    .map_err(|_| "The folder could not be counted.".to_owned())?
+    .map_err(|_| "This folder can't be read completely.".to_owned())
+}
 
 #[tauri::command]
 pub fn emulator_presets() -> Vec<EmulatorPreset> {

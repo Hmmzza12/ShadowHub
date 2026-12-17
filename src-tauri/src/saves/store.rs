@@ -47,12 +47,41 @@ impl Store {
             .map_err(db)
     }
     pub async fn settings(&self) -> Result<Settings> {
-        sqlx::query_as("SELECT auto_backup,keep_latest,daily_days,cap_bytes FROM save_settings WHERE singleton=1").fetch_one(&self.0).await.map_err(db)
+        sqlx::query_as("SELECT auto_backup,keep_latest,daily_days,cap_bytes,game_cap_bytes FROM save_settings WHERE singleton=1").fetch_one(&self.0).await.map_err(db)
     }
     pub async fn configure(&self, s: &Settings) -> Result<()> {
         s.validate()?;
-        sqlx::query("UPDATE save_settings SET auto_backup=?,keep_latest=?,daily_days=?,cap_bytes=? WHERE singleton=1").bind(s.auto_backup).bind(s.keep_latest).bind(s.daily_days).bind(s.cap_bytes).execute(&self.0).await.map_err(db)?;
+        sqlx::query("UPDATE save_settings SET auto_backup=?,keep_latest=?,daily_days=?,cap_bytes=?,game_cap_bytes=? WHERE singleton=1").bind(s.auto_backup).bind(s.keep_latest).bind(s.daily_days).bind(s.cap_bytes).bind(s.game_cap_bytes).execute(&self.0).await.map_err(db)?;
         Ok(())
+    }
+    /// Remembers that a profile's backup was skipped because its save is bigger than the limit per game.
+    pub async fn record_size_skip(&self, profile: &str, size: u64, limit: u64) -> Result<()> {
+        let size = i64::try_from(size).unwrap_or(i64::MAX);
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        sqlx::query("INSERT INTO save_size_skips(profile_id,size_bytes,limit_bytes,skipped_at) VALUES(?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET size_bytes=excluded.size_bytes,limit_bytes=excluded.limit_bytes,skipped_at=excluded.skipped_at")
+            .bind(profile)
+            .bind(size)
+            .bind(limit)
+            .bind(crate::extensions::service::now())
+            .execute(&self.0)
+            .await
+            .map_err(db)?;
+        Ok(())
+    }
+    /// A backup went through (or nothing changed): the skip note goes.
+    pub async fn clear_size_skip(&self, profile: &str) -> Result<()> {
+        sqlx::query("DELETE FROM save_size_skips WHERE profile_id=?")
+            .bind(profile)
+            .execute(&self.0)
+            .await
+            .map_err(db)?;
+        Ok(())
+    }
+    pub async fn size_skips(&self) -> Result<Vec<SizeSkip>> {
+        sqlx::query_as("SELECT profile_id,size_bytes,limit_bytes,skipped_at FROM save_size_skips ORDER BY profile_id")
+            .fetch_all(&self.0)
+            .await
+            .map_err(db)
     }
     pub async fn add(&self, p: &Profile, roots: &[Root]) -> Result<()> {
         let mut tx = self.0.begin().await.map_err(db)?;
@@ -260,6 +289,15 @@ async fn insert_job(
         .await?;
     Ok(())
 }
+/// A backup skipped because the save is bigger than the size limit per game.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeSkip {
+    pub profile_id: String,
+    pub size_bytes: i64,
+    pub limit_bytes: i64,
+    pub skipped_at: i64,
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Export {
@@ -278,7 +316,7 @@ impl Export {
         roots:sqlx::query_as("SELECT * FROM save_roots ORDER BY id").fetch_all(&mut **tx).await?,
         snapshots:sqlx::query_as("SELECT * FROM save_snapshots ORDER BY id").fetch_all(&mut **tx).await?,
         jobs:sqlx::query_as("SELECT * FROM save_restore_jobs ORDER BY id").fetch_all(&mut **tx).await?,
-        settings:sqlx::query_as("SELECT auto_backup,keep_latest,daily_days,cap_bytes FROM save_settings WHERE singleton=1").fetch_one(&mut **tx).await?,
+        settings:sqlx::query_as("SELECT auto_backup,keep_latest,daily_days,cap_bytes,game_cap_bytes FROM save_settings WHERE singleton=1").fetch_one(&mut **tx).await?,
     })
     }
     pub fn validate(&self, library: &crate::persistence::LibrarySnapshot) -> Result<()> {

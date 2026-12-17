@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
+import { keyIpc } from '@/lib/key-ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import {
   diagnosticIpc,
@@ -73,17 +74,24 @@ function configureSettings(status: SteamSettingsStatus = unconfigured) {
     nextCursor: null,
     malformedEntriesSkipped: 0,
   })
-  const preview = vi.spyOn(recoveryIpc, 'previewSnapshot').mockResolvedValue({
-    formatVersion: 1,
-    datasetId: 'dataset-1',
-    schemaVersion: 2,
-    libraryRevision: 4,
-    sources: 1,
-    games: 3,
-    gameSources: 3,
-    installations: 2,
-    fieldProvenance: 3,
-    playSessions: 1,
+  const preview = vi.spyOn(recoveryIpc, 'compareSnapshot').mockResolvedValue({
+    snapshot: {
+      formatVersion: 1,
+      datasetId: 'dataset-1',
+      schemaVersion: 2,
+      libraryRevision: 4,
+      sources: 1,
+      games: 3,
+      gameSources: 3,
+      installations: 2,
+      fieldProvenance: 3,
+      playSessions: 1,
+    },
+    exportedAt: Date.UTC(2026, 11, 12, 12),
+    gamesAdded: 1,
+    gamesRestored: 2,
+    gamesLeaving: 1,
+    sessionsAdded: 1,
   })
   const restore = vi.spyOn(recoveryIpc, 'restoreSnapshot').mockResolvedValue({
     restartRequired: true,
@@ -286,28 +294,42 @@ describe('Library & sources (Batch E3)', () => {
     fireEvent.click(toggle)
     await waitFor(() => expect(view).toHaveBeenCalledWith('recent', true))
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
-    // Not built yet: said plainly, not a dead switch.
-    expect(screen.getByText('Later update')).toBeVisible()
+    // Rows the app cannot do yet are not shown.
+    expect(screen.queryByText('Later update')).toBeNull()
   })
 })
 
-describe('Steam Web API key (in Library & sources)', () => {
+describe('Steam Web API key (in Connected accounts)', () => {
   beforeEach(() => vi.restoreAllMocks())
 
-  async function openKey() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Web API key…' }))
-    return screen.findByRole('dialog', { name: 'Steam: Web API key' })
+  function mockKeys(ending: string | null) {
+    vi.spyOn(keyIpc, 'statuses').mockResolvedValue([
+      {
+        providerId: 'steam',
+        state: ending ? 'saved' : 'missing',
+        ending,
+        savedAt: ending ? 1 : null,
+        checkedAt: ending ? 1 : null,
+      },
+    ])
   }
 
-  it('reports configured state without displaying the stored secret', async () => {
+  async function steamCard() {
+    renderSettings('connected')
+    return screen.findByText('Steam', { selector: '.sh-set-row__title' })
+  }
+
+  it('reports the saved key by its ending, never in full', async () => {
     configureSettings({
       state: 'configured',
       steamId: '76561198000000000',
       message: null,
     })
-    renderSettings()
-    await openKey()
-    expect(await screen.findByText('Configured')).toBeVisible()
+    mockKeys('ab12')
+    await steamCard()
+    expect(await screen.findByText(/Key ending in ab12/)).toBeVisible()
+    expect(screen.getByText(/SteamID 76561198000000000/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Change key' }))
     expect(screen.getByLabelText('SteamID')).toHaveValue('76561198000000000')
     expect(screen.getByLabelText('Steam Web API key')).toHaveValue('')
     expect(screen.queryByDisplayValue('stored-secret')).not.toBeInTheDocument()
@@ -315,23 +337,23 @@ describe('Steam Web API key (in Library & sources)', () => {
 
   it('submits both fields and clears the secret input after saving', async () => {
     const { save } = configureSettings()
-    renderSettings()
-    await openKey()
-    await screen.findByText('Not configured')
+    mockKeys(null)
+    await steamCard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add key' }))
     fireEvent.change(screen.getByLabelText('SteamID'), {
       target: { value: '76561198000000000' },
     })
     fireEvent.change(screen.getByLabelText('Steam Web API key'), {
       target: { value: 'new-secret' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check and save' }))
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith('76561198000000000', 'new-secret'),
     )
     expect(
       await screen.findByText('Steam credentials saved securely.'),
     ).toBeVisible()
-    expect(screen.getByLabelText('Steam Web API key')).toHaveValue('')
+    expect(screen.queryByDisplayValue('new-secret')).not.toBeInTheDocument()
   })
 
   it('requires an explicit second action before removing credentials', async () => {
@@ -340,29 +362,47 @@ describe('Steam Web API key (in Library & sources)', () => {
       steamId: '76561198000000000',
       message: null,
     })
-    renderSettings()
-    await openKey()
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Remove credentials' }),
-    )
+    mockKeys('ab12')
+    await steamCard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     expect(remove).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
+    const confirm = screen.getByRole('group', { name: 'Confirm removal' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(remove).toHaveBeenCalledOnce())
-    expect(await screen.findByText('Not configured')).toBeVisible()
+    expect(
+      await screen.findByText('SteamID and key removed from this PC.'),
+    ).toBeVisible()
   })
 
-  it('shows Credential Manager unavailability without enabling save', async () => {
+  it('shows Credential Manager unavailability without offering to save', async () => {
     configureSettings({
       state: 'unavailable',
       steamId: null,
       message: 'Windows Credential Manager is unavailable.',
     })
-    renderSettings()
-    await openKey()
+    mockKeys(null)
+    await steamCard()
     expect(
       await screen.findByText('Windows Credential Manager is unavailable.'),
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(
+      screen.queryByRole('button', { name: 'Add key' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('marks the accounts that are not built yet as coming soon', async () => {
+    configureSettings()
+    mockKeys(null)
+    await steamCard()
+    for (const name of ['Epic Games', 'Xbox', 'GOG', 'RetroAchievements'])
+      expect(screen.getByText(name)).toBeVisible()
+    for (const button of screen.getAllByRole('button', { name: 'Connect' }))
+      expect(button).toBeDisabled()
+    expect(
+      screen.getByText(
+        'Connecting is optional. Hand ticks always keep working.',
+      ),
+    ).toBeVisible()
   })
 })
 
@@ -412,7 +452,7 @@ describe('diagnostics and recovery', () => {
     expect(screen.queryByText('private path detail')).not.toBeInTheDocument()
   })
 
-  it('validates a restore file without modifying data', async () => {
+  it('shows what a restore would change without modifying data', async () => {
     const configured = configureSettings()
     renderSettings('system')
     const file = new File(['{"format":"shadow-hub-library"}'], 'library.json', {
@@ -420,7 +460,7 @@ describe('diagnostics and recovery', () => {
     })
 
     await screen.findByText('Library snapshot')
-    fireEvent.change(screen.getByLabelText('Choose restore file'), {
+    fireEvent.change(screen.getByLabelText('Library snapshot file'), {
       target: { files: [file] },
     })
 
@@ -429,31 +469,47 @@ describe('diagnostics and recovery', () => {
         '{"format":"shadow-hub-library"}',
       ),
     )
-    expect(await screen.findByText(/Valid v1 snapshot/)).toBeVisible()
+    const changes = await screen.findByRole('group', {
+      name: 'What will change',
+    })
+    expect(changes).toHaveTextContent('Adds 1 game')
+    expect(changes).toHaveTextContent(
+      'restores the details, ratings and play time of 2 games',
+    )
+    // A game not in the snapshot is named as leaving the library: never hidden.
+    expect(changes).toHaveTextContent(
+      '1 game in your library isn’t in this snapshot',
+    )
+    expect(changes).toHaveTextContent('Nothing on this PC is deleted')
     expect(configured.restore).not.toHaveBeenCalled()
   })
 
-  it('requires a second confirmation action and supports cancellation', async () => {
+  it('restores only from the preview, and Cancel changes nothing', async () => {
     const configured = configureSettings()
     renderSettings('system')
     await screen.findByText('Library snapshot')
-    fireEvent.change(screen.getByLabelText('Choose restore file'), {
-      target: { files: [new File(['{}'], 'library.json')] },
-    })
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Review restore' }),
-    )
-    expect(configured.restore).not.toHaveBeenCalled()
+    const choose = () =>
+      fireEvent.change(screen.getByLabelText('Library snapshot file'), {
+        target: { files: [new File(['{}'], 'library.json')] },
+      })
+    choose()
+    await screen.findByRole('group', { name: 'What will change' })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(configured.restore).not.toHaveBeenCalled()
+    expect(screen.queryByRole('group', { name: 'What will change' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review restore' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm restore' }))
+    choose()
+    const changes = await screen.findByRole('group', {
+      name: 'What will change',
+    })
+    fireEvent.click(within(changes).getByRole('button', { name: 'Restore' }))
     await waitFor(() =>
       expect(configured.restore).toHaveBeenCalledWith('{}', true),
     )
     expect(
-      await screen.findByText(/Restore verified and backed up/),
+      await screen.findByText(
+        /Close and reopen SHADOW HUB to finish the restore/,
+      ),
     ).toBeVisible()
   })
 })

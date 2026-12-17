@@ -40,6 +40,18 @@ pub async fn pick_game_program(app: AppHandle) -> Option<String> {
     .await
 }
 
+/// Opens Windows' Open dialog for an emulator's program (.exe). None when cancelled.
+#[tauri::command]
+pub async fn pick_emulator_program(app: AppHandle) -> Option<String> {
+    pick(
+        app,
+        "Choose the emulator's program",
+        Some(("Programs", &["exe"])),
+        false,
+    )
+    .await
+}
+
 /// Opens Windows' Open dialog for a cover image. None when cancelled. The picked image is
 /// checked right away, so one that is too big (over 20 MB) or cannot be used is refused here,
 /// with the reason.
