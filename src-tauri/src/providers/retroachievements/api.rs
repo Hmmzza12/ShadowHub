@@ -85,6 +85,18 @@ pub struct RaProgress {
     pub image_title: Option<String>,
     #[serde(rename = "ImageIngame", default)]
     pub image_ingame: Option<String>,
+    /// The game's facts as RetroAchievements lists them (any may be missing or empty).
+    #[serde(rename = "Genre", default)]
+    pub genre: Option<String>,
+    #[serde(rename = "Developer", default)]
+    pub developer: Option<String>,
+    #[serde(rename = "Publisher", default)]
+    pub publisher: Option<String>,
+    /// "1992-06-02" or "1992-06-02 00:00:00"; with a month or year granularity the day is not known.
+    #[serde(rename = "Released", default)]
+    pub released: Option<String>,
+    #[serde(rename = "ReleasedAtGranularity", default)]
+    pub released_granularity: Option<String>,
 }
 
 #[derive(Deserialize)]

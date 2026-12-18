@@ -210,6 +210,9 @@ export const artPickerIpc = {
     invoke<string[]>('artwork_variant_games', { kind }),
   animatedBytes: (relativePath: string) =>
     invoke<ArrayBuffer>('artwork_animated_bytes', { relativePath }),
+  /** The address of the picture in use for a kind (null for a file, a pasted picture or none). */
+  inUse: (gameId: string, kind: PickerKind) =>
+    invoke<string | null>('artwork_in_use', { gameId, kind }),
   preferences: () => invoke<ArtworkPreferences>('artwork_preferences'),
   setPreferences: (
     preferences: ArtworkPreferences,

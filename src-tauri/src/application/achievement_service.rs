@@ -514,6 +514,21 @@ impl AchievementService {
         self.details(game_id).await
     }
 
+    /// The game page's "Refresh": the game's own sources only (its emulator's trophies, its
+    /// RetroAchievements set), each read once through its own limits. Stores' lists are left to their
+    /// own refreshes. Errors are kept on each source's sync state, as with the Achievements tab.
+    pub async fn refresh_own(&self, game_id: &str) -> Result<(), String> {
+        let identity = self.store.game_identity(game_id).await?;
+        let states = self.provider_states(&identity).await?;
+        for state in states
+            .iter()
+            .filter(|state| state.available && state.provider.own_source(&identity))
+        {
+            let _ = self.refresh_one(game_id, identity.clone(), state).await;
+        }
+        Ok(())
+    }
+
     /// Reads a game's achievements again. With no provider named: the Steam key's list when a key is
     /// set (falling back to Steam's own files on this PC when Steam would not answer for this account),
     /// else the provider the game shows.

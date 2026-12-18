@@ -29,7 +29,7 @@ const revoke =
  * address is let go when the bytes are (the query cache lets them go five minutes after the last tile), or when
  * more than `KEEP_URLS` newer ones have been used.
  */
-export function coverUrl(data: ArrayBuffer): string {
+export function coverUrl(data: ArrayBuffer, type = 'image/png'): string {
   let url = urls.get(data)
   if (url) {
     // In use again: the newest.
@@ -40,7 +40,7 @@ export function coverUrl(data: ArrayBuffer): string {
     }
     return url
   }
-  url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
+  url = URL.createObjectURL(new Blob([data], { type }))
   urls.set(data, url)
   revoke?.register(data, url, data)
   live.set(url, new WeakRef(data))

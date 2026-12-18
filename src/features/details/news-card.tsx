@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { addedByYou, storeLabel } from '@/components/library/game-text'
+import { addedByYou, gamesOf, storeLabel } from '@/components/library/game-text'
 import { ago } from '@/features/shell/shell-data'
 import { extrasIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { EmptyCard } from '@/components/feedback/empty-card'
@@ -84,7 +84,7 @@ export function NewsCard({
                   'Match it to its Steam game to see news here.',
                 ]
               : [
-                  `Not available for ${store} games yet`,
+                  `Not available for ${gamesOf(store)} yet`,
                   'This store shares none. Match it to its Steam game to see news here.',
                 ]
           // The News tab is a centred card; the Overview's short list keeps its one line.

@@ -1,3 +1,4 @@
+import { gamesOf } from '@/components/library/game-text'
 import type { AchievementDetails, AchievementItem } from '@/lib/achievement-ipc'
 
 export type Filter = 'all' | 'unlocked' | 'locked' | 'rare' | 'hidden'
@@ -270,7 +271,7 @@ export function emptyReason(
     return data.message
   if (!data.providerId)
     return store
-      ? `Achievements for ${store} games aren't available yet.`
+      ? `Achievements for ${gamesOf(store)} aren't available yet.`
       : "Achievements aren't available for this game's store yet."
   if (data.sync?.errorMessage) return data.sync.errorMessage
   // A read that never finished (the app was closed) says nothing about the game either.

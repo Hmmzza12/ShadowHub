@@ -119,7 +119,18 @@ pub async fn choose_metadata_match(
 pub async fn start_metadata_refresh(
     game_ids: Vec<String>,
     metadata: State<'_, MetadataService>,
+    achievements: State<'_, crate::application::achievement_service::AchievementService>,
 ) -> Result<(), String> {
+    // One game's Refresh (its page) also reads the game's own achievement sources, so "Refresh" means
+    // the same everywhere: an emulator game matched on RetroAchievements gets its set, points and
+    // pictures read again. A refresh of many games leaves that to each game's own pace.
+    if let [game_id] = game_ids.as_slice() {
+        let service = achievements.inner().clone();
+        let game_id = game_id.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = service.refresh_own(&game_id).await;
+        });
+    }
     metadata.start(game_ids).await
 }
 #[tauri::command]

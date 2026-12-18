@@ -55,6 +55,15 @@ const SOURCES: readonly (readonly [Source, string])[] = [
 ]
 
 /** What the person is told on the card when a picture cannot be used. */
+/** The address a pick is kept under (what "In use" is compared with); a web pick is kept as a file. */
+function addressOf(pick: Chosen) {
+  return pick.from === 'sgdb'
+    ? pick.image.url
+    : pick.from === 'web'
+      ? null
+      : pick.url
+}
+
 function reasonOf(error: unknown) {
   return typeof error === 'string' && error.startsWith('sgdb_')
     ? sgdbError(error)
@@ -134,15 +143,28 @@ export function ArtworkPicker({
     refresh()
     onClose()
   }
+  // The picture in use for this kind: its card's preview says "In use" and cannot be applied again.
+  const inUse = useQuery({
+    queryKey: ['artwork', 'in-use', game.id, kind],
+    queryFn: () => artPickerIpc.inUse(game.id, kind),
+    retry: false,
+  })
+  const isInUse = (pick: Chosen | null) =>
+    !!pick && !!inUse.data && addressOf(pick) === inUse.data
+  // The preview's Apply keeps the picker open (to try another); the footer's Apply applies and closes.
   const apply = useMutation({
-    mutationFn: (pick: Chosen) =>
+    mutationFn: ({ pick }: { pick: Chosen; close: boolean }) =>
       pick.from === 'sgdb'
         ? artPickerIpc.sgdbApply(game.id, kind, pick.image)
         : pick.from === 'web'
           ? artPickerIpc.webApply(game.id, kind, pick.image)
           : artPickerIpc.applyUrl(game.id, kind, pick.url),
-    onSuccess: done,
-    onError: (error: unknown, pick: Chosen) =>
+    onSuccess: (_: unknown, { close }: { pick: Chosen; close: boolean }) => {
+      if (close) return done()
+      playSound('ratingSaved')
+      refresh()
+    },
+    onError: (error: unknown, { pick }: { pick: Chosen; close: boolean }) =>
       setFailed((now) => ({ ...now, [pickKey(pick)]: reasonOf(error) })),
   })
   const reset = useMutation({
@@ -572,7 +594,8 @@ export function ArtworkPicker({
               failed={failed[pickKey(preview)]}
               busy={busy}
               tv={tv}
-              onApply={() => apply.mutate(preview)}
+              inUse={isInUse(preview)}
+              onApply={() => apply.mutate({ pick: preview, close: false })}
               onBack={closePreview}
               onFailed={(reason) =>
                 setFailed((now) => ({ ...now, [pickKey(preview)]: reason }))
@@ -596,8 +619,15 @@ export function ArtworkPicker({
             <Btn onClick={onClose}>Cancel</Btn>
             <Btn
               tone="primary"
-              disabled={busy || !pending || !!failed[pickKey(pending)]}
-              onClick={() => pending && apply.mutate(pending)}
+              disabled={
+                busy ||
+                !pending ||
+                !!failed[pickKey(pending)] ||
+                isInUse(pending)
+              }
+              onClick={() =>
+                pending && apply.mutate({ pick: pending, close: true })
+              }
             >
               Apply
             </Btn>

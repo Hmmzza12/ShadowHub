@@ -71,7 +71,10 @@ pub enum Restored {
     Generated,
 }
 
-fn db(_: sqlx::Error) -> String {
+fn db(error: sqlx::Error) -> String {
+    // The database's own words name the rule and its columns, never the values: kept in the log so a
+    // failed save can be traced.
+    tracing::warn!(event = "artwork_save_failed", error = %error, "Artwork could not be saved");
     "The artwork could not be saved.".to_owned()
 }
 
@@ -342,6 +345,24 @@ impl MediaEditor {
         Ok(())
     }
 
+    /// The address of the picture in use for a kind (the one its picker shows as "In use"), when it came from
+    /// an address; a file or pasted picture has none.
+    pub async fn in_use(&self, game_id: &str, kind: &str) -> Result<Option<String>, String> {
+        Self::check(kind)?;
+        let sql = if VARIANTS.contains(&kind) {
+            "SELECT source_url FROM artwork_variants WHERE game_id=? AND kind=?"
+        } else {
+            "SELECT source_url FROM artwork_assets WHERE game_id=? AND kind=? AND selected=1"
+        };
+        let url: Option<String> = sqlx::query_scalar(sql)
+            .bind(game_id)
+            .bind(kind)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| "The picture in use could not be read.".to_owned())?;
+        Ok(url.filter(|url| url.starts_with("https://")))
+    }
+
     /// The credits of a game's SteamGridDB pictures, by kind.
     pub async fn credits(&self, game_id: &str) -> Result<Vec<ArtworkCredit>, String> {
         sqlx::query_as(
@@ -406,9 +427,13 @@ impl MediaEditor {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // A picture picked before (the one in use, or one of the earlier picks kept) is the same row
+        // picked again: it becomes the newest and the one in use, instead of a second copy.
         sqlx::query(
             "INSERT INTO artwork_assets(id,game_id,provider_id,kind,source_url,relative_path,attribution,selected,manual,updated_at) \
-             VALUES(?,?,'manual',?,?,?,?,1,1,?)",
+             VALUES(?,?,'manual',?,?,?,?,1,1,?) \
+             ON CONFLICT(game_id,provider_id,kind,source_url) DO UPDATE SET relative_path=excluded.relative_path, \
+             attribution=excluded.attribution,selected=1,manual=1,updated_at=excluded.updated_at",
         )
         .bind(&id)
         .bind(game_id)
@@ -518,4 +543,77 @@ async fn bump(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> Result<(), String
         .await
         .map_err(db)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{infrastructure::storage::StoragePaths, persistence::Database};
+
+    fn png(colour: u8) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(40, 20, image::Rgb([colour, 20, 30]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    /// A SteamGridDB picture picked again (an earlier pick, or the one in use) is the same row picked
+    /// again, not a second copy the database refuses ("The artwork could not be saved.").
+    #[tokio::test]
+    async fn picking_a_stored_picture_again_selects_it_instead_of_failing() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("data");
+        std::fs::create_dir_all(root.join("backups")).unwrap();
+        let paths = StoragePaths {
+            database: root.join("shadow-hub.db"),
+            logs: root.join("logs"),
+            backups: root.join("backups"),
+            temp: root.join("temp"),
+            webview: root.join("webview"),
+            root: root.clone(),
+        };
+        let database = Database::initialize(&paths).await.unwrap();
+        sqlx::query("INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES('g','Game','game',1,1)")
+            .execute(database.pool())
+            .await
+            .unwrap();
+        let cache = ArtworkCache::new(&root).unwrap();
+        let editor = MediaEditor::new(database.pool().clone(), cache.clone());
+        let first = "https://cdn2.steamgriddb.com/hero/first.png";
+        let second = "https://cdn2.steamgriddb.com/hero/second.png";
+        let pick = |url: &'static str, colour: u8| {
+            let editor = &editor;
+            let cache = cache.clone();
+            async move {
+                let relative = cache.store_bytes(&png(colour)).unwrap();
+                editor
+                    .adopt("g", "hero", relative, Some(url), "SteamGridDB")
+                    .await
+            }
+        };
+        let in_use = || async {
+            let rows: Vec<(String, bool)> = sqlx::query_as(
+                "SELECT source_url,selected FROM artwork_assets WHERE game_id='g' AND kind='hero' ORDER BY source_url",
+            )
+            .fetch_all(database.pool())
+            .await
+            .unwrap();
+            rows
+        };
+        pick(first, 1).await.unwrap();
+        pick(second, 2).await.unwrap();
+        // The earlier pick, chosen again.
+        pick(first, 1).await.unwrap();
+        assert_eq!(
+            in_use().await,
+            vec![(first.to_owned(), true), (second.to_owned(), false)]
+        );
+        // The one in use, chosen again.
+        pick(first, 1).await.unwrap();
+        assert_eq!(
+            in_use().await,
+            vec![(first.to_owned(), true), (second.to_owned(), false)]
+        );
+    }
 }

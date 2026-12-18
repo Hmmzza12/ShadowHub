@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { cn } from '@/lib/utils'
@@ -33,11 +33,20 @@ export function LandscapeArt({
   const hero = gameFacts(metadata.data).heroId
   // Round 3C: the person's Wide pick comes first; else the background; else the built card.
   const wide = useVariantArt(gameId, 'wide')
+  // A Wide pick that will not draw (its file gone or unreadable) gives way to the background, never a
+  // broken image.
+  const [failed, setFailed] = useState<string | null>(null)
+  const showWide = wide && wide !== failed
   return (
     <div className={cn('sh-landscape', greyed && 'sh-art--grey', className)}>
-      {wide ? (
+      {showWide ? (
         <span className="sh-landscape__image">
-          <img src={wide} alt="" decoding="async" />
+          <img
+            src={wide}
+            alt=""
+            decoding="async"
+            onError={() => setFailed(wide)}
+          />
         </span>
       ) : hero ? (
         <CachedArtwork id={hero} alt="" className="sh-landscape__image" />

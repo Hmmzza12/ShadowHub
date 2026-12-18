@@ -925,6 +925,7 @@ pub fn run() -> Result<(), StartupError> {
             art_picker_commands::sgdb_images,
             art_picker_commands::sgdb_apply,
             art_picker_commands::artwork_credits,
+            art_picker_commands::artwork_in_use,
             art_picker_commands::artwork_variant_bytes,
             art_picker_commands::artwork_variant_games,
             art_picker_commands::artwork_animated_bytes,

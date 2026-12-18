@@ -42,9 +42,52 @@ pub struct RetroAchievementsProvider {
     artwork: Option<ArtworkCache>,
 }
 
-/// The artwork provider id and credit of the pictures taken from RetroAchievements.
+/// The provider id of the pictures and game facts taken from RetroAchievements.
 const ART_PROVIDER: &str = "retroachievements";
 const MEDIA_HOST: &str = "https://media.retroachievements.org";
+
+/// The facts RetroAchievements gives for a game, in the form the game page reads: names as lists, the
+/// release as Unix seconds (only when the day is known).
+fn info_fields(progress: &api::RaProgress) -> Vec<(&'static str, String)> {
+    // Genres are listed with commas between them; a company's name can have a comma of its own
+    // ("…, Inc."), so a developer or publisher is kept whole.
+    let names = |text: &Option<String>, list: bool| -> Option<String> {
+        let text = text.as_deref()?;
+        let parts: Vec<&str> = if list {
+            text.split(',').collect()
+        } else {
+            vec![text]
+        };
+        let names: Vec<&str> = parts
+            .into_iter()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= 128)
+            .take(8)
+            .collect();
+        (!names.is_empty()).then(|| serde_json::json!(names).to_string())
+    };
+    let mut fields = Vec::new();
+    for (field, text, list) in [
+        ("genres", &progress.genre, true),
+        ("developers", &progress.developer, false),
+        ("publishers", &progress.publisher, false),
+    ] {
+        if let Some(value) = names(text, list) {
+            fields.push((field, value));
+        }
+    }
+    let day_known = progress
+        .released_granularity
+        .as_deref()
+        .is_none_or(|granularity| granularity.eq_ignore_ascii_case("day"));
+    if let Some(released) = progress.released.as_deref().filter(|_| day_known) {
+        let date = released.trim().get(..10).unwrap_or_default();
+        if let Some(ms) = api::parse_date(&format!("{date} 00:00:00")) {
+            fields.push(("release_date", (ms / 1000).to_string()));
+        }
+    }
+    fields
+}
 
 /// A picture path as RetroAchievements gives it ("/Images/012345.png"), as an address on its media host.
 fn media_url(path: Option<&str>) -> Option<String> {
@@ -161,12 +204,70 @@ impl RetroAchievementsProvider {
         self
     }
 
+    /// Genre, developer, publisher and release date from the game's RetroAchievements page, each only where
+    /// the game has none yet: the person's own edits and every other source's facts are never replaced.
+    async fn fill_info(&self, game_id: &str, progress: &api::RaProgress) {
+        let fields = info_fields(progress);
+        if fields.is_empty() {
+            return;
+        }
+        let Ok(mut tx) = self.pool.begin().await else {
+            return;
+        };
+        let now = now();
+        let mut filled = false;
+        for (field, value) in fields {
+            let taken = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM field_provenance WHERE game_id=? AND field_name=? AND provenance_kind='user') \
+                 OR EXISTS(SELECT 1 FROM metadata_values WHERE game_id=? AND field_name=? AND value_json IS NOT NULL)",
+            )
+            .bind(game_id)
+            .bind(field)
+            .bind(game_id)
+            .bind(field)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap_or(true);
+            if taken {
+                continue;
+            }
+            if crate::persistence::metadata::set_field(
+                &mut tx,
+                game_id,
+                field,
+                Some(&value),
+                Some(ART_PROVIDER),
+                now,
+            )
+            .await
+            .is_err()
+            {
+                return;
+            }
+            filled = true;
+        }
+        if !filled {
+            return;
+        }
+        if sqlx::query(
+            "UPDATE library_meta SET library_revision=library_revision+1 WHERE singleton=1",
+        )
+        .execute(&mut *tx)
+        .await
+        .is_ok()
+            && tx.commit().await.is_ok()
+        {
+            crate::events::notify("metadata");
+        }
+    }
+
     /// Box art as the cover, the icon as the icon, the title (or in-game) screen as the background: only
     /// kinds with no selected picture, so the person's own picks and other sources' art are never replaced.
     async fn fill_art(&self, game_id: &str, pictures: [(&'static str, Option<String>); 3]) {
         let Some(cache) = &self.artwork else {
             return;
         };
+        let mut filled = false;
         for (kind, url) in pictures {
             let Some(url) = url else { continue };
             let taken = sqlx::query_scalar::<_, bool>(
@@ -184,7 +285,7 @@ impl RetroAchievementsProvider {
                 continue;
             };
             let Ok(mut tx) = self.pool.begin().await else {
-                return;
+                break;
             };
             // Looked at again inside the write: a pick made meanwhile wins.
             let still_free = !sqlx::query_scalar::<_, bool>(
@@ -219,9 +320,13 @@ impl RetroAchievementsProvider {
                 .execute(&mut *tx)
                 .await
                 .is_ok();
-            if written {
-                let _ = tx.commit().await;
+            if written && tx.commit().await.is_ok() {
+                filled = true;
             }
+        }
+        if filled {
+            // Tiles and the game page show the new pictures without a reload.
+            crate::events::notify("artwork");
         }
     }
 
@@ -506,6 +611,7 @@ impl RetroAchievementsProvider {
             ],
         )
         .await;
+        self.fill_info(&game_id, &progress).await;
         let players = progress
             .num_distinct_players
             .or(progress.num_distinct_players_casual)

@@ -7,6 +7,7 @@ import { ModalDialog } from '@/components/feedback/modal-dialog'
 import {
   addedByYou,
   formatPlaytime,
+  gamesOf,
   storeLabel,
   unlinked,
 } from '@/components/library/game-text'
@@ -242,7 +243,7 @@ export function ProgressCard({
         />
       ) : data && data.providers.length === 0 ? (
         <EmptyLine
-          title={`Not available for ${store} games yet`}
+          title={`Not available for ${gamesOf(store)} yet`}
           text="Your progress is still saved in the game itself."
         />
       ) : data?.sync?.lastSuccessAt ? (

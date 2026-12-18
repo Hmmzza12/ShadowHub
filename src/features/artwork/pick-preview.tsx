@@ -20,6 +20,7 @@ export function PickPreview({
   pick,
   failed,
   busy,
+  inUse = false,
   tv,
   onApply,
   onBack,
@@ -30,6 +31,8 @@ export function PickPreview({
   pick: Chosen
   failed?: string
   busy: boolean
+  /** The picture already in use for this kind: said calmly, and Apply is off. */
+  inUse?: boolean
   tv: boolean
   onApply: () => void
   onBack: () => void
@@ -276,11 +279,16 @@ export function PickPreview({
             Can&apos;t use this one: {reason}
           </p>
         ) : null}
+        {inUse && !reason ? (
+          <p className="sh-pv__note" role="status">
+            In use: this is the picture shown now.
+          </p>
+        ) : null}
         <div className="sh-pv__actions">
           <Btn
             data-pv-apply
             tone="primary"
-            disabled={busy || !!reason}
+            disabled={busy || !!reason || inUse}
             onClick={onApply}
           >
             {busy ? 'Applying…' : 'Apply'}

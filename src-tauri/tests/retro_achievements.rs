@@ -343,3 +343,222 @@ async fn a_refused_key_is_reported_without_the_key_and_not_connected_says_so() {
     let details = not_connected.details("g").await.unwrap();
     assert!(details.message.contains("Connect RetroAchievements"));
 }
+
+#[derive(Default)]
+struct Capture(Vec<shadow_hub_lib::domain::ScanBatch>);
+
+#[async_trait::async_trait]
+impl shadow_hub_lib::plugins::ScanSink for Capture {
+    async fn send(
+        &mut self,
+        batch: shadow_hub_lib::domain::ScanBatch,
+    ) -> Result<(), shadow_hub_lib::domain::ScanSinkError> {
+        self.0.push(batch);
+        Ok(())
+    }
+}
+
+/// One emulator scan, read into the library the way "Scan now" does.
+async fn scan(db: &Database, source: &Arc<shadow_hub_lib::sources::emulation::EmulationSource>) {
+    use shadow_hub_lib::plugins::LibrarySource;
+    let mut capture = Capture::default();
+    source
+        .scan(
+            &shadow_hub_lib::domain::ScanContext::default(),
+            &mut capture,
+        )
+        .await
+        .unwrap();
+    let library = shadow_hub_lib::persistence::LibraryStore::new(db.pool().clone());
+    library
+        .register_source(
+            source.instance_id(),
+            source.source_type_id(),
+            source.display_name(),
+        )
+        .await
+        .unwrap();
+    for batch in capture.0 {
+        library.ingest_batch(batch).await.unwrap();
+    }
+}
+
+async fn art(db: &Database, game: &str) -> Vec<(String, String, String, bool, bool)> {
+    sqlx::query_as(
+        "SELECT kind,provider_id,relative_path,selected,manual FROM artwork_assets WHERE game_id=? ORDER BY kind,id",
+    )
+    .bind(game)
+    .fetch_all(db.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_persons_own_art_and_facts_survive_two_scans_and_a_retroachievements_read() {
+    use shadow_hub_lib::{
+        application::media_editor::MediaEditor,
+        sources::emulation::{
+            EmulationService, EmulationSource, EmulatorProfileInput, RomSourceInput,
+        },
+    };
+    let (temp, db) = database().await;
+    let source = Arc::new(EmulationSource::load(db.pool().clone()).await.unwrap());
+    let emulation = EmulationService::new(db.pool().clone(), source.clone());
+    let emulator = temp.path().join("emu.exe");
+    std::fs::write(&emulator, b"synthetic fixture; never executed").unwrap();
+    let profile = emulation
+        .save_profile(EmulatorProfileInput {
+            id: None,
+            name: "Synthetic emulator".into(),
+            preset_kind: None,
+            platform: "playstation-2".into(),
+            executable_path: emulator.to_string_lossy().into_owned(),
+            argument_template: "\"{rom}\"".into(),
+            working_directory: None,
+            supported_extensions: vec!["iso".into()],
+        })
+        .await
+        .unwrap();
+    let roms = temp.path().join("roms");
+    std::fs::create_dir(&roms).unwrap();
+    std::fs::write(roms.join("Synthetic Quest (Europe).iso"), b"disc").unwrap();
+    emulation
+        .save_rom_source(RomSourceInput {
+            id: None,
+            label: "PS2".into(),
+            directory_path: roms.to_string_lossy().into_owned(),
+            platform: "playstation-2".into(),
+            emulator_profile_id: profile.id.clone(),
+            supported_extensions: vec!["iso".into()],
+            recursive: true,
+            enabled: true,
+        })
+        .await
+        .unwrap();
+    scan(&db, &source).await;
+    let game: String = sqlx::query_scalar(
+        "SELECT game_id FROM game_sources WHERE source_instance_id='emulation-local'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+
+    // The person's own cover, background, icon and Wide pick.
+    let cache = ArtworkCache::new(&temp.path().join("data")).unwrap();
+    let editor = MediaEditor::new(db.pool().clone(), cache.clone());
+    for (kind, width, height) in [
+        ("cover", 300, 450),
+        ("hero", 960, 310),
+        ("icon", 64, 64),
+        ("wide", 640, 360),
+    ] {
+        let file = temp.path().join(format!("{kind}.png"));
+        image::RgbImage::from_pixel(width, height, image::Rgb([40, 90, 160]))
+            .save_with_format(&file, image::ImageFormat::Png)
+            .unwrap();
+        editor.set_from_file(&game, kind, &file).await.unwrap();
+    }
+    let picked = art(&db, &game).await;
+    let wide: Option<String> = editor.variant(&game, "wide").await.unwrap();
+    assert_eq!(picked.len(), 3);
+    assert!(picked.iter().all(|row| row.1 == "manual" && row.3 && row.4));
+    assert!(wide.is_some());
+
+    // "Scan now" twice: the same game, the same picks.
+    scan(&db, &source).await;
+    scan(&db, &source).await;
+    let again: String = sqlx::query_scalar(
+        "SELECT game_id FROM game_sources WHERE source_instance_id='emulation-local'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(again, game);
+    assert_eq!(art(&db, &game).await, picked);
+
+    // A RetroAchievements read offers its box art, icon and title screen: every one of those kinds is
+    // the person's, so none is fetched and nothing changes.
+    let list =
+        r#"[{"Title":"Synthetic Quest","ID":77,"ConsoleID":21,"NumAchievements":3,"Hashes":[]}]"#;
+    let with_pictures = progress().replacen(
+        r#""ID":77,"#,
+        r#""ID":77,"ImageBoxArt":"/Images/000001.png","ImageIcon":"/Images/000002.png","ImageTitle":"/Images/000003.png","Genre":"Action, Adventure","Developer":"Synthetic Studio, Inc.","Publisher":"Synthetic Games","Released":"2007-03-13","ReleasedAtGranularity":"day","#,
+        1,
+    );
+    let (base, _) = fixture(vec![
+        ("API_GetGameList.php", 200, list.into()),
+        ("API_GetGameInfoAndUserProgress.php", 200, with_pictures),
+    ]);
+    let keys = Arc::new(MemoryKeys::default());
+    let settings = ProviderSettings::new(keys, "test");
+    settings
+        .save("retroachievements", "SyntheticUser", KEY)
+        .unwrap();
+    let provider: Arc<dyn AchievementProvider> = Arc::new(
+        RetroAchievementsProvider::new(
+            db.pool().clone(),
+            settings,
+            Arc::new(RaApi::with_base(&base).unwrap()),
+        )
+        .with_artwork(cache.clone()),
+    );
+    let achievements = AchievementService::new(
+        AchievementStore::new(db.pool().clone()),
+        cache.clone(),
+        Arc::new(AchievementProviderRegistry::new([provider]).unwrap()),
+    )
+    .await
+    .unwrap();
+    // The person typed the developer themselves; nothing else is known about the game yet.
+    sqlx::query("INSERT INTO field_provenance VALUES(?,'developers','user',NULL,NULL,1)")
+        .bind(&game)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO metadata_values VALUES(?,'developers','[\"My own studio\"]')")
+        .bind(&game)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    // The game page's Refresh reads the game's own source.
+    achievements.refresh_own(&game).await.unwrap();
+    // Its facts fill what was empty; the person's own developer stays.
+    let facts: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT v.field_name,v.value_json,p.provenance_kind FROM metadata_values v \
+         JOIN field_provenance p USING(game_id,field_name) WHERE v.game_id=? ORDER BY v.field_name",
+    )
+    .bind(&game)
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        facts,
+        vec![
+            (
+                "developers".into(),
+                r#"["My own studio"]"#.into(),
+                "user".into()
+            ),
+            (
+                "genres".into(),
+                r#"["Action","Adventure"]"#.into(),
+                "provider".into()
+            ),
+            (
+                "publishers".into(),
+                r#"["Synthetic Games"]"#.into(),
+                "provider".into()
+            ),
+            (
+                "release_date".into(),
+                "1173744000".into(),
+                "provider".into()
+            ),
+        ]
+    );
+    assert_eq!(achievements.details(&game).await.unwrap().total, 3);
+    assert_eq!(art(&db, &game).await, picked);
+    assert_eq!(editor.variant(&game, "wide").await.unwrap(), wide);
+    scan(&db, &source).await;
+    assert_eq!(art(&db, &game).await, picked);
+}
