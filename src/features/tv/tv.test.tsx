@@ -2056,6 +2056,9 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
     iconPath: null,
     iconLockedPath: null,
     builtinIcon: null,
+    grade: null,
+    points: null,
+    hardcoreUnlockedAt: null,
     ...extra,
   })
   const withAchievements = () =>
@@ -2067,6 +2070,8 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
       inSteamLibrary: true,
       steamKey: false,
       canTick: false,
+      providerBadge: null,
+      otherTicks: [],
       customs: [],
       providerId: 'steam',
       providerName: 'Steam',
@@ -2125,6 +2130,8 @@ describe('TV Aurora game details (D45 AU5, AU6)', () => {
         inSteamLibrary: true,
         steamKey: false,
         canTick: false,
+        providerBadge: null,
+        otherTicks: [],
         customs: [],
         providerId: null,
         providerName: null,

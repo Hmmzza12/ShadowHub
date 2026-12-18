@@ -3,6 +3,8 @@
  * search (the address's `?filter=` and `?q=`), and so on for any other page. The shell notes the address it left when a
  * game's page opens (`noteLocation`); Back asks for it (`backLocation`) and names it (`originLabel`).
  */
+
+import { systemName } from '@/features/settings/emulator-systems'
 export interface GameOrigin {
   pathname: string
   search: Record<string, unknown>
@@ -77,6 +79,8 @@ export function originLabel(
       )
     if (filter.startsWith('source:'))
       return names.sources?.get(filter.slice('source:'.length)) ?? 'Library'
+    if (filter.startsWith('platform:'))
+      return systemName(filter.slice('platform:'.length))
     if (filter && LIST_NAMES[filter]) return LIST_NAMES[filter]
     if (query) return 'Search results'
     return 'Library'

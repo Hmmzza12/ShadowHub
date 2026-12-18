@@ -1,6 +1,7 @@
 pub mod http;
 pub mod igdb;
 pub mod local_achievements;
+pub mod retroachievements;
 pub mod settings;
 pub mod steam_achievements;
 pub mod steam_local_achievements;

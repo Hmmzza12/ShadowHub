@@ -92,8 +92,18 @@ export const emulationIpc = {
   /** Windows' program picker (.exe only); null when cancelled. */
   pickProgram: () => invoke<string | null>('pick_emulator_program'),
   /** "Found N games in this folder": a dry run, nothing is saved. */
-  countGames: (directory: string, extensions: string[], recursive: boolean) =>
-    invoke<number>('rom_folder_count', { directory, extensions, recursive }),
+  countGames: (
+    directory: string,
+    extensions: string[],
+    recursive: boolean,
+    platform?: string,
+  ) =>
+    invoke<number>('rom_folder_count', {
+      directory,
+      platform: platform ?? null,
+      extensions,
+      recursive,
+    }),
   presets: () => invoke<EmulatorPreset[]>('emulator_presets'),
   profiles: () => invoke<EmulatorProfile[]>('emulator_profiles'),
   saveProfile: (profile: EmulatorProfileInput) =>

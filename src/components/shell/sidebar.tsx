@@ -27,6 +27,7 @@ import {
 import { PlayAction } from '@/features/details/play-action'
 import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { useUiPreferences } from '@/features/settings/ui-preferences'
+import { systemName, systemShort } from '@/features/settings/emulator-systems'
 import { libraryIpc } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
@@ -256,6 +257,93 @@ function Section({
 }
 
 /** First items plus "Show all N ›" once a group grows long. */
+/**
+ * Libraries of emulator games: shown as one "Emulators" row, opened into one row per system.
+ * These two source names are written out here on purpose, an exception to "no source-specific code in the
+ * shell": ROM folders (`emulation-local`, sources/emulation) and RPCS3's own game list (`rpcs3-local`,
+ * sources/ps3/library.rs). A new emulator library is added here and to `ONE_SYSTEM_SOURCES` in
+ * src-tauri/src/sources/mod.rs.
+ */
+const EMULATOR_SOURCES = new Set(['emulation-local', 'rpcs3-local'])
+
+/** One source row in the sidebar: a store or library, or the Emulators row. */
+type SourceRow =
+  | {
+      kind: 'source'
+      id: string
+      name: string
+      count: number
+      failing: boolean
+    }
+  | { kind: 'emulators'; count: number; failing: boolean }
+
+/** "Emulators": the total, opened into one row per system with its short text tag (never a console logo). */
+function EmulatorsItem({
+  count: total,
+  failing,
+  systems,
+}: {
+  count: number
+  failing: boolean
+  systems: { platform: string; count: number }[]
+}) {
+  const active = useActiveFilter()
+  const [open, setOpen] = useState((active ?? '').startsWith('platform:'))
+  const rows = [...systems]
+    .filter((system) => system.count > 0)
+    .sort((a, b) => b.count - a.count || a.platform.localeCompare(b.platform))
+  const value = count(total)
+  return (
+    <>
+      <button
+        type="button"
+        className={
+          failing
+            ? 'sh-nav-item sh-nav-item--error sh-nav-item--group'
+            : 'sh-nav-item sh-nav-item--group'
+        }
+        aria-expanded={open}
+        aria-label={
+          failing ? 'Emulators, couldn’t read' : `Emulators, ${value}`
+        }
+        title="Emulators"
+        onClick={() => setOpen(!open)}
+      >
+        <span className="sh-nav-item__icon" aria-hidden="true">
+          <StoreMark source="emulation" label="Emulators" />
+        </span>
+        <span className="sh-nav-item__label">Emulators</span>
+        <span className="sh-nav-item__count" aria-hidden="true">
+          {failing ? (
+            <>
+              <span className="sh-dot sh-dot--problems" />
+              Couldn’t read
+            </>
+          ) : (
+            badge(value)
+          )}
+        </span>
+      </button>
+      {open
+        ? rows.map((system) => (
+            <div className="sh-nav-sub" key={system.platform}>
+              <NavItem
+                filter={`platform:${system.platform}`}
+                label={systemName(system.platform)}
+                icon={
+                  <span className="sh-nav-tag">
+                    {systemShort(system.platform)}
+                  </span>
+                }
+                value={count(system.count)}
+              />
+            </div>
+          ))
+        : null}
+    </>
+  )
+}
+
 function Overflowing<T>({
   items,
   render,
@@ -311,10 +399,28 @@ function SidebarPanel({
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<UserCollection | null>(null)
   const c = counts.data
-  // One entry per store that has games, plus any store that failed to read (D33 sidebar).
-  const stores = (c?.sources ?? []).filter(
-    (source) => source.count > 0 || failing.has(source.sourceInstanceId),
-  )
+  // One entry per source that has games, plus any that failed to read (D33 sidebar); emulator libraries
+  // are one "Emulators" row. Sorted by how many games each has.
+  const emulatorsFailing = [...EMULATOR_SOURCES].some((id) => failing.has(id))
+  const stores: SourceRow[] = [
+    ...(c?.sources ?? [])
+      .filter((source) => !EMULATOR_SOURCES.has(source.sourceInstanceId))
+      .map((source): SourceRow => ({
+        kind: 'source',
+        id: source.sourceInstanceId,
+        name: source.displayName,
+        count: source.count,
+        failing: failing.has(source.sourceInstanceId),
+      })),
+    {
+      kind: 'emulators' as const,
+      count: c?.emulators ?? 0,
+      failing: emulatorsFailing,
+    },
+  ]
+    .filter((row) => row.count > 0 || row.failing)
+    // A source that failed to read comes first, so the problem is never behind "Show all".
+    .sort((a, b) => Number(b.failing) - Number(a.failing) || b.count - a.count)
 
   return (
     <nav
@@ -435,25 +541,29 @@ function SidebarPanel({
         </Section>
 
         {stores.length > 0 ? (
-          <Section title="Stores">
+          <Section title="Sources">
             <Overflowing
-              noun="stores"
+              noun="sources"
               items={stores}
-              render={(source) => (
-                <NavItem
-                  key={source.sourceInstanceId}
-                  filter={`source:${source.sourceInstanceId}`}
-                  label={source.displayName}
-                  icon={
-                    <StoreMark
-                      source={source.sourceInstanceId}
-                      label={source.displayName}
-                    />
-                  }
-                  value={count(source.count)}
-                  error={failing.has(source.sourceInstanceId)}
-                />
-              )}
+              render={(source) =>
+                source.kind === 'emulators' ? (
+                  <EmulatorsItem
+                    key="emulators"
+                    count={source.count}
+                    failing={source.failing}
+                    systems={c?.systems ?? []}
+                  />
+                ) : (
+                  <NavItem
+                    key={source.id}
+                    filter={`source:${source.id}`}
+                    label={source.name}
+                    icon={<StoreMark source={source.id} label={source.name} />}
+                    value={count(source.count)}
+                    error={source.failing}
+                  />
+                )
+              }
             />
           </Section>
         ) : null}

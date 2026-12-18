@@ -18,11 +18,7 @@ import { showLibraryWall } from './library-wall-store'
 import { MotionQuestion } from './motion-question'
 import { BrandWord } from '@/components/brand/brand-mark'
 import { ThemeCard } from '@/features/settings/appearance-page'
-import {
-  LaterUpdate,
-  SettingRow,
-  Toggle,
-} from '@/features/settings/settings-controls'
+import { SettingRow, Toggle } from '@/features/settings/settings-controls'
 import { appearanceIpc } from '@/lib/appearance-ipc'
 import { couchIpc, defaultCouchSettings } from '@/lib/couch-ipc'
 import { libraryIpc, sourceIpc, type SourceDescriptor } from '@/lib/ipc'
@@ -616,12 +612,6 @@ function MakeItYours({
             checked={tvAtStart}
             onChange={onTvAtStart}
           />
-        </SettingRow>
-        <SettingRow
-          title="Start with Windows"
-          description="Opens quietly in the notification area."
-        >
-          <LaterUpdate />
         </SettingRow>
         <SettingRow
           id="welcome-backup"

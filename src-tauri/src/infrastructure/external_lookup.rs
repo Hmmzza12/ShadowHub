@@ -11,6 +11,19 @@ pub fn open_steam_store_page(app_id: &str) -> Result<(), String> {
     open(&format!("https://store.steampowered.com/app/{app_id}"))
 }
 
+/// A search for a game's title on Epic's store, in the default browser ("Search Epic's store"): the address
+/// is built here from the title and nothing is fetched by the app.
+pub fn open_epic_store_search(title: &str) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 200 || title.chars().any(char::is_control) {
+        return Err("That title can't be searched.".into());
+    }
+    let mut url = reqwest::Url::parse("https://store.epicgames.com/en-US/browse")
+        .map_err(|_| "Epic's store could not be opened.".to_owned())?;
+    url.query_pairs_mut().append_pair("q", title);
+    open(url.as_str())
+}
+
 /// SteamGridDB's page where a person makes their free API key (a fixed address).
 pub fn open_steamgriddb_api_page() -> Result<(), String> {
     open("https://www.steamgriddb.com/profile/preferences/api")
@@ -22,6 +35,10 @@ pub fn open_key_help(service: &str) -> Result<(), String> {
     match service {
         "igdb" => open("https://api-docs.igdb.com/#account-creation"),
         "steam" => open("https://steamcommunity.com/dev/apikey"),
+        // RetroAchievements: the settings page with the web API key (after signing in), and the page that
+        // lists the emulators with RetroAchievements built in.
+        "retroachievements" => open("https://retroachievements.org/settings"),
+        "retroachievements-emulators" => open("https://retroachievements.org/downloads"),
         _ => Err("That page is not available.".into()),
     }
 }

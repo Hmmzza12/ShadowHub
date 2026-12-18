@@ -628,15 +628,7 @@ button.sh-set-typechip:focus-visible {
   color: var(--sh-text-2);
 }
 
-/* "Later update" (A-E6) and small chips */
-.sh-later {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--sh-size-small);
-  color: var(--sh-text-2);
-}
+/* Small chips */
 .sh-chip-label,
 .sh-set-chip {
   display: inline-flex;

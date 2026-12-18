@@ -46,6 +46,7 @@ struct Discovered {
 #[derive(Clone, Debug, FromRow)]
 struct GroupRow {
     id: String,
+    group_key: String,
     imported_title: String,
     user_title_override: Option<String>,
     directory_path: String,
@@ -160,6 +161,14 @@ fn discover(
     let mut visited = 0_usize;
     let mut paths = HashSet::new();
     let mut files = Vec::new();
+    // PlayStation 3 games are folders, not files: each game folder is one game (PARAM.SFO's title and
+    // title id), and loose files are not games. A folder chosen for one game is that game.
+    let ps3 = config.platform == crate::sources::ps3::PLATFORM;
+    if ps3 {
+        if let Some(found) = ps3_discovered(&root, &root, &config.platform)? {
+            return Ok(vec![found]);
+        }
+    }
     while let Some((directory, depth)) = pending.pop() {
         if context.is_cancelled() {
             return Err("ROM scan cancelled.".into());
@@ -191,12 +200,20 @@ fn discover(
                 if hidden_system(&metadata) {
                     continue;
                 }
+                if ps3 {
+                    if let Some(found) = ps3_discovered(&path, &root, &config.platform)? {
+                        if paths.insert(found.normalized_relative_path.clone()) {
+                            files.push(found);
+                        }
+                        continue;
+                    }
+                }
                 if config.recursive {
                     pending.push((path, depth + 1));
                 }
                 continue;
             }
-            if !metadata.is_file() {
+            if !metadata.is_file() || ps3 {
                 continue;
             }
             let extension = path
@@ -322,6 +339,48 @@ fn validate_playlist(
     Ok(())
 }
 
+/// A PS3 game folder inside a ROM folder, as the file RPCS3 boots (its EBOOT.BIN). The group is keyed by
+/// title id, so the same game is one game wherever its copy sits.
+fn ps3_discovered(
+    folder: &Path,
+    root: &Path,
+    platform: &str,
+) -> Result<Option<Discovered>, String> {
+    let Some(game) = crate::sources::ps3::game_folder(folder) else {
+        return Ok(None);
+    };
+    if reparse(&game.eboot) {
+        return Ok(None);
+    }
+    let eboot = game
+        .eboot
+        .canonicalize()
+        .map_err(|_| "A PS3 game file disappeared during discovery.")?;
+    if !eboot.starts_with(root) {
+        return Err("A PS3 game escaped its configured directory.".into());
+    }
+    let relative = eboot
+        .strip_prefix(root)
+        .map_err(|_| "A PS3 game escaped its configured directory.")?;
+    let metadata = fs::metadata(&eboot).map_err(|_| "A PS3 game file could not be inspected.")?;
+    let modified_at = metadata
+        .modified()
+        .ok()
+        .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+        .and_then(|value| i64::try_from(value.as_millis()).ok())
+        .unwrap_or(0);
+    Ok(Some(Discovered {
+        relative_path: relative.to_string_lossy().replace('/', "\\"),
+        normalized_relative_path: relative.to_string_lossy().replace('/', "\\").to_lowercase(),
+        file_size: i64::try_from(metadata.len()).map_err(|_| "A PS3 game file is too large.")?,
+        modified_at,
+        disc_number: None,
+        is_playlist: false,
+        group_key: format!("{platform}|title|{}", game.title_id),
+        title: game.title,
+    }))
+}
+
 async fn upsert_file(
     pool: &SqlitePool,
     config: &Config,
@@ -375,7 +434,7 @@ async fn emit_groups(
             return Err(failed("ROM scan cancelled."));
         }
         let group = sqlx::query_as::<_, GroupRow>(
-            "SELECT g.id,g.imported_title,g.user_title_override,rs.directory_path FROM rom_groups g JOIN rom_sources rs ON rs.id=g.rom_source_id WHERE g.id=?",
+            "SELECT g.id,g.group_key,g.imported_title,g.user_title_override,rs.directory_path FROM rom_groups g JOIN rom_sources rs ON rs.id=g.rom_source_id WHERE g.id=?",
         )
         .bind(&group_id)
         .fetch_one(pool)
@@ -405,7 +464,20 @@ async fn emit_groups(
         pending.push(ScanObservation {
             reported_playtime_ms: None,
             reported_last_played_at: None,
-            identifiers: vec![],
+            // A PS3 game reports its title id, so the copy RPCS3 lists is the same library game.
+            identifiers: group
+                .group_key
+                .split_once("|title|")
+                .filter(|(platform, id)| {
+                    *platform == crate::sources::ps3::PLATFORM
+                        && crate::sources::ps3::valid_title_id(id)
+                })
+                .map(|(_, id)| crate::domain::ExternalIdentifier {
+                    namespace: crate::sources::ps3::TITLE_ID_NAMESPACE.into(),
+                    value: id.into(),
+                })
+                .into_iter()
+                .collect(),
             game: SourceGameRef {
                 source_instance_id: SourceInstanceId::new(super::SOURCE_INSTANCE_ID),
                 source_game_id: group.id,
@@ -555,6 +627,7 @@ fn hidden_system(metadata: &fs::Metadata) -> bool {
 /// written. Files with the same name in the same folder (a .cue and its .bin, discs) count as one game.
 pub fn count_games(
     directory: &str,
+    platform: &str,
     extensions: &[String],
     recursive: bool,
 ) -> Result<usize, String> {
@@ -563,13 +636,13 @@ pub fn count_games(
         .map(|value| value.trim().trim_start_matches('.').to_ascii_lowercase())
         .filter(|value| !value.is_empty())
         .collect();
-    if extensions.is_empty() {
+    if extensions.is_empty() && platform != crate::sources::ps3::PLATFORM {
         return Ok(0);
     }
     let config = Config {
         id: String::new(),
         directory_path: directory.into(),
-        platform: String::new(),
+        platform: platform.into(),
         supported_extensions_json: String::new(),
         recursive,
     };

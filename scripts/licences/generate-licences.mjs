@@ -118,8 +118,24 @@ function unique(list) {
   )
 }
 
+// Projects studied while writing SHADOW HUB's own code: none of their code is included, but they are named.
+const credits = [
+  {
+    name: 'SuccessStory (Playnite extension)',
+    version: 'studied for achievement ideas, no code included',
+    licence: 'MIT',
+    kind: 'Credit',
+  },
+  {
+    name: 'rcheevos (RetroAchievements)',
+    version: 'studied for system numbers, no code included',
+    licence: 'MIT',
+    kind: 'Credit',
+  },
+]
+
 try {
-  const list = unique([...rust(), ...javascript()])
+  const list = unique([...rust(), ...javascript(), ...credits])
   writeFileSync(out, JSON.stringify(list, null, 2) + '\n')
   console.log(`licences.json: ${list.length} packages`)
 } catch (error) {

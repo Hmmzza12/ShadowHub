@@ -102,6 +102,22 @@ pub struct GameIdentity {
     /// The one Steam app this game is, when it is known: from any Steam library source, else from the
     /// Store match the person linked to a game they added themselves.
     pub steam_app: Option<SteamApp>,
+    /// What the game's sources report it to be (a PS3 title id, …), so a provider can recognise it
+    /// without knowing which source found it.
+    pub identifiers: Vec<ExternalIdentifier>,
+}
+
+impl GameIdentity {
+    /// The game's identifier values in one namespace.
+    pub fn identifier_values<'a>(
+        &'a self,
+        namespace: &'a str,
+    ) -> impl Iterator<Item = &'a str> + 'a {
+        self.identifiers
+            .iter()
+            .filter(move |identifier| identifier.namespace == namespace)
+            .map(|identifier| identifier.value.as_str())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -149,6 +165,10 @@ pub struct InstallationObservation {
     pub state: InstallationState,
     pub install_path: Option<PathBuf>,
 }
+
+/// The namespace of the system an emulator game is for (`playstation-2`, `snes`…) on a [`GameIdentity`].
+/// Only ever filled in for providers; never stored as a matching identifier.
+pub const EMULATION_PLATFORM: &str = "emulation-platform";
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalIdentifier {

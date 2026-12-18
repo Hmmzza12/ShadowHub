@@ -200,6 +200,9 @@ it('loads an older explanation on demand instead of treating a bounded recent li
       iconPath: null,
       iconLockedPath: null,
       builtinIcon: null,
+      grade: null,
+      points: null,
+      hardcoreUnlockedAt: null,
     },
   ]
   vi.spyOn(ipc, 'view').mockResolvedValue(copy)

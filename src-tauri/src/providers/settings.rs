@@ -35,10 +35,17 @@ impl ProviderSettings {
         self.version.load(Ordering::SeqCst)
     }
     fn target(&self, provider: &str) -> Result<String, ProviderError> {
-        if !matches!(provider, "igdb" | "steamgriddb") {
-            return Err(failure("unknown_provider"));
+        match provider {
+            "igdb" | "steamgriddb" => {
+                Ok(format!("SHADOW_HUB/{}/metadata/{provider}", self.dataset))
+            }
+            // The person's RetroAchievements username and web API key.
+            "retroachievements" => Ok(format!(
+                "SHADOW_HUB/{}/achievements/{provider}",
+                self.dataset
+            )),
+            _ => Err(failure("unknown_provider")),
         }
-        Ok(format!("SHADOW_HUB/{}/metadata/{provider}", self.dataset))
     }
     pub fn load(&self, provider: &str) -> Result<StoredCredential, ProviderError> {
         self.store
@@ -85,6 +92,12 @@ impl ProviderSettings {
                 && (client_id.is_empty()
                     || client_id.len() > 128
                     || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())))
+            || (provider == "retroachievements"
+                && (client_id.is_empty()
+                    || client_id.len() > 64
+                    || !client_id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))))
         {
             return Err(failure("invalid_credentials"));
         }

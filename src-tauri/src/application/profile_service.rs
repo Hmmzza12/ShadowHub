@@ -290,18 +290,14 @@ impl ProfileService {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(err)?;
-        // Ticks that count: on the list each game shows now (not ones put aside with an earlier Steam match),
-        // and not the ones Steam has since unlocked too.
-        let by_hand: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM achievement_manual_unlocks u JOIN achievement_game_summary s \
-             ON s.game_id=u.game_id AND s.source=u.source WHERE u.achievement_id NOT GLOB 'app:[0-9]*:*' \
-             AND (u.source='custom' OR NOT EXISTS(SELECT 1 FROM achievement_observations o WHERE o.game_id=u.game_id \
-                AND o.achievement_id=u.achievement_id AND o.unlock_state='unlocked' \
-                AND o.provider_id IN ('steam-achievements','steam-local-achievements')))",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(err)?;
+        // Ticks that count: on the list each game shows now (not ones kept on another list or put aside with
+        // an earlier Steam match), and not ones that list has since unlocked itself. Each game's summary
+        // holds that count, written with the list it shows.
+        let by_hand: i64 =
+            sqlx::query_scalar("SELECT COALESCE(SUM(by_hand),0) FROM achievement_game_summary")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(err)?;
         Ok(ProfileStats {
             hours_ms: all.played_ms + all.store_extra_ms,
             games,

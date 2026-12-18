@@ -216,6 +216,12 @@ impl AchievementProvider for SteamLocalAchievementProvider {
         })
     }
 
+    fn tick_scope(&self) -> &str {
+        ""
+    }
+    fn badge(&self) -> &str {
+        "STEAM"
+    }
     fn supports(&self, game: &GameIdentity) -> bool {
         steam_app_id(game).is_some()
     }

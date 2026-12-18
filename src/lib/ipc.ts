@@ -153,6 +153,10 @@ export interface LibraryCounts {
   /** Games whose page asks which Steam game they are. */
   unmatched?: number
   sources: { sourceInstanceId: string; displayName: string; count: number }[]
+  /** Emulator games by system ("playstation-2"); empty systems are left out. */
+  systems?: { platform: string; count: number }[]
+  /** Emulator games of every system, each counted once. */
+  emulators?: number
 }
 
 export interface LibraryPage {

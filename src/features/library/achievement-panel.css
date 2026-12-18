@@ -642,3 +642,101 @@
     text-align: left;
   }
 }
+
+/* Achievements everywhere, part A: a list's source on its rows, trophy grades, the grade strip, and
+   "Choose trophy list…". The grade is always written out: colour only backs it up. */
+.ach-tag--source {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.ach-tag--grade {
+  background: var(--sh-raise-2, var(--sh-sunk));
+  color: var(--sh-text-2);
+}
+.ach-tag--platinum {
+  color: var(--sh-accent-text, var(--sh-accent));
+}
+.ach-tag--gold {
+  color: var(--sh-warning-text, var(--sh-warning));
+}
+.ach-grades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.ach-grade {
+  display: grid;
+  gap: 2px;
+  min-width: 84px;
+  padding: 8px 12px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.ach-grade dt {
+  color: var(--sh-text-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.ach-grade dd {
+  margin: 0;
+  color: var(--sh-foreground);
+  font-family: var(--sh-font-numbers);
+  font-size: 15px;
+}
+.ach-grade--platinum dt {
+  color: var(--sh-accent-text, var(--sh-accent));
+}
+.ach-grade--gold dt {
+  color: var(--sh-warning-text, var(--sh-warning));
+}
+.ach-pick {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.ach-pick__field {
+  display: grid;
+  gap: 4px;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+}
+.ach-pick__field select {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: 8px;
+  background: var(--sh-sunk);
+  color: var(--sh-foreground);
+}
+.ach-pick__note {
+  margin: 0;
+  color: var(--sh-text-2);
+  font-size: 12.5px;
+}
+.ach-pick__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* RetroAchievements: "Change match…" search row, and the match line with its reminder. */
+.ach-pick__search {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ach-pick__search .ach-pick__field {
+  flex: 1 1 220px;
+}
+.ach-ra {
+  display: grid;
+  gap: 2px;
+}

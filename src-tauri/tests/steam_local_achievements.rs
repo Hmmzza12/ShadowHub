@@ -191,6 +191,7 @@ fn game() -> GameIdentity {
             source_game_id: "1245620".into(),
         }],
         steam_app: None,
+        identifiers: vec![],
     }
 }
 

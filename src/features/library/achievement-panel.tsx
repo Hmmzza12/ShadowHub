@@ -18,6 +18,11 @@ import {
 } from '@/lib/achievement-ipc'
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { Icon } from '@/components/icons'
+import { artMatchIpc } from '@/lib/art-match-ipc'
+import { RPCS3_PROVIDER } from '@/lib/rpcs3-ipc'
+import { TrophyListPicker } from './trophy-list-picker'
+import { RA_PROVIDER, raMatchQuery } from '@/lib/ra-ipc'
+import { RaMatchLine, RaMatchPicker } from './ra-match-picker'
 import { ago } from '@/features/shell/shell-data'
 import {
   FILTER_LABELS,
@@ -26,6 +31,7 @@ import {
   canTickItem,
   countFilters,
   emptyReason,
+  gradeCounts,
   filtersFor,
   formatPercent,
   isConcealed,
@@ -53,8 +59,14 @@ import './achievement-panel.css'
 export function AchievementPanel({
   gameId,
   store,
+  epicTitle,
+  title,
 }: {
   gameId: string
+  /** The game's title, for "Change match…" searches. */
+  title?: string | null
+  /** An Epic game's title: "Search Epic's store ↗" opens a search for it in the browser. */
+  epicTitle?: string | null
   /** The game's store, for the empty card ("Achievements for Epic Games Store games aren't available yet"). */
   store?: string | null
 }) {
@@ -69,6 +81,8 @@ export function AchievementPanel({
   // The achievement whose details are open, by id: what it shows follows the list.
   const [opened, setOpened] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [raPicking, setRaPicking] = useState(false)
   const [correction, setCorrection] = useState<{
     item: AchievementItem
     unlocked: boolean
@@ -202,6 +216,7 @@ export function AchievementPanel({
     selectedProvider?.availability === 'available' ||
     selectedProvider?.availability === 'degraded'
   const summary = summarize(data.items)
+  const grades = gradeCounts(data.items)
   const counts = countFilters(data.items)
   const custom = data.mode === 'custom'
   const filters = filtersFor(data)
@@ -235,6 +250,73 @@ export function AchievementPanel({
     reorder.error
   const [source, sourceNote] = sourceWords(data)
   const reading = refresh.isPending || select.isPending
+  // A PS3 game: the person can pick which RPCS3 trophy list is its (or none).
+  const trophyPick = data.providers.some(
+    (provider) => provider.id === RPCS3_PROVIDER,
+  ) ? (
+    <Button variant="ghost" onClick={() => setPicking((open) => !open)}>
+      Choose trophy list…
+    </Button>
+  ) : null
+  const picker = picking ? (
+    <TrophyListPicker
+      gameId={gameId}
+      onDone={(next) => {
+        setPicking(false)
+        if (next) accept(next)
+      }}
+    />
+  ) : null
+  // An emulator game RetroAchievements has, once connected: the match, its reminder and "Change match…".
+  const raConnected = data.providers.some(
+    (provider) =>
+      provider.id === RA_PROVIDER &&
+      (provider.availability === 'available' ||
+        provider.availability === 'degraded'),
+  )
+  const raLine =
+    raConnected && !raPicking ? (
+      <RaMatchLine gameId={gameId} onPick={() => setRaPicking(true)} />
+    ) : null
+  const raPicker = raPicking ? (
+    <RaMatchPicker
+      gameId={gameId}
+      title={title ?? ''}
+      onDone={(next) => {
+        setRaPicking(false)
+        void client.invalidateQueries({ queryKey: raMatchQuery(gameId) })
+        if (next) accept(next)
+      }}
+    />
+  ) : null
+  // Ticks kept on another list of this game: never lost, never counted twice.
+  const kept = data.otherTicks.length ? (
+    <>
+      {data.otherTicks.map((other) => (
+        <p className="ach-note" key={`${other.name}-${other.providerId ?? ''}`}>
+          You ticked {other.count} on the {other.name} list.{' '}
+          {other.providerId ? (
+            <button
+              type="button"
+              className="ach-link"
+              disabled={select.isPending}
+              onClick={() => select.mutate(other.providerId)}
+            >
+              View that list
+            </button>
+          ) : null}
+        </p>
+      ))}
+    </>
+  ) : null
+  const epicSearch = epicTitle ? (
+    <Button
+      variant="ghost"
+      onClick={() => void artMatchIpc.openEpicSearch(epicTitle)}
+    >
+      Search Epic’s store ↗
+    </Button>
+  ) : null
 
   const options = data.providerId ? (
     <div className="ach-options" ref={menuRef}>
@@ -403,8 +485,14 @@ export function AchievementPanel({
               </div>
             ) : null}
           </div>
+          {epicSearch}
+          {trophyPick}
           {options}
         </div>
+        {picker}
+        {raPicker}
+        {raLine}
+        {kept}
         {editor}
         {/* The reason is in the card: a failed read says the same thing, so it is not said twice. */}
         {mutationError && errorMessage(mutationError) !== reason ? (
@@ -471,6 +559,20 @@ export function AchievementPanel({
               <dd className="ach-stat__s">{summary.rarest.name}</dd>
             </div>
           ) : null}
+          {summary.points ? (
+            <div className="ach-stat">
+              <dt>POINTS</dt>
+              <dd className="ach-stat__v">
+                {summary.points.unlocked}{' '}
+                <small>/ {summary.points.total}</small>
+              </dd>
+              <dd className="ach-stat__s">
+                {summary.points.hardcore
+                  ? `${summary.points.hardcore} in hardcore`
+                  : 'none in hardcore yet'}
+              </dd>
+            </div>
+          ) : null}
           <div className="ach-stat">
             <dt>FROM</dt>
             <dd className="ach-stat__v ach-stat__v--source">{source}</dd>
@@ -501,6 +603,22 @@ export function AchievementPanel({
           </div>
         ) : null}
       </div>
+
+      {grades.length ? (
+        <dl className="ach-grades" aria-label="Trophies by grade">
+          {grades.map((grade) => (
+            <div
+              key={grade.grade}
+              className={`ach-grade ach-grade--${grade.grade}`}
+            >
+              <dt>{grade.grade.toUpperCase()}</dt>
+              <dd>
+                {grade.unlocked}/{grade.total}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       <div className="ach-bar">
         <div
@@ -542,9 +660,15 @@ export function AchievementPanel({
             New achievement
           </Button>
         ) : null}
+        {epicSearch}
+        {trophyPick}
         {options}
       </div>
+      {picker}
+      {raPicker}
       {data.canTick ? <p className="ach-note">{data.message}</p> : null}
+      {raLine}
+      {kept}
       {editor}
 
       {visible.length ? (
@@ -555,6 +679,7 @@ export function AchievementPanel({
               item={item}
               rank={studio ? index + 1 : null}
               onOpen={() => setOpened(item.id)}
+              badge={data.providerBadge}
               local={data.providerKind === 'local'}
               correctionPending={correct.isPending}
               onTick={
@@ -696,6 +821,7 @@ export function AchievementPanel({
 function AchievementRow({
   item,
   onOpen,
+  badge,
   rank,
   local,
   correctionPending,
@@ -707,6 +833,8 @@ function AchievementRow({
   item: AchievementItem
   /** Opens its details: anywhere on the row but its own controls. */
   onOpen: () => void
+  /** The list's source tag (STEAM, RA, RPCS3), on rows its source unlocked. */
+  badge: string | null
   /** Studio numbers its rows like tracks (ST5). */
   rank: number | null
   local: boolean
@@ -768,9 +896,25 @@ function AchievementRow({
           <button type="button" className="ach-row__open" onClick={onOpen}>
             <strong>{concealed ? 'Hidden achievement' : item.name}</strong>
           </button>
+          {item.grade ? (
+            <span className={`ach-tag ach-tag--grade ach-tag--${item.grade}`}>
+              {item.grade.toUpperCase()}
+            </span>
+          ) : null}
           {isRare(item) ? <span className="ach-tag">RARE</span> : null}
           {byHand ? (
-            <span className="ach-tag ach-tag--plain">{byHand}</span>
+            <span className="ach-tag ach-tag--plain ach-tag--source">
+              {byHand}
+            </span>
+          ) : unlocked && badge ? (
+            <span className="ach-tag ach-tag--plain ach-tag--source">
+              {item.points ? `${badge} · ${item.points} pts` : badge}
+            </span>
+          ) : item.points ? (
+            <span className="ach-tag ach-tag--plain">{item.points} pts</span>
+          ) : null}
+          {item.hardcoreUnlockedAt ? (
+            <span className="ach-tag ach-tag--source">HARDCORE</span>
           ) : null}
           {item.userCorrected ? (
             <span className="ach-tag ach-tag--plain">User corrected</span>

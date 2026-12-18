@@ -90,6 +90,10 @@ pub(crate) async fn merge(
         "INSERT OR IGNORE INTO achievement_custom_definitions          SELECT ?,achievement_id,display_name,description,hidden,icon_kind,icon_ref,position,created_at,updated_at          FROM achievement_custom_definitions WHERE game_id=?",
         "INSERT OR IGNORE INTO achievement_manual_unlocks          SELECT ?,source,achievement_id,unlocked_at,created_at,updated_at FROM achievement_manual_unlocks WHERE game_id=?",
         "INSERT OR IGNORE INTO achievement_unlock_notices          SELECT ?,achievement_id,notified_at FROM achievement_unlock_notices WHERE game_id=?",
+        // Which RPCS3 trophy set or RetroAchievements game it is: the winner keeps its own on a clash.
+        "INSERT OR IGNORE INTO rpcs3_trophy_matches          SELECT ?,np_comm_id,method,matched_at FROM rpcs3_trophy_matches WHERE game_id=?",
+        "INSERT OR IGNORE INTO retro_achievements_matches          SELECT ?,ra_game_id,ra_title,console_id,method,matched_at FROM retro_achievements_matches WHERE game_id=?",
+        "INSERT OR IGNORE INTO achievement_item_extras          SELECT ?,provider_id,achievement_id,grade,points,hardcore_unlocked_at,observed_at FROM achievement_item_extras WHERE game_id=?",
     ] {
         sqlx::query(statement)
             .bind(winner)
@@ -107,6 +111,9 @@ pub(crate) async fn merge(
         "DELETE FROM achievement_manual_unlocks WHERE game_id=?",
         "DELETE FROM achievement_custom_definitions WHERE game_id=?",
         "DELETE FROM achievement_unlock_notices WHERE game_id=?",
+        "DELETE FROM rpcs3_trophy_matches WHERE game_id=?",
+        "DELETE FROM retro_achievements_matches WHERE game_id=?",
+        "DELETE FROM achievement_item_extras WHERE game_id=?",
         "DELETE FROM achievement_sync_state WHERE game_id=?",
         "DELETE FROM achievement_observations WHERE game_id=?",
         "DELETE FROM achievement_definitions WHERE game_id=?",

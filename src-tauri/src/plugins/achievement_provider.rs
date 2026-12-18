@@ -15,6 +15,30 @@ pub trait AchievementProvider: Send + Sync {
     }
     async fn availability(&self) -> Result<Availability, ProviderError>;
     fn supports(&self, game: &GameIdentity) -> bool;
+    /// The name the person's hand ticks on this list are kept under. Lists that share achievement ids
+    /// share one (Steam's three lists all use "", the ticks the app has always kept).
+    fn tick_scope(&self) -> &str {
+        self.id().as_str()
+    }
+    /// Whether this list is the game's own source (its emulator's trophies, its RetroAchievements set).
+    /// A game's own list is shown before a list it was only matched to.
+    fn own_source(&self, _game: &GameIdentity) -> bool {
+        false
+    }
+    /// The short tag each row of this list shows (STEAM, RA, RPCS3); empty for none.
+    fn badge(&self) -> &str {
+        ""
+    }
+    /// What a game's page says when this provider read the game and has no achievements for it; None for
+    /// the general wording.
+    fn empty_message(&self) -> Option<&str> {
+        None
+    }
+    /// A picture on this PC for one achievement of a game this provider read, copied once into the
+    /// app's own cache (never shown from where it is).
+    fn local_icon(&self, _game_id: &str, _achievement_id: &str) -> Option<std::path::PathBuf> {
+        None
+    }
     async fn fetch(&self, game: &GameIdentity) -> Result<AchievementFetchResult, ProviderError>;
 
     async fn refresh(

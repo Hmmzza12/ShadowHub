@@ -542,7 +542,7 @@ fn source_view(row: SourceRow) -> Result<RomSourceView, String> {
     })
 }
 
-const PRESETS: [EmulatorPreset; 7] = [
+const PRESETS: [EmulatorPreset; 8] = [
     EmulatorPreset { id: "retroarch", name: "RetroArch", platform: "libretro", argument_template: "\"{rom}\"", supported_extensions: &["zip", "7z"], documentation_url: "https://docs.libretro.com/guides/cli-intro/", note: "Choose a platform-specific core and add its documented -L arguments before use." },
     EmulatorPreset { id: "pcsx2", name: "PCSX2", platform: "playstation-2", argument_template: "\"{rom}\"", supported_extensions: &["iso", "chd", "cso", "zso", "bin", "cue", "gz"], documentation_url: "https://pcsx2.net/docs/", note: "Uses the documented positional disc-image argument." },
     EmulatorPreset { id: "dolphin", name: "Dolphin", platform: "gamecube", argument_template: "-e \"{rom}\"", supported_extensions: &["iso", "gcm", "rvz", "wbfs", "wad", "dol", "elf"], documentation_url: "https://github.com/dolphin-emu/dolphin#command-line-usage", note: "The -e/--exec option is documented by the Dolphin project." },
@@ -550,6 +550,7 @@ const PRESETS: [EmulatorPreset; 7] = [
     EmulatorPreset { id: "ppsspp", name: "PPSSPP", platform: "psp", argument_template: "\"{rom}\"", supported_extensions: &["iso", "cso", "pbp", "elf"], documentation_url: "https://www.ppsspp.org/docs/reference/command-line/", note: "Uses PPSSPP's documented positional FILE argument." },
     EmulatorPreset { id: "mgba", name: "mGBA", platform: "game-boy-advance", argument_template: "\"{rom}\"", supported_extensions: &["gba", "gb", "gbc", "zip", "7z"], documentation_url: "https://github.com/mgba-emu/mgba/blob/master/src/feature/commandline.c", note: "Uses mGBA's documented positional file argument." },
     EmulatorPreset { id: "cemu", name: "Cemu", platform: "wii-u", argument_template: "-g \"{rom}\"", supported_extensions: &["rpx", "wud", "wux", "wua"], documentation_url: "https://github.com/cemu-project/Cemu", note: "Review -g against the installed Cemu version before use; the template remains editable." },
+    EmulatorPreset { id: "rpcs3", name: "RPCS3", platform: "playstation-3", argument_template: "--no-gui \"{rom}\"", supported_extensions: &["bin"], documentation_url: "https://wiki.rpcs3.net/index.php?title=Help:Command_line", note: "Boots a game's EBOOT.BIN; --no-gui starts the game without RPCS3's game list." },
 ];
 
 #[cfg(test)]
@@ -558,7 +559,7 @@ mod tests {
 
     #[test]
     fn presets_are_structured_and_templates_validate() {
-        assert_eq!(PRESETS.len(), 7);
+        assert_eq!(PRESETS.len(), 8);
         for preset in PRESETS {
             assert!(validate_argument_template(preset.argument_template).is_ok());
             assert!(!preset.documentation_url.is_empty());

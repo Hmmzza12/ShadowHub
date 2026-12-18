@@ -86,6 +86,10 @@ impl AchievementProvider for Fake {
     fn kind(&self) -> AchievementProviderKind {
         self.kind
     }
+    // The fakes stand in for Steam's three lists, which share one set of ticks.
+    fn tick_scope(&self) -> &str {
+        ""
+    }
     async fn availability(&self) -> Result<Availability, ProviderError> {
         Ok(Availability::Available)
     }
@@ -881,10 +885,11 @@ async fn ticks_on_a_game_that_is_now_in_the_steam_library_still_count() {
             ..schema_only(100)
         },
     )));
-    // A library game nobody ticked stays Steam's alone.
+    // Every list can be ticked (owner decision, Dec 2026), a library game's too; what Steam already
+    // shows as unlocked stays Steam's.
     let plain = service.refresh("steam", None).await.unwrap();
-    assert!(plain.in_steam_library && !plain.can_tick);
-    assert!(service.tick("steam", "A", true, None).await.is_err());
+    assert!(plain.in_steam_library && plain.can_tick);
+    assert!(service.tick("steam", "C", true, None).await.is_err());
     AchievementTracking::new(db.pool().clone())
         .set_unlock(
             "steam",

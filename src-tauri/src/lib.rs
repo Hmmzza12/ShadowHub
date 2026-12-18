@@ -38,6 +38,8 @@ pub mod plugins;
 mod profile_commands;
 mod progress_commands;
 pub mod providers;
+mod retro_achievements_commands;
+mod rpcs3_commands;
 mod save_commands;
 pub mod saves;
 pub mod sources;
@@ -175,6 +177,9 @@ pub fn run() -> Result<(), StartupError> {
             database.pool().clone(),
         )),
         emulation_source.clone(),
+        Arc::new(tauri::async_runtime::block_on(
+            sources::ps3::library::Rpcs3Source::load(database.pool().clone()),
+        )),
         Arc::new(sources::manual::ManualSource::new(database.pool().clone())),
     ];
     source_list.extend(
@@ -427,7 +432,7 @@ pub fn run() -> Result<(), StartupError> {
     let metadata =
         tauri::async_runtime::block_on(application::metadata_service::MetadataService::new(
             persistence::metadata::MetadataStore(database.pool().clone()),
-            cache,
+            cache.clone(),
             metadata_registry,
             scans.clone(),
         ))
@@ -487,6 +492,24 @@ pub fn run() -> Result<(), StartupError> {
             ),
         }
     }
+    // A PS3 game's own trophies, read from RPCS3's folders on this PC.
+    achievement_providers.push(Arc::new(sources::ps3::provider::Rpcs3TrophyProvider::new(
+        database.pool().clone(),
+    )));
+    // An emulator game's RetroAchievements set, with the person's own username and key.
+    let retro_achievements = Arc::new(
+        providers::retroachievements::RetroAchievementsProvider::new(
+            database.pool().clone(),
+            metadata_settings.clone(),
+            Arc::new(
+                providers::retroachievements::api::RaApi::new().map_err(|_| {
+                    StartupError::Metadata("RetroAchievements could not be set up.".into())
+                })?,
+            ),
+        )
+        .with_artwork(cache.clone()),
+    );
+    achievement_providers.push(retro_achievements.clone());
     achievement_providers.extend(
         tauri::async_runtime::block_on(local_engine.providers()).unwrap_or_else(|_| vec![]),
     );
@@ -751,6 +774,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(metadata)
         .manage(achievements)
         .manage(metadata_settings)
+        .manage(retro_achievements)
         .manage(appearance)
         .manage(emulation)
         .manage(extensions)
@@ -909,6 +933,18 @@ pub fn run() -> Result<(), StartupError> {
             art_match_commands::store_match_status,
             art_match_commands::art_match_set_skipped,
             art_match_commands::art_match_open_store_page,
+            art_match_commands::open_epic_store_search,
+            rpcs3_commands::rpcs3_status,
+            retro_achievements_commands::ra_status,
+            retro_achievements_commands::ra_connect,
+            retro_achievements_commands::ra_disconnect,
+            retro_achievements_commands::ra_match,
+            retro_achievements_commands::ra_search,
+            retro_achievements_commands::ra_choose_match,
+            rpcs3_commands::rpcs3_save,
+            rpcs3_commands::rpcs3_trophy_lists,
+            rpcs3_commands::rpcs3_trophy_match,
+            rpcs3_commands::rpcs3_choose_trophy_list,
             window_commands::power_action,
             appearance_commands::import_theme,
             appearance_commands::remove_theme,

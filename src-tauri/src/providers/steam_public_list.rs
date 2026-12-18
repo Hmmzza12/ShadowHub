@@ -142,6 +142,12 @@ impl AchievementProvider for SteamPublicListProvider {
         Ok(Availability::Available)
     }
 
+    fn tick_scope(&self) -> &str {
+        ""
+    }
+    fn badge(&self) -> &str {
+        "STEAM"
+    }
     fn supports(&self, game: &GameIdentity) -> bool {
         steam_app_id(game).is_some()
     }
@@ -267,6 +273,7 @@ mod tests {
                 app_id: 440,
                 in_library,
             }),
+            identifiers: vec![],
         }
     }
     const LIST: &str = r#"{"app_id":440,"language":"english","fetched_at":1,"achievements":[{"id":"A","name":"First","description":null,"hidden":true,"icon":"https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg","icon_locked":"https://elsewhere.example/b.jpg","percent":2.5}]}"#;

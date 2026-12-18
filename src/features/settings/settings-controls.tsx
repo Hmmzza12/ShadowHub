@@ -236,18 +236,6 @@ export function Slider({
   )
 }
 
-/**
- * A row the app cannot do yet (A-E6): shown as on the board, never as a working control.
- */
-export function LaterUpdate({ now }: { now?: string }) {
-  return (
-    <span className="sh-later">
-      {now ? <span className="sh-later__now">{now}</span> : null}
-      <span className="sh-chip-label">Later update</span>
-    </span>
-  )
-}
-
 /** Small uppercase chip ("IN USE", "default"). */
 export function Chip({
   children,

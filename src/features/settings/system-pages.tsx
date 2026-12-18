@@ -322,7 +322,8 @@ interface Licence {
   name: string
   version: string
   licence: string
-  kind: 'Rust' | 'JavaScript'
+  /** Credit: a project studied for ideas, whose code is not included. */
+  kind: 'Rust' | 'JavaScript' | 'Credit'
 }
 
 /** About › Open-source licences: generated from the real dependencies (scripts/licences). */
@@ -345,7 +346,7 @@ function Licences() {
   return (
     <SettingRow
       title="Open-source licences"
-      description="The software SHADOW HUB is built with, and the licence of each part."
+      description="The software SHADOW HUB is built with, and the licence of each part. Projects studied for ideas are named too."
       extra={
         open ? (
           <div className="sh-set-form">

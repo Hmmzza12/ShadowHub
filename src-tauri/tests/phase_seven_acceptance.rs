@@ -140,6 +140,7 @@ async fn prepare_portable_achievement_library() {
                 canonical_id: "local-fixture".into(),
                 sources: vec![],
                 steam_app: None,
+                identifiers: vec![],
             },
             &AchievementRefreshContext::new(Arc::default()),
         )

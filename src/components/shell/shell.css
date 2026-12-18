@@ -286,9 +286,9 @@
 .sh-nav-item[aria-current='page'] .sh-nav-item__icon {
   color: var(--sh-accent-text);
 }
-/* STORES: each store's own mark in a 22 px square (D87: official, one colour, unaltered; a letter only when the
-   store has none; the emulation store shows the controller). Console logos stay out. */
-.sh-section[aria-label='Stores'] .sh-nav-item__icon {
+/* SOURCES: each store's own mark in a 22 px square (D87: official, one colour, unaltered; a letter only when the
+   store has none; Emulators shows the controller, its systems a short text tag). Console logos stay out. */
+.sh-section[aria-label='Sources'] .sh-nav-item__icon {
   width: 22px;
   height: 22px;
   background: var(--sh-raise);
@@ -334,6 +334,22 @@
 .sh-nav-item--more {
   font-size: var(--sh-size-small);
   color: var(--sh-text-3);
+}
+/* Emulators: a row that opens one row per system, set in under it. */
+.sh-nav-item--group {
+  width: 100%;
+  text-align: left;
+}
+.sh-nav-sub {
+  padding-left: 14px;
+}
+.sh-sidebar[data-mode='rail'] .sh-nav-sub {
+  padding-left: 0;
+}
+.sh-nav-tag {
+  font-size: 8.5px;
+  font-weight: var(--sh-weight-strong);
+  letter-spacing: 0.02em;
 }
 .sh-more {
   position: absolute;

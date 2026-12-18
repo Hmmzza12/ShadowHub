@@ -19,6 +19,7 @@ import {
 } from '@/lib/emulation-ipc'
 import { sourceIpc } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
+import { RPCS3_QUERY, rpcs3Ipc } from '@/lib/rpcs3-ipc'
 import {
   fileStem,
   folderOf,
@@ -40,6 +41,11 @@ import {
 
 const KEY = ['settings', 'emulation'] as const
 const SOURCE = 'emulation-local'
+/**
+ * RPCS3's own game list (config\games.yml and installed games), scanned with the ROM folders. The name is
+ * the source's id in src-tauri/src/sources/ps3/library.rs (`SOURCE_INSTANCE_ID`); keep the two the same.
+ */
+const RPCS3_SOURCE = 'rpcs3-local'
 const FIRST_SYSTEM = 'playstation-2'
 
 /** An emulator on this PC: found by the search, picked by hand, or already added (Settings redesign). */
@@ -122,12 +128,20 @@ export function EmulationSettings() {
     ])
   }
 
+  const rpcs3 = useQuery({
+    queryKey: RPCS3_QUERY,
+    queryFn: rpcs3Ipc.status,
+    retry: false,
+  })
   const loading = presets.isPending || profiles.isPending || sources.isPending
   const failed = presets.isError || profiles.isError || sources.isError
 
   return (
     <>
-      <ScanLine enabled={!!sources.data?.some((source) => source.enabled)} />
+      <ScanLine
+        enabled={!!sources.data?.some((source) => source.enabled)}
+        rpcs3={!!rpcs3.data?.found}
+      />
       {failed ? (
         <p className="sh-set-error" role="alert">
           Emulator settings could not be loaded.
@@ -231,30 +245,47 @@ function emulatorSystems(emulator: Emulator) {
   return [...ids].map(systemName).join(', ') || 'No system yet'
 }
 
-/** "Last scan 2 hours ago · 35 games" and Scan now. */
-function ScanLine({ enabled }: { enabled: boolean }) {
+/**
+ * "Last scan 2 hours ago · 35 games" and Scan now: the ROM folders and, once RPCS3 is found, RPCS3's own game
+ * list. The count is every emulator game, each once.
+ */
+function ScanLine({ enabled, rpcs3 }: { enabled: boolean; rpcs3: boolean }) {
   const client = useQueryClient()
   const counts = useLibraryCounts()
+  const ids = rpcs3 ? [SOURCE, RPCS3_SOURCE] : [SOURCE]
+  const ours = (item: { sourceInstanceId: string }) =>
+    ids.includes(item.sourceInstanceId)
   const status = useQuery({
     queryKey: ['sources', 'emulation-status'],
     queryFn: sourceIpc.statuses,
     refetchInterval: (query) =>
       query.state.data?.some(
         (item) =>
-          item.sourceInstanceId === SOURCE &&
-          (item.state === 'queued' || item.state === 'running'),
+          ours(item) && (item.state === 'queued' || item.state === 'running'),
       )
         ? 1_000
         : 10_000,
     retry: false,
   })
-  const latest = status.data?.find((item) => item.sourceInstanceId === SOURCE)
+  const mine = (status.data ?? []).filter(ours)
   const active =
-    latest && (latest.state === 'queued' || latest.state === 'running')
-      ? latest
-      : null
+    mine.find((item) => item.state === 'queued' || item.state === 'running') ??
+    null
+  // The newest finished scan, and any error from the last one of each source.
+  const latest = [...mine].sort(
+    (a, b) => (b.lastCompletedAt ?? 0) - (a.lastCompletedAt ?? 0),
+  )[0]
+  const errorMessage = mine.find((item) => item.errorMessage)?.errorMessage
   const scan = useMutation({
-    mutationFn: () => sourceIpc.start(SOURCE),
+    mutationFn: async () => {
+      const results = await Promise.allSettled(
+        ids.map((id) => sourceIpc.start(id)),
+      )
+      // Only a failure of every scan is one to show.
+      const failed = results.find((result) => result.status === 'rejected')
+      if (results.every((result) => result.status === 'rejected') && failed)
+        throw (failed as PromiseRejectedResult).reason
+    },
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ['sources', 'emulation-status'] }),
   })
@@ -263,21 +294,20 @@ function ScanLine({ enabled }: { enabled: boolean }) {
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ['sources', 'emulation-status'] }),
   })
-  const games = counts.data?.sources.find(
-    (item) => item.sourceInstanceId === SOURCE,
-  )?.count
+  const games = counts.data?.emulators
+  const can = enabled || rpcs3
   const line = active
-    ? 'Scanning your ROM folders…'
+    ? 'Scanning your emulator games…'
     : latest?.lastCompletedAt
       ? `Last scan ${ago(latest.lastCompletedAt)}${games != null ? ` · ${games.toLocaleString()} ${games === 1 ? 'game' : 'games'}` : ''}`
-      : enabled
+      : can
         ? 'Not scanned yet'
         : 'Add a ROM folder to scan it'
   return (
     <div className="sh-set-scanline">
       <span role="status">{line}</span>
-      {latest?.errorMessage && !active ? (
-        <span className="sh-set-error">{latest.errorMessage}</span>
+      {errorMessage && !active ? (
+        <span className="sh-set-error">{errorMessage}</span>
       ) : null}
       {scan.isError || cancel.isError ? (
         <span className="sh-set-error" role="alert">
@@ -295,7 +325,7 @@ function ScanLine({ enabled }: { enabled: boolean }) {
       ) : (
         <Button
           variant="secondary"
-          disabled={!enabled}
+          disabled={!can}
           busy={scan.isPending}
           busyLabel="Starting…"
           onClick={() => scan.mutate()}
@@ -908,6 +938,7 @@ function RomFolderRow({
         source.directoryPath,
         source.supportedExtensions,
         source.recursive,
+        source.platform,
       ),
     staleTime: 60_000,
     retry: false,
@@ -1031,9 +1062,21 @@ function RomFolderForm({
     return () => window.clearTimeout(timer)
   }, [folder, types])
   const count = useQuery({
-    queryKey: [...KEY, 'count', debounced.folder, debounced.types, recursive],
+    queryKey: [
+      ...KEY,
+      'count',
+      debounced.folder,
+      debounced.types,
+      recursive,
+      systemId,
+    ],
     queryFn: () =>
-      emulationIpc.countGames(debounced.folder, debounced.types, recursive),
+      emulationIpc.countGames(
+        debounced.folder,
+        debounced.types,
+        recursive,
+        systemId,
+      ),
     enabled: !!debounced.folder && debounced.types.length > 0,
     retry: false,
   })
@@ -1140,29 +1183,42 @@ function RomFolderForm({
           </select>
         </div>
       </div>
-      <div className="sh-field">
-        <span>File types</span>
-        <div className="sh-set-typechips" role="group" aria-label="File types">
-          {allTypes.map((type) => {
-            const on = types.includes(type)
-            return (
-              <button
-                key={type}
-                type="button"
-                className={`sh-set-chip sh-set-typechip${on ? ' sh-set-chip--accent' : ''}`}
-                aria-pressed={on}
-                onClick={() =>
-                  setTypes((list) =>
-                    on ? list.filter((item) => item !== type) : [...list, type],
-                  )
-                }
-              >
-                .{type}
-              </button>
-            )
-          })}
+      {systemId === 'playstation-3' ? (
+        <p className="sh-set-note">
+          PS3 games are folders: each game folder with a PARAM.SFO is one game,
+          started through its EBOOT.BIN.
+        </p>
+      ) : (
+        <div className="sh-field">
+          <span>File types</span>
+          <div
+            className="sh-set-typechips"
+            role="group"
+            aria-label="File types"
+          >
+            {allTypes.map((type) => {
+              const on = types.includes(type)
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  className={`sh-set-chip sh-set-typechip${on ? ' sh-set-chip--accent' : ''}`}
+                  aria-pressed={on}
+                  onClick={() =>
+                    setTypes((list) =>
+                      on
+                        ? list.filter((item) => item !== type)
+                        : [...list, type],
+                    )
+                  }
+                >
+                  .{type}
+                </button>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
       {options.length === 0 ? (
         <p className="sh-set-note">
           No emulator on this PC plays {system?.name ?? systemId} yet. Add one

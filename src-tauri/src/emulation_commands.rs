@@ -45,6 +45,7 @@ pub async fn emulator_identify(path: String) -> Result<Option<DetectedEmulator>,
 #[tauri::command]
 pub async fn rom_folder_count(
     directory: String,
+    platform: Option<String>,
     extensions: Vec<String>,
     recursive: bool,
 ) -> Result<usize, String> {
@@ -52,7 +53,12 @@ pub async fn rom_folder_count(
         return Err("Choose fewer file types.".into());
     }
     tokio::task::spawn_blocking(move || {
-        crate::sources::emulation::count_games(&directory, &extensions, recursive)
+        crate::sources::emulation::count_games(
+            &directory,
+            platform.as_deref().unwrap_or_default(),
+            &extensions,
+            recursive,
+        )
     })
     .await
     .map_err(|_| "The folder could not be counted.".to_owned())?

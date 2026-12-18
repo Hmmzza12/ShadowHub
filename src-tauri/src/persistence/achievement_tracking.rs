@@ -377,16 +377,18 @@ impl AchievementTracking {
         source: SummarySource,
         total: usize,
         unlocked: usize,
+        by_hand: usize,
         now: i64,
     ) -> Result<(), String> {
         sqlx::query(
-            "INSERT INTO achievement_game_summary(game_id,source,total,unlocked,updated_at) VALUES(?,?,?,?,?) \
-             ON CONFLICT(game_id) DO UPDATE SET source=excluded.source,total=excluded.total,unlocked=excluded.unlocked,updated_at=excluded.updated_at",
+            "INSERT INTO achievement_game_summary(game_id,source,total,unlocked,by_hand,updated_at) VALUES(?,?,?,?,?,?) \
+             ON CONFLICT(game_id) DO UPDATE SET source=excluded.source,total=excluded.total,unlocked=excluded.unlocked,by_hand=excluded.by_hand,updated_at=excluded.updated_at",
         )
         .bind(game_id)
         .bind(source.text())
         .bind(total as i64)
         .bind(unlocked.min(total) as i64)
+        .bind(by_hand.min(unlocked).min(total) as i64)
         .bind(now)
         .execute(&self.pool)
         .await

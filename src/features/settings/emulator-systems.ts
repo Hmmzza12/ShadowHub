@@ -20,6 +20,15 @@ export interface GameSystem {
 
 export const SYSTEMS: GameSystem[] = [
   {
+    // PS3 games are folders: each game folder (PARAM.SFO) is one game, booted through its EBOOT.BIN.
+    id: 'playstation-3',
+    name: 'PlayStation 3',
+    short: 'PS3',
+    extensions: ['bin'],
+    emulators: ['rpcs3'],
+    cores: [],
+  },
+  {
     id: 'playstation-2',
     name: 'PlayStation 2',
     short: 'PS2',
