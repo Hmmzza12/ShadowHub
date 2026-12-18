@@ -20,6 +20,9 @@ const base = {
   iconPath: null,
   iconLockedPath: null,
   builtinIcon: null,
+  grade: null,
+  points: null,
+  hardcoreUnlockedAt: null,
 }
 
 const official: AchievementDetails = {
@@ -30,6 +33,8 @@ const official: AchievementDetails = {
   inSteamLibrary: true,
   steamKey: false,
   canTick: false,
+  providerBadge: null,
+  otherTicks: [],
   customs: [],
   providerId: 'steam-achievements',
   providerName: 'Steam Achievements',
@@ -479,6 +484,8 @@ describe('a game tracked by hand, from Steam’s public list', () => {
     inSteamLibrary: false,
     steamKey: false,
     canTick: true,
+    providerBadge: null,
+    otherTicks: [],
     total: 1,
     unlocked: 0,
     completionPercent: 0,
@@ -511,9 +518,9 @@ describe('a game tracked by hand, from Steam’s public list', () => {
     await waitFor(() =>
       expect(tick).toHaveBeenCalledWith('game', 'A', true, null),
     )
-    await waitFor(() => expect(dialog).toHaveTextContent('Manual'))
+    await waitFor(() => expect(dialog).toHaveTextContent('By you'))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
-    expect(list).toHaveTextContent('Manual')
+    expect(list).toHaveTextContent('By you')
     // The row's own tick does not open the details.
     fireEvent.click(within(list).getByRole('checkbox'))
     await waitFor(() => expect(tick).toHaveBeenCalledTimes(2))

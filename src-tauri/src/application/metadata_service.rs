@@ -433,8 +433,29 @@ impl MetadataService {
                 .fetch_one(&self.store.0)
                 .await
                 .map_err(db_error)?;
-        self.cache
+        let error = match self
+            .cache
             .read(path.as_deref().ok_or("Artwork is not cached yet.")?)
+        {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => error,
+        };
+        // The picture in use can't be read (its file was removed or damaged): the newest other picture of
+        // the same kind for the game stands in, without changing the person's pick, so the pick shows
+        // again if its file comes back. With none, the tile shows its calm placeholder.
+        let others: Vec<String> = sqlx::query_scalar(
+            "SELECT o.relative_path FROM artwork_assets a JOIN artwork_assets o \
+             ON o.game_id=a.game_id AND o.kind=a.kind AND o.id<>a.id AND o.relative_path IS NOT NULL \
+             WHERE a.id=? AND a.kind<>'screenshot' ORDER BY o.updated_at DESC, o.id DESC LIMIT 8",
+        )
+        .bind(id)
+        .fetch_all(&self.store.0)
+        .await
+        .map_err(db_error)?;
+        others
+            .iter()
+            .find_map(|relative| self.cache.read(relative).ok())
+            .ok_or(error)
     }
 }
 pub fn safe_error(error: &ProviderError) -> &'static str {

@@ -306,6 +306,12 @@
     "kind": "JavaScript"
   },
   {
+    "name": "const-oid",
+    "version": "0.10.3",
+    "licence": "Apache-2.0 OR MIT",
+    "kind": "Rust"
+  },
+  {
     "name": "cookie",
     "version": "0.18.2",
     "licence": "MIT OR Apache-2.0",
@@ -1332,6 +1338,12 @@
     "kind": "Rust"
   },
   {
+    "name": "rcheevos (RetroAchievements)",
+    "version": "studied for system numbers, no code included",
+    "licence": "MIT",
+    "kind": "Credit"
+  },
+  {
     "name": "react",
     "version": "19.3.0",
     "licence": "MIT",
@@ -1732,6 +1744,12 @@
     "version": "2.6.1",
     "licence": "BSD-3-Clause",
     "kind": "Rust"
+  },
+  {
+    "name": "SuccessStory (Playnite extension)",
+    "version": "studied for achievement ideas, no code included",
+    "licence": "MIT",
+    "kind": "Credit"
   },
   {
     "name": "syn",

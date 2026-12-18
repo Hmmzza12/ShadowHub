@@ -71,6 +71,10 @@ impl AchievementSnapshot {
         for statement in [
             "DELETE FROM achievement_manual_unlocks",
             "DELETE FROM achievement_custom_definitions",
+            // Matches are worked out again for the restored games; extras come back with the next read.
+            "DELETE FROM rpcs3_trophy_matches",
+            "DELETE FROM retro_achievements_matches",
+            "DELETE FROM achievement_item_extras",
             "DELETE FROM achievement_game_summary",
             "DELETE FROM local_achievement_rules",
             "DELETE FROM achievement_user_corrections WHERE reverses_id IS NOT NULL",

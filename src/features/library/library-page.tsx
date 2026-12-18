@@ -1,3 +1,4 @@
+import { systemName } from '@/features/settings/emulator-systems'
 import { useGlassGame } from '@/features/appearance/glass/glass-store'
 import { StudioColumns } from './studio-columns'
 import { LibrarySearchContext } from './library-search'
@@ -169,9 +170,11 @@ export function LibraryPage({
   const collectionId = filter.startsWith('collection:')
     ? filter.slice(11)
     : null
+  const platform = filter.startsWith('platform:') ? filter.slice(9) : null
   const title =
     LIST_TITLES[filter] ??
     (sourceId ? names.get(sourceId) : undefined) ??
+    (platform ? systemName(platform) : undefined) ??
     (collectionId
       ? collections.data?.find((collection) => collection.id === collectionId)
           ?.name

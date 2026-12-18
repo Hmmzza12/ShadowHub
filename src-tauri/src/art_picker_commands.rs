@@ -487,6 +487,16 @@ pub async fn sgdb_apply(
     editor.set_from_sgdb(&game_id, &kind, &pick).await
 }
 
+/// The address of the picture in use for one kind, so the picker can mark it "In use".
+#[tauri::command]
+pub async fn artwork_in_use(
+    game_id: String,
+    kind: String,
+    editor: State<'_, MediaEditor>,
+) -> Result<Option<String>, String> {
+    editor.in_use(&game_id, &kind).await
+}
+
 /// "Art by ... · SteamGridDB" for each kind that has a SteamGridDB pick.
 #[tauri::command]
 pub async fn artwork_credits(

@@ -609,6 +609,7 @@ pub fn validate_artwork_url(raw: &str) -> Result<(), &'static str> {
                     | "shared.akamai.steamstatic.com"
                     | "shared.cloudflare.steamstatic.com"
                     | "shared.steamstatic.com"
+                    | "media.retroachievements.org"
             )
         ) && !url
             .host_str()

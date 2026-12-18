@@ -102,6 +102,18 @@ export function PrivacyPage() {
           title="Fetched from SHADOW HUB's server"
           description="Without a Steam key, a matched game's Steam app number and the app's language are sent to SHADOW HUB's server to fetch the game's public achievement list. The server sees your IP address and keeps only a hash of it for about a day. No account and no game names are sent."
         />
+        <SettingRow
+          title="RetroAchievements"
+          description="Only when you connect it. SHADOW HUB then asks RetroAchievements for your progress with your own username and key, one game at a time: when you press Refresh on a game's achievements, and after you play an emulator game. RetroAchievements' list of games for a system is kept on this PC for a week. ROM files are matched on this PC: their hashes are compared with that list and are never sent."
+        />
+        <SettingRow
+          title="RPCS3 trophies"
+          description="Read from RPCS3's files on this PC only. Nothing is sent anywhere, and RPCS3's files are never changed."
+        />
+        <SettingRow
+          title="Epic store search"
+          description="“Search Epic’s store” opens Epic’s website in your browser with the game’s name. SHADOW HUB itself fetches nothing from Epic."
+        />
       </SettingsSection>
       <SettingsSection title="Diagnostics">
         <SettingRow

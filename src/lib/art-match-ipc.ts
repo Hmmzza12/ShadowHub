@@ -51,6 +51,9 @@ export const artMatchIpc = {
   /** The game's page on Steam's store, in the default browser. */
   openStorePage: (appId: string) =>
     invoke<void>('art_match_open_store_page', { appId }),
+  /** A search for this title on Epic's store, in the default browser. Nothing is fetched. */
+  openEpicSearch: (title: string) =>
+    invoke<void>('open_epic_store_search', { title }),
   candidates: (gameId: string) =>
     invoke<ArtMatch>('art_match_candidates', { gameId }),
   /** Steam's store, searched by name. */

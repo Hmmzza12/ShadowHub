@@ -11,6 +11,7 @@ import {
 } from '@/lib/ipc'
 import { scanFinished } from '@/features/motion/pack-2'
 import { ago } from '@/features/shell/shell-data'
+import { gamesOf } from '@/components/library/game-text'
 import { useSourceDescriptors } from './library-data'
 import '@/components/library/library.css'
 
@@ -223,8 +224,8 @@ export function StoreProblems({
                 {!name
                   ? 'A store couldn’t be refreshed.'
                   : status.state === 'partial'
-                    ? `Some ${name} games couldn’t be read.`
-                    : `${name} games couldn’t be refreshed.`}
+                    ? `Some ${gamesOf(name)} couldn’t be read.`
+                    : `${gamesOf(name, true)} couldn’t be refreshed.`}
               </b>{' '}
               {kept
                 ? `Showing the ${kept.toLocaleString()} ${kept === 1 ? 'game' : 'games'} from the last scan${status.lastCompletedAt ? `, ${ago(status.lastCompletedAt)}` : ''}.`

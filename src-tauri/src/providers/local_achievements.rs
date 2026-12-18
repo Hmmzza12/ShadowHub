@@ -298,6 +298,7 @@ mod tests {
             canonical_id: "g".into(),
             sources: vec![],
             steam_app: None,
+            identifiers: vec![],
         };
         assert!(matches!(
             provider

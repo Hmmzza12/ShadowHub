@@ -255,6 +255,12 @@ impl AchievementProvider for SteamAchievementProvider {
         })
     }
 
+    fn tick_scope(&self) -> &str {
+        ""
+    }
+    fn badge(&self) -> &str {
+        "STEAM"
+    }
     fn supports(&self, game: &GameIdentity) -> bool {
         Self::app_id(game).is_some()
     }
@@ -617,6 +623,7 @@ mod tests {
                 source_game_id: "440".into(),
             }],
             steam_app: None,
+            identifiers: vec![],
         }
     }
 

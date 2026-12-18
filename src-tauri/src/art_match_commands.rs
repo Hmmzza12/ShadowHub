@@ -59,6 +59,12 @@ pub fn art_match_open_store_page(app_id: String) -> Result<(), String> {
     crate::infrastructure::external_lookup::open_steam_store_page(&app_id)
 }
 
+/// Opens a search for a game's title on Epic's store in the default browser. Nothing is fetched.
+#[tauri::command]
+pub fn open_epic_store_search(title: String) -> Result<(), String> {
+    crate::infrastructure::external_lookup::open_epic_store_search(&title)
+}
+
 /// Searches Steam's store by name, for choosing which game this is.
 #[tauri::command]
 pub async fn art_match_search(

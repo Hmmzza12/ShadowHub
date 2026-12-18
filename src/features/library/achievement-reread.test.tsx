@@ -22,6 +22,9 @@ const item = (over: Partial<AchievementItem> = {}): AchievementItem => ({
   iconPath: null,
   iconLockedPath: null,
   builtinIcon: null,
+  grade: null,
+  points: null,
+  hardcoreUnlockedAt: null,
   ...over,
 })
 
@@ -36,6 +39,8 @@ const details = (
   inSteamLibrary: true,
   steamKey: false,
   canTick: false,
+  providerBadge: null,
+  otherTicks: [],
   customs: [],
   providerId,
   providerName: 'Steam (on this PC)',

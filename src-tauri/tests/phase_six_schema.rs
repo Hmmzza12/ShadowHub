@@ -116,7 +116,7 @@ async fn database_initializes_through_current_migrations() {
         .fetch_one(database.pool())
         .await
         .unwrap(),
-        50
+        shadow_hub_lib::persistence::latest_schema_version()
     );
 }
 

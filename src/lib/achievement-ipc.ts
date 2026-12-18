@@ -39,6 +39,20 @@ export interface AchievementItem {
   iconLockedPath: string | null
   /** A custom achievement's icon from the built-in set. */
   builtinIcon: string | null
+  /** A trophy's grade, when its list has grades (RPCS3). */
+  grade: 'platinum' | 'gold' | 'silver' | 'bronze' | null
+  /** What it is worth, when its list has points. */
+  points: number | null
+  /** When it was unlocked in hardcore mode, when its list tells hardcore apart. */
+  hardcoreUnlockedAt: number | null
+}
+
+/** Ticks kept on a list the game doesn't show now ("You ticked 3 on the Steam list"). */
+export interface OtherTicks {
+  name: string
+  count: number
+  /** A list that shows them now, for "View that list"; null when none can. */
+  providerId: string | null
 }
 
 /** One of the person's own achievements, as the editor shows it. */
@@ -108,6 +122,9 @@ export interface AchievementDetails {
   steamKey: boolean
   canTick: boolean
   customs: CustomAchievement[]
+  /** The tag the list's rows carry (STEAM, RA, RPCS3); ticked rows say BY YOU. */
+  providerBadge: string | null
+  otherTicks: OtherTicks[]
 }
 
 export const achievementIpc = {

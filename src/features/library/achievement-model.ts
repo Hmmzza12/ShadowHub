@@ -1,3 +1,4 @@
+import { gamesOf } from '@/components/library/game-text'
 import type { AchievementDetails, AchievementItem } from '@/lib/achievement-ipc'
 
 export type Filter = 'all' | 'unlocked' | 'locked' | 'rare' | 'hidden'
@@ -39,7 +40,7 @@ export function sortsFor(
 /** "Manual" or "Custom" for an unlock the person ticked, else nothing (it is not an official one). */
 export function byHandTag(item: Pick<AchievementItem, 'evidenceKind'>) {
   return item.evidenceKind === 'manual'
-    ? 'Manual'
+    ? 'By you'
     : item.evidenceKind === 'custom'
       ? 'Custom'
       : null
@@ -150,6 +151,8 @@ export interface AchievementSummary {
   rarest: AchievementItem | null
   /** The locked, visible achievement most players have: the likely next one. */
   next: AchievementItem | null
+  /** Points unlocked of the total, and in hardcore, when the list has points. */
+  points: { unlocked: number; total: number; hardcore: number } | null
 }
 
 export function summarize(items: AchievementItem[]): AchievementSummary {
@@ -177,6 +180,18 @@ export function summarize(items: AchievementItem[]): AchievementSummary {
     lastUnlockedAt: times.length ? Math.max(...times) : null,
     rarest,
     next,
+    points: items.some((item) => item.points !== null)
+      ? {
+          total: items.reduce((sum, item) => sum + (item.points ?? 0), 0),
+          unlocked: unlockedItems.reduce(
+            (sum, item) => sum + (item.points ?? 0),
+            0,
+          ),
+          hardcore: items
+            .filter((item) => item.hardcoreUnlockedAt !== null)
+            .reduce((sum, item) => sum + (item.points ?? 0), 0),
+        }
+      : null,
   }
 }
 
@@ -194,6 +209,13 @@ export function sourceWords(
   const bySteam = data.items?.some(
     (item) => item.state === 'unlocked' && byHandTag(item) === null,
   )
+  const steam = isSteamList(data.providerId)
+  if (!steam && data.providerId && data.mode !== 'manual') {
+    const name = data.providerName ?? 'Unknown'
+    if (byHand) return [name, `${name}’s unlocks, and yours`]
+    if (data.providerId === RPCS3_PROVIDER)
+      return [name, 'trophy files on this PC']
+  }
   if (bySteam && (byHand || data.mode === 'manual'))
     return ['Steam list', 'Steam’s unlocks, and yours']
   if (data.mode === 'manual') return ['Steam list', 'tracked by you']
@@ -208,15 +230,48 @@ export function sourceWords(
   return [data.providerName ?? 'Unknown', 'official']
 }
 
+const RPCS3_PROVIDER = 'rpcs3-trophies'
+
+function isSteamList(providerId: string | null) {
+  return (
+    providerId === 'steam-achievements' ||
+    providerId === LOCAL_STEAM_PROVIDER ||
+    providerId === PUBLIC_STEAM_PROVIDER
+  )
+}
+
 /** The one real reason there is nothing to show, never "0 / 0". */
 export function emptyReason(
   data: AchievementDetails,
   store?: string | null,
 ): string {
   if (needsSteamKey(data)) return NEEDS_KEY
+  // The game's own source says why (RPCS3 not found, turned off): that source's own words.
+  if (
+    !data.providerId &&
+    data.providers.some(
+      (provider) =>
+        provider.message === data.message &&
+        provider.availability !== 'available' &&
+        provider.availability !== 'degraded',
+    )
+  )
+    return data.message
+  // The game's own source read it and has none (RetroAchievements: no set yet), or couldn't read it: its
+  // own words, which start with its name.
+  if (
+    !data.items.length &&
+    data.providers.some(
+      (provider) =>
+        (provider.availability === 'available' ||
+          provider.availability === 'degraded') &&
+        data.message.startsWith(`${provider.name} `),
+    )
+  )
+    return data.message
   if (!data.providerId)
     return store
-      ? `Achievements for ${store} games aren't available yet.`
+      ? `Achievements for ${gamesOf(store)} aren't available yet.`
       : "Achievements aren't available for this game's store yet."
   if (data.sync?.errorMessage) return data.sync.errorMessage
   // A read that never finished (the app was closed) says nothing about the game either.
@@ -227,4 +282,18 @@ export function emptyReason(
 
 export function formatPercent(value: number) {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`
+}
+
+const GRADES = ['platinum', 'gold', 'silver', 'bronze'] as const
+
+/** Trophies per grade, unlocked of total (PLATINUM 0/1 · GOLD 1/5 …); empty when the list has no grades. */
+export function gradeCounts(items: Pick<AchievementItem, 'grade' | 'state'>[]) {
+  return GRADES.map((grade) => {
+    const of = items.filter((item) => item.grade === grade)
+    return {
+      grade,
+      total: of.length,
+      unlocked: of.filter((item) => item.state === 'unlocked').length,
+    }
+  }).filter((grade) => grade.total > 0)
 }

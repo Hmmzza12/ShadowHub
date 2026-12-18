@@ -240,7 +240,7 @@ describe('sidebar', () => {
     expect(
       within(nav).getByRole('link', { name: 'All games, 1,248' }),
     ).not.toHaveAttribute('aria-current')
-    const stores = within(nav).getByRole('region', { name: 'Stores' })
+    const stores = within(nav).getByRole('region', { name: 'Sources' })
     expect(within(stores).queryByRole('link', { name: /EA App/ })).toBeNull()
     // A store that failed stays visible so the problem can be seen.
     expect(
@@ -262,18 +262,67 @@ describe('sidebar', () => {
     })
     await renderApp()
     const stores = await within(sidebar()).findByRole('region', {
-      name: 'Stores',
+      name: 'Sources',
     })
     expect(within(stores).getAllByRole('link')).toHaveLength(5)
     expect(
       within(stores).getByRole('link', { name: "Store 01, couldn't read" }),
     ).toHaveTextContent('Couldn’t read')
     const more = within(stores).getByRole('button', {
-      name: 'Show all 12 stores',
+      name: 'Show all 12 sources',
     })
     expect(more).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(more)
     expect(within(stores).getAllByRole('link')).toHaveLength(12)
+  })
+
+  it('shows emulator games as one Emulators row, opened into one row per system with a text tag', async () => {
+    configure({
+      counts: {
+        ...baseCounts,
+        sources: [
+          { sourceInstanceId: 'steam-local', displayName: 'Steam', count: 3 },
+          {
+            sourceInstanceId: 'emulation-local',
+            displayName: 'Emulators',
+            count: 5,
+          },
+          { sourceInstanceId: 'rpcs3-local', displayName: 'RPCS3', count: 2 },
+        ],
+        systems: [
+          { platform: 'playstation-2', count: 4 },
+          { platform: 'playstation-3', count: 2 },
+        ],
+        emulators: 6,
+      },
+    })
+    await renderApp()
+    const sources = await within(sidebar()).findByRole('region', {
+      name: 'Sources',
+    })
+    // One row for both emulator libraries, sorted above Steam by its count; RPCS3 has no row of its own.
+    expect(within(sources).queryByRole('link', { name: /RPCS3/ })).toBeNull()
+    const emulators = within(sources).getByRole('button', {
+      name: 'Emulators, 6',
+    })
+    expect(emulators).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      emulators.compareDocumentPosition(
+        within(sources).getByRole('link', { name: 'Steam, 3' }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    fireEvent.click(emulators)
+    const ps2 = within(sources).getByRole('link', {
+      name: 'PlayStation 2, 4',
+    })
+    expect(ps2).toHaveAttribute(
+      'href',
+      expect.stringContaining('platform%3Aplaystation-2'),
+    )
+    expect(ps2).toHaveTextContent('PS2')
+    expect(
+      within(sources).getByRole('link', { name: 'PlayStation 3, 2' }),
+    ).toHaveTextContent('PS3')
   })
 
   it('creates a collection, with an inline error for a name in use', async () => {
@@ -604,7 +653,7 @@ describe('premium sidebar (OB1, D51)', () => {
       within(nav)
         .getAllByRole('region')
         .map((region) => region.getAttribute('aria-label')),
-    ).toEqual(['Library', 'Discover', 'Status', 'Stores', 'Collections'])
+    ).toEqual(['Library', 'Discover', 'Status', 'Sources', 'Collections'])
     const discover = within(nav).getByRole('region', { name: 'Discover' })
     vi.spyOn(storeIpc, 'wishlist').mockResolvedValue({
       entries: [],
@@ -679,7 +728,7 @@ describe('the slim rail and the full sidebar over the content (D53)', () => {
     }
     // D87: a store has its own mark in its tile (the official one, in the text colour, no letter), with the
     // store's name as its tooltip. Console logos stay out.
-    const stores = within(rail).getByRole('region', { name: 'Stores' })
+    const stores = within(rail).getByRole('region', { name: 'Sources' })
     const steam = within(stores)
       .getByRole('link', { name: /^Steam/ })
       .querySelector('.sh-nav-item__icon')!

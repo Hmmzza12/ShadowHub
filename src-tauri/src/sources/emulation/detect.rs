@@ -44,7 +44,7 @@ struct Known {
     program: fn(&str) -> bool,
 }
 
-const KNOWN: [Known; 7] = [
+const KNOWN: [Known; 8] = [
     Known {
         preset: "pcsx2",
         folder_hints: &["pcsx2"],
@@ -82,6 +82,11 @@ const KNOWN: [Known; 7] = [
         preset: "cemu",
         folder_hints: &["cemu"],
         program: |name| name == "cemu.exe",
+    },
+    Known {
+        preset: "rpcs3",
+        folder_hints: &["rpcs3"],
+        program: |name| name == "rpcs3.exe",
     },
 ];
 

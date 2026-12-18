@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { artPickerIpc, type ArtworkPreferences } from '@/lib/art-picker-ipc'
+import { coverUrl } from '@/features/library/cover-cache'
 
 /**
  * A game's Wide or Square pick as an object URL (null when none was picked): Wide drives Aurora's landscape
@@ -25,22 +26,13 @@ export function useVariantArt(gameId: string, kind: 'wide' | 'square') {
   return useObjectUrl(bytes.data, 'image/png')
 }
 
-/** An object URL for some bytes, revoked when they change or the caller goes. */
+/**
+ * An object URL for some bytes, valid for as long as anything shows it: the library's own address for those
+ * bytes, let go only once the bytes are. (An address revoked by an effect clean-up while its image was still
+ * on screen turned Wide picks into broken images: React runs clean-ups while a tile stays, in development.)
+ */
 export function useObjectUrl(bytes: ArrayBuffer | undefined, type: string) {
-  const url = useMemo(
-    () =>
-      bytes && bytes.byteLength > 0
-        ? URL.createObjectURL(new Blob([bytes], { type }))
-        : null,
-    [bytes, type],
-  )
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url)
-    },
-    [url],
-  )
-  return url
+  return bytes && bytes.byteLength > 0 ? coverUrl(bytes, type) : null
 }
 
 export function useArtworkPreferences() {

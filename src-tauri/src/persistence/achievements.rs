@@ -43,6 +43,12 @@ pub struct AchievementItemView {
     pub icon_locked_path: Option<String>,
     /// A custom achievement's icon from the built-in set (drawn by the page).
     pub builtin_icon: Option<String>,
+    /// A trophy's grade (platinum, gold, silver, bronze), when its list has grades.
+    pub grade: Option<String>,
+    /// What the achievement is worth, when its list has points.
+    pub points: Option<i64>,
+    /// When it was unlocked in hardcore mode, when its list tells hardcore apart.
+    pub hardcore_unlocked_at: Option<i64>,
 }
 
 #[derive(FromRow)]
@@ -60,6 +66,9 @@ struct ItemRow {
     icon_path: Option<String>,
     icon_locked_path: Option<String>,
     correction_state: Option<String>,
+    grade: Option<String>,
+    points: Option<i64>,
+    hardcore_unlocked_at: Option<i64>,
 }
 
 impl AchievementStore {
@@ -115,10 +124,42 @@ impl AchievementStore {
         })
         .collect();
         let steam_app = self.steam_app(game_id).await?;
+        let identifiers = sqlx::query_as::<_, (String, String)>(
+            "SELECT DISTINCT si.namespace,si.value FROM source_identifiers si \
+             JOIN game_sources gs ON gs.id=si.game_source_id WHERE gs.game_id=? \
+             ORDER BY si.namespace,si.value LIMIT 64",
+        )
+        .bind(game_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|(namespace, value)| crate::domain::ExternalIdentifier { namespace, value })
+        .collect::<Vec<_>>();
+        // The system an emulator game is for (from its ROM folder): for providers only, never stored as
+        // an identifier (two games of one system must not merge).
+        let mut identifiers = identifiers;
+        identifiers.extend(
+            sqlx::query_scalar::<_, String>(
+                "SELECT DISTINCT rs.platform FROM game_sources gs JOIN rom_groups g ON g.id=gs.external_id \
+                 JOIN rom_sources rs ON rs.id=g.rom_source_id WHERE gs.game_id=? AND gs.source_instance_id=? LIMIT 8",
+            )
+            .bind(game_id)
+            .bind(crate::sources::emulation::SOURCE_INSTANCE_ID)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .map(|value| crate::domain::ExternalIdentifier {
+                namespace: crate::domain::EMULATION_PLATFORM.into(),
+                value,
+            }),
+        );
         Ok(GameIdentity {
             canonical_id: game_id.into(),
             sources,
             steam_app,
+            identifiers,
         })
     }
 
@@ -427,9 +468,11 @@ impl AchievementStore {
         let rows = sqlx::query_as::<_, ItemRow>(
             "SELECT d.achievement_id,d.display_name,d.description,d.hidden,p.provider_kind, \
              o.unlock_state,o.unlocked_at,o.progress_current,o.progress_target,d.global_percent,d.icon_path,d.icon_locked_path, \
-             (SELECT c.unlock_state FROM achievement_user_corrections c WHERE c.game_id=d.game_id AND c.provider_id=d.provider_id AND c.achievement_id=d.achievement_id AND NOT EXISTS(SELECT 1 FROM achievement_user_corrections r WHERE r.reverses_id=c.id) ORDER BY c.created_at DESC,c.id DESC LIMIT 1) AS correction_state \
+             (SELECT c.unlock_state FROM achievement_user_corrections c WHERE c.game_id=d.game_id AND c.provider_id=d.provider_id AND c.achievement_id=d.achievement_id AND NOT EXISTS(SELECT 1 FROM achievement_user_corrections r WHERE r.reverses_id=c.id) ORDER BY c.created_at DESC,c.id DESC LIMIT 1) AS correction_state, \
+             x.grade,x.points,x.hardcore_unlocked_at \
              FROM achievement_definitions d JOIN achievement_providers p ON p.id=d.provider_id \
              LEFT JOIN achievement_observations o ON o.game_id=d.game_id AND o.provider_id=d.provider_id AND o.achievement_id=d.achievement_id AND o.evidence_kind=p.provider_kind \
+             LEFT JOIN achievement_item_extras x ON x.game_id=d.game_id AND x.provider_id=d.provider_id AND x.achievement_id=d.achievement_id \
              WHERE d.game_id=? AND d.provider_id=? ORDER BY d.hidden,d.display_name COLLATE NOCASE,d.achievement_id",
         )
         .bind(game_id)
@@ -463,6 +506,9 @@ impl AchievementStore {
                     icon_path: row.icon_path,
                     icon_locked_path: row.icon_locked_path,
                     builtin_icon: None,
+                    grade: row.grade,
+                    points: row.points,
+                    hardcore_unlocked_at: row.hardcore_unlocked_at,
                 }
             })
             .collect())

@@ -64,6 +64,21 @@ pub struct AchievementDetails {
     pub can_tick: bool,
     /// The person's own achievements, in their order (custom mode), for the editor.
     pub customs: Vec<CustomAchievement>,
+    /// The tag the shown list's rows carry (STEAM, RA, RPCS3); rows ticked by hand say BY YOU instead.
+    pub provider_badge: Option<String>,
+    /// Ticks the person made on another list of this game, kept and not counted here.
+    pub other_ticks: Vec<OtherTicks>,
+}
+
+/// Ticks kept on a list the game doesn't show now (it moved from the Steam list to its own, say).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherTicks {
+    /// The list's name ("Steam", "RetroAchievements").
+    pub name: String,
+    pub count: usize,
+    /// A provider that shows that list for this game now, for "View that list"; None when none can.
+    pub provider_id: Option<String>,
 }
 
 /// One unlock announced with a toast (official evidence only: manual ticks are announced by the page).
@@ -128,6 +143,8 @@ struct ProviderState {
 /// A provider and what it has for the game, for choosing which list to show.
 struct Candidate<'a> {
     state: &'a ProviderState,
+    /// The game's own list (its emulator's, its RetroAchievements set), shown before a matched one.
+    own: bool,
     items: Vec<AchievementItemView>,
     sync: Option<AchievementSyncView>,
 }
@@ -212,6 +229,8 @@ impl AchievementService {
                     SummarySource::Custom,
                     items.len(),
                     unlocked,
+                    // Custom achievements are only ever ticked by hand.
+                    unlocked,
                     now_ms()?,
                 )
                 .await?;
@@ -234,15 +253,23 @@ impl AchievementService {
                 steam_key,
                 can_tick: true,
                 customs,
+                provider_badge: None,
+                other_ticks: Vec::new(),
             });
         }
 
         let explicit = preference.is_some();
-        let candidates = self.candidates(game_id, &states).await?;
+        let candidates = self.candidates(game_id, &identity, &states).await?;
         let chosen = choose(&candidates, preference.as_deref());
         let Some(chosen) = chosen else {
             self.tracking.clear_summary(game_id).await?;
-            let message = if steam_app_id.is_some() && !in_steam_library && !steam_key {
+            // The game's own source says why it has nothing (not set up, turned off).
+            let own = candidates
+                .iter()
+                .find(|candidate| candidate.own && !candidate.state.available);
+            let message = if let Some(own) = own {
+                own.state.option.message.as_str()
+            } else if steam_app_id.is_some() && !in_steam_library && !steam_key {
                 "Add your Steam API key in Settings to load this game's official achievement list."
             } else {
                 "Achievements are not available for this game's sources."
@@ -266,6 +293,8 @@ impl AchievementService {
                 steam_key,
                 can_tick: false,
                 customs: Vec::new(),
+                provider_badge: None,
+                other_ticks: Vec::new(),
             });
         };
         let state = chosen.state;
@@ -303,11 +332,16 @@ impl AchievementService {
         // Ticks the person made count in every mode, next to Steam's own unlocks: the first unlock Steam
         // reports, or a merge with the game's Steam copy, must never take one away. Where Steam has the
         // same achievement its unlock is shown; the tick is kept, and gives the date when Steam has none.
-        let ticks = if is_steam(id) {
-            self.tracking.unlocks(game_id, TickSource::Manual).await?
-        } else {
-            BTreeMap::new()
-        };
+        let scope = state.provider.tick_scope();
+        let all_ticks = self.tracking.unlocks(game_id, TickSource::Manual).await?;
+        let ticks: BTreeMap<String, i64> = all_ticks
+            .iter()
+            .filter_map(|(key, at)| {
+                let (tick_scope, achievement) = split_tick(key)?;
+                (tick_scope == scope).then(|| (achievement.to_owned(), *at))
+            })
+            .collect();
+        let other_ticks = other_ticks(&all_ticks, scope, &candidates);
         for item in &mut items {
             let tick = ticks.get(&item.id).copied();
             if item.state == "unlocked" {
@@ -322,18 +356,54 @@ impl AchievementService {
                 item.state = "locked".into();
             }
         }
-        // A game matched to Steam can always be ticked. One in the Steam library only where the person
-        // already ticked something (before a merge), so it can be corrected.
-        let can_tick = is_steam(id)
-            && !items.is_empty()
-            && (identity.steam_app.is_some_and(|app| !app.in_library)
-                || items.iter().any(|item| item.evidence_kind == "manual"));
+        // Every list can be ticked by hand (owner decision, Dec 2026): what its source already shows as
+        // unlocked stays the source's, the rest can be ticked, and ticks are never wiped.
+        let can_tick = !items.is_empty();
+        // The game's own source was tried and had nothing: say so, and which list is shown instead.
+        let fallback = candidates
+            .iter()
+            .filter(|candidate| candidate.own && !std::ptr::eq(candidate.state, state))
+            .find_map(|candidate| {
+                let name = candidate.state.provider.display_name();
+                let sync = candidate.sync.as_ref()?;
+                if let Some(error) = sync
+                    .error_message
+                    .as_deref()
+                    .filter(|_| candidate.items.is_empty())
+                {
+                    Some(format!("{name} couldn't be read: {error}"))
+                } else if candidate.items.is_empty() && sync.completeness == "complete" {
+                    Some(format!("{name} has no achievements for this game."))
+                } else {
+                    None
+                }
+            })
+            .map(|why| format!("{why} Showing {} instead.", state.provider.display_name()));
         let message = if !state.available && items.is_empty() {
             state.option.message.clone()
         } else if !state.available {
             format!("{} Showing the last cached result.", state.option.message)
         } else if items.is_empty() {
-            "No cached achievements yet. Refresh to check this provider.".into()
+            // Read and empty: the source's own words for "none yet" (RetroAchievements: no set), or why it
+            // couldn't be read. Never read: ask for a refresh.
+            let name = state.provider.display_name();
+            match chosen
+                .sync
+                .as_ref()
+                .filter(|sync| sync.last_attempt_at.is_some() && sync.state != "running")
+            {
+                Some(sync) => match sync.error_message.as_deref() {
+                    Some(error) => format!("{name} couldn't be read: {error}"),
+                    None => state
+                        .provider
+                        .empty_message()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| {
+                            format!("{name} has no achievements for this game yet.")
+                        }),
+                },
+                None => "No cached achievements yet. Refresh to check this provider.".into(),
+            }
         } else if mode == "manual" {
             if steam_key {
                 "Steam doesn't list this game on your account, so tick the achievements you have yourself."
@@ -342,11 +412,18 @@ impl AchievementService {
                 "Tick the achievements you have yourself. With your Steam key in Settings they can sync when you own the game on Steam."
                     .into()
             }
-        } else if can_tick {
+        } else if is_steam(id) {
             "Steam's unlocks are added on their own. What you ticked yourself stays, and you can tick what Steam doesn't show."
                 .into()
         } else {
-            "Cached achievements are available offline.".into()
+            format!(
+                "Cached on this PC, so it works offline. {}'s unlocks are added on their own; you can tick what it doesn't show.",
+                state.provider.display_name()
+            )
+        };
+        let message = match fallback {
+            Some(fallback) => format!("{fallback} {message}"),
+            None => message,
         };
         let total = items.len();
         let unlocked = items.iter().filter(|item| item.state == "unlocked").count();
@@ -360,8 +437,13 @@ impl AchievementService {
             } else {
                 SummarySource::Official
             };
+            // Ticks on the list shown, and not unlocked by that list itself (those are its own).
+            let ticked = items
+                .iter()
+                .filter(|item| item.evidence_kind == "manual" && item.state == "unlocked")
+                .count();
             self.tracking
-                .set_summary(game_id, source, total, unlocked, now_ms()?)
+                .set_summary(game_id, source, total, unlocked, ticked, now_ms()?)
                 .await?;
         } else {
             self.tracking.clear_summary(game_id).await?;
@@ -385,12 +467,17 @@ impl AchievementService {
             steam_key,
             can_tick,
             customs: Vec::new(),
+            provider_badge: Some(state.provider.badge())
+                .filter(|badge| !badge.is_empty())
+                .map(str::to_owned),
+            other_ticks,
         })
     }
 
     async fn candidates<'a>(
         &self,
         game_id: &str,
+        identity: &GameIdentity,
         states: &'a [ProviderState],
     ) -> Result<Vec<Candidate<'a>>, String> {
         let mut out = Vec::with_capacity(states.len());
@@ -398,6 +485,7 @@ impl AchievementService {
             let id = state.provider.id().as_str();
             out.push(Candidate {
                 state,
+                own: state.provider.own_source(identity),
                 items: self.store.items(game_id, id).await?,
                 sync: self.store.sync_view(game_id, id).await?,
             });
@@ -424,6 +512,21 @@ impl AchievementService {
             .set_preference(game_id, provider_id, now_ms()?)
             .await?;
         self.details(game_id).await
+    }
+
+    /// The game page's "Refresh": the game's own sources only (its emulator's trophies, its
+    /// RetroAchievements set), each read once through its own limits. Stores' lists are left to their
+    /// own refreshes. Errors are kept on each source's sync state, as with the Achievements tab.
+    pub async fn refresh_own(&self, game_id: &str) -> Result<(), String> {
+        let identity = self.store.game_identity(game_id).await?;
+        let states = self.provider_states(&identity).await?;
+        for state in states
+            .iter()
+            .filter(|state| state.available && state.provider.own_source(&identity))
+        {
+            let _ = self.refresh_one(game_id, identity.clone(), state).await;
+        }
+        Ok(())
     }
 
     /// Reads a game's achievements again. With no provider named: the Steam key's list when a key is
@@ -460,6 +563,37 @@ impl AchievementService {
                 .find(|state| state.provider.id().as_str() == id)
                 .ok_or("No achievement provider supports this game.")?;
             self.refresh_one(game_id, identity, state).await?;
+            return self.details(game_id).await;
+        }
+        // The game's own source first (its emulator's trophies, its RetroAchievements set). When it has
+        // nothing, or can't be read, the lists the game was matched to are read as before.
+        let own: Vec<_> = states
+            .iter()
+            .filter(|state| state.available && state.provider.own_source(&identity))
+            .collect();
+        let mut own_error = None;
+        for state in &own {
+            match self.refresh_one(game_id, identity.clone(), state).await {
+                Ok(())
+                    if self
+                        .has_list(game_id, &[state.provider.id().as_str()])
+                        .await? =>
+                {
+                    return self.details(game_id).await;
+                }
+                Ok(()) => {}
+                Err(error) => {
+                    own_error.get_or_insert(error);
+                }
+            }
+        }
+        let fallback_exists = states
+            .iter()
+            .any(|state| state.available && !state.provider.own_source(&identity));
+        if !own.is_empty() && !fallback_exists {
+            if let Some(error) = own_error {
+                return Err(error);
+            }
             return self.details(game_id).await;
         }
         let keyed = states
@@ -515,7 +649,7 @@ impl AchievementService {
             self.refresh_one(game_id, identity, public).await?;
             return self.details(game_id).await;
         }
-        let candidates = self.candidates(game_id, &states).await?;
+        let candidates = self.candidates(game_id, &identity, &states).await?;
         let target = choose(&candidates, None)
             .map(|chosen| chosen.state)
             .ok_or("No achievement provider supports this game.")?;
@@ -635,26 +769,29 @@ impl AchievementService {
         at: Option<i64>,
     ) -> Result<AchievementDetails, String> {
         let details = self.details(game_id).await?;
-        let source = match details.mode.as_str() {
-            "custom" => TickSource::Custom,
+        let (source, key) = match details.mode.as_str() {
+            "custom" => (TickSource::Custom, achievement_id.to_owned()),
             _ if details.can_tick => {
+                let name = details.provider_name.as_deref().unwrap_or("Its source");
                 match details.items.iter().find(|item| item.id == achievement_id) {
                     None => return Err("That achievement was not found.".into()),
                     Some(item) if item.state == "unlocked" && item.evidence_kind != "manual" => {
-                        return Err("Steam already lists that one as unlocked.".into())
+                        return Err(format!("{name} already lists that one as unlocked."))
                     }
                     Some(_) => {}
                 }
-                TickSource::Manual
+                let scope = details
+                    .provider_id
+                    .as_deref()
+                    .and_then(|id| self.registry.get(&ProviderId::new(id)))
+                    .map(|provider| provider.tick_scope().to_owned())
+                    .unwrap_or_default();
+                (TickSource::Manual, tick_key(&scope, achievement_id))
             }
-            _ => {
-                return Err(
-                    "These achievements come from Steam and can't be ticked by hand.".into(),
-                )
-            }
+            _ => return Err("This game has no achievement list to tick yet.".into()),
         };
         self.tracking
-            .set_unlock(game_id, source, achievement_id, unlocked, at, now_ms()?)
+            .set_unlock(game_id, source, &key, unlocked, at, now_ms()?)
             .await?;
         self.details(game_id).await
     }
@@ -972,11 +1109,41 @@ impl AchievementService {
             .collect();
         let (mut fetched, mut failed) = (0_u32, 0_u32);
         let mut first_error = None;
+        let provider = self.registry.get(&ProviderId::new(provider_id));
         for definition in &snapshot.definitions {
             let (has_colour, has_grey) = have
                 .get(definition.id.as_str())
                 .copied()
                 .unwrap_or_default();
+            // A picture on this PC (an emulator's trophy icon): copied once into the cache, never fetched.
+            if let Some(path) = provider
+                .as_ref()
+                .and_then(|provider| provider.local_icon(game_id, &definition.id))
+            {
+                if has_colour || cancellation.load(Ordering::Acquire) {
+                    continue;
+                }
+                let cache = self.cache.clone();
+                let stored = tokio::task::spawn_blocking(move || {
+                    read_local_icon(&path).and_then(|bytes| cache.store_bytes(&bytes))
+                })
+                .await
+                .unwrap_or_else(|_| Err("The picture could not be read.".into()));
+                match stored {
+                    Ok(path) => {
+                        let _ = self
+                            .store
+                            .set_icon_path(game_id, provider_id, &definition.id, false, &path)
+                            .await;
+                        fetched += 1;
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        first_error.get_or_insert(error);
+                    }
+                }
+                continue;
+            }
             let wanted = if unlocked.contains(definition.id.as_str()) {
                 (!has_colour).then_some((false, definition.icon_url.as_deref()))
             } else if definition.icon_locked_url.is_some() {
@@ -1202,6 +1369,7 @@ fn choose<'a, 'b>(
         .min_by_key(|candidate| {
             (
                 rank(candidate),
+                !candidate.own,
                 kind_priority(candidate.state.provider.kind()),
                 steam_order(candidate.state.provider.id().as_str()),
                 candidate.state.provider.id().as_str().to_owned(),
@@ -1216,7 +1384,9 @@ fn rank(candidate: &Candidate<'_>) -> u8 {
         .sync
         .as_ref()
         .is_some_and(|sync| sync.completeness == "complete");
-    if id == KEYED && candidate.state.available && has_items && complete {
+    if (id == KEYED && candidate.state.available && has_items && complete)
+        || (candidate.own && has_items)
+    {
         0
     } else if has_items && complete {
         1
@@ -1241,6 +1411,66 @@ fn steam_order(id: &str) -> u8 {
         PUBLIC_STEAM => 2,
         _ => 3,
     }
+}
+
+/// Ticks on a list other than Steam's are kept as `list:<scope>:<id>`, apart from the Steam list's own
+/// (kept as they always were) and from those put aside with an earlier Steam match (`app:<app>:<id>`).
+fn tick_key(scope: &str, achievement_id: &str) -> String {
+    if scope.is_empty() {
+        achievement_id.to_owned()
+    } else {
+        format!("list:{scope}:{achievement_id}")
+    }
+}
+
+/// A kept tick's list and achievement; None for one put aside with an earlier Steam match.
+fn split_tick(key: &str) -> Option<(&str, &str)> {
+    if let Some(rest) = key.strip_prefix("list:") {
+        return rest.split_once(':');
+    }
+    if key.strip_prefix("app:").is_some_and(|rest| {
+        rest.split_once(':')
+            .is_some_and(|(app, _)| !app.is_empty() && app.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        return None;
+    }
+    Some(("", key))
+}
+
+/// The ticks kept on lists other than the one shown, per list, with a provider that shows it now.
+fn other_ticks(
+    all: &BTreeMap<String, i64>,
+    shown_scope: &str,
+    candidates: &[Candidate<'_>],
+) -> Vec<OtherTicks> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for key in all.keys() {
+        if let Some((scope, _)) = split_tick(key).filter(|(scope, _)| *scope != shown_scope) {
+            *counts.entry(scope).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(scope, count)| {
+            let shows = candidates
+                .iter()
+                .filter(|candidate| candidate.state.provider.tick_scope() == scope)
+                .min_by_key(|candidate| (candidate.items.is_empty(), rank(candidate)));
+            let name = match shows {
+                Some(candidate) if !scope.is_empty() => {
+                    candidate.state.provider.display_name().to_owned()
+                }
+                _ if scope.is_empty() => "Steam".to_owned(),
+                _ => "another".to_owned(),
+            };
+            OtherTicks {
+                name,
+                count,
+                provider_id: shows
+                    .map(|candidate| candidate.state.provider.id().as_str().to_owned()),
+            }
+        })
+        .collect()
 }
 
 fn is_steam(id: &str) -> bool {
@@ -1297,6 +1527,9 @@ fn custom_item(custom: &CustomAchievement) -> AchievementItemView {
         builtin_icon: (custom.icon_kind == "builtin")
             .then(|| custom.icon_ref.clone())
             .flatten(),
+        grade: None,
+        points: None,
+        hardcore_unlocked_at: None,
     }
 }
 
@@ -1346,15 +1579,30 @@ fn provider_error(error: &ProviderError) -> (&'static str, &'static str) {
 fn provider_message(code: &str) -> &'static str {
     match code {
         "cancelled" => "Achievement refresh cancelled.",
-        "credentials_missing" => "Steam credentials are not configured.",
+        "credentials_missing" => "The account for these achievements isn't set up.",
         "credential_store_unavailable" => "Windows Credential Manager is unavailable.",
-        "credentials_rejected" => "Steam rejected the configured credentials.",
+        "credentials_rejected" => "The saved account or key was not accepted.",
+        "not_found" => "The game wasn't found there.",
         "network_unavailable" => "The achievement provider is offline.",
         "rate_limited" => "The achievement provider rate-limited the request.",
         "invalid_response" => "The achievement provider returned invalid data.",
         "response_too_large" => "The achievement provider response exceeded safety limits.",
         _ => "Achievement refresh failed.",
     }
+}
+
+/// A small PNG on this PC, read without following links; the cache re-encodes it before keeping it.
+fn read_local_icon(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    const MAX_ICON_BYTES: u64 = 1024 * 1024;
+    let metadata = std::fs::symlink_metadata(path).map_err(|_| "The picture is missing.")?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_ICON_BYTES {
+        return Err("The picture is not a small file.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "The picture could not be read.")?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("The picture is not a PNG.".into());
+    }
+    Ok(bytes)
 }
 
 fn now_ms() -> Result<i64, String> {

@@ -208,7 +208,16 @@ export function DetailsPage() {
                 rings={aurora}
               />
             ) : tab === 'achievements' ? (
-              <AchievementPanel gameId={gameId} store={storeLabel(item)} />
+              <AchievementPanel
+                gameId={gameId}
+                title={item.title}
+                store={storeLabel(item)}
+                epicTitle={
+                  item.sources.some((source) => source.sourceTypeId === 'epic')
+                    ? item.title
+                    : null
+                }
+              />
             ) : tab === 'saves' ? (
               <GameSaves game={item} />
             ) : (

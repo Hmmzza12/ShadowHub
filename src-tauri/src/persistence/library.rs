@@ -908,6 +908,7 @@ impl LibraryPageRequest {
             .strip_prefix("collection:")
             .or_else(|| filter.strip_prefix("source:"))
             .or_else(|| filter.strip_prefix("game:"))
+            .or_else(|| filter.strip_prefix("platform:"))
             .is_some_and(|id| {
                 (1..=64).contains(&id.len())
                     && id.bytes().all(|b| {
@@ -1069,6 +1070,12 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
             .push(")");
     } else if let Some(id) = filter.strip_prefix("game:") {
         builder.push("games.id=").push_bind(id.to_owned());
+    } else if let Some(platform) = filter.strip_prefix("platform:") {
+        push_emulated(builder);
+        builder
+            .push(" WHERE e.game_id=games.id AND e.platform=")
+            .push_bind(platform.to_owned());
+        builder.push(")");
     } else if let Some(id) = filter.strip_prefix("source:") {
         builder
             .push("EXISTS(SELECT 1 FROM game_sources s WHERE s.game_id=games.id AND s.source_instance_id=")
@@ -1097,6 +1104,28 @@ fn push_filter(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>, filter: &str) {
     }
 }
 
+/// `EXISTS(SELECT 1 FROM (<each emulator game and its system>) e`: games from ROM folders by their folder's
+/// system, and games from emulator libraries that are one system by themselves (RPCS3: PlayStation 3).
+/// Which sources those are comes from `crate::sources::ONE_SYSTEM_SOURCES`, not from this file.
+fn push_emulated(builder: &mut sqlx::QueryBuilder<sqlx::Sqlite>) {
+    builder.push(
+        "EXISTS(SELECT 1 FROM (SELECT s.game_id, rs.platform FROM game_sources s \
+         JOIN rom_groups g ON g.id=s.external_id JOIN rom_sources rs ON rs.id=g.rom_source_id \
+         WHERE s.source_instance_id=",
+    );
+    builder.push_bind(crate::sources::emulation::SOURCE_INSTANCE_ID);
+    for (source, platform) in SYSTEM_SOURCES {
+        builder
+            .push(" UNION SELECT s.game_id, ")
+            .push_bind(*platform)
+            .push(" FROM game_sources s WHERE s.source_instance_id=")
+            .push_bind(*source);
+    }
+    builder.push(") e");
+}
+
+use crate::sources::ONE_SYSTEM_SOURCES as SYSTEM_SOURCES;
+
 /// Sidebar counts: every count leaves hidden games out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1114,6 +1143,17 @@ pub struct LibraryCounts {
     /// Games whose page asks which Steam game they are.
     pub unmatched: i64,
     pub sources: Vec<SourceCount>,
+    /// Emulator games by system (PS2, PS3…), for the sidebar's Emulators row; empty systems are left out.
+    pub systems: Vec<SystemCount>,
+    /// Emulator games of every system, each counted once.
+    pub emulators: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCount {
+    pub platform: String,
+    pub count: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
@@ -1157,6 +1197,43 @@ impl LibraryStore {
         )
         .fetch_all(&mut *tx)
         .await?;
+        // One pass over emulator games: per system, and the total with each game once.
+        let mut systems = {
+            let mut list =
+                sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT platform, game_id FROM (");
+            list.push("SELECT s.game_id, rs.platform FROM game_sources s \
+                JOIN rom_groups g ON g.id=s.external_id JOIN rom_sources rs ON rs.id=g.rom_source_id \
+                WHERE s.source_instance_id=")
+                .push_bind(crate::sources::emulation::SOURCE_INSTANCE_ID);
+            for (source, platform) in SYSTEM_SOURCES {
+                list.push(" UNION SELECT s.game_id, ")
+                    .push_bind(*platform)
+                    .push(" FROM game_sources s WHERE s.source_instance_id=")
+                    .push_bind(*source);
+            }
+            list.push(") e JOIN games ON games.id=e.game_id WHERE ")
+                .push(VISIBLE);
+            list
+        };
+        let rows: Vec<(String, String)> = systems.build_query_as().fetch_all(&mut *tx).await?;
+        let mut per_system =
+            std::collections::BTreeMap::<String, std::collections::BTreeSet<&str>>::new();
+        let mut every = std::collections::BTreeSet::new();
+        for (platform, game) in &rows {
+            per_system
+                .entry(platform.clone())
+                .or_default()
+                .insert(game.as_str());
+            every.insert(game.as_str());
+        }
+        totals.emulators = every.len() as i64;
+        totals.systems = per_system
+            .into_iter()
+            .map(|(platform, games)| SystemCount {
+                platform,
+                count: games.len() as i64,
+            })
+            .collect();
         tx.commit().await?;
         Ok(totals)
     }

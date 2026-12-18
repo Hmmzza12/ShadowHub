@@ -51,6 +51,9 @@ export function CachedArtwork({
     ...artworkQuery(id, preview),
     enabled: visible && Boolean(id || preview),
   })
+  // Bytes the browser could not draw: the fallback shows instead of a broken image (a picture that
+  // arrives again, new bytes, gets its chance).
+  const [broken, setBroken] = useState<ArrayBuffer | undefined>()
   // While the picture is on its way (or its tile has not scrolled into view) a calm block stands in,
   // not the letter tile; the letter tile is for a picture that does not exist (A6).
   const waiting = skeleton && (id || preview) && !bytes.data && !bytes.isError
@@ -63,8 +66,13 @@ export function CachedArtwork({
   }, [key, received])
   return (
     <span ref={container} className={`cached-artwork ${className}`}>
-      {bytes.data && bytes.data.byteLength > 0 ? (
-        <Raster data={bytes.data} alt={alt} fade={fade} />
+      {bytes.data && bytes.data.byteLength > 0 && broken !== bytes.data ? (
+        <Raster
+          data={bytes.data}
+          alt={alt}
+          fade={fade}
+          onBroken={() => setBroken(bytes.data)}
+        />
       ) : waiting ? (
         <span
           className="artwork-skeleton"
@@ -89,10 +97,12 @@ function Raster({
   data,
   alt,
   fade,
+  onBroken,
 }: {
   data: ArrayBuffer
   alt: string
   fade: boolean
+  onBroken: () => void
 }) {
   const img = useRef<HTMLImageElement>(null)
   // D75: the address is the same every time these bytes are drawn, and it is in the markup, so a tile that
@@ -105,5 +115,7 @@ function Raster({
     element.onload = () =>
       void animateTo(element, { opacity: 1 }, { duration: 250 })
   }, [url, fade])
-  return <img ref={img} src={url} alt={alt} decoding="async" />
+  return (
+    <img ref={img} src={url} alt={alt} decoding="async" onError={onBroken} />
+  )
 }

@@ -71,6 +71,15 @@ export function storeLabel(game: LibraryItem) {
   return preferredSource(game)?.sourceLabel ?? null
 }
 
+/**
+ * "Steam games", but "emulated games" for a source whose name already says games ("Emulated games"), never
+ * "Emulated games games". Mid-sentence such a name is lower-cased; `start` keeps its capital.
+ */
+export function gamesOf(source: string, start = false) {
+  if (!/\bgames$/i.test(source)) return `${source} games`
+  return start ? source : source.charAt(0).toLowerCase() + source.slice(1)
+}
+
 /** The source a game is shown under: the one the person prefers, else its first. */
 export function preferredSource(game: LibraryItem) {
   const preferred = game.sources.find(
