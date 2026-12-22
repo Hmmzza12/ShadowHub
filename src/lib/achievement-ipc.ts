@@ -45,6 +45,8 @@ export interface AchievementItem {
   points: number | null
   /** When it was unlocked in hardcore mode, when its list tells hardcore apart. */
   hardcoreUnlockedAt: number | null
+  /** This row's tag when it differs from its list's (LOCAL: unlocked by a local achievement file). */
+  badge: string | null
 }
 
 /** Ticks kept on a list the game doesn't show now ("You ticked 3 on the Steam list"). */
@@ -124,6 +126,8 @@ export interface AchievementDetails {
   customs: CustomAchievement[]
   /** The tag the list's rows carry (STEAM, RA, RPCS3); ticked rows say BY YOU. */
   providerBadge: string | null
+  /** Rows can be corrected to locked or unlocked (a rule pack's list). */
+  canCorrect: boolean
   otherTicks: OtherTicks[]
 }
 

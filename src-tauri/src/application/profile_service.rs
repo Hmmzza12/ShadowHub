@@ -92,6 +92,8 @@ pub struct ProfileService {
     cache: ArtworkCache,
     stats: StatsService,
     clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// Achievement lists that add their unlocks to the list a game shows (local achievement files).
+    overlays: Vec<String>,
 }
 
 /// One game's selected art of a kind, with a picture in the cache.
@@ -130,9 +132,23 @@ fn achievements_sql(games: &str) -> String {
 }
 
 /// The three rarest unlocked achievements of the games in `games`, each game counted by the provider it uses.
-fn rarest_sql(games: &str) -> String {
+/// An achievement a list that adds to others (`overlays`: local achievement files) has unlocked counts too,
+/// as it does on the game's page.
+fn rarest_sql(games: &str, overlays: &[String]) -> String {
+    let overlaid = if overlays.is_empty() {
+        String::new()
+    } else {
+        let ids = overlays
+            .iter()
+            .map(|id| format!("'{}'", id.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            " OR EXISTS(SELECT 1 FROM achievement_observations overlay              WHERE overlay.game_id=definition.game_id AND overlay.achievement_id=definition.achievement_id                AND overlay.provider_id IN ({ids}) AND overlay.unlock_state='unlocked')"
+        )
+    };
     format!(
-        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND {STATE}='unlocked'          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
+        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND ({STATE}='unlocked'{overlaid})          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
         selection_cte(games)
     )
 }
@@ -153,7 +169,14 @@ impl ProfileService {
             cache,
             stats,
             clock,
+            overlays: Vec::new(),
         }
+    }
+
+    /// The achievement lists that add their unlocks to the list a game shows, so the profile counts them.
+    pub fn with_overlay_lists(mut self, overlays: Vec<String>) -> Self {
+        self.overlays = overlays;
+        self
     }
 
     fn db(_: sqlx::Error) -> String {
@@ -211,7 +234,7 @@ impl ProfileService {
     /// The three rarest achievements the person has unlocked (nothing is made up: none when none has a figure).
     async fn rarest(&self) -> Result<Vec<RarestAchievement>, String> {
         let rows: Vec<(String, String, String, Option<String>, f64)> =
-            sqlx::query_as(sqlx::AssertSqlSafe(rarest_sql(VISIBLE)))
+            sqlx::query_as(sqlx::AssertSqlSafe(rarest_sql(VISIBLE, &self.overlays)))
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|_| "Your rarest achievements could not be read.".to_owned())?;

@@ -111,6 +111,10 @@ export function PrivacyPage() {
           description="Read from RPCS3's files on this PC only. Nothing is sent anywhere, and RPCS3's files are never changed."
         />
         <SettingRow
+          title="Local achievement files"
+          description="Local achievement files are read on this PC only. Nothing from them is uploaded."
+        />
+        <SettingRow
           title="Epic store search"
           description="“Search Epic’s store” opens Epic’s website in your browser with the game’s name. SHADOW HUB itself fetches nothing from Epic."
         />

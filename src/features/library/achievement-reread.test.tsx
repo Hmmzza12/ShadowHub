@@ -25,6 +25,7 @@ const item = (over: Partial<AchievementItem> = {}): AchievementItem => ({
   grade: null,
   points: null,
   hardcoreUnlockedAt: null,
+  badge: null,
   ...over,
 })
 
@@ -40,6 +41,7 @@ const details = (
   steamKey: false,
   canTick: false,
   providerBadge: null,
+  canCorrect: false,
   otherTicks: [],
   customs: [],
   providerId,

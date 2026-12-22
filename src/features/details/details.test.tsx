@@ -154,6 +154,7 @@ function achievements(
     steamKey: false,
     canTick: false,
     providerBadge: null,
+    canCorrect: false,
     otherTicks: [],
     customs: [],
     providerId: 'steam',
@@ -1014,6 +1015,7 @@ describe('Aurora soft orbit (D45 AU2, AU3)', () => {
     grade: null,
     points: null,
     hardcoreUnlockedAt: null,
+    badge: null,
   })
 
   it('shows achievements, played and time to beat as rings on the Overview instead of the strip', async () => {

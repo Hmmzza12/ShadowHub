@@ -8,6 +8,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 
 mod achievement_commands;
+mod achievement_files_commands;
 mod app_info;
 mod appearance_commands;
 pub mod application;
@@ -480,12 +481,17 @@ pub fn run() -> Result<(), StartupError> {
         ),
     ];
     // Without a key: Steam's public lists through our Cloud, in builds that name it.
+    let mut public_list = None;
     if let Some(endpoint) = providers::steam_public_list::endpoint() {
         match providers::steam_public_list::SteamPublicListProvider::new(
             &endpoint,
             infrastructure::region::user_steam_language(),
         ) {
-            Ok(provider) => achievement_providers.push(Arc::new(provider)),
+            Ok(provider) => {
+                let provider = Arc::new(provider);
+                public_list = Some(provider.clone());
+                achievement_providers.push(provider);
+            }
             Err(_) => tracing::warn!(
                 event = "public_list_address_refused",
                 "The Cloud address for achievement lists is not usable; lists need a Steam key"
@@ -523,6 +529,24 @@ pub fn run() -> Result<(), StartupError> {
             })
             .map(|a| Arc::new(a.clone()) as Arc<dyn plugins::AchievementProvider>),
     );
+    // Local achievement files on this PC (read only), added to the list each game shows.
+    let achievement_files = Arc::new(
+        tauri::async_runtime::block_on(
+            providers::achievement_files::AchievementFilesProvider::new(
+                database.pool().clone(),
+                public_list,
+            ),
+        )
+        .map_err(StartupError::Metadata)?,
+    );
+    achievement_providers.push(achievement_files.clone());
+    let profile_service = profile_service.with_overlay_lists(
+        achievement_providers
+            .iter()
+            .filter(|provider| provider.overlays_list())
+            .map(|provider| provider.id().as_str().to_owned())
+            .collect(),
+    );
     let achievement_registry = Arc::new(plugins::AchievementProviderRegistry::new(
         achievement_providers,
     )?);
@@ -550,6 +574,26 @@ pub fn run() -> Result<(), StartupError> {
             let steam = full_games.clone();
             Box::pin(async move { steam.learn_full_game(&app_id.to_string()).await })
         }));
+    // Local achievement files: read once a little after start (only games that have one), never while a
+    // game runs. Later reads come with Refresh and after a play session.
+    let files_achievements = achievements.clone();
+    let files_provider = achievement_files.clone();
+    let files_launches = launches.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        loop {
+            let running = files_launches
+                .statuses()
+                .await
+                .iter()
+                .any(|status| status.state == "running");
+            if !running {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
+        achievement_files_commands::read_all(&files_provider, &files_achievements).await;
+    });
     // Steam's achievements for every Steam game, from this PC's own Steam files, slowly and never while
     // a game runs: a few seconds after start, one game at a time, each looked at again after six hours.
     let background_achievements = achievements.clone();
@@ -773,6 +817,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(launch_prefs)
         .manage(metadata)
         .manage(achievements)
+        .manage(achievement_files)
         .manage(metadata_settings)
         .manage(retro_achievements)
         .manage(appearance)
@@ -936,6 +981,12 @@ pub fn run() -> Result<(), StartupError> {
             art_match_commands::art_match_open_store_page,
             art_match_commands::open_epic_store_search,
             rpcs3_commands::rpcs3_status,
+            achievement_files_commands::achievement_files_status,
+            achievement_files_commands::achievement_files_set_enabled,
+            achievement_files_commands::achievement_files_add_folder,
+            achievement_files_commands::achievement_files_remove_folder,
+            achievement_files_commands::achievement_files_read_now,
+            achievement_files_commands::achievement_files_not_recording,
             retro_achievements_commands::ra_status,
             retro_achievements_commands::ra_connect,
             retro_achievements_commands::ra_disconnect,

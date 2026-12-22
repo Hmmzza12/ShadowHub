@@ -25,6 +25,12 @@ pub trait AchievementProvider: Send + Sync {
     fn own_source(&self, _game: &GameIdentity) -> bool {
         false
     }
+    /// Whether this list adds its unlocks to the list a game shows instead of being shown in its place (local
+    /// achievement files beside a Steam list). It shares that list's achievement ids (its `tick_scope`), the
+    /// rows it unlocks carry its badge, and it is shown on its own only when no other list has anything.
+    fn overlays_list(&self) -> bool {
+        false
+    }
     /// The short tag each row of this list shows (STEAM, RA, RPCS3); empty for none.
     fn badge(&self) -> &str {
         ""

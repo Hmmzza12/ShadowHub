@@ -23,6 +23,7 @@ const base = {
   grade: null,
   points: null,
   hardcoreUnlockedAt: null,
+  badge: null,
 }
 
 const official: AchievementDetails = {
@@ -34,6 +35,7 @@ const official: AchievementDetails = {
   steamKey: false,
   canTick: false,
   providerBadge: null,
+  canCorrect: false,
   otherTicks: [],
   customs: [],
   providerId: 'steam-achievements',
@@ -263,6 +265,7 @@ it('requires review and confirmation for a local user correction', async () => {
     providerId: 'local-achievements',
     providerName: 'Local Achievements',
     providerKind: 'local',
+    canCorrect: true,
     total: 1,
     unlocked: 0,
     completionPercent: 0,
@@ -485,6 +488,7 @@ describe('a game tracked by hand, from Steam’s public list', () => {
     steamKey: false,
     canTick: true,
     providerBadge: null,
+    canCorrect: false,
     otherTicks: [],
     total: 1,
     unlocked: 0,
