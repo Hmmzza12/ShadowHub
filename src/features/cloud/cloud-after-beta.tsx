@@ -71,14 +71,7 @@ export function BetaPlans() {
             {plan.id === 'free' ? (
               <span className="sh-pc__current">Current plan</span>
             ) : (
-              <button
-                type="button"
-                className="sh-pc__soon"
-                aria-disabled="true"
-                onClick={(event) => event.preventDefault()}
-              >
-                Coming after the beta
-              </button>
+              <span className="sh-pc__soon">Coming after the beta</span>
             )}
           </span>
           <ul>

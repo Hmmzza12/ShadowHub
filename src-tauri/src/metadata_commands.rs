@@ -185,12 +185,29 @@ pub async fn artwork_bytes(
 #[tauri::command]
 pub async fn artwork_preview(
     url: String,
+    known_only: Option<bool>,
     metadata: State<'_, MetadataService>,
 ) -> Result<tauri::ipc::Response, String> {
     // A page is waiting for this picture (a Store tile): it has its own lane, behind nothing the library's
-    // workers are fetching.
-    let relative = metadata.cache.download_for_page(&url).await?;
+    // workers are fetching. With no connection only what is already on this PC is looked for.
+    let relative = if known_only.unwrap_or(false) {
+        metadata.cache.known_for_page(&url)?
+    } else {
+        metadata.cache.download_for_page(&url).await?
+    };
     Ok(tauri::ipc::Response::new(metadata.cache.read(&relative)?))
+}
+/// The page that wanted these pictures was left: their downloads stop.
+#[tauri::command]
+pub fn artwork_preview_stop(urls: Vec<String>, metadata: State<'_, MetadataService>) {
+    for url in urls.iter().take(200) {
+        metadata.cache.stop_for_page(url);
+    }
+}
+/// Windows says the connection is back: pictures are asked for again at once.
+#[tauri::command]
+pub fn artwork_connection_back(metadata: State<'_, MetadataService>) {
+    metadata.cache.connection_is_back();
 }
 #[tauri::command]
 pub fn metadata_settings_status(

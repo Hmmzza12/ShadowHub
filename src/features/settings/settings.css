@@ -732,22 +732,11 @@ button.sh-set-typechip:focus-visible {
     0 0 0 2px var(--sh-background),
     0 0 0 4px var(--sh-accent);
 }
-.sh-set-card--more {
-  justify-content: center;
-  gap: 6px;
-  min-height: 174px;
-  border: 1px dashed var(--sh-line-2);
-  background: transparent;
-  cursor: default;
-}
 .sh-set-card__head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-top: 10px;
-}
-.sh-set-card--more .sh-set-card__name {
-  margin: 0;
 }
 .sh-set-card__name {
   font-size: var(--sh-size-body-lg);
@@ -759,9 +748,8 @@ button.sh-set-typechip:focus-visible {
   line-height: 1.5;
   color: var(--sh-text-2);
 }
-.sh-set-card--more .sh-set-link {
-  margin-top: 6px;
-  align-self: flex-start;
+.sh-set-themes__import {
+  margin-top: 14px;
 }
 .sh-set-preview {
   display: flex;

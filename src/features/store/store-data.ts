@@ -41,7 +41,8 @@ export function useStoreList(list: StoreList) {
   // into view finds its picture waiting instead of starting from a grey block.
   const page = query.data
   useEffect(() => {
-    if (page) warmPictures(client, page.items.slice(0, 24).map(pictureOf))
+    if (page)
+      return warmPictures(client, page.items.slice(0, 24).map(pictureOf))
   }, [client, page])
   // A6: once this list is here, the next one's first rows (and their pictures) are fetched quietly, so
   // switching lists shows pictures at once.
@@ -50,6 +51,8 @@ export function useStoreList(list: StoreList) {
     if (!loaded) return
     const index = STORE_LISTS.findIndex(([id]) => id === list)
     const next = STORE_LISTS[(index + 1) % STORE_LISTS.length]![0]
+    let left = false
+    let release: (() => void) | undefined
     const timer = setTimeout(() => {
       void client
         .fetchQuery({
@@ -57,12 +60,20 @@ export function useStoreList(list: StoreList) {
           queryFn: () => storeIpc.browse(next),
           staleTime: 5 * 60_000,
         })
-        .then((ahead) =>
-          warmPictures(client, ahead.items.slice(0, 12).map(pictureOf)),
-        )
+        .then((ahead) => {
+          if (!left)
+            release = warmPictures(
+              client,
+              ahead.items.slice(0, 12).map(pictureOf),
+            )
+        })
         .catch(() => undefined)
     }, 1500)
-    return () => clearTimeout(timer)
+    return () => {
+      left = true
+      clearTimeout(timer)
+      release?.()
+    }
   }, [client, list, loaded])
   return query
 }

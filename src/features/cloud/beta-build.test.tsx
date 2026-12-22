@@ -97,15 +97,9 @@ describe('the friends’ beta has no Cloud', () => {
     const cards = within(plans).getAllByRole('listitem', { name: '' })
     expect(cards.length).toBeGreaterThanOrEqual(3)
     expect(within(plans).getByText('Current plan')).toBeVisible()
-    const soon = within(plans).getAllByRole('button', {
-      name: 'Coming after the beta',
-    })
-    expect(soon).toHaveLength(2)
-    for (const button of soon)
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(
-      within(plans).queryByRole('button', { name: /subscribe/i }),
-    ).toBeNull()
+    expect(within(plans).getAllByText('Coming after the beta')).toHaveLength(2)
+    // Plain words: nothing on the cards can be pressed.
+    expect(within(plans).queryByRole('button')).toBeNull()
     expect(spies.plans).not.toHaveBeenCalled()
     expect(spies.action).not.toHaveBeenCalled()
   })

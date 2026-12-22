@@ -350,9 +350,13 @@ describe('Store (OB4)', () => {
 
   it('shows a calm block while a picture loads and the letter tile only when there is no picture (A6)', async () => {
     configure()
-    // The picture never arrives within the test: it is still on its way.
+    // The pictures do not arrive while the test looks: they are still on their way.
+    const waiting: (() => void)[] = []
     vi.spyOn(metadataIpc, 'preview').mockImplementation(
-      () => new Promise<ArrayBuffer>(() => undefined),
+      () =>
+        new Promise<ArrayBuffer>((_, fail) =>
+          waiting.push(() => fail('picture_missing')),
+        ),
     )
     vi.spyOn(storeIpc, 'browse').mockResolvedValue({
       offline: false,
@@ -370,6 +374,8 @@ describe('Store (OB4)', () => {
     // No picture at all: the generated tile with its name.
     expect(cards[1]!.querySelector('.artwork-skeleton')).toBeNull()
     expect(cards[1]!.textContent).toContain('B')
+    // Nothing is left on its way for the tests that follow.
+    waiting.forEach((end) => end())
   })
 
   it('fetches the next list quietly once this one is shown, so a switch has pictures ready (A6)', async () => {

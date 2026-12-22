@@ -16,7 +16,7 @@ const COMMUNITY: [Link; 2] = [
         id: "discord",
         title: "Discord",
         line: "Help, bug reports and what's coming.",
-        url: "https://discord.gg/fwFSG75YR",
+        url: "https://discord.gg/WGrCmgpsEG",
     },
     Link {
         id: "reddit",

@@ -1,0 +1,58 @@
+/* A game's own logo in place of its name (Settings › Appearance): on the game's page and in the library's side
+   panel. At most 72px tall and 80% of the width, in its own proportions, at the bottom left. */
+.sh-gamelogo {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 80%;
+  max-height: 72px;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.5));
+}
+/* A dark logo gets a soft light edge on the dark panels, and a light one a soft dark edge on Silver's white one.
+   Each logo says which it needs: `logoTones` reads its own pixels. */
+.sh-gamelogo[data-dark] {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.95))
+    drop-shadow(0 0 4px rgb(255 255 255 / 0.65));
+}
+.sh-gamelogo[data-light] {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.95))
+    drop-shadow(0 1px 4px rgb(0 0 0 / 0.6));
+}
+/* A white logo on Silver's white side panel needs twice the edge. */
+:root[data-palette='silver'] .sh-summary__title > .sh-gamelogo[data-light] {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.95))
+    drop-shadow(0 0 1px rgb(0 0 0 / 0.6))
+    drop-shadow(0 1px 4px rgb(0 0 0 / 0.6));
+}
+.sh-gamelogo[data-dark][data-light] {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.7))
+    drop-shadow(0 0 4px rgb(255 255 255 / 0.35))
+    drop-shadow(0 1px 3px rgb(0 0 0 / 0.5));
+}
+.sh-hero__title:has(> .sh-gamelogo) {
+  max-width: none;
+}
+/* In the side panel the name keeps its place, unseen, and the logo grows up from it over the picture: Play stays
+   exactly where it is with the name. */
+.sh-summary__title:has(> .sh-gamelogo) {
+  position: relative;
+}
+.sh-summary__title > .sh-gamelogo {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.sh-gamelogo__place {
+  visibility: hidden;
+}
+/* While the logo is read from this PC the name waits a moment, so it doesn't flash before the logo. */
+.sh-gamelogo__wait {
+  animation: sh-gamelogo-wait 200ms step-end;
+}
+@keyframes sh-gamelogo-wait {
+  from {
+    opacity: 0;
+  }
+}

@@ -65,6 +65,7 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "glass_strength",
             "startup_animation",
             "library_tiles",
+            "game_logos",
             "onboarding",
             "developer_options",
         ],

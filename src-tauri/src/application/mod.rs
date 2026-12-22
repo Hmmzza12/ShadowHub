@@ -42,4 +42,5 @@ pub mod store_lists;
 pub mod store_service;
 pub mod title_art;
 pub mod ui_preferences;
+pub mod version_notice;
 pub mod web_images;

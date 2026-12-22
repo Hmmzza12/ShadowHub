@@ -1,0 +1,76 @@
+/* Save folders found after a scan: one quiet line above the library, and the list it opens. */
+.sh-savehint {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--sh-line);
+  border-radius: 10px;
+  background: var(--sh-raise);
+  font-size: var(--sh-size-body);
+  color: var(--sh-text-2);
+}
+.sh-savehint > svg {
+  flex: none;
+  color: var(--sh-saves);
+}
+.sh-savehint__text {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.sh-savehint b {
+  color: var(--sh-foreground);
+}
+.sh-savehint__actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.sh-savelist {
+  max-height: min(46vh, 420px);
+  margin: 14px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--sh-line);
+  border-radius: var(--sh-radius-large);
+  background: var(--sh-sunk);
+  list-style: none;
+}
+.sh-savelist__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px 10px 14px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-savelist__item:first-child {
+  border-top: none;
+}
+.sh-savelist__text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.sh-dialog .sh-savelist__text > p {
+  max-width: none;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--sh-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-dialog .sh-savelist__text > .sh-savelist__game {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-foreground);
+}
+.sh-dialog .sh-savelist__text > .sh-savelist__path {
+  font-family: ui-monospace, Consolas, monospace;
+}
+.sh-savelist__actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}

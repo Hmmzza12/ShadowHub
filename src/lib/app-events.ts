@@ -6,7 +6,13 @@ import { UNLOCKS_EVENT } from '@/features/achievements/unlock-toasts'
 
 /** What each backend "changed" topic refreshes (src-tauri/src/events.rs). */
 const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
-  scan: [['sources'], ['library'], ['metadata'], ['profile']],
+  scan: [
+    ['sources'],
+    ['library'],
+    ['metadata'],
+    ['profile'],
+    ['save-suggestions'],
+  ],
   launch: [['launch'], ['library'], ['playtime'], ['profile']],
   saves: [['saves'], ['library']],
   metadata: [['metadata'], ['library'], ['profile']],

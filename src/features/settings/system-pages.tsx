@@ -11,6 +11,7 @@ import { CloudTestService } from '@/features/cloud/cloud-settings'
 import { recoveryIpc } from '@/lib/ipc'
 import { SettingRow, SettingsSection, Toggle } from './settings-controls'
 import { useDeveloperOptions } from './ui-preferences'
+import { NewVersions } from './version-settings'
 
 function useAbout() {
   return useQuery({
@@ -77,6 +78,7 @@ export function SystemPage() {
           {words(open.error as unknown, 'File Explorer could not be opened.')}
         </p>
       ) : null}
+      <NewVersions />
       <LibrarySnapshot />
       <DeveloperOptions />
     </>

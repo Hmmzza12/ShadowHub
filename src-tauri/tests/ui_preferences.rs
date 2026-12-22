@@ -50,6 +50,8 @@ async fn a_new_library_starts_with_the_boards_defaults() {
     // The short start-up logo is on and tiles are clean until the person chooses otherwise (D66, D68).
     assert!(preferences.startup_animation);
     assert_eq!(preferences.library_tiles, "clean");
+    // A game's own logo stands in for its name until the person turns it off.
+    assert!(preferences.game_logos);
     // Everyone who already uses Aurora gets Graphite (D61).
     assert_eq!(preferences.aurora_palette, "graphite");
     assert_eq!(
@@ -86,6 +88,7 @@ async fn preferences_are_saved_and_read_back_and_bad_values_are_refused() {
         glass_strength: "strong".into(),
         startup_animation: false,
         library_tiles: "detailed".into(),
+        game_logos: false,
     };
     changed.save(database.pool()).await.unwrap();
     assert_eq!(UiPreferences::load(database.pool()).await.unwrap(), changed);
@@ -193,6 +196,7 @@ fn a_snapshot_from_before_the_palettes_restores_as_graphite() {
         "soundEnabled":true,"soundVolume":60,"soundWhere":"tv"}"#;
     let restored: UiPreferences = serde_json::from_str(older).unwrap();
     assert_eq!(restored.aurora_palette, "graphite");
+    assert!(restored.game_logos);
     restored.validate().unwrap();
 }
 

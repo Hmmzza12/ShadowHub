@@ -17,6 +17,7 @@ import { useIsAurora } from '@/features/appearance/appearance-context'
 import { ago } from '@/features/shell/shell-data'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 import { CachedArtwork } from './cached-artwork'
+import { GameName } from './game-name'
 import '@/components/library/library.css'
 import '@/features/details/details.css'
 
@@ -64,7 +65,13 @@ export function GameSummary({ game }: { game: LibraryItem }) {
         )}
       </div>
       <div className="sh-summary__body">
-        <h2 className="sh-summary__title">{game.title}</h2>
+        <h2 className="sh-summary__title">
+          <GameName
+            title={game.title}
+            logoId={metadata.data ? facts.logoId : game.logoId}
+            keepPlace
+          />
+        </h2>
         <div className="sh-summary__chips">
           {store ? <span className="sh-chip">{store}</span> : null}
           <span className="sh-chip">

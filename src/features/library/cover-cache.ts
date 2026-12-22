@@ -105,7 +105,7 @@ export async function keepDecoded(key: string, data: ArrayBuffer) {
   if (colour) rememberColour(key, colour)
 }
 
-/** One picture asked for now (through the shared four-at-a-time queue) and decoded, under the key its tile will use. */
+/** One picture asked for now (through its four-at-a-time queue) and decoded, under the key its tile will use. */
 function warm(
   client: QueryClient,
   key: string,
@@ -126,17 +126,41 @@ export function warmCovers(client: QueryClient, ids: string[]) {
   for (const id of new Set(ids)) warm(client, id, artworkQuery(id))
 }
 
+/** Pictures fetched ahead for a page that is open, and for how many lists. */
+const ahead = new Map<string, number>()
+
 /**
  * The same for pictures that are not in the library: a Store list's, asked for by address, in list order, the
  * moment the list is here (before its tiles are on screen), so a tile paints its picture at once and its colour
- * is known for the next time.
+ * is known for the next time. The answer is called when the list is left: what has not arrived, and nothing
+ * else wants, is no longer fetched.
  */
 export function warmPictures(
   client: QueryClient,
   urls: (string | null | undefined)[],
 ) {
-  for (const url of new Set(urls))
-    if (url) warm(client, url, artworkQuery(null, url))
+  const wanted = [...new Set(urls)].filter((url): url is string => Boolean(url))
+  for (const url of wanted) {
+    ahead.set(url, (ahead.get(url) ?? 0) + 1)
+    warm(client, url, artworkQuery(null, url))
+  }
+  return () => {
+    for (const url of wanted) {
+      const left = (ahead.get(url) ?? 1) - 1
+      if (left > 0) ahead.set(url, left)
+      else ahead.delete(url)
+    }
+    // After this change of page is done: the next list may want the same pictures.
+    setTimeout(() => {
+      for (const url of wanted)
+        if (!ahead.has(url))
+          void client.cancelQueries({
+            queryKey: ['artwork', url],
+            exact: true,
+            predicate: (query) => query.getObserversCount() === 0,
+          })
+    }, 0)
+  }
 }
 
 // ---- The colour a picture stands in as, while it is on its way --------------------------------------------
@@ -203,6 +227,36 @@ export function averageColour(image: CanvasImageSource): string | null {
     return colourOfPixels(context.getImageData(0, 0, 8, 12).data)
   } catch {
     return null
+  }
+}
+
+/**
+ * What a logo needs to stay readable on any panel: whether a good part of it is dark, and whether a good part is
+ * light. Both false when the picture cannot be read (no canvas).
+ */
+export function logoTones(image: CanvasImageSource) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 32
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return { dark: false, light: false }
+  try {
+    context.drawImage(image, 0, 0, 64, 32)
+    const pixels = context.getImageData(0, 0, 64, 32).data
+    let seen = 0
+    let dark = 0
+    let light = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3]! < 128) continue
+      const tone =
+        0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!
+      seen++
+      if (tone < 80) dark++
+      if (tone > 185) light++
+    }
+    return { dark: dark > seen / 5, light: light > seen / 5 }
+  } catch {
+    return { dark: false, light: false }
   }
 }
 

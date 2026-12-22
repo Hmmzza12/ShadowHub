@@ -236,7 +236,7 @@ export const SAVE_ERROR_GROUPS: Group[] = [
     codes: ['save_profile_name_invalid', 'invalid_save_profile_name'],
   },
   {
-    says: 'This game has too many save profiles. Turn one off or use one you have.',
+    says: 'SHADOW HUB keeps at most 256 save profiles, and all of them are used. Use one you have.',
     codes: ['save_profile_limit'],
   },
   {
