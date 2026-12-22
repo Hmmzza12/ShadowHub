@@ -203,6 +203,7 @@ it('loads an older explanation on demand instead of treating a bounded recent li
       grade: null,
       points: null,
       hardcoreUnlockedAt: null,
+      badge: null,
     },
   ]
   vi.spyOn(ipc, 'view').mockResolvedValue(copy)

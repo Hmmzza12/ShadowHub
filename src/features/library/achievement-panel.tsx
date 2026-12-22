@@ -19,6 +19,7 @@ import {
 import { useIsStudio } from '@/features/appearance/appearance-context'
 import { Icon } from '@/components/icons'
 import { artMatchIpc } from '@/lib/art-match-ipc'
+import { achievementFilesIpc } from '@/lib/achievement-files-ipc'
 import { RPCS3_PROVIDER } from '@/lib/rpcs3-ipc'
 import { TrophyListPicker } from './trophy-list-picker'
 import { RA_PROVIDER, raMatchQuery } from '@/lib/ra-ipc'
@@ -93,6 +94,12 @@ export function AchievementPanel({
   const details = useQuery({
     queryKey: key,
     queryFn: () => achievementIpc.details(gameId),
+    retry: false,
+  })
+  // Its local setup saves the game but isn't recording achievements: the list says so, calmly.
+  const notRecording = useQuery({
+    queryKey: ['achievement-recording', gameId],
+    queryFn: () => achievementFilesIpc.notRecording(gameId),
     retry: false,
   })
   const accept = (data: AchievementDetails) => {
@@ -666,6 +673,15 @@ export function AchievementPanel({
       </div>
       {picker}
       {raPicker}
+      {notRecording.data === true &&
+      data.canTick &&
+      !custom &&
+      summary.unlocked < summary.total ? (
+        <p className="ach-note">
+          This game&apos;s local setup isn&apos;t recording achievements right
+          now. You can tick the ones you&apos;ve done by hand.
+        </p>
+      ) : null}
       {data.canTick ? <p className="ach-note">{data.message}</p> : null}
       {raLine}
       {kept}
@@ -679,8 +695,8 @@ export function AchievementPanel({
               item={item}
               rank={studio ? index + 1 : null}
               onOpen={() => setOpened(item.id)}
-              badge={data.providerBadge}
-              local={data.providerKind === 'local'}
+              badge={item.badge ?? data.providerBadge}
+              local={data.canCorrect}
               correctionPending={correct.isPending}
               onTick={
                 canTickItem(data, item)

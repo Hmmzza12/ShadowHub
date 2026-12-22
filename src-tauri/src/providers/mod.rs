@@ -1,3 +1,4 @@
+pub mod achievement_files;
 pub mod http;
 pub mod igdb;
 pub mod local_achievements;

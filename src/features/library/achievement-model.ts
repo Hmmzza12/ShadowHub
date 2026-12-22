@@ -204,6 +204,8 @@ export function sourceWords(
     Partial<Pick<AchievementDetails, 'items'>>,
 ): [string, string] {
   if (data.mode === 'custom') return ['Custom', 'achievements you made']
+  if (data.providerId === 'achievement-files')
+    return ['Local achievement files', 'read from this PC']
   // Steam's unlocks stay Steam's, beside the ones ticked by hand.
   const byHand = data.items?.some((item) => item.evidenceKind === 'manual')
   const bySteam = data.items?.some(

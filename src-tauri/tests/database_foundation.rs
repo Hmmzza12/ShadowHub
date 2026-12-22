@@ -104,6 +104,8 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "_sqlx_migrations",
             "achievement_custom_definitions",
             "achievement_definitions",
+            "achievement_file_folders",
+            "achievement_file_settings",
             "achievement_game_summary",
             "achievement_item_extras",
             "achievement_manual_unlocks",

@@ -1,0 +1,396 @@
+//! Round A2, local achievement files: migration 0053's tables and settings, and what the summary the library
+//! and profile read counts once a local file's unlocks are added to a game's Steam list. Synthetic files in a
+//! temporary folder only; nothing on this PC is read and nothing reaches Steam.
+
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use shadow_hub_lib::{
+    application::achievement_service::AchievementService,
+    domain::{
+        AchievementDefinition, AchievementFetchResult, AchievementObservation,
+        AchievementProviderKind, AchievementRefreshContext, AchievementRefreshResult,
+        AchievementSnapshot, AchievementUnlockState, Availability, GameIdentity, ProviderError,
+        ProviderId,
+    },
+    infrastructure::{artwork::ArtworkCache, storage::StoragePaths},
+    persistence::{achievements::AchievementStore, Database},
+    plugins::{AchievementProvider, AchievementProviderRegistry},
+    providers::achievement_files::{settings, AchievementFilesProvider},
+};
+use tempfile::TempDir;
+
+const T: i64 = 1_700_000_000;
+
+async fn database() -> (TempDir, Database) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("data");
+    std::fs::create_dir_all(root.join("backups")).unwrap();
+    let paths = StoragePaths {
+        root: root.clone(),
+        database: root.join("shadow-hub.db"),
+        logs: root.join("logs"),
+        backups: root.join("backups"),
+        temp: root.join("temp"),
+        webview: root.join("webview"),
+    };
+    let db = Database::initialize(&paths).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO games VALUES('steam','Steam Game','steam game',1,1); \
+         INSERT INTO games VALUES('other','Other Game','other game',1,1); \
+         INSERT INTO source_instances VALUES('steam-main','steam','Steam',1,1,1); \
+         INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) \
+           VALUES('steam-gs','steam','steam-main','620','owned',1,1); \
+         INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at) \
+           VALUES('other-gs','other','steam-main','730','owned',1,1);",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    (temp, db)
+}
+
+/// A list whose answer the test sets: Steam's (official), or one that adds to it (local files).
+struct Fake {
+    id: ProviderId,
+    overlay: bool,
+    answer: Mutex<AchievementRefreshResult>,
+}
+
+impl Fake {
+    fn new(id: &str, overlay: bool, answer: AchievementRefreshResult) -> Arc<Self> {
+        Arc::new(Self {
+            id: ProviderId::new(id),
+            overlay,
+            answer: Mutex::new(answer),
+        })
+    }
+    fn set(&self, answer: AchievementRefreshResult) {
+        *self.answer.lock().unwrap() = answer;
+    }
+}
+
+#[async_trait]
+impl AchievementProvider for Fake {
+    fn id(&self) -> &ProviderId {
+        &self.id
+    }
+    fn display_name(&self) -> &str {
+        self.id.as_str()
+    }
+    fn kind(&self) -> AchievementProviderKind {
+        if self.overlay {
+            AchievementProviderKind::Local
+        } else {
+            AchievementProviderKind::Official
+        }
+    }
+    fn tick_scope(&self) -> &str {
+        ""
+    }
+    fn badge(&self) -> &str {
+        if self.overlay {
+            "LOCAL"
+        } else {
+            "STEAM"
+        }
+    }
+    fn overlays_list(&self) -> bool {
+        self.overlay
+    }
+    async fn availability(&self) -> Result<Availability, ProviderError> {
+        Ok(Availability::Available)
+    }
+    fn supports(&self, game: &GameIdentity) -> bool {
+        game.steam_app.is_some()
+    }
+    async fn fetch(&self, _: &GameIdentity) -> Result<AchievementFetchResult, ProviderError> {
+        Ok(AchievementFetchResult::Unsupported)
+    }
+    async fn refresh(
+        &self,
+        _: &GameIdentity,
+        _: &AchievementRefreshContext,
+    ) -> Result<AchievementRefreshResult, ProviderError> {
+        Ok(self.answer.lock().unwrap().clone())
+    }
+}
+
+fn definition(id: &str, percent: f64) -> AchievementDefinition {
+    AchievementDefinition {
+        id: id.into(),
+        display_name: format!("Achievement {id}"),
+        description: None,
+        hidden: false,
+        icon_url: None,
+        icon_locked_url: None,
+        global_percent: Some(percent),
+    }
+}
+
+fn observation(id: &str, unlocked: bool, at: Option<i64>) -> AchievementObservation {
+    AchievementObservation {
+        id: id.into(),
+        state: if unlocked {
+            AchievementUnlockState::Unlocked
+        } else {
+            AchievementUnlockState::Locked
+        },
+        unlocked_at: at,
+        progress: None,
+    }
+}
+
+fn snapshot(unlocked: &[(&str, Option<i64>)]) -> AchievementRefreshResult {
+    let ids = ["A", "B", "C"];
+    AchievementRefreshResult::Complete(AchievementSnapshot {
+        definitions: vec![
+            definition("A", 50.0),
+            definition("B", 5.0),
+            definition("C", 0.5),
+        ],
+        observations: ids
+            .iter()
+            .map(|id| match unlocked.iter().find(|(u, _)| u == id) {
+                Some((_, at)) => observation(id, true, *at),
+                None => observation(id, false, None),
+            })
+            .collect(),
+        observed_at: 10,
+    })
+}
+
+async fn service(
+    db: &Database,
+    temp: &TempDir,
+    providers: Vec<Arc<dyn AchievementProvider>>,
+) -> AchievementService {
+    AchievementService::new(
+        AchievementStore::new(db.pool().clone()),
+        ArtworkCache::new(&temp.path().join("data")).unwrap(),
+        Arc::new(AchievementProviderRegistry::new(providers).unwrap()),
+    )
+    .await
+    .unwrap()
+}
+
+async fn summary(db: &Database, game: &str) -> (String, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT source,total,unlocked,by_hand FROM achievement_game_summary WHERE game_id=?",
+    )
+    .bind(game)
+    .fetch_one(db.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn migration_0053_tables_hold_their_rules() {
+    let (_temp, db) = database().await;
+    let pool = db.pool();
+    sqlx::query("INSERT INTO achievement_file_settings(singleton,updated_at) VALUES(1,5)")
+        .execute(pool)
+        .await
+        .unwrap();
+    let (enabled, last): (bool, Option<i64>) = sqlx::query_as(
+        "SELECT enabled,last_read_at FROM achievement_file_settings WHERE singleton=1",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(enabled, "on by default");
+    assert_eq!(last, None);
+    for bad in [
+        "INSERT INTO achievement_file_settings(singleton,updated_at) VALUES(2,5)",
+        "UPDATE achievement_file_settings SET enabled=2",
+        "UPDATE achievement_file_settings SET last_read_at=-1",
+        "INSERT INTO achievement_file_folders(path,added_at) VALUES('  ',1)",
+        "INSERT INTO achievement_file_folders(path,added_at) VALUES('C:\\x',-1)",
+    ] {
+        assert!(sqlx::query(bad).execute(pool).await.is_err(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn the_switch_folders_and_last_read_are_kept() {
+    let (temp, db) = database().await;
+    let pool = db.pool();
+    let start = settings::load(pool).await.unwrap();
+    assert!(start.enabled && start.folders.is_empty() && start.last_read_at.is_none());
+
+    settings::set_enabled(pool, false, 10).await.unwrap();
+    settings::note_read(pool, 20).await.unwrap();
+    let after = settings::load(pool).await.unwrap();
+    assert!(!after.enabled, "a read never turns the switch back on");
+    assert_eq!(after.last_read_at, Some(20));
+
+    let folder = temp.path().join("saves");
+    std::fs::create_dir_all(&folder).unwrap();
+    settings::add_folder(pool, &folder, 30).await.unwrap();
+    settings::add_folder(pool, &folder, 31).await.unwrap();
+    assert!(settings::add_folder(pool, &temp.path().join("missing"), 32)
+        .await
+        .is_err());
+    assert_eq!(
+        settings::load(pool).await.unwrap().folders,
+        vec![folder.clone()]
+    );
+    settings::remove_folder(pool, folder.to_str().unwrap())
+        .await
+        .unwrap();
+    assert!(settings::load(pool).await.unwrap().folders.is_empty());
+    // Removing a folder from the list never touches it.
+    assert!(folder.is_dir());
+}
+
+#[tokio::test]
+async fn local_unlocks_fill_the_steam_list_count_once_and_keep_steams_own() {
+    let (temp, db) = database().await;
+    let steam = Fake::new(
+        "steam-local-achievements",
+        false,
+        snapshot(&[("C", Some(T * 1000))]),
+    );
+    let files = Fake::new(
+        "achievement-files",
+        true,
+        snapshot(&[("A", Some(T * 1000))]),
+    );
+    let service = service(&db, &temp, vec![steam, files.clone()]).await;
+    // A tick by hand on B before any local file said so; then a file unlocks B (and C) too.
+    service.refresh("steam", None).await.unwrap();
+    service.tick("steam", "B", true, Some(5_000)).await.unwrap();
+    files.set(snapshot(&[("A", Some(T * 1000)), ("B", None), ("C", None)]));
+    let details = service.refresh("steam", None).await.unwrap();
+    assert_eq!(
+        details.provider_id.as_deref(),
+        Some("steam-local-achievements")
+    );
+    let rows: Vec<_> = details
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.id.as_str(),
+                item.state.as_str(),
+                item.badge.as_deref(),
+                item.unlocked_at,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("A", "unlocked", Some("LOCAL"), Some(T * 1000)),
+            // The file has no time for B: the tick gives the date, and is not counted by hand.
+            ("B", "unlocked", Some("LOCAL"), Some(5_000)),
+            // Steam has it: Steam's state, time and tag stay.
+            ("C", "unlocked", None, Some(T * 1000)),
+        ]
+    );
+    assert_eq!(details.unlocked, 3);
+    assert!(!details.can_correct);
+    // The library and profile read this: three unlocked, the tick on B counted once and not by hand.
+    assert_eq!(summary(&db, "steam").await, ("official".into(), 3, 3, 0));
+    // The tick itself is kept.
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM achievement_manual_unlocks WHERE game_id='steam' AND achievement_id='B'",
+    )
+    .fetch_one(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
+}
+
+#[tokio::test]
+async fn a_game_only_local_files_know_shows_their_list() {
+    let (temp, db) = database().await;
+    let steam = Fake::new(
+        "steam-local-achievements",
+        false,
+        AchievementRefreshResult::Complete(AchievementSnapshot {
+            definitions: vec![],
+            observations: vec![],
+            observed_at: 10,
+        }),
+    );
+    let files = Fake::new(
+        "achievement-files",
+        true,
+        snapshot(&[("A", Some(T * 1000))]),
+    );
+    let service = service(&db, &temp, vec![steam, files]).await;
+    let details = service.refresh("steam", None).await.unwrap();
+    assert_eq!(details.provider_id.as_deref(), Some("achievement-files"));
+    assert_eq!(details.provider_badge.as_deref(), Some("LOCAL"));
+    assert_eq!((details.total, details.unlocked), (3, 1));
+    assert_eq!(summary(&db, "steam").await, ("local".into(), 3, 1, 0));
+}
+
+/// The real provider on synthetic files: two files for one app (an emulator JSON save and an INI file)
+/// count an achievement if either has it, at the earliest believable time; names come from the game's
+/// Steam list already on this PC (no Cloud in tests). The files are left exactly as they were.
+#[tokio::test]
+async fn several_files_for_one_game_merge_and_are_never_changed() {
+    let (temp, db) = database().await;
+    let root = temp.path().join("pc");
+    let json_dir = root.join("AppData/Roaming/GSE Saves/620");
+    let ini_dir = root.join("Public/Documents/Steam/CODEX/620");
+    std::fs::create_dir_all(&json_dir).unwrap();
+    std::fs::create_dir_all(&ini_dir).unwrap();
+    let json = format!(
+        r#"{{"A":{{"earned":true,"earned_time":{}}},"b":{{"earned":true,"earned_time":0}}}}"#,
+        T + 100
+    );
+    let ini = format!(
+        "[SteamAchievements]\nCount=2\n[A]\nAchieved=1\nUnlockTime={T}\n[C]\nAchieved=0\nUnlockTime=0\n"
+    );
+    std::fs::write(json_dir.join("achievements.json"), &json).unwrap();
+    std::fs::write(ini_dir.join("achievements.ini"), &ini).unwrap();
+    // SAFETY: this test binary reads the variable only in this test.
+    std::env::set_var(
+        shadow_hub_lib::providers::achievement_files::places::TEST_ROOT_VARIABLE,
+        &root,
+    );
+    let steam = Fake::new("steam-local-achievements", false, snapshot(&[]));
+    let files = Arc::new(
+        AchievementFilesProvider::new(db.pool().clone(), None)
+            .await
+            .unwrap(),
+    );
+    let service = service(&db, &temp, vec![steam, files]).await;
+    // The Steam list first, so its names are on this PC.
+    service
+        .refresh("steam", Some("steam-local-achievements"))
+        .await
+        .unwrap();
+    let details = service.refresh("steam", None).await.unwrap();
+    let rows: Vec<_> = details
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item.state.as_str(), item.unlocked_at))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("A", "unlocked", Some(T * 1000)),
+            // Matched without regard to case; no believable time.
+            ("B", "unlocked", None),
+            ("C", "locked", None),
+        ]
+    );
+    assert_eq!(summary(&db, "steam").await.2, 2);
+    assert!(settings::load(db.pool())
+        .await
+        .unwrap()
+        .last_read_at
+        .is_some());
+    assert_eq!(
+        std::fs::read_to_string(json_dir.join("achievements.json")).unwrap(),
+        json
+    );
+    assert_eq!(
+        std::fs::read_to_string(ini_dir.join("achievements.ini")).unwrap(),
+        ini
+    );
+}

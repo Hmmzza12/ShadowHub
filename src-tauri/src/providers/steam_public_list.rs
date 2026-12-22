@@ -73,6 +73,26 @@ impl SteamPublicListProvider {
         url.query_pairs_mut().append_pair("l", &self.language);
         Ok(url)
     }
+
+    /// One app's public list (names, descriptions, icons, the share of players), for a list on this PC that
+    /// only knows what is unlocked. None while the Cloud is busy or can't be reached.
+    pub(crate) async fn definitions_for(
+        &self,
+        app_id: u32,
+    ) -> Result<Option<Vec<AchievementDefinition>>, ProviderError> {
+        if self.http.is_busy() {
+            return Ok(None);
+        }
+        match self
+            .http
+            .json::<PublicList>(self.http.client.get(self.url(app_id)?))
+            .await
+        {
+            Ok(list) => definitions(list, app_id).map(Some),
+            Err(ProviderError::Safe { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 #[derive(Deserialize)]

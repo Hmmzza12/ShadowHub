@@ -68,6 +68,8 @@ pub struct AchievementDetails {
     pub provider_badge: Option<String>,
     /// Ticks the person made on another list of this game, kept and not counted here.
     pub other_ticks: Vec<OtherTicks>,
+    /// Rows may be corrected to locked or unlocked (a rule pack's list); hand ticks are used elsewhere.
+    pub can_correct: bool,
 }
 
 /// Ticks kept on a list the game doesn't show now (it moved from the Steam list to its own, say).
@@ -255,6 +257,7 @@ impl AchievementService {
                 customs,
                 provider_badge: None,
                 other_ticks: Vec::new(),
+                can_correct: false,
             });
         }
 
@@ -295,6 +298,7 @@ impl AchievementService {
                 customs: Vec::new(),
                 provider_badge: None,
                 other_ticks: Vec::new(),
+                can_correct: false,
             });
         };
         let state = chosen.state;
@@ -309,6 +313,16 @@ impl AchievementService {
             {
                 merge_local(&mut items, &local.items);
             }
+        }
+        // Lists that add to the one shown (local achievement files): what the shown list has locked and such a
+        // list has unlocked counts, tagged with that list's badge; what the shown list has unlocked keeps its
+        // own. Before hand ticks, so a tick only fills what is still locked and is never wiped.
+        for overlay in candidates.iter().filter(|candidate| {
+            candidate.state.provider.overlays_list()
+                && !std::ptr::eq(candidate.state, state)
+                && candidate.state.provider.tick_scope() == state.provider.tick_scope()
+        }) {
+            merge_overlay(&mut items, &overlay.items, overlay.state.provider.badge());
         }
         // A game matched to Steam is synced only when the person's key reads it on their account and finds unlocks
         // there. Steam's files on this PC prove nothing: Steam keeps them for games that are not in the library
@@ -471,6 +485,8 @@ impl AchievementService {
                 .filter(|badge| !badge.is_empty())
                 .map(str::to_owned),
             other_ticks,
+            can_correct: state.provider.kind() == AchievementProviderKind::Local
+                && !state.provider.overlays_list(),
         })
     }
 
@@ -520,6 +536,7 @@ impl AchievementService {
     pub async fn refresh_own(&self, game_id: &str) -> Result<(), String> {
         let identity = self.store.game_identity(game_id).await?;
         let states = self.provider_states(&identity).await?;
+        self.refresh_overlays_in(game_id, &identity, &states).await;
         for state in states
             .iter()
             .filter(|state| state.available && state.provider.own_source(&identity))
@@ -527,6 +544,30 @@ impl AchievementService {
             let _ = self.refresh_one(game_id, identity.clone(), state).await;
         }
         Ok(())
+    }
+
+    /// Reads the lists that add to others (local achievement files) for one game, then works out what the
+    /// game shows again, so its totals count them. Used once at start for the games that have such files.
+    pub async fn refresh_overlays(&self, game_id: &str) -> Result<(), String> {
+        let identity = self.store.game_identity(game_id).await?;
+        let states = self.provider_states(&identity).await?;
+        self.refresh_overlays_in(game_id, &identity, &states).await;
+        self.details(game_id).await.map(|_| ())
+    }
+
+    /// Each list that adds to others, read once; a failure stays on its own sync state.
+    async fn refresh_overlays_in(
+        &self,
+        game_id: &str,
+        identity: &GameIdentity,
+        states: &[ProviderState],
+    ) {
+        for state in states
+            .iter()
+            .filter(|state| state.available && state.provider.overlays_list())
+        {
+            let _ = self.refresh_one(game_id, identity.clone(), state).await;
+        }
     }
 
     /// Reads a game's achievements again. With no provider named: the Steam key's list when a key is
@@ -548,6 +589,15 @@ impl AchievementService {
             }
         }
         let states = self.provider_states(&identity).await?;
+        // The lists that add to others are read with every refresh (Refresh, after a play session).
+        let overlay_requested = requested_provider.is_some_and(|id| {
+            states
+                .iter()
+                .any(|state| state.provider.id().as_str() == id && state.provider.overlays_list())
+        });
+        if !overlay_requested {
+            self.refresh_overlays_in(game_id, &identity, &states).await;
+        }
         if let Some(id) = requested_provider {
             let state = states
                 .iter()
@@ -649,10 +699,19 @@ impl AchievementService {
             self.refresh_one(game_id, identity, public).await?;
             return self.details(game_id).await;
         }
-        let candidates = self.candidates(game_id, &identity, &states).await?;
-        let target = choose(&candidates, None)
-            .map(|chosen| chosen.state)
-            .ok_or("No achievement provider supports this game.")?;
+        // The lists that add to others were read above; the one to read now is the game's own list.
+        let candidates: Vec<_> = self
+            .candidates(game_id, &identity, &states)
+            .await?
+            .into_iter()
+            .filter(|candidate| !candidate.state.provider.overlays_list())
+            .collect();
+        let Some(target) = choose(&candidates, None).map(|chosen| chosen.state) else {
+            if states.iter().any(|state| state.provider.overlays_list()) {
+                return self.details(game_id).await;
+            }
+            return Err("No achievement provider supports this game.".into());
+        };
         self.refresh_one(game_id, identity, target).await?;
         self.details(game_id).await
     }
@@ -1363,8 +1422,16 @@ fn choose<'a, 'b>(
             .iter()
             .find(|candidate| candidate.state.provider.id().as_str() == explicit);
     }
+    // A list that adds to others is shown on its own only when no other list has anything.
+    let others_have_items = candidates
+        .iter()
+        .any(|candidate| !candidate.state.provider.overlays_list() && !candidate.items.is_empty());
     candidates
         .iter()
+        .filter(|candidate| {
+            !candidate.state.provider.overlays_list()
+                || (!others_have_items && !candidate.items.is_empty())
+        })
         .filter(|candidate| rank(candidate) < 9)
         .min_by_key(|candidate| {
             (
@@ -1502,6 +1569,33 @@ fn merge_local(items: &mut [AchievementItemView], local: &[AchievementItemView])
     }
 }
 
+/// A list that adds to the one shown: an achievement the shown list has locked and it has unlocked becomes
+/// unlocked with its time and its badge. One the shown list has unlocked keeps its own state and badge (only
+/// a missing time is filled), and a row the person corrected is left alone.
+fn merge_overlay(items: &mut [AchievementItemView], overlay: &[AchievementItemView], badge: &str) {
+    let overlay: BTreeMap<&str, &AchievementItemView> = overlay
+        .iter()
+        .filter(|item| item.state == "unlocked")
+        .map(|item| (item.id.as_str(), item))
+        .collect();
+    for item in items.iter_mut() {
+        let Some(other) = overlay.get(item.id.as_str()) else {
+            continue;
+        };
+        if item.state == "unlocked" {
+            if item.unlocked_at.is_none() {
+                item.unlocked_at = other.unlocked_at;
+            }
+        } else if !item.user_corrected {
+            item.state = "unlocked".into();
+            item.unlocked_at = other.unlocked_at;
+            item.progress_current = None;
+            item.progress_target = None;
+            item.badge = Some(badge.to_owned()).filter(|badge| !badge.is_empty());
+        }
+    }
+}
+
 fn custom_item(custom: &CustomAchievement) -> AchievementItemView {
     AchievementItemView {
         id: custom.id.clone(),
@@ -1530,6 +1624,7 @@ fn custom_item(custom: &CustomAchievement) -> AchievementItemView {
         grade: None,
         points: None,
         hardcore_unlocked_at: None,
+        badge: None,
     }
 }
 

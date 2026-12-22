@@ -49,6 +49,9 @@ pub struct AchievementItemView {
     pub points: Option<i64>,
     /// When it was unlocked in hardcore mode, when its list tells hardcore apart.
     pub hardcore_unlocked_at: Option<i64>,
+    /// The tag this row shows when it differs from its list's (LOCAL: unlocked by a local achievement file
+    /// added to the list); worked out when the page is built, never stored.
+    pub badge: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -509,6 +512,7 @@ impl AchievementStore {
                     grade: row.grade,
                     points: row.points,
                     hardcore_unlocked_at: row.hardcore_unlocked_at,
+                    badge: None,
                 }
             })
             .collect())

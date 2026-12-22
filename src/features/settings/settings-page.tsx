@@ -26,6 +26,7 @@ import { ExtensionSettings } from './extension-settings'
 import { MetadataSettings } from './metadata-settings'
 import { ConnectedAccounts } from './connected-accounts'
 import { SaveHistoryPage, SaveRulesPage, SavesPage } from './saves-pages'
+import { AchievementFilesPage } from './achievement-files-page'
 import { useDeveloperOptions } from './ui-preferences'
 import { PrivacyPage, SoundPage } from './sound-privacy-pages'
 import { AboutPage, SystemPage } from './system-pages'
@@ -54,6 +55,7 @@ export type SettingsPageId =
   | 'save-rules'
   | 'system'
   | 'about'
+  | 'achievement-files'
 
 interface SettingsPageEntry {
   id: SettingsPageId
@@ -348,6 +350,22 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     render: () => <EmulationSettings />,
   },
   {
+    id: 'achievement-files',
+    icon: 'trophy',
+    label: 'Local achievement files',
+    group: 'ADVANCED',
+    lead: 'Achievements unlocked in achievement files on this PC, read without changing them.',
+    keywords: [
+      'achievements',
+      'local achievement files',
+      'emulator',
+      'unlocks',
+      'folders',
+      'local',
+    ],
+    render: () => <AchievementFilesPage />,
+  },
+  {
     id: 'extensions',
     icon: 'puzzle',
     label: 'Extensions',
@@ -360,11 +378,11 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
   {
     id: 'achievements',
     icon: 'trophy',
-    label: 'Local achievements',
+    label: 'Achievement rule packs',
     group: 'ADVANCED',
     developer: true,
     lead: 'Achievements you define for games that have none.',
-    keywords: ['achievements', 'local', 'custom'],
+    keywords: ['achievements', 'rule packs', 'custom'],
     render: () => <LocalAchievements />,
   },
   {
