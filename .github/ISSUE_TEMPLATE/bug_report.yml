@@ -1,0 +1,72 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out your name, email address, account names and keys.
+        For a security problem, use the private form in the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      placeholder: |
+        1. Open …
+        2. Press …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SHADOW HUB version
+      description: Settings › About
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Library
+        - Starting a game
+        - Shadow Mode or controller
+        - Saves
+        - Achievements
+        - Store or wishlist
+        - Pictures
+        - Emulators
+        - Settings
+        - Installing
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pictures, the store the game comes from, or a diagnostics file you have looked through first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for the same bug in the open issues.
+          required: true
+        - label: I removed private details from my text, pictures and files.
+          required: true
