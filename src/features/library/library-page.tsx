@@ -40,6 +40,8 @@ import { librarySelection, useLibrarySelection } from './selection'
 import { LibraryGrid } from './virtual-library-grid'
 import { ArtworkProgress } from './artwork-progress'
 import { ContinueBanner } from './continue-banner'
+import { SaveSuggestions } from './save-suggestions'
+import { VersionNote } from './version-note'
 import '@/components/library/library.css'
 import { whileBusy } from '@/lib/poll'
 
@@ -269,6 +271,7 @@ export function LibraryPage({
         onAdd={() => setAdding(true)}
       />
       {adding ? <AddGameWindow onDone={() => setAdding(false)} /> : null}
+      <VersionNote shown={filter === 'all' && !searchTerm.trim()} />
       {aurora && filter === 'all' && !searchTerm.trim() && !firstRun ? (
         <ContinueBanner />
       ) : null}
@@ -295,6 +298,9 @@ export function LibraryPage({
       {problems.length > 0 ? (
         <StoreProblems statuses={problems} names={names} counts={counts.data} />
       ) : null}
+      <SaveSuggestions
+        shown={filter === 'all' && !searchTerm.trim() && !scanning && total > 0}
+      />
 
       {library.isPending ? (
         <LibrarySkeleton layout={grid ? 'grid' : 'list'} />

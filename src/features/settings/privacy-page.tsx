@@ -4,6 +4,7 @@ import { Button } from '@/components/feedback/button'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { diagnosticIpc } from '@/lib/ipc'
 import { RA_QUERY, raIpc } from '@/lib/ra-ipc'
+import { VERSION_SETTINGS_KEY, versionIpc } from '@/lib/version-ipc'
 import { DiagnosticLogPanel } from './diagnostic-log-panel'
 import { ExportDiagnostics } from './export-diagnostics'
 import { useProviderKeys } from './key-status'
@@ -39,6 +40,12 @@ export function PrivacyPage() {
     retry: false,
     enabled: !__BETA__,
   })
+  const versions = useQuery({
+    queryKey: VERSION_SETTINGS_KEY,
+    queryFn: versionIpc.settings,
+    retry: false,
+  })
+  const looks = versions.data?.available === true
   // The builds that name SHADOW HUB's server are the only ones that ask it for lists.
   const lists = __CLOUD_ENDPOINT__ !== ''
   return (
@@ -83,6 +90,11 @@ export function PrivacyPage() {
           title="Achievement lists"
           when={lists ? 'Automatic' : false}
           description={`${__BETA__ ? LISTS_SERVER : LISTS_CLOUD}${lists ? '' : ' This version of the app doesn’t use it.'}`}
+        />
+        <Sent
+          title="New versions"
+          when={looks && versions.data?.enabled ? 'Automatic' : false}
+          description={`At most once a day, and when you press Check now, the app reads a small public file with the latest version number. It sends nothing about you, your PC or your games.${looks ? ' You can turn it off in Settings › System.' : ' This version of the app doesn’t use it.'}`}
         />
         <Sent
           title="Cloud"

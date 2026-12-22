@@ -18,6 +18,7 @@ const NAMES = [
   'save_command_failed',
   'save_profile_backup_failed',
   'save_post_session_failed',
+  'save_suggestion_not_approved',
 ]
 
 /** Every code in the engine's own source. */

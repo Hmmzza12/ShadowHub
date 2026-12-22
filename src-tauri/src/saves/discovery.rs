@@ -52,6 +52,15 @@ pub trait SourceSaveDiscovery: Send + Sync {
         game: &str,
         data: &Path,
     ) -> Result<Vec<Candidate>>;
+    /// The save folders of all this source's games at once, to suggest after a scan. A source that can't look
+    /// for them suggests nothing.
+    async fn suggest(
+        &self,
+        _pool: &sqlx::SqlitePool,
+        _data: &Path,
+    ) -> Result<Vec<super::suggestions::Found>> {
+        Ok(vec![])
+    }
 }
 pub struct KnownRoots(pub BTreeMap<String, Vec<PathBuf>>);
 impl SaveDiscovery for KnownRoots {

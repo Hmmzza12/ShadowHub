@@ -3,10 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { useArtworkPreferences } from '@/features/artwork/variant-art'
 import { artPickerIpc, type ArtworkPreferences } from '@/lib/art-picker-ipc'
-import { Button } from '@/components/feedback/button'
 import {
-  Chip,
-  RowActions,
   Segmented,
   SettingRow,
   SettingsSection,
@@ -86,15 +83,6 @@ export function ArtworkSettings() {
             on ? setWarning(true) : change({ showEpilepsy: false })
           }
         />
-      </SettingRow>
-      <SettingRow
-        title="Style my library"
-        description="Give every game matching art in one go. Your own picks are kept, and you can undo it."
-      >
-        <RowActions>
-          <Chip>Coming soon</Chip>
-          <Button disabled>Style my library…</Button>
-        </RowActions>
       </SettingRow>
       {save.isError ? (
         <p role="alert" className="sh-set-error">

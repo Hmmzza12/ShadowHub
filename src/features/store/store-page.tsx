@@ -160,6 +160,7 @@ export function StoreArt({
       alt=""
       className={`sh-store-art__cover ${className}`}
       fallback={fromHeader}
+      orElse
       skeleton
       tint={tint}
     />

@@ -31,6 +31,8 @@ import {
   Toggle,
 } from './settings-controls'
 import { SaveProfiles } from './save-rules'
+import { SaveSuggestionsDialog } from '@/features/library/save-suggestions'
+import { useSaveSuggestions } from '@/features/library/save-suggestions-data'
 import './saves-pages.css'
 
 const REASON: Record<string, string> = {
@@ -405,9 +407,10 @@ export function SavesPage() {
       ) : null}
 
       <SettingsSection title="Save locations">
+        <FoundSaves />
         <SettingRow
           title="Now on each game's page"
-          description="Say once where each game keeps its saves: open the game, then set the folder in its Saves card. For Steam games, SHADOW HUB can look in Steam’s save folder when you ask."
+          description="Say once where each game keeps its saves: open the game, then set the folder in its Saves card. For Steam games, SHADOW HUB looks in Steam’s save folder after a library scan and lists what it finds here."
         />
         <SettingRow
           title="Save rules in JSON and approved folders"
@@ -431,6 +434,34 @@ export function SavesPage() {
           }
         />
       </SettingsSection>
+    </>
+  )
+}
+
+/** Folders found after a scan that wait for a yes, and the ones put off. No row when there are none. */
+function FoundSaves() {
+  const { waiting, later } = useSaveSuggestions()
+  const [open, setOpen] = useState(false)
+  if (!waiting.length && !later.length && !open) return null
+  const parts = [
+    waiting.length ? `${waiting.length} to review` : null,
+    later.length ? `${later.length} you said Not now to` : null,
+  ].filter(Boolean)
+  return (
+    <>
+      <SettingRow
+        title="Save folders found"
+        description={`${parts.join(' · ') || 'Nothing left to review'}. Nothing is backed up until you approve it.`}
+      >
+        <Button variant="secondary" onClick={() => setOpen(true)}>
+          Review…
+        </Button>
+      </SettingRow>
+      <SaveSuggestionsDialog
+        open={open}
+        withLater
+        onClose={() => setOpen(false)}
+      />
     </>
   )
 }

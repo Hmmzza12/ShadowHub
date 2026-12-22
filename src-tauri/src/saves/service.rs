@@ -90,6 +90,9 @@ impl SaveEngine {
         self.discoveries = providers;
         self
     }
+    pub(super) fn discoveries(&self) -> &[Arc<dyn super::discovery::SourceSaveDiscovery>] {
+        &self.discoveries
+    }
     pub async fn discover(
         &self,
         game: &str,

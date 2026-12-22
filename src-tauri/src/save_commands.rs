@@ -3,6 +3,7 @@ use crate::saves::{
     discovery::Candidate,
     model::*,
     service::{BackupResult, Inspection, RootInput, SaveEngine, View},
+    suggestions::{Approved, Pick, Suggestion},
 };
 use std::path::{Path, PathBuf};
 use tauri::State;
@@ -215,6 +216,33 @@ pub async fn save_discover(
     logged(
         "save_discover",
         engine.discover(&game_id, definition.as_deref()).await,
+    )
+}
+/// Save folders found for games that have none approved yet. Only looks.
+#[tauri::command]
+pub async fn save_suggestions(engine: State<'_, SaveEngine>) -> Result<Vec<Suggestion>> {
+    logged("save_suggestions", engine.suggestions().await)
+}
+#[tauri::command]
+pub async fn save_suggestions_approve(
+    engine: State<'_, SaveEngine>,
+    picks: Vec<Pick>,
+    confirmed: bool,
+) -> Result<Approved> {
+    let result = logged(
+        "save_suggestions_approve",
+        engine.approve_suggestions(picks, confirmed).await,
+    )?;
+    for failed in &result.failed {
+        tracing::warn!(event = "save_suggestion_not_approved", error_code = %failed.code, "A suggested save folder was not approved");
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn save_suggestions_later(engine: State<'_, SaveEngine>, picks: Vec<Pick>) -> Result<()> {
+    logged(
+        "save_suggestions_later",
+        engine.put_off_suggestions(picks).await,
     )
 }
 

@@ -44,6 +44,7 @@ mod rpcs3_commands;
 mod save_commands;
 pub mod saves;
 pub mod sources;
+mod version_commands;
 mod window_commands;
 pub mod window_size;
 
@@ -115,6 +116,13 @@ pub fn run() -> Result<(), StartupError> {
         Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
         storage.paths().root.clone(),
     );
+    let version_notice = application::version_notice::VersionNotice::new(
+        database.pool().clone(),
+        env!("CARGO_PKG_VERSION"),
+        application::version_notice::Addresses::built_in(),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    )
+    .map_err(StartupError::Metadata)?;
     let snapshots = application::LibrarySnapshotService::new(&database);
     let identities = persistence::identity::IdentityStore::new(database.pool().clone());
     let steam_settings =
@@ -666,7 +674,7 @@ pub fn run() -> Result<(), StartupError> {
     let saves = saves::service::SaveEngine::new(database.pool().clone(), storage.real_root())
         .with_runtime(launches.clone(), scans.clone())
         .with_discoveries(vec![Arc::new(
-            sources::steam::save_locations::SteamSaveDiscovery,
+            sources::steam::save_locations::SteamSaveDiscovery::this_pc(),
         )]);
     let shutdown_saves = saves.clone();
     let cloud = cloud::service::CloudService::new(
@@ -809,6 +817,7 @@ pub fn run() -> Result<(), StartupError> {
         .manage(diagnostic_logs)
         .manage(diagnostics_export::ExportStaging::default())
         .manage(about)
+        .manage(version_notice)
         .manage(source_paths)
         .manage(playtime)
         .manage(launches)
@@ -880,6 +889,9 @@ pub fn run() -> Result<(), StartupError> {
             save_commands::save_verify,
             save_commands::save_pin,
             save_commands::save_discover,
+            save_commands::save_suggestions,
+            save_commands::save_suggestions_approve,
+            save_commands::save_suggestions_later,
             local_achievement_commands::local_achievement_view,
             local_achievement_commands::local_unlock_explanation,
             local_achievement_commands::local_custom_create,
@@ -1048,6 +1060,8 @@ pub fn run() -> Result<(), StartupError> {
             executable_commands::game_skipped_programs,
             metadata_commands::artwork_bytes,
             metadata_commands::artwork_preview,
+            metadata_commands::artwork_preview_stop,
+            metadata_commands::artwork_connection_back,
             metadata_commands::metadata_settings_status,
             key_commands::provider_keys,
             key_commands::igdb_save_keys,
@@ -1114,6 +1128,12 @@ pub fn run() -> Result<(), StartupError> {
             app_info::app_about,
             app_info::open_data_folder,
             app_info::open_community_link,
+            version_commands::version_notice_settings,
+            version_commands::set_version_notice,
+            version_commands::version_notice,
+            version_commands::version_check_now,
+            version_commands::version_not_now,
+            version_commands::open_version_page,
             diagnostics_export::diagnostics_export_prepare,
             diagnostics_export::diagnostics_export_save,
             commands::cancel_source_scan,

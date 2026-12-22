@@ -123,6 +123,14 @@ export const metadataIpc = {
     invoke<void>('prioritize_artwork', { gameIds }),
   image: (id: string) => invoke<ArrayBuffer>('artwork_bytes', { id }),
   preview: (url: string) => invoke<ArrayBuffer>('artwork_preview', { url }),
+  /** The same picture only if it is already on this PC (there is no connection to fetch it over). */
+  knownPreview: (url: string) =>
+    invoke<ArrayBuffer>('artwork_preview', { url, knownOnly: true }),
+  /** The page that wanted these pictures was left: their downloads stop. */
+  stopPreviews: (urls: string[]) =>
+    invoke<void>('artwork_preview_stop', { urls }),
+  /** The connection is back: the program asks the picture servers again at once. */
+  connectionBack: () => invoke<void>('artwork_connection_back'),
   settings: () =>
     invoke<{ providerId: string; configured: boolean; unavailable: boolean }[]>(
       'metadata_settings_status',

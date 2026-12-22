@@ -43,6 +43,13 @@ pub struct UiPreferences {
     /// D68: library tiles are "clean" (cover art only) or "detailed" (a slim strip under the art).
     #[serde(default = "library_tiles_default")]
     pub library_tiles: String,
+    /// A game's own logo stands in for its name on its page and in the library's side panel (on by default).
+    #[serde(default = "game_logos_default")]
+    pub game_logos: bool,
+}
+
+fn game_logos_default() -> bool {
+    true
 }
 
 fn startup_animation_default() -> bool {
@@ -89,13 +96,14 @@ impl Default for UiPreferences {
             glass_strength: glass_strength_default(),
             startup_animation: startup_animation_default(),
             library_tiles: library_tiles_default(),
+            game_logos: game_logos_default(),
         }
     }
 }
 
 const SELECT: &str = "SELECT motion_ignore_system,performance_mode,open_details_first,hint_style,\
      hold_power_menu,launch_window_desktop,launch_window_tv,sound_enabled,sound_volume,sound_where,\
-     sidebar_pinned,player_bar,aurora_palette,glass_background,glass_strength,startup_animation,library_tiles FROM ui_preferences WHERE singleton=1";
+     sidebar_pinned,player_bar,aurora_palette,glass_background,glass_strength,startup_animation,library_tiles,game_logos FROM ui_preferences WHERE singleton=1";
 
 /// Whether this PC still shows the welcome (onboarding, 5.9): "pending" or "done".
 pub async fn onboarding(pool: &SqlitePool) -> Result<String, String> {
@@ -179,7 +187,7 @@ impl UiPreferences {
         sqlx::query::<Sqlite>(
             "UPDATE ui_preferences SET motion_ignore_system=?,performance_mode=?,\
              open_details_first=?,hint_style=?,hold_power_menu=?,launch_window_desktop=?,\
-             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=?,sidebar_pinned=?,player_bar=?,aurora_palette=?,glass_background=?,glass_strength=?,startup_animation=?,library_tiles=? WHERE singleton=1",
+             launch_window_tv=?,sound_enabled=?,sound_volume=?,sound_where=?,sidebar_pinned=?,player_bar=?,aurora_palette=?,glass_background=?,glass_strength=?,startup_animation=?,library_tiles=?,game_logos=? WHERE singleton=1",
         )
         .bind(self.motion_ignore_system)
         .bind(self.performance_mode)
@@ -198,6 +206,7 @@ impl UiPreferences {
         .bind(&self.glass_strength)
         .bind(self.startup_animation)
         .bind(&self.library_tiles)
+        .bind(self.game_logos)
         .execute(executor)
         .await
         .map_err(|_| "Settings could not be saved.".to_owned())?;

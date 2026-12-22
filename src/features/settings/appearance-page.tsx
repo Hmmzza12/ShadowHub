@@ -192,20 +192,14 @@ export function AppearancePage() {
               onSelect={() => update({ themeId: theme.id })}
             />
           ))}
-          <div className="sh-set-card sh-set-card--more">
-            <span className="sh-set-card__name">More themes later</span>
-            <span className="sh-set-card__blurb">
-              Daylight, Signature, Frost, Arena and Ember arrive in updates.
-            </span>
-            <button
-              type="button"
-              className="sh-set-link"
-              onClick={() => setImporting(true)}
-            >
-              Import a custom theme…
-            </button>
-          </div>
         </div>
+        <button
+          type="button"
+          className="sh-set-link sh-set-themes__import"
+          onClick={() => setImporting(true)}
+        >
+          Import a custom theme…
+        </button>
         {save.isError ? (
           <p className="sh-set-error" role="alert">
             {message(save.error, 'The theme could not be changed. Try again.')}
@@ -345,6 +339,21 @@ export function AppearancePage() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      <SettingsSection title="Games">
+        <SettingRow
+          id="game-logos"
+          title="Show game logos instead of names"
+          description="On a game’s page and in the library’s side panel. A game without a logo keeps its name."
+        >
+          <Toggle
+            label="Show game logos instead of names"
+            describedBy="game-logos-desc"
+            checked={ui.preferences.gameLogos}
+            onChange={(on) => ui.update({ gameLogos: on })}
+          />
+        </SettingRow>
+      </SettingsSection>
 
       <SettingsSection title="Shadow Mode">
         <SettingRow

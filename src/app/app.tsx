@@ -4,6 +4,7 @@ import { RouterProvider, type RouterHistory } from '@tanstack/react-router'
 import { createAppRouter } from './router'
 import { setPollClient } from '@/lib/poll'
 import { subscribeAppEvents } from '@/lib/app-events'
+import { watchConnection } from '@/features/library/artwork-query'
 import { AppearanceProvider } from '@/features/appearance/appearance-provider'
 import { ControllerProvider } from '@/features/controller/controller-provider'
 import { LiveRegion } from '@/features/feedback/live-region'
@@ -25,6 +26,7 @@ export function App({ history }: { history?: RouterHistory }) {
   // Status polls slow down while nothing runs (idle CPU, ui-direction §9).
   setPollClient(queryClient)
   useEffect(() => subscribeAppEvents(queryClient), [queryClient])
+  useEffect(() => watchConnection(queryClient), [queryClient])
 
   return (
     <QueryClientProvider client={queryClient}>

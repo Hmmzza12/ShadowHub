@@ -38,6 +38,26 @@ function CardFace({ card }: { card: Card }) {
   )
 }
 
+/** The whole number a big line starts with: "1,234 h" is 1,234, "3.4 h" counts the 3 and keeps ".4 h". */
+function leadingNumber(text: string) {
+  const grouped = /^\d[\d.,'’\s]*(?=\D|$)/.exec(text)?.[0].trim() ?? ''
+  const value = Number(grouped.replace(/\D/g, ''))
+  if (grouped && value.toLocaleString() === grouped)
+    return {
+      value,
+      write: (shown: number) => shown.toLocaleString(),
+      rest: text.slice(grouped.length),
+    }
+  const whole = /^\d+/.exec(text)?.[0]
+  return whole
+    ? {
+        value: Number(whole),
+        write: String,
+        rest: text.slice(whole.length),
+      }
+    : null
+}
+
 /** DISCOVER › Year in review (C3): six cards made on this PC; save or copy as an image. */
 export function YearInReview() {
   const navigate = useNavigate()
@@ -101,18 +121,37 @@ export function YearInReview() {
     face.parentElement?.appendChild(ghost)
     swipeStory(ghost, face, swipe.direction)
     window.setTimeout(() => ghost.remove(), 500)
-    const big = face.querySelector<HTMLElement>('.sh-yir__big')
-    const match = /^(d+)(.*)$/.exec(big?.textContent ?? '')
-    const text = big?.firstChild
-    if (match && text)
-      void countUp(
-        Number(match[1]),
-        (shown) => {
-          if (text.isConnected) text.nodeValue = `${shown}${match[2]}`
-        },
-        { delay: 120 },
-      )
   }, [index])
+  // The first card counts up too. A game's title is never counted, even "7 Days to Die".
+  const shownId = card?.id
+  const full = card?.big ?? ''
+  useLayoutEffect(() => {
+    const face = stage.current?.querySelector<HTMLElement>('.sh-yir__card')
+    const text = face?.querySelector('.sh-yir__big')?.firstChild
+    if (!face || !text) return
+    text.nodeValue = full
+    const number = shownId === 'top' ? null : leadingNumber(full)
+    if (!number || !motionAllowed()) return
+    // The next card reuses this text, so a count still going must stop when the card changes.
+    let current = true
+    const finish = () => {
+      current = false
+      face.removeAttribute('aria-busy')
+    }
+    // Read aloud once, when the count is over.
+    face.setAttribute('aria-busy', 'true')
+    void countUp(
+      number.value,
+      (shown) => {
+        if (current) text.nodeValue = `${number.write(shown)}${number.rest}`
+      },
+      { delay: 120 },
+    ).finally(() => {
+      if (current) text.nodeValue = full
+      finish()
+    })
+    return finish
+  }, [shownId, full])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'ArrowRight') next()

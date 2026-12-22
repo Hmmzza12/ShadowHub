@@ -281,9 +281,7 @@ function Sheet({
       onKeyDown={tab}
     >
       <h3>{game.title}</h3>
-      <p className="sh-rate__sub">
-        Your rating and progress stay on this PC (and sync with Cloud later).
-      </p>
+      <p className="sh-rate__sub">Your rating and progress stay on this PC.</p>
       <section className="sh-rate__grp" aria-label="Status">
         <div className="sh-rate__cap">STATUS</div>
         <div className="sh-rate__stat" role="radiogroup" aria-label="Status">

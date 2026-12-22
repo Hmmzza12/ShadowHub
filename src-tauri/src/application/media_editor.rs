@@ -289,7 +289,7 @@ impl MediaEditor {
             pick.animated || crate::application::sgdb_browser::is_animated(&pick.mime, &pick.url);
         let (relative, animated_path) = if moving {
             let original = self.cache.download_animated(&pick.url).await?;
-            let still = match self.cache.download_for_page(&pick.thumb).await {
+            let still = match self.cache.download_for_pick(&pick.thumb).await {
                 Ok(still) => still,
                 Err(_) => {
                     let (bytes, mime) = self.cache.read_animated(&original)?;
