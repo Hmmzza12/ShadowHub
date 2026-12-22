@@ -12,9 +12,7 @@ import { Icon, type IconName } from '@/components/icons'
 import { BetaPlans, CloudAfterBeta } from '@/features/cloud/cloud-after-beta'
 import { CloudBilling } from '@/features/cloud/cloud-billing'
 import { AccountPage, CloudSettings } from '@/features/cloud/cloud-settings'
-import { LocalAchievements } from '@/features/library/local-achievements'
 import { ProfilePage } from '@/features/profile/profile-page'
-import { SaveGuardDiscord } from '@/features/preview/preview-pages'
 import { DiskSpace } from '@/features/stats/disk-space'
 import { RestoreWholePc } from '@/features/saves/restore-whole-pc'
 import { AppearancePage } from './appearance-page'
@@ -28,7 +26,8 @@ import { ConnectedAccounts } from './connected-accounts'
 import { SaveHistoryPage, SaveRulesPage, SavesPage } from './saves-pages'
 import { AchievementFilesPage } from './achievement-files-page'
 import { useDeveloperOptions } from './ui-preferences'
-import { PrivacyPage, SoundPage } from './sound-privacy-pages'
+import { PrivacyPage } from './privacy-page'
+import { SoundPage } from './sound-page'
 import { AboutPage, SystemPage } from './system-pages'
 import './settings.css'
 
@@ -41,7 +40,6 @@ export type SettingsPageId =
   | 'sound'
   | 'saves'
   | 'disk'
-  | 'saveguard'
   | 'restore-pc'
   | 'cloud'
   | 'connected'
@@ -197,6 +195,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
       'restore',
       'save location',
       'restore this pc',
+      'size limit',
     ],
     render: () => <SavesPage />,
   },
@@ -205,18 +204,9 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'drive',
     label: 'Disk space',
     group: 'YOUR DATA',
-    lead: 'What your installed games take, drive by drive, and SHADOW HUB’s own files.',
+    lead: 'What your installed games take, drive by drive, and what SHADOW HUB keeps for itself.',
     keywords: ['disk', 'space', 'storage', 'drive', 'size', 'uninstall'],
     render: () => <DiskSpace />,
-  },
-  {
-    id: 'saveguard',
-    icon: 'restore',
-    label: 'Save Guard & Discord',
-    group: 'YOUR DATA',
-    lead: 'A safety copy at every Play, and your Discord status.',
-    keywords: ['save guard', 'discord', 'status', 'safety copy'],
-    render: () => <SaveGuardDiscord />,
   },
   {
     id: 'restore-pc',
@@ -233,7 +223,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'cloud',
     label: 'Cloud & devices',
     group: 'YOUR DATA',
-    lead: 'Your saves and library on every PC you sign in to, encrypted before they leave this one.',
+    lead: 'Your saves and library on the PCs you sign in to, encrypted before they leave this one.',
     keywords: [
       'cloud',
       'sync',
@@ -245,7 +235,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     ],
     render: () =>
       __BETA__ ? (
-        <CloudAfterBeta what="Cloud will keep your saves and settings on every PC you play on, encrypted before they leave this one." />
+        <CloudAfterBeta what="Cloud will keep your saves and library on the PCs you sign in to, encrypted before they leave this one." />
       ) : (
         <CloudSettings />
       ),
@@ -255,15 +245,15 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'link',
     label: 'Connected accounts',
     group: 'YOUR DATA',
-    lead: 'Store accounts SHADOW HUB can read your games and achievements from.',
+    lead: 'Accounts and apps SHADOW HUB can read your games and achievements from.',
     keywords: [
       'connected accounts',
       'steam',
+      'steam account',
       'web api key',
-      'epic',
-      'xbox',
-      'gog',
       'retroachievements',
+      'rpcs3',
+      'trophies',
     ],
     render: () => <ConnectedAccounts />,
   },
@@ -296,7 +286,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'lock',
     label: 'Account & security',
     group: 'YOUR DATA',
-    lead: 'Your library works without an account.',
+    lead: 'Only needed for Cloud. Your library works without an account.',
     keywords: [
       'account',
       'sign in',
@@ -318,8 +308,17 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'eyeoff',
     label: 'Privacy & diagnostics',
     group: 'YOUR DATA',
-    lead: 'What SHADOW HUB’s server sees, and the logs that help when something goes wrong.',
-    keywords: ['privacy', 'diagnostics', 'logs', 'crash reports', 'export'],
+    lead: 'What leaves this PC, and the logs that help when something goes wrong.',
+    keywords: [
+      'privacy',
+      'diagnostics',
+      'logs',
+      'crash reports',
+      'export',
+      'what is sent',
+      'google',
+      'duckduckgo',
+    ],
     render: () => <PrivacyPage />,
   },
   {
@@ -371,19 +370,9 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     label: 'Extensions',
     group: 'ADVANCED',
     developer: true,
-    lead: 'Programs that read or add to your library through SHADOW HUB’s local API.',
+    lead: 'Small add-ons made by others. Each one only gets the permissions you allow.',
     keywords: ['extensions', 'api', 'grant', 'plugin'],
     render: () => <ExtensionSettings />,
-  },
-  {
-    id: 'achievements',
-    icon: 'trophy',
-    label: 'Achievement rule packs',
-    group: 'ADVANCED',
-    developer: true,
-    lead: 'Achievements you define for games that have none.',
-    keywords: ['achievements', 'rule packs', 'custom'],
-    render: () => <LocalAchievements />,
   },
   {
     id: 'save-rules',
@@ -391,7 +380,7 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     label: 'Save rules',
     group: 'ADVANCED',
     developer: true,
-    lead: 'Save definitions as JSON, approved folders, and the total limit for backups.',
+    lead: 'Where SHADOW HUB looks for each game’s saves. For people who want to set exact folders.',
     keywords: ['save rules', 'json', 'approved folders', 'definitions'],
     render: () => <SaveRulesPage />,
   },
@@ -418,8 +407,18 @@ const SETTINGS_PAGES: SettingsPageEntry[] = [
     icon: 'info',
     label: 'About SHADOW HUB',
     group: 'ABOUT',
-    lead: 'SHADOW HUB, a local game library for Windows.',
-    keywords: ['about', 'version', 'licences', 'licenses'],
+    lead: 'A local game library for Windows.',
+    keywords: [
+      'about',
+      'version',
+      'licences',
+      'licenses',
+      'discord',
+      'reddit',
+      'community',
+      'welcome',
+      'intro',
+    ],
     render: () => <AboutPage />,
   },
 ]

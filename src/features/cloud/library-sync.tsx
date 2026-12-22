@@ -144,8 +144,8 @@ export function LibrarySync({
           title="Library"
           description={
             paid
-              ? `Favorites, hidden games, status, your edited titles and details, and play time. Paths and installs stay on each PC.${on ? (data?.lastSync ? ` Last synced ${ago(data.lastSync)}.` : ' Not synced yet.') : ''}`
-              : 'Favorites, status and play time on every PC. Available with Cloud and Cloud Plus.'
+              ? `Favorites, hidden games, status, your edited titles and details, artwork choices, and play time. Paths and installs stay on each PC.${on ? (data?.lastSync ? ` Last synced ${ago(data.lastSync)}.` : ' Not synced yet.') : ''}`
+              : 'Favorites, hidden games, status, your edits and play time on your PCs. Available with Cloud and Cloud Plus.'
           }
         >
           <RowActions>
@@ -169,7 +169,7 @@ export function LibrarySync({
         </SettingRow>
         <SettingRow
           title="Settings and themes"
-          description="Your theme, layout and preferences. They sync together with your library."
+          description="Your theme, library layout and reduce motion. They sync together with your library."
         >
           <Chip tone={on ? 'ok' : undefined}>{on ? 'On' : 'Off'}</Chip>
         </SettingRow>

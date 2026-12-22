@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod explorer;
 pub mod external_lookup;
 pub mod launch;
+pub mod links;
 pub mod recovery;
 pub mod region;
 pub mod startup_error;

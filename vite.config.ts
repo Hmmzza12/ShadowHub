@@ -17,8 +17,8 @@ export default defineConfig(({ mode }) => ({
     __TEST_SERVICE__: JSON.stringify(
       mode === 'development' || process.env.VITE_TEST_SERVICE === '1',
     ),
-    // The Cloud address the sign-in form starts with. Empty in every normal build; a build made only for
-    // one person's testing (scripts/full-test) sets VITE_CLOUD_ENDPOINT to the sandbox Worker.
+    // The Cloud address this build uses: built in, never shown or typed. Empty means no Cloud sign-in. A
+    // development run, or a build made for one person's testing (scripts/full-test), names the sandbox Worker.
     __CLOUD_ENDPOINT__: JSON.stringify(process.env.VITE_CLOUD_ENDPOINT ?? ''),
   },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

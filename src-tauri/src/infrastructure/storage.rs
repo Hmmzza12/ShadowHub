@@ -8,6 +8,8 @@ use std::{
 use directories::BaseDirs;
 use thiserror::Error;
 
+use super::links;
+
 const PORTABLE_MARKER: &str = "portable.txt";
 const RELEASE_NAMESPACE: &str = "SHADOW HUB";
 const DEVELOPMENT_NAMESPACE: &str = "SHADOW HUB Development";
@@ -92,6 +94,12 @@ pub enum StorageError {
     },
     #[error("the operating system did not provide a local application-data directory")]
     LocalDataUnavailable,
+    #[error("The folder with your library can't be reached: {path}\n\nIt is a link to another place, and that place isn't available ({source}). Connect its drive or bring the folder back, then start SHADOW HUB again. Nothing was changed.")]
+    DataFolderUnavailable {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("could not create the selected application-data directory {path}: {source}")]
     CreateDirectory {
         path: PathBuf,
@@ -116,6 +124,7 @@ pub enum StorageError {
 
 pub struct StorageRuntime {
     paths: StoragePaths,
+    real_root: PathBuf,
     mode: StorageMode,
     _lock: File,
 }
@@ -132,6 +141,13 @@ impl StorageRuntime {
         &self.paths
     }
 
+    /// The data folder itself when `paths().root` leads to it through a link (someone moved it to another
+    /// drive); the same path otherwise. For the parts that refuse links: the link to SHADOW HUB's own data was
+    /// put there by whoever set the PC up, so it is followed once, here, and nothing below it may be one.
+    pub fn real_root(&self) -> &Path {
+        &self.real_root
+    }
+
     pub fn mode(&self) -> StorageMode {
         self.mode
     }
@@ -143,12 +159,20 @@ impl StorageRuntime {
     ) -> Result<Self, StorageError> {
         let (paths, mode) = resolve_paths(executable, local_data, profile)?;
 
+        // Before anything is made: a link that leads nowhere must not become a new, empty library.
+        let linked = check_links(&paths.root)?;
         for directory in paths.owned_directories() {
             fs::create_dir_all(directory).map_err(|source| StorageError::CreateDirectory {
                 path: directory.to_path_buf(),
                 source,
             })?;
         }
+
+        let real_root = if linked {
+            real_path(&paths.root)?
+        } else {
+            paths.root.clone()
+        };
 
         let lock_path = paths.root.join(LOCK_FILE);
         let lock = OpenOptions::new()
@@ -165,6 +189,7 @@ impl StorageRuntime {
         match lock.try_lock() {
             Ok(()) => Ok(Self {
                 paths,
+                real_root,
                 mode,
                 _lock: lock,
             }),
@@ -177,6 +202,48 @@ impl StorageRuntime {
             }),
         }
     }
+}
+
+/// Whether the way to `root` goes through a link. An error when one of them leads nowhere.
+fn check_links(root: &Path) -> Result<bool, StorageError> {
+    let unavailable = |source| StorageError::DataFolderUnavailable {
+        path: root.to_path_buf(),
+        source,
+    };
+    let mut linked = false;
+    for part in root.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        if part.as_os_str().is_empty() {
+            continue;
+        }
+        match links::kind(part) {
+            Ok(links::Kind::Link) => {
+                linked = true;
+                if !fs::metadata(part).map_err(unavailable)?.is_dir() {
+                    return Err(unavailable(io::ErrorKind::NotADirectory.into()));
+                }
+            }
+            Ok(_) => {}
+            // Not made yet: the first start.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            // What can't be looked at is reported, where it matters, when it is opened.
+            Err(_) => {}
+        }
+    }
+    Ok(linked)
+}
+
+fn real_path(root: &Path) -> Result<PathBuf, StorageError> {
+    let real = fs::canonicalize(root).map_err(|source| StorageError::DataFolderUnavailable {
+        path: root.to_path_buf(),
+        source,
+    })?;
+    // Without the long form's prefix where the short form says the same.
+    Ok(
+        match real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+            Some(text) if text.as_bytes().get(1) == Some(&b':') && text.len() < 200 => text.into(),
+            _ => real,
+        },
+    )
 }
 
 fn resolve_paths(
@@ -320,6 +387,80 @@ mod tests {
 
         assert!(matches!(error, StorageError::CreateDirectory { .. }));
         assert!(!temporary.path().join("fallback-must-not-be-used").exists());
+    }
+
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        assert!(std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_linked_data_folder_is_used_where_it_really_is_and_a_broken_link_stops_the_start() {
+        let temporary = TempDir::new().unwrap();
+        let executable = executable_under(temporary.path());
+        let executable_directory = executable.parent().unwrap();
+        fs::create_dir_all(executable_directory).unwrap();
+        fs::write(executable_directory.join(PORTABLE_MARKER), "").unwrap();
+        let moved = temporary.path().join("moved library");
+        fs::create_dir(&moved).unwrap();
+        fs::write(moved.join("shadow-hub.db"), b"the library").unwrap();
+        let link = executable_directory.join("data");
+        junction(&link, &moved);
+
+        let runtime = StorageRuntime::initialize(&executable, None, BuildProfile::Release).unwrap();
+        assert_eq!(runtime.paths().root, link);
+        assert_eq!(
+            fs::canonicalize(runtime.real_root()).unwrap(),
+            fs::canonicalize(&moved).unwrap()
+        );
+        assert!(runtime
+            .real_root()
+            .ancestors()
+            .all(|part| links::kind(part).unwrap() != links::Kind::Link));
+        drop(runtime);
+        assert_eq!(
+            fs::read(moved.join("shadow-hub.db")).unwrap(),
+            b"the library"
+        );
+
+        // Its drive is gone: no new library is started, neither here nor behind the link.
+        let elsewhere = temporary.path().join("unplugged");
+        fs::rename(&moved, &elsewhere).unwrap();
+        let error = StorageRuntime::initialize(&executable, None, BuildProfile::Release)
+            .err()
+            .unwrap();
+        assert!(matches!(error, StorageError::DataFolderUnavailable { .. }));
+        assert!(error.to_string().contains("Connect its drive"));
+        assert!(!moved.exists());
+
+        fs::rename(&elsewhere, &moved).unwrap();
+        StorageRuntime::initialize(&executable, None, BuildProfile::Release).unwrap();
+        assert_eq!(
+            fs::read(moved.join("shadow-hub.db")).unwrap(),
+            b"the library"
+        );
+    }
+
+    #[test]
+    fn a_plain_data_folder_keeps_its_own_path() {
+        let temporary = TempDir::new().unwrap();
+        let executable = executable_under(temporary.path());
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        let runtime = StorageRuntime::initialize(
+            &executable,
+            Some(&temporary.path().join("local")),
+            BuildProfile::Release,
+        )
+        .unwrap();
+        assert_eq!(runtime.real_root(), runtime.paths().root);
     }
 
     #[test]

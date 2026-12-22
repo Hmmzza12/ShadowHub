@@ -192,9 +192,11 @@ export const saveIpc = {
   restoreAt: (at: number) =>
     invoke<RestoreBatch>('save_restore_at', { at, confirmed: true }),
   restoreBatches: () => invoke<RestoreBatch[]>('save_restore_batches'),
-  /** Opens the profile's save folder in File Explorer. */
-  openFolder: (profileId: string) =>
-    invoke<void>('save_open_folder', { profileId }),
+  /** Opens the profile's save folder in File Explorer: the one named, else the first that is there. */
+  openFolder: (profileId: string, rootId: string | null = null) =>
+    invoke<void>('save_open_folder', { profileId, rootId }),
+  /** The ids of the approved folders and files that can't be found on this PC right now. */
+  missingRoots: () => invoke<string[]>('save_missing_roots'),
   undoRestoreBatch: (batchId: string) =>
     invoke<RestoreBatch>('save_restore_batch_undo', {
       batchId,
@@ -203,39 +205,14 @@ export const saveIpc = {
   discover: (gameId: string, definition: string | null) =>
     invoke<SaveCandidate[]>('save_discover', { gameId, definition }),
 }
-export function saveError(error: unknown): string {
-  const code = String(error)
-  const exact: Record<string, string> = {
-    save_restore_nothing_to_change:
-      'Nothing to restore: every game is already at that date or has no version from before it.',
-    save_restore_batch_safety_failed:
-      'A safety copy of the current saves could not be made, so nothing was restored. Check free space and that the games are closed, then try again.',
-    save_restore_undo_unavailable:
-      'This restore can no longer be undone: its safety copies were removed or it was already undone.',
-    save_restore_batch_invalid:
-      'The saves changed since the preview. Preview again before restoring.',
-    save_game_still_running:
-      'A game in this restore is running. Close it, then try again.',
-    save_folder_missing:
-      'The save folder was not found. It may have moved; choose it again in the game’s Saves.',
-    save_folder_open_failed: 'File Explorer could not be opened.',
-    save_game_cap_reached:
-      'These saves are bigger than the size limit per game, so they weren’t backed up. Raise the limit in Settings › Saves & backups.',
-  }
-  if (exact[code]) return exact[code]
-  if (code.includes('cap_reached'))
-    return 'The total limit for all backups is reached. Existing copies were kept. Raise it in Settings › Save rules (Developer options).'
-  if (
-    code.includes('busy') ||
-    code.includes('running') ||
-    code.includes('active playtime')
-  )
-    return 'A game, file writer, or another save operation is active. Close the game and retry after it finishes.'
-  if (code.includes('recovery'))
-    return 'An interrupted operation requires review. Close the game and use Recover originals below. No automatic external writes were resumed.'
-  if (code.includes('corrupt') || code.includes('integrity'))
-    return 'This snapshot failed integrity verification. Try an earlier healthy version; current saves were not replaced.'
-  if (code.includes('revalid') || code.includes('replaced'))
-    return 'The approved location changed or was restored from JSON. Review its exact paths and revalidate the profile.'
-  return `Save operation did not complete (${code}). Check the selected scope and permissions before retrying.`
+/** An approved path as Windows shows it: it is stored in the long form, "\\?\C:\…". */
+export function plainPath(path: string) {
+  return path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')
 }
+/** Two spellings of one Windows path. */
+export function samePath(a: string, b: string) {
+  const plain = (path: string) =>
+    plainPath(path.replace(/\//g, '\\')).replace(/\\+$/, '').toLowerCase()
+  return plain(a) === plain(b)
+}
+export { saveError, saveErrorCode } from './save-errors'

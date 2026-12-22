@@ -200,67 +200,6 @@ export function SmartCollections() {
   )
 }
 
-/** C6 · Save Guard and Discord status (sample). */
-export function SaveGuardDiscord() {
-  const [guard, setGuard] = useState(true)
-  const [discord, setDiscord] = useState(true)
-  return (
-    <section className="sh-preview" aria-label="Save Guard and Discord">
-      <PreviewNote>
-        Neither works yet. Switches here only show how they will look.
-      </PreviewNote>
-      <div className="sh-preview__card">
-        <div className="sh-preview__row">
-          <span>
-            <b>Save Guard</b>
-            <span>
-              A safety copy of your saves at every Play, before the game starts.
-            </span>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={guard}
-            aria-label="Save Guard"
-            className="sh-preview__switch"
-            onClick={() => setGuard((value) => !value)}
-          />
-        </div>
-        <p className="sh-preview__fine">
-          {guard
-            ? 'Sample: the last safety copy was made 12 minutes ago, before Ashen Gate.'
-            : 'Off: no copy is made at Play.'}
-        </p>
-      </div>
-      <div className="sh-preview__card">
-        <div className="sh-preview__row">
-          <span>
-            <b>Discord status</b>
-            <span>Show what you are playing on your Discord profile.</span>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={discord}
-            aria-label="Discord status"
-            className="sh-preview__switch"
-            onClick={() => setDiscord((value) => !value)}
-          />
-        </div>
-        {discord ? (
-          <div
-            className="sh-preview__discord"
-            aria-label="What friends would see (sample)"
-          >
-            <b>Playing Ashen Gate</b>
-            <span>on SHADOW HUB · 1 h 12 min</span>
-          </div>
-        ) : null}
-      </div>
-    </section>
-  )
-}
-
 /** I + J · Will it run, and More from this series: two cards for a game's Overview (sample). */
 export function GameInsightsPreview() {
   return (

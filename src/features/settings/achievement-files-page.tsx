@@ -123,7 +123,7 @@ export function AchievementFilesPage() {
           title="Last read"
           description={
             data?.lastReadAt
-              ? `${ago(data.lastReadAt)}. Read again on Refresh, after you play a game, and once when SHADOW HUB starts.`
+              ? `${ago(data.lastReadAt)}. Read again on Refresh, after you play a game, and once when SHADOW HUB starts. If a file is gone, its unlocks go too.`
               : 'Not read yet. Read on Refresh, after you play a game, and once when SHADOW HUB starts.'
           }
         >
@@ -156,11 +156,16 @@ export function AchievementFilesPage() {
             // Only a folder the person added shows its path: the others' paths can name the tool behind them.
             description={
               folder.added
-                ? `${folder.path} · ${games(folder.apps)}`
+                ? folder.available === false
+                  ? `${folder.path} · its unlocks are kept`
+                  : `${folder.path} · ${games(folder.apps)}`
                 : games(folder.apps)
             }
           >
             <RowActions>
+              {folder.available === false ? (
+                <Chip tone="warn">Folder not available right now</Chip>
+              ) : null}
               {folder.added ? (
                 <Button
                   variant="secondary"

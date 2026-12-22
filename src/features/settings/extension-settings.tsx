@@ -1,14 +1,22 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
 import {
   extensionIpc,
   type ExtensionPermission,
   type ExtensionView,
 } from '@/lib/extension-ipc'
-import './settings-tools.css'
+import { PackageFile } from './package-file'
+import {
+  Chip,
+  RowActions,
+  SettingRow,
+  SettingsSection,
+  Toggle,
+} from './settings-controls'
 
 const key = ['extensions'] as const
-/** H4: each permission as a short chip beside the extension. */
+/** Each permission as a short chip beside the extension. */
 const permissionChips: Record<ExtensionPermission, string> = {
   source_observations: 'Adds games',
   metadata_patches: 'Suggests metadata',
@@ -19,18 +27,18 @@ const permissionChips: Record<ExtensionPermission, string> = {
   context_actions: 'Menu actions',
 }
 const permissionLabels: Record<ExtensionPermission, string> = {
-  source_observations: 'Provide library observations in its own source',
-  metadata_patches: 'Suggest metadata (your edits stay protected)',
+  source_observations: 'Add games, under its own source',
+  metadata_patches: 'Suggest game details (your edits stay protected)',
   achievement_evidence: 'Provide local achievement evidence',
-  selected_game: 'Read selected or explicitly compatible game identity',
-  storage: 'Read/write its own non-secret settings',
-  events: 'Receive approved application events',
-  context_actions: 'Offer sandboxed actions in compatible game menus',
+  selected_game: 'Read which game is selected, for games it works with',
+  storage: 'Keep its own settings (never passwords)',
+  events: 'Be told about approved app events',
+  context_actions: 'Offer actions in the menus of games it works with',
 }
+
+/** Settings › Extensions (Developer options): install from a file, then permissions, Update and Remove. */
 export function ExtensionSettings() {
   const client = useQueryClient()
-  const [path, setPath] = useState('')
-  const [replaceId, setReplaceId] = useState('')
   const [notice, setNotice] = useState('')
   const list = useQuery({
     queryKey: key,
@@ -42,119 +50,64 @@ export function ExtensionSettings() {
     await client.invalidateQueries({ queryKey: key })
     await client.invalidateQueries({ queryKey: ['sources'] })
   }
-  const install = useMutation({
-    mutationFn: () => extensionIpc.install(path.trim(), replaceId || null),
-    onSuccess: async () => {
-      setNotice(
-        'Package validated and installed disabled. Review permissions, then restart after enabling to discover its providers.',
-      )
-      setPath('')
-      await refresh()
-    },
-  })
+  const items = list.data ?? []
   return (
-    <section
-      className="settings-tools extension-settings"
-      aria-labelledby="extensions-title"
-    >
-      <h2 id="extensions-title" className="sr-only">
-        Extensions
-      </h2>
-      <p className="settings-tools__lead">
-        Add small features made by others. Each one only gets the permissions
-        you allow. Local WebAssembly packages only: no network, file,
-        credential, SQL or process access. Imported library data stays when an
-        extension is removed.
+    <>
+      <p className="sh-set-note">
+        Local WebAssembly packages only: no network, files, passwords, database
+        or other programs. What an extension added to your library stays if you
+        remove it.
       </p>
-      <form
-        className="settings-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setNotice('')
-          install.mutate()
-        }}
-      >
-        <label htmlFor="extension-package">Local .shadowext package path</label>
-        <input
-          id="extension-package"
-          required
-          maxLength={32767}
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          aria-describedby="extension-package-help"
+      <SettingsSection title="Install" plain>
+        <PackageFile
+          extension=".shadowext"
+          help="Up to 512 KB. ZIP, JavaScript and .exe packages aren’t supported. It is installed turned off: you see what it asks for, and choose, before it runs."
+          pick={extensionIpc.pickPackage}
+          install={(path) => extensionIpc.install(path, null)}
+          onInstalled={() => {
+            setNotice(
+              'Installed, and turned off. Review what it asks for below to turn it on.',
+            )
+            void refresh()
+          }}
         />
-        <p id="extension-package-help" className="field-help">
-          Use an absolute Windows path. Maximum 512 KiB. ZIP, JavaScript and
-          native executable packages are not supported.
-        </p>
-        <label htmlFor="extension-replace">Installation action</label>
-        <select
-          id="extension-replace"
-          value={replaceId}
-          onChange={(e) => setReplaceId(e.target.value)}
-        >
-          <option value="">Install new extension</option>
-          {list.data?.map((item) => (
-            <option key={item.id} value={item.id}>
-              Update {item.manifest?.name ?? item.id}
-            </option>
-          ))}
-        </select>
-        {replaceId && (
-          <p className="field-help">
-            Updating disables the extension and resets its permissions and
-            settings. Its ID must match.
+        {notice ? (
+          <p className="sh-set-note" role="status">
+            {notice}
           </p>
-        )}
-        <button
-          className="primary-button"
-          disabled={install.isPending || !path.trim()}
-        >
-          {install.isPending
-            ? 'Validating…'
-            : replaceId
-              ? 'Update package'
-              : 'Install package'}
-        </button>
-        {install.isError && (
-          <p role="alert" className="form-error">
-            Installation failed: {String(install.error)}. Check the package and
-            try again.
-          </p>
-        )}
-        {notice && <p role="status">{notice}</p>}
-      </form>
-      {list.isPending && <p role="status">Loading installed extensions…</p>}
-      {list.isError && (
-        <p role="alert" className="form-error">
-          Extensions could not be read. The library and built-in providers
-          remain available.{' '}
-          <button onClick={() => void list.refetch()}>Retry</button>
-        </p>
-      )}
-      {list.data?.length === 0 && (
-        <p>
-          No extensions installed. Install a trusted local package to get
-          started.
-        </p>
-      )}
-      {list.data?.length ? (
-        <h3 className="settings-tools__label">
-          Installed · {list.data.length}
-        </h3>
-      ) : null}
-      <div className="extension-list">
-        {list.data?.map((item) => (
-          <ExtensionRow
-            key={`${item.id}-${item.generation}`}
-            item={item}
-            refresh={refresh}
+        ) : null}
+      </SettingsSection>
+      <SettingsSection
+        title={items.length ? `Installed · ${items.length}` : 'Installed'}
+      >
+        {list.isPending ? (
+          <SettingRow title="Loading installed extensions…" />
+        ) : list.isError ? (
+          <SettingRow
+            title="Extensions could not be read"
+            description="Your library and everything built in still work."
+          >
+            <Button onClick={() => void list.refetch()}>Retry</Button>
+          </SettingRow>
+        ) : items.length === 0 ? (
+          <SettingRow
+            title="No extensions yet"
+            description="Installed extensions show here with their permissions, Update and Remove."
           />
-        ))}
-      </div>
-    </section>
+        ) : (
+          items.map((item) => (
+            <ExtensionRow
+              key={`${item.id}-${item.generation}`}
+              item={item}
+              refresh={refresh}
+            />
+          ))
+        )}
+      </SettingsSection>
+    </>
   )
 }
+
 function ExtensionRow({
   item,
   refresh,
@@ -165,14 +118,18 @@ function ExtensionRow({
   const [grants, setGrants] = useState(item.grants)
   const [settings, setSettings] = useState(item.settings)
   const [confirmed, setConfirmed] = useState(false)
-  const [removing, setRemoving] = useState(false)
+  const [open, setOpen] = useState<'permissions' | 'remove' | null>(null)
   const [message, setMessage] = useState('')
   const action = useMutation({
-    mutationFn: (
-      operation: 'save' | 'enable' | 'disable' | 'remove' | 'cancel',
+    mutationFn: async (
+      operation: 'save' | 'enable' | 'disable' | 'remove' | 'cancel' | 'update',
     ) => {
       if (operation === 'remove') return extensionIpc.remove(item.id)
       if (operation === 'cancel') return extensionIpc.cancel(item.id)
+      if (operation === 'update') {
+        const path = await extensionIpc.pickPackage()
+        return path ? extensionIpc.install(path, item.id) : null
+      }
       if (operation === 'disable')
         return extensionIpc.configure(item.id, [], item.settings, false, false)
       return extensionIpc.configure(
@@ -183,189 +140,218 @@ function ExtensionRow({
         confirmed,
       )
     },
-    onSuccess: async (_, operation) => {
+    onSuccess: async (result, operation) => {
       setMessage(
         operation === 'cancel'
-          ? 'Cancellation requested.'
-          : 'Extension configuration saved.',
+          ? 'Asked it to stop.'
+          : operation === 'enable'
+            ? 'Turned on. Restart SHADOW HUB to use what it adds.'
+            : operation === 'update'
+              ? result === null
+                ? ''
+                : 'Updated, and turned off until you review its permissions.'
+              : 'Saved.',
       )
       setConfirmed(false)
       await refresh()
     },
   })
   const manifest = item.manifest
+  const name = manifest?.name ?? item.id
   const missing =
     manifest?.permissions.some((permission) => !grants.includes(permission)) ??
     true
   const newGrant = grants.some(
     (permission) => !item.grants.includes(permission),
   )
+  const busy = action.isPending
   return (
-    <article className="extension-row" aria-label={manifest?.name ?? item.id}>
-      <div className="extension-row__head">
-        <h3>{manifest?.name ?? item.id}</h3>
-        <span className={`ext-state ${item.enabled ? 'ext-state--on' : ''}`}>
-          {item.enabled ? 'On' : 'Off'}
-        </span>
-      </div>
-      <p>
-        {item.enabled ? 'Enabled' : 'Disabled'} · {item.status}
-      </p>
-      {manifest ? (
+    <SettingRow
+      title={<h3 className="sh-ext__name">{name}</h3>}
+      description={
+        manifest ? (
+          <>
+            {manifest.description}
+            <span className="sh-ext__meta">
+              Version {manifest.version} by {manifest.author} · {item.status}
+            </span>
+            {manifest.permissions.length ? (
+              <ul className="sh-ext__chips" aria-label="Permissions">
+                {manifest.permissions.map((permission) => (
+                  <li key={permission}>
+                    <Chip
+                      tone={item.grants.includes(permission) ? 'ok' : 'warn'}
+                    >
+                      {permissionChips[permission]}
+                    </Chip>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : (
+          <span className="sh-set-error" role="alert">
+            This extension’s description can’t be read, so it can’t run. Update
+            it from a good file, or remove it.
+          </span>
+        )
+      }
+      extra={
         <>
-          <p>{manifest.description}</p>
-          {manifest.permissions.length ? (
-            <ul className="ext-chips" aria-label="Permissions">
-              {manifest.permissions.map((permission) => (
-                <li
-                  key={permission}
-                  className={
-                    item.grants.includes(permission)
-                      ? 'ext-chip'
-                      : 'ext-chip ext-chip--ask'
-                  }
-                >
-                  {permissionChips[permission]}
-                </li>
-              ))}
-            </ul>
+          {item.errorCode ? (
+            <p className="sh-set-error" role="status">
+              {item.errorCode}. Review its permissions, or install a good file
+              again. One that was stopped has to be turned on again by you.
+            </p>
           ) : null}
-          <p className="field-help">
-            Version {manifest.version} by {manifest.author}. API{' '}
-            {manifest.apiVersion} / {manifest.runtime}.
-          </p>
-          <p className="field-help">
-            Capabilities: {manifest.capabilities.join(', ')}. New or updated
-            providers require a restart.
-          </p>
-          <details>
-            <summary>Permissions and non-secret settings</summary>
-            <fieldset
-              className="appearance-fieldset"
-              disabled={action.isPending}
-            >
-              <legend>Requested permissions</legend>
+          {open === 'permissions' && manifest ? (
+            <div className="sh-set-form">
               {manifest.permissions.map((permission) => (
-                <label className="setting-toggle" key={permission}>
-                  <input
-                    type="checkbox"
+                <div className="sh-ext__ask" key={permission}>
+                  <span>{permissionLabels[permission]}</span>
+                  <Toggle
+                    label={permissionLabels[permission]}
                     checked={grants.includes(permission)}
-                    onChange={(e) => {
+                    disabled={busy}
+                    onChange={(on) => {
                       setConfirmed(false)
                       setGrants(
-                        e.target.checked
+                        on
                           ? [...grants, permission]
                           : grants.filter((p) => p !== permission),
                       )
                     }}
                   />
-                  <span>
-                    {permissionLabels[permission]} (
-                    {item.grants.includes(permission)
-                      ? 'granted'
-                      : 'not granted'}
-                    )
-                  </span>
-                </label>
+                </div>
               ))}
-              {Object.entries(manifest.configuration).map(([name, label]) => (
-                <label className="settings-form" key={name}>
-                  {label}
+              {Object.entries(manifest.configuration).map(([id, label]) => (
+                <label className="sh-field" key={id}>
+                  <span>{label}</span>
                   <input
-                    value={settings[name] ?? ''}
+                    className="sh-input"
+                    value={settings[id] ?? ''}
                     maxLength={1024}
                     autoComplete="off"
-                    onChange={(e) =>
-                      setSettings({ ...settings, [name]: e.target.value })
+                    disabled={busy}
+                    onChange={(event) =>
+                      setSettings({ ...settings, [id]: event.target.value })
                     }
                   />
                 </label>
               ))}
-              <p className="field-help">
-                Never enter passwords or API keys. These settings are included
-                in library exports.
-              </p>
-              <label className="setting-toggle">
-                <input
-                  type="checkbox"
+              {Object.keys(manifest.configuration).length ? (
+                <p className="sh-set-note">
+                  Never enter passwords or API keys: these settings are part of
+                  library exports.
+                </p>
+              ) : null}
+              <div className="sh-ext__ask">
+                <span>I approve these permissions for this extension.</span>
+                <Toggle
+                  label="I approve these permissions for this extension."
                   checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
+                  disabled={busy}
+                  onChange={setConfirmed}
                 />
-                I approve these permissions for this extension.
-              </label>
-              <div className="form-actions">
-                <button
-                  disabled={newGrant && !confirmed}
-                  onClick={() => action.mutate('save')}
-                >
-                  Save disabled
-                </button>
-                <button
-                  disabled={missing || (newGrant && !confirmed)}
+              </div>
+              <div className="sh-set-form__foot">
+                <Button
+                  variant="primary"
+                  disabled={busy || missing || (newGrant && !confirmed)}
                   onClick={() => action.mutate('enable')}
                 >
-                  Save and enable
-                </button>
+                  Save and turn on
+                </Button>
+                <Button
+                  disabled={busy || (newGrant && !confirmed)}
+                  onClick={() => action.mutate('save')}
+                >
+                  Save, keep off
+                </Button>
               </div>
-            </fieldset>
-          </details>
+            </div>
+          ) : null}
+          {open === 'remove' ? (
+            <div
+              className="sh-set-form"
+              role="group"
+              aria-label="Confirm extension removal"
+            >
+              <p className="sh-set-note">
+                Remove {name}? Its permissions and settings are deleted. What it
+                added to your library stays.
+              </p>
+              <div className="sh-set-form__foot">
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => action.mutate('remove')}
+                >
+                  Remove it
+                </Button>
+                <Button variant="ghost" onClick={() => setOpen(null)}>
+                  Keep it
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {action.isError ? (
+            <p className="sh-set-error" role="alert">
+              {String(action.error)}. Nothing was allowed; check it and try
+              again.
+            </p>
+          ) : null}
+          {message ? (
+            <p className="sh-set-note" role="status">
+              {message}
+            </p>
+          ) : null}
         </>
-      ) : (
-        <p role="alert" className="form-error">
-          Invalid manifest. This extension cannot execute. Remove it or update
-          from a compatible package.
-        </p>
-      )}
-      {item.errorCode && (
-        <p role="status" className="form-error">
-          {item.errorCode}. Review permissions or reinstall a valid package.
-          Quarantined extensions require explicit re-enabling.
-        </p>
-      )}
-      <div className="form-actions">
-        <button
-          disabled={action.isPending}
-          onClick={() => action.mutate('disable')}
-        >
-          Disable and revoke
-        </button>
-        <button
-          disabled={action.isPending}
-          onClick={() => action.mutate('cancel')}
-        >
-          Cancel execution
-        </button>
-        <button disabled={action.isPending} onClick={() => setRemoving(true)}>
-          Remove extension
-        </button>
-      </div>
-      {removing && (
-        <div
-          className="confirmation-panel"
-          role="group"
-          aria-label="Confirm extension removal"
-        >
-          <p>
-            Remove {manifest?.name ?? item.id}? Its permission grants and
-            settings will be deleted. Imported library data and inert cached
-            package files remain.
-          </p>
-          <button
-            disabled={action.isPending}
-            onClick={() => action.mutate('remove')}
+      }
+    >
+      <RowActions>
+        <Chip tone={item.enabled ? 'ok' : undefined}>
+          {item.enabled ? 'On' : 'Off'}
+        </Chip>
+        {manifest ? (
+          <Button
+            aria-expanded={open === 'permissions'}
+            onClick={() =>
+              setOpen(open === 'permissions' ? null : 'permissions')
+            }
           >
-            Confirm removal
-          </button>
-          <button onClick={() => setRemoving(false)}>Keep extension</button>
-        </div>
-      )}
-      {action.isPending && <p role="status">Applying extension change…</p>}
-      {action.isError && (
-        <p role="alert" className="form-error">
-          {String(action.error)}. No grant was assumed; review and retry.
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
-    </article>
+            Permissions
+          </Button>
+        ) : null}
+        {item.enabled ? (
+          <>
+            <Button disabled={busy} onClick={() => action.mutate('disable')}>
+              Turn off
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => action.mutate('cancel')}
+            >
+              Stop what it’s doing
+            </Button>
+          </>
+        ) : null}
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => action.mutate('update')}
+        >
+          Update…
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() => setOpen('remove')}
+        >
+          Remove…
+        </Button>
+      </RowActions>
+    </SettingRow>
   )
 }

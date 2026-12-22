@@ -17,7 +17,6 @@ import {
 } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
 import { SettingRow, SettingsSection, Toggle } from './settings-controls'
-import { SteamAccountRow } from './steam-account-row'
 
 /**
  * Library sources that are not stores: game folders (below), games added by you, and emulated games
@@ -107,9 +106,6 @@ export function LibrarySourcesPage() {
             }
           />
         ))}
-        {stores.some((source) => source.sourceTypeId === 'steam') ? (
-          <SteamAccountRow />
-        ) : null}
       </SettingsSection>
 
       {folders ? (

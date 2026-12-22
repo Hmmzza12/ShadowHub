@@ -215,7 +215,13 @@ describe('Year in review (C3)', () => {
 describe('Disk space (C5)', () => {
   const disk: DiskView = {
     drives: [
-      { drive: 'D:', totalBytes: 1e12, freeBytes: 4e11, gamesBytes: 3e11 },
+      {
+        drive: 'D:',
+        label: 'Games',
+        totalBytes: 1e12,
+        freeBytes: 4e11,
+        gamesBytes: 3e11,
+      },
       { drive: 'E:', totalBytes: null, freeBytes: null, gamesBytes: 5e9 },
     ],
     games: [
@@ -238,6 +244,7 @@ describe('Disk space (C5)', () => {
     ],
     unknown: 2,
     ownBytes: 48e6,
+    logsBytes: 2e6,
   }
 
   it('lists the drives, the biggest games, SHADOW HUB’s own files and the games it could not measure', async () => {
@@ -257,10 +264,12 @@ describe('Disk space (C5)', () => {
         : [],
     )
     const handoff = vi.spyOn(playIpc, 'handoff').mockResolvedValue()
+    vi.spyOn(playIpc, 'folder').mockResolvedValue(null)
     show('/settings?page=disk')
     const drives = await screen.findByRole('list', { name: 'Drives' })
-    expect(within(drives).getByText(/1\.0 TB · 400 GB free/)).toBeVisible()
+    expect(within(drives).getByText('400 GB free of 1.0 TB')).toBeVisible()
     expect(within(drives).getByText('Size not available')).toBeVisible()
+    expect(within(drives).getByText('D: · Games')).toBeVisible()
     const list = screen.getByRole('list', { name: 'Biggest games' })
     const rows = within(list).getAllByRole('listitem')
     expect(
@@ -272,8 +281,9 @@ describe('Disk space (C5)', () => {
     expect(
       screen.getByText(/2 installed games’ sizes couldn’t be read/),
     ).toBeVisible()
+    expect(screen.getByText(/^48 MB in all, with your library/)).toBeVisible()
     expect(
-      screen.getByText('48 MB · your library, save backups and logs'),
+      screen.getByText(/^2 MB · only the newest 4 MB are kept/),
     ).toBeVisible()
     fireEvent.click(
       await within(rows[0]!).findByRole('button', {
@@ -284,7 +294,7 @@ describe('Disk space (C5)', () => {
       expect(handoff).toHaveBeenCalledWith('big', 'assoc', 'uninstall'),
     )
     expect(
-      within(rows[1]!).getByText('Uninstall from its own store'),
+      await within(rows[1]!).findByText('Uninstall from its own store'),
     ).toBeVisible()
   })
 
@@ -303,14 +313,18 @@ describe('Disk space (C5)', () => {
       .mockResolvedValue({ pictures: 637, bytes: 808e6 })
     show('/settings?page=disk')
     expect(
-      await screen.findByText(/812 MB · 640 pictures: covers, backgrounds/),
+      await screen.findByText(
+        /812 MB · 640 downloaded pictures, safe to clear/,
+      ),
     ).toBeVisible()
     expect(
       screen.getByText(
         /3 of them are your own \(4 MB\) and stay when you clear/,
       ),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Clear picture cache' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear artwork and icons' }),
+    )
     // It asks first, and nothing is cleared yet.
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/Your own images stay/)).toBeVisible()

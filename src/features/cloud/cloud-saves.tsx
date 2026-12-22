@@ -11,7 +11,12 @@ import {
 } from '@/lib/cloud-ipc'
 import { saveIpc, type SaveProfileView } from '@/lib/save-ipc'
 import { Button } from '@/components/feedback/button'
-import { Chip, RowActions } from '@/features/settings/settings-controls'
+import {
+  Chip,
+  ConsentRow,
+  RowActions,
+  SelectField,
+} from '@/features/settings/settings-controls'
 
 export function CloudSaves({ gameId }: { gameId?: string }) {
   const view = useQuery({
@@ -260,34 +265,31 @@ function CloudProfile({
               : 'Local profile needs revalidation.'}
           </p>
           {!binding ? (
-            <div className="settings-form">
-              <label>
-                Cloud profile
-                <select
-                  value={remote}
-                  onChange={(e) => {
-                    setRemote(e.target.value)
-                    setManifest(null)
-                    setCloudRoots([])
-                    setMapping({})
-                    setConsent(false)
-                  }}
-                >
-                  <option value="">Create a new Cloud profile</option>
-                  {profiles.data?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id}
-                      {p.head ? ' · Has history' : ' · Empty'}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="sh-set-form">
+              <SelectField
+                label="Cloud profile"
+                value={remote}
+                options={[
+                  { value: '', label: 'Create a new Cloud profile' },
+                  ...(profiles.data ?? []).map((p) => ({
+                    value: p.id,
+                    label: `${p.id}${p.head ? ' · Has history' : ' · Empty'}`,
+                  })),
+                ]}
+                onChange={(value) => {
+                  setRemote(value)
+                  setManifest(null)
+                  setCloudRoots([])
+                  setMapping({})
+                  setConsent(false)
+                }}
+              />
               {profiles.error && (
                 <p role="alert">{cloudError(profiles.error)}</p>
               )}
               {remote && (
-                <button
-                  className="settings-button secondary"
+                <Button
+                  variant="secondary"
                   disabled={busy}
                   onClick={() =>
                     action.mutate(async () => {
@@ -300,45 +302,31 @@ function CloudProfile({
                   }
                 >
                   Inspect encrypted Cloud profile
-                </button>
+                </Button>
               )}
               {roots.map((root) => (
-                <label key={root}>
-                  Map Cloud root {root} (
-                  {manifest?.files.filter((f) => f.rootId === root).length}{' '}
-                  files)
-                  <select
-                    value={mapping[root] ?? ''}
-                    onChange={(e) => {
-                      setMapping({ ...mapping, [root]: e.target.value })
-                      setConsent(false)
-                    }}
-                  >
-                    <option value="">Choose an approved local root</option>
-                    {local.roots.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.path}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="field-help">
-                    Example:{' '}
-                    {manifest?.files.find((f) => f.rootId === root)?.path}
-                  </span>
-                </label>
-              ))}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(e) => setConsent(e.target.checked)}
+                <SelectField
+                  key={root}
+                  label={`Map Cloud root ${root} (${manifest?.files.filter((f) => f.rootId === root).length ?? 0} files)`}
+                  value={mapping[root] ?? ''}
+                  options={[
+                    { value: '', label: 'Choose an approved local root' },
+                    ...local.roots.map((r) => ({ value: r.id, label: r.path })),
+                  ]}
+                  onChange={(value) => {
+                    setMapping({ ...mapping, [root]: value })
+                    setConsent(false)
+                  }}
+                  hint={`Example: ${manifest?.files.find((f) => f.rootId === root)?.path ?? ''}`}
                 />
-                I approve encrypted Cloud transfer of this synthetic save
-                profile and the root mapping above. No other folders are
-                included.
-              </label>
-              <button
-                className="settings-button"
+              ))}
+              <ConsentRow
+                label="I approve encrypted Cloud transfer of this save profile and the root mapping above. No other folders are included."
+                checked={consent}
+                onChange={setConsent}
+              />
+              <Button
+                variant="primary"
                 disabled={
                   busy ||
                   !consent ||
@@ -361,7 +349,7 @@ function CloudProfile({
                 }
               >
                 Connect this save profile
-              </button>
+              </Button>
             </div>
           ) : (
             <>
@@ -376,24 +364,21 @@ function CloudProfile({
               {binding.errorCode && (
                 <p role="alert">{cloudError(binding.errorCode)}</p>
               )}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={binding.enabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    send({
-                      type: 'toggle',
-                      profile: local.profile.id,
-                      enabled: e.target.checked,
-                    })
-                  }
-                />
-                Automatically queue Cloud backup after local post-session backup
-              </label>
-              <div className="settings-actions">
-                <button
-                  className="settings-button"
+              <ConsentRow
+                label="Automatically queue Cloud backup after local post-session backup"
+                checked={binding.enabled}
+                disabled={busy}
+                onChange={(enabled) =>
+                  send({
+                    type: 'toggle',
+                    profile: local.profile.id,
+                    enabled,
+                  })
+                }
+              />
+              <div className="sh-set-form__foot">
+                <Button
+                  variant="primary"
                   disabled={busy}
                   onClick={() =>
                     send({
@@ -407,16 +392,16 @@ function CloudProfile({
                   }
                 >
                   Sync Now
-                </button>
-                <button
-                  className="settings-button secondary"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={action.isPending}
                   onClick={() => send({ type: 'cancel' })}
                 >
                   Cancel transfers
-                </button>
-                <button
-                  className="settings-button secondary"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={busy}
                   onClick={() =>
                     setConfirm({
@@ -430,7 +415,7 @@ function CloudProfile({
                   }
                 >
                   Discard paused transfer
-                </button>
+                </Button>
               </div>
               <h4>Compare histories</h4>
               <p>
@@ -463,28 +448,28 @@ function CloudProfile({
                 </p>
               )}
               {summary.error && <p role="alert">{cloudError(summary.error)}</p>}
-              <div className="settings-actions">
-                <button
-                  className="settings-button secondary"
+              <div className="sh-set-form__foot">
+                <Button
+                  variant="secondary"
                   disabled={busy || !localHead}
                   onClick={() => review('keep_local')}
                 >
                   Keep this PC
-                </button>
-                <button
-                  className="settings-button secondary"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={busy || !binding.remoteHead}
                   onClick={() => review('use_cloud')}
                 >
                   Use cloud version
-                </button>
-                <button
-                  className="settings-button secondary"
+                </Button>
+                <Button
+                  variant="secondary"
                   disabled={busy || !localHead || !binding.remoteHead}
                   onClick={() => review('keep_both')}
                 >
                   Keep both histories
-                </button>
+                </Button>
               </div>
               <h4>Cloud history</h4>
               <p className="field-help">
@@ -503,8 +488,8 @@ function CloudProfile({
                     {s.state}
                     {s.preserved ? ' · Preserved branch' : ''}
                     {s.id === history.data.head ? ' · Current Cloud head' : ''}
-                    <button
-                      className="settings-button secondary"
+                    <Button
+                      variant="secondary"
                       disabled={busy || s.state !== 'ready'}
                       onClick={() =>
                         setConfirm({
@@ -519,30 +504,30 @@ function CloudProfile({
                       }
                     >
                       Import for local restore
-                    </button>
+                    </Button>
                   </p>
                 ))}
               {!!history.data && history.data.snapshots.length > 10 && (
-                <div className="settings-actions">
-                  <button
-                    className="settings-button secondary"
+                <div className="sh-set-form__foot">
+                  <Button
+                    variant="secondary"
                     disabled={page === 0}
                     onClick={() => setPage(page - 1)}
                   >
                     Previous versions
-                  </button>
-                  <button
-                    className="settings-button secondary"
+                  </Button>
+                  <Button
+                    variant="secondary"
                     disabled={(page + 1) * 10 >= history.data.snapshots.length}
                     onClick={() => setPage(page + 1)}
                   >
                     Next versions
-                  </button>
+                  </Button>
                 </div>
               )}
               {history.data?.next && (
-                <button
-                  className="settings-button secondary"
+                <Button
+                  variant="secondary"
                   disabled={history.isFetching}
                   onClick={() => {
                     setCursors([...cursors, history.data!.next!])
@@ -550,18 +535,18 @@ function CloudProfile({
                   }}
                 >
                   Load older history
-                </button>
+                </Button>
               )}
               {cursors.length > 0 && (
-                <button
-                  className="settings-button secondary"
+                <Button
+                  variant="secondary"
                   onClick={() => {
                     setCursors(cursors.slice(0, -1))
                     setPage(0)
                   }}
                 >
                   Return to newer history
-                </button>
+                </Button>
               )}
             </>
           )}
@@ -569,8 +554,8 @@ function CloudProfile({
             <fieldset className="settings-form">
               <legend>Confirm save action</legend>
               <p>{confirm.text}</p>
-              <button
-                className="settings-button"
+              <Button
+                variant="primary"
                 disabled={busy}
                 onClick={() =>
                   action.mutate(async () => {
@@ -585,13 +570,10 @@ function CloudProfile({
                 }
               >
                 Confirm save action
-              </button>
-              <button
-                className="settings-button secondary"
-                onClick={() => setConfirm(null)}
-              >
+              </Button>
+              <Button variant="secondary" onClick={() => setConfirm(null)}>
                 Cancel
-              </button>
+              </Button>
             </fieldset>
           )}
           {action.error && <p role="alert">{cloudError(action.error)}</p>}

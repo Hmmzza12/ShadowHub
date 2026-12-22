@@ -6,28 +6,29 @@ import {
   type Binding,
   type LocalPack,
   type LocalAudit,
-  type LocalRule,
 } from '@/lib/local-achievement-ipc'
+import { Button } from '@/components/feedback/button'
+import { PackageFile } from '@/features/settings/package-file'
+import {
+  ConsentRow,
+  RowActions,
+  SettingRow,
+  SettingsSection,
+} from '@/features/settings/settings-controls'
+import '@/features/settings/settings-tools.css'
 
-export function LocalAchievements({
-  gameId,
-  gameTitle,
-}: {
-  gameId?: string
-  gameTitle?: string
-}) {
+/**
+ * Achievement rule packs: install from a file, the packs, and their games. Not in the Settings menu until a pack
+ * can be connected to a game; installed packs and their data stay.
+ */
+export function LocalAchievements() {
   const client = useQueryClient()
-  const [path, setPath] = useState('')
-  const [update, setUpdate] = useState(false)
-  const [pack, setPack] = useState('')
-  const [profile, setProfile] = useState('')
-  const [remove, setRemove] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const view = useQuery({
-    queryKey: ['local-achievements', gameId ?? null],
-    queryFn: () => ipc.view(gameId ?? null),
+    queryKey: ['local-achievements', null],
+    queryFn: () => ipc.view(null),
     retry: false,
-    refetchInterval: gameId ? 5000 : false,
   })
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: ['local-achievements'] })
@@ -35,201 +36,175 @@ export function LocalAchievements({
     await client.invalidateQueries({ queryKey: ['library'] })
   }
   const action = useMutation({
-    mutationFn: async (operation: 'install' | 'bind' | 'remove') => {
-      if (operation === 'install') await ipc.install(path.trim(), update)
-      if (operation === 'bind' && gameId)
-        await ipc.bind(pack, gameId, profile.trim())
-      if (operation === 'remove' && remove) await ipc.remove(remove)
+    mutationFn: async (operation: { remove: string } | 'update') => {
+      if (operation === 'update') {
+        const path = await ipc.pickPack()
+        if (!path) return ''
+        await ipc.install(path, true)
+        return 'Updated. The files it was allowed to read have to be approved again; unlocks are kept.'
+      }
+      await ipc.remove(operation.remove)
+      return 'Removed. Unlocks it gave you are kept.'
     },
-    onSuccess: async () => {
-      setNotice(
-        'Saved. New profile providers appear in the achievement selector after restart.',
-      )
-      setRemove(null)
+    onSuccess: async (message) => {
+      setNotice(message)
+      setRemoving(null)
       await refresh()
     },
   })
+  const packs = view.data?.packs ?? []
   return (
-    <section className="settings-panel" aria-label="Local achievement packs">
-      <h3>Local achievement packs</h3>
-      {gameTitle && <p>Game: {gameTitle}</p>}
-      <p>
-        Supported through compatible local achievement packs/adapters. LOCAL and
-        CUSTOM evidence never becomes an official platform unlock.
+    <>
+      <p className="sh-set-note">
+        A pack is a list of rules that read a game’s own files. What it unlocks
+        is marked LOCAL or CUSTOM and is never an official unlock.
       </p>
-      {!gameId && (
-        <form
-          className="settings-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            action.mutate('install')
+      <SettingsSection title="Install" plain>
+        <PackageFile
+          extension=".shadowpack"
+          help="Up to 512 KB. Rules only, no programs. A pack reads nothing until you approve the exact files."
+          pick={ipc.pickPack}
+          install={(path) => ipc.install(path, false)}
+          onInstalled={() => {
+            setNotice('Installed.')
+            void refresh()
           }}
-        >
-          <label>
-            Local .shadowpack file
-            <input
-              required
-              value={path}
-              maxLength={32767}
-              onChange={(e) => setPath(e.target.value)}
-            />
-          </label>
-          <p className="field-help">
-            API v2 declarative rules only. Exact file approval is separate.
-            Updates revoke all prior file grants and retain unlock history.
+        />
+        {notice ? (
+          <p className="sh-set-note" role="status">
+            {notice}
           </p>
-          <label>
-            <input
-              type="checkbox"
-              checked={update}
-              onChange={(e) => setUpdate(e.target.checked)}
-            />
-            Update an installed pack
-          </label>
-          <button disabled={action.isPending || !path.trim()}>
-            Validate and install pack
-          </button>
-        </form>
-      )}
-      {view.isPending && <p role="status">Loading local packs…</p>}
-      {view.isError && (
-        <p role="alert">
-          Local pack configuration could not be read.{' '}
-          <button onClick={() => void view.refetch()}>Retry</button>
-        </p>
-      )}
-      {view.data?.packs.length === 0 && (
-        <p>
-          No packs installed. Install a compatible local package in Settings.
-          Custom achievements can be created below.
-        </p>
-      )}
-      {gameId && (
-        <form
-          className="settings-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            action.mutate('bind')
-          }}
-        >
-          <label>
-            Installed pack
-            <select
-              required
-              value={pack}
-              onChange={(e) => setPack(e.target.value)}
-            >
-              <option value="">Choose a pack</option>
-              {view.data?.packs
-                .filter((p) => !p.removed)
-                .map(({ pack: p }) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · v{p.version}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Profile / save slot
-            <input
-              required
-              maxLength={80}
-              value={profile}
-              onChange={(e) => setProfile(e.target.value)}
-            />
-          </label>
-          <p className="field-help">
-            Use the exact profile identifier in the approved file. Profiles are
-            never combined. Incompatible game associations are rejected.
+        ) : null}
+        {action.isError ? (
+          <p className="sh-set-error" role="alert">
+            {String(action.error)}. Check the pack and try again.
           </p>
-          <button disabled={action.isPending || !pack || !profile.trim()}>
-            Add profile binding
-          </button>
-        </form>
-      )}
-      {!gameId &&
-        view.data?.packs.map(({ pack: p, removed }) => (
-          <details key={p.id} className="extension-row">
-            <summary>
-              {p.name} ·{' '}
-              {removed ? 'Removed — history retained' : `v${p.version}`} ·{' '}
-              {p.rules.length} rules
-            </summary>
-            <p>
-              Author: {p.author}. API {p.apiVersion}.
-            </p>
-            <p>
-              Compatible associations:{' '}
-              {p.compatibleGames
-                .map((c) => `${c.sourceInstanceId} / ${c.externalId}`)
-                .join(', ')}
-            </p>
-            <p>
-              Open a compatible game’s details to select its profile and approve
-              files. No continuous monitoring; manual/post-session refresh only.
-            </p>
-            {!removed && (
-              <button onClick={() => setRemove(p.id)}>Remove local pack</button>
-            )}
-          </details>
-        ))}
-      {remove && (
-        <div role="group" aria-label="Confirm pack removal">
-          <p>
-            Remove this pack and revoke its file access? Historical unlocks and
-            versions stay available.
-          </p>
-          <button
-            disabled={action.isPending}
-            onClick={() => action.mutate('remove')}
+        ) : null}
+      </SettingsSection>
+      <SettingsSection
+        title={packs.length ? `Installed · ${packs.length}` : 'Installed'}
+      >
+        {view.isPending ? (
+          <SettingRow title="Loading packs…" />
+        ) : view.isError ? (
+          <SettingRow
+            title={<span role="alert">The rule packs could not be read</span>}
+            description="Your library and its achievements still work."
           >
-            Confirm pack removal
-          </button>
-          <button onClick={() => setRemove(null)}>Keep pack</button>
-        </div>
-      )}
-      {view.data?.bindings.map((b) => {
-        const p = view.data.packs.find((p) => p.pack.id === b.packId)
-        return p ? (
-          <BindingCard
-            key={`${b.id}-${b.generation}`}
-            binding={b}
-            gameTitle={view.data.gameTitles[b.gameId] ?? b.gameId}
-            pack={p.pack}
-            removed={p.removed}
-            audit={view.data.audit.filter((a) => a.bindingId === b.id)}
-            items={view.data.items[b.id] ?? []}
-            refresh={refresh}
+            <Button onClick={() => void view.refetch()}>Retry</Button>
+          </SettingRow>
+        ) : packs.length === 0 ? (
+          <SettingRow
+            title="No rule packs yet"
+            description="Installed packs show here with Update and Remove."
           />
         ) : (
-          <p key={b.id} role="alert">
-            Invalid pack for profile {b.profile}; cached achievements remain
-            available.
-            <button
-              onClick={() => {
-                void ipc
-                  .configure(b.id, {}, false, false)
-                  .then(refresh)
-                  .catch((error) =>
-                    setNotice(`Revocation failed: ${String(error)}`),
-                  )
-              }}
+          packs.map(({ pack, removed }) => (
+            <SettingRow
+              key={pack.id}
+              title={pack.name}
+              description={
+                <>
+                  {removed
+                    ? 'Removed · unlocks kept'
+                    : `Version ${pack.version} by ${pack.author}`}{' '}
+                  · {pack.rules.length}{' '}
+                  {pack.rules.length === 1 ? 'rule' : 'rules'}
+                  <span className="sh-ext__meta">
+                    For{' '}
+                    {pack.compatibleGames
+                      .map((c) => `${c.sourceInstanceId} / ${c.externalId}`)
+                      .join(', ')}
+                  </span>
+                </>
+              }
+              extra={
+                removing === pack.id ? (
+                  <div
+                    className="sh-set-form"
+                    role="group"
+                    aria-label="Confirm pack removal"
+                  >
+                    <p className="sh-set-note">
+                      Remove {pack.name}? It can’t read any file any more.
+                      Unlocks it gave you are kept.
+                    </p>
+                    <div className="sh-set-form__foot">
+                      <Button
+                        variant="danger"
+                        disabled={action.isPending}
+                        onClick={() => action.mutate({ remove: pack.id })}
+                      >
+                        Remove it
+                      </Button>
+                      <Button variant="ghost" onClick={() => setRemoving(null)}>
+                        Keep it
+                      </Button>
+                    </div>
+                  </div>
+                ) : undefined
+              }
             >
-              Revoke inaccessible pack
-            </button>
-          </p>
-        )
-      })}
-      {gameId && <CustomEditor gameId={gameId} refresh={refresh} />}
-      {action.isPending && <p role="status">Applying pack change…</p>}
-      {action.isError && (
-        <p role="alert">
-          {String(action.error)}. Check the pack, game compatibility and
-          selected profile; no permission was assumed.
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-    </section>
+              {removed ? null : (
+                <RowActions>
+                  <Button
+                    disabled={action.isPending}
+                    onClick={() => action.mutate('update')}
+                  >
+                    Update…
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={action.isPending}
+                    onClick={() => setRemoving(pack.id)}
+                  >
+                    Remove…
+                  </Button>
+                </RowActions>
+              )}
+            </SettingRow>
+          ))
+        )}
+      </SettingsSection>
+      {view.data?.bindings.length ? (
+        <SettingsSection title="Games using a pack" plain>
+          <div className="settings-tools sh-pack-games">
+            {view.data.bindings.map((b) => {
+              const p = view.data.packs.find((p) => p.pack.id === b.packId)
+              return p ? (
+                <BindingCard
+                  key={`${b.id}-${b.generation}`}
+                  binding={b}
+                  gameTitle={view.data.gameTitles[b.gameId] ?? b.gameId}
+                  pack={p.pack}
+                  removed={p.removed}
+                  audit={view.data.audit.filter((a) => a.bindingId === b.id)}
+                  items={view.data.items[b.id] ?? []}
+                  refresh={refresh}
+                />
+              ) : (
+                <p key={b.id} role="alert">
+                  Invalid pack for profile {b.profile}; cached achievements
+                  remain available.
+                  <button
+                    onClick={() => {
+                      void ipc
+                        .configure(b.id, {}, false, false)
+                        .then(refresh)
+                        .catch((error) =>
+                          setNotice(`Revocation failed: ${String(error)}`),
+                        )
+                    }}
+                  >
+                    Revoke inaccessible pack
+                  </button>
+                </p>
+              )
+            })}
+          </div>
+        </SettingsSection>
+      ) : null}
+    </>
   )
 }
 function BindingCard({
@@ -316,10 +291,13 @@ function BindingCard({
         <fieldset disabled={action.isPending}>
           <legend>Exact file approval</legend>
           {pack.observations.map((o) => (
-            <label className="settings-form" key={o.id}>
-              {o.label} · {o.format}
+            <label className="sh-field" key={o.id}>
+              <span className="sh-set-select__label">
+                {o.label} · {o.format}
+              </span>
               <span>{o.reason}</span>
               <input
+                className="sh-input"
                 required
                 maxLength={32767}
                 value={paths[o.id] ?? ''}
@@ -334,16 +312,13 @@ function BindingCard({
               </span>
             </label>
           ))}
-          <label>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            I approve only these exact files for this game, pack and profile.
-          </label>
+          <ConsentRow
+            label="I approve only these exact files for this game, pack and profile."
+            checked={confirmed}
+            onChange={setConfirmed}
+          />
           <div className="form-actions">
-            <button
+            <Button
               disabled={
                 !confirmed ||
                 pack.observations.some((o) => !paths[o.id]?.trim())
@@ -351,16 +326,16 @@ function BindingCard({
               onClick={() => action.mutate('approve')}
             >
               Approve files and enable
-            </button>
-            <button onClick={() => action.mutate('revoke')}>
+            </Button>
+            <Button onClick={() => action.mutate('revoke')}>
               Disable and revoke files
-            </button>
-            <button
+            </Button>
+            <Button
               disabled={!b.enabled}
               onClick={() => action.mutate('refresh')}
             >
               Evaluate local rules
-            </button>
+            </Button>
           </div>
         </fieldset>
       )}
@@ -402,24 +377,24 @@ function BindingCard({
                 </p>
               )}
               {b.custom && r.condition.kind === 'manual' && !removed && (
-                <button onClick={() => setManual(r.id)}>
+                <Button onClick={() => setManual(r.id)}>
                   Unlock custom achievement
-                </button>
+                </Button>
               )}
             </article>
           )
         })}
         <div className="form-actions">
-          <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous rules
-          </button>
+          </Button>
           <span>Page {page + 1}</span>
-          <button
+          <Button
             disabled={(page + 1) * 20 >= pack.rules.length}
             onClick={() => setPage(page + 1)}
           >
             Next rules
-          </button>
+          </Button>
         </div>
         {historical
           .slice(historyPage * 20, historyPage * 20 + 20)
@@ -438,19 +413,19 @@ function BindingCard({
           ))}
         {historical.length > 20 && (
           <div className="form-actions">
-            <button
+            <Button
               disabled={historyPage === 0}
               onClick={() => setHistoryPage(historyPage - 1)}
             >
               Previous history
-            </button>
+            </Button>
             <span>History page {historyPage + 1}</span>
-            <button
+            <Button
               disabled={(historyPage + 1) * 20 >= historical.length}
               onClick={() => setHistoryPage(historyPage + 1)}
             >
               Next history
-            </button>
+            </Button>
           </div>
         )}
       </details>
@@ -460,13 +435,13 @@ function BindingCard({
             This records a user-confirmed CUSTOM unlock, not an official
             achievement.
           </p>
-          <button
+          <Button
             disabled={action.isPending}
             onClick={() => action.mutate('manual')}
           >
             Confirm custom unlock
-          </button>
-          <button onClick={() => setManual(null)}>Cancel</button>
+          </Button>
+          <Button onClick={() => setManual(null)}>Cancel</Button>
         </div>
       )}
       {action.isPending && <p role="status">Evaluating or applying consent…</p>}
@@ -533,146 +508,15 @@ function UnlockExplanation({
       ) : query.isError ? (
         <p role="alert">
           Evidence could not be loaded.{' '}
-          <button onClick={() => void query.refetch()}>
+          <Button onClick={() => void query.refetch()}>
             Retry explanation
-          </button>
+          </Button>
         </p>
       ) : query.isPending ? (
         <p role="status">Loading evidence…</p>
       ) : (
         <p>No automatic evidence audit; check user corrections.</p>
       )}
-    </details>
-  )
-}
-function CustomEditor({
-  gameId,
-  refresh,
-}: {
-  gameId: string
-  refresh: () => Promise<void>
-}) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [icon, setIcon] = useState('trophy')
-  const [automatic, setAutomatic] = useState(false)
-  const [selector, setSelector] = useState('/count')
-  const [target, setTarget] = useState('10')
-  const action = useMutation({
-    mutationFn: () => {
-      const field = { observation: 'stats', selector }
-      const condition: LocalRule['condition'] = {
-        kind: 'compare',
-        field,
-        operator: 'at_least',
-        value: Number(target),
-      }
-      return ipc.custom(
-        gameId,
-        name.trim(),
-        description.trim(),
-        icon,
-        automatic
-          ? [
-              {
-                id: 'stats',
-                label: 'Custom stats JSON',
-                reason: 'Evaluate the selected custom numeric condition',
-                format: 'json',
-                profileSelector: '/profile',
-                maxAgeSeconds: 3600,
-              },
-              condition,
-              { field, target: Number(target) },
-            ]
-          : null,
-      )
-    },
-    onSuccess: async () => {
-      setName('')
-      setDescription('')
-      await refresh()
-    },
-  })
-  return (
-    <details>
-      <summary>Create a Custom achievement</summary>
-      <form
-        className="settings-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          action.mutate()
-        }}
-      >
-        <label>
-          Name
-          <input
-            required
-            maxLength={100}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label>
-          Description
-          <input
-            required
-            maxLength={1024}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-        <label>
-          Icon
-          <select value={icon} onChange={(e) => setIcon(e.target.value)}>
-            {['trophy', 'star', 'flag', 'check'].map((i) => (
-              <option key={i}>{i}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={automatic}
-            onChange={(e) => setAutomatic(e.target.checked)}
-          />
-          Automatic JSON numeric threshold
-        </label>
-        {automatic && (
-          <>
-            <label>
-              JSON pointer
-              <input
-                required
-                maxLength={256}
-                value={selector}
-                onChange={(e) => setSelector(e.target.value)}
-              />
-            </label>
-            <label>
-              Target
-              <input
-                type="number"
-                required
-                min={1}
-                max={1000000000000}
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              />
-            </label>
-            <p>
-              The file must include &quot;profile&quot;: &quot;default&quot;.
-              Exact file approval follows creation. No script execution.
-            </p>
-          </>
-        )}
-        <button disabled={action.isPending}>Create custom achievement</button>
-        {action.isError && (
-          <p role="alert">
-            {String(action.error)}. Check the name, description and condition.
-          </p>
-        )}
-      </form>
     </details>
   )
 }

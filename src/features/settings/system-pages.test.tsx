@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appIpc } from '@/lib/app-ipc'
@@ -54,9 +54,14 @@ describe('System and About', () => {
       portable: false,
       dataFolder: 'C:\\Data',
       edition: 'standard',
+      community: [{ id: 'discord', title: 'Discord', line: 'Help' }],
     })
+    const open = vi.spyOn(appIpc, 'openCommunity').mockResolvedValue()
     render(<AboutPage />, { wrapper })
-    expect(await screen.findByText('Version 0.1.0')).toBeVisible()
+    expect(await screen.findByText(/Version 0\.1\.0/)).toBeVisible()
+    expect(screen.getByText('Made in Morocco')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Discord' }))
+    await waitFor(() => expect(open.mock.calls[0]?.[0]).toBe('discord'))
   })
 
   it('says Beta on About in the friends’ build', async () => {
@@ -70,7 +75,7 @@ describe('System and About', () => {
       })
       render(<AboutPage />, { wrapper })
       expect(
-        await screen.findByText('Beta · Version 0.9.0-beta.3'),
+        await screen.findByText(/^Beta · Version 0\.9\.0-beta\.3/),
       ).toBeVisible()
       expect(screen.getByText(/Cloud arrives after the beta/)).toBeVisible()
     } finally {

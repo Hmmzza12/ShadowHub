@@ -547,6 +547,42 @@
   align-items: flex-end;
 }
 
+/* Cloud & devices, signed out: what it is on the left, what it does on the right. */
+.sh-cloud-intro {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: center;
+  gap: 28px;
+  padding: 28px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-cloud-intro__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: var(--sh-weight-strong);
+}
+.sh-cloud-intro__text {
+  margin: 8px 0 0;
+  line-height: 1.55;
+  color: var(--sh-text-2);
+}
+.sh-cloud-intro__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-cloud-intro__list li {
+  display: flex;
+  gap: 10px;
+}
+.sh-cloud-intro__list b {
+  color: var(--sh-saves-text);
+}
+
 /* Plans & billing (Batch F5 `.plans` / `.pc`) */
 .sh-plans-bar {
   display: flex;

@@ -252,7 +252,7 @@ describe('Save history (Batch F2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open save folder' }))
     await waitFor(() => expect(open).toHaveBeenCalledWith('p-a'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The save folder was not found',
+      'This folder can’t be found. Choose where the saves are now.',
     )
     fireEvent.click(screen.getByRole('button', { name: '‹ All games' }))
     expect(

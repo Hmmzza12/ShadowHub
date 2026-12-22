@@ -7,7 +7,9 @@ import {
   type ReactNode,
 } from 'react'
 import { glidePill, rectOfElement } from '@/features/motion/pack-1'
+import { Dropdown, type Option } from '@/features/details/properties-kit'
 import { cn } from '@/lib/utils'
+import '@/features/details/properties-dialog.css'
 import './settings.css'
 
 /** A group of rows under an uppercase label (Batch E `.sec`). */
@@ -125,6 +127,64 @@ export function Toggle({
   )
 }
 
+/** One choice from a list, in a form: the app's own dropdown under its label (never Windows' native list). */
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  hint,
+}: {
+  label: string
+  value: string
+  options: Option[]
+  onChange: (value: string) => void
+  disabled?: boolean
+  hint?: ReactNode
+}) {
+  return (
+    <div className="sh-field sh-set-select">
+      <span className="sh-set-select__label">{label}</span>
+      <Dropdown
+        label={label}
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={disabled}
+      />
+      {hint ? <span className="sh-set-select__hint">{hint}</span> : null}
+    </div>
+  )
+}
+
+/** A sentence to agree to, with its switch: approving folders, "the game is closed". */
+export function ConsentRow({
+  children,
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  children?: ReactNode
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="sh-set-consent">
+      <span>{children ?? label}</span>
+      <Toggle
+        label={label}
+        checked={checked}
+        onChange={onChange}
+        disabled={disabled}
+      />
+    </div>
+  )
+}
+
 /** Two to four choices (Batch E `.seg`): a radio group, arrow keys move and choose. */
 export function Segmented<T extends string>({
   label,
@@ -186,6 +246,38 @@ export function Segmented<T extends string>({
           disabled={disabled}
           className="sh-seg__option"
           onClick={() => onChange(id)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The look of `Segmented` for choices that open something (an image, a game): plain buttons, so an arrow
+ * key never opens a dialog, and the chosen one can be pressed again to pick another.
+ */
+export function PickGroup<T extends string>({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string
+  value: T
+  options: readonly (readonly [T, string])[]
+  onPick: (value: T) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="sh-seg">
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={id === value}
+          className="sh-seg__option"
+          onClick={() => onPick(id)}
         >
           {text}
         </button>

@@ -146,7 +146,7 @@ it('reports a failure part-way that was put back, and offers undo for a finished
   fireEvent.click(screen.getByRole('button', { name: 'Restore now' }))
   expect(
     await screen.findByText(
-      /Celeste \(Default\) could not be restored .*The games already restored were put back/,
+      /Celeste \(Default\) could not be restored\. A save file is in use.*The games already restored were put back/,
     ),
   ).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Undo this restore' }))

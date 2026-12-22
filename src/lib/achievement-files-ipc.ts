@@ -8,6 +8,8 @@ export interface AchievementFileFolder {
   apps: number
   /** Added by the person with "Add a folder…" (it can be removed). */
   added: boolean
+  /** False when an added folder can't be reached now; its unlocks are kept. */
+  available?: boolean
 }
 
 /** Settings › Advanced › Local achievement files. */

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIsStudio } from '@/features/appearance/appearance-context'
-import { libraryIpc, type LibrarySource } from '@/lib/ipc'
+import type { LibrarySource } from '@/lib/ipc'
 import {
   saveIpc as ipc,
   saveError,
-  type SaveSettings,
   type SaveProfileView,
   type SaveSnapshot,
   type SaveCandidate,
@@ -35,7 +34,7 @@ export function SaveManagement({
   addOpen = false,
   discoverSignal = 0,
 }: {
-  gameId?: string
+  gameId: string
   gameTitle?: string
   sources?: LibrarySource[]
   /** A game's Saves tab: no panel heading; the tools sit in one disclosure under the Protected card. */
@@ -46,8 +45,6 @@ export function SaveManagement({
   discoverSignal?: number
 }) {
   const client = useQueryClient()
-  const [selected, setSelected] = useState('')
-  const [search, setSearch] = useState('')
   const [name, setName] = useState('Default')
   const [paths, setPaths] = useState('')
   const [consent, setConsent] = useState(false)
@@ -58,16 +55,9 @@ export function SaveManagement({
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [closed, setClosed] = useState(false)
   const [page, setPage] = useState(0)
-  const scope = gameId ?? selected
-  const games = useQuery({
-    queryKey: ['save-game-search', search],
-    queryFn: () => libraryIpc.page(0, 20, 'all', search),
-    enabled: !gameId,
-    retry: false,
-  })
   const view = useQuery({
-    queryKey: ['saves', scope || null],
-    queryFn: () => ipc.view(scope || null),
+    queryKey: ['saves', gameId],
+    queryFn: () => ipc.view(gameId),
     retry: false,
     refetchInterval: 5000,
   })
@@ -87,20 +77,20 @@ export function SaveManagement({
     setConfirm(next)
     action.reset()
   }
-  // "Find it automatically" on the tab: the same discovery, asked once per press.
+  // "Look in Steam's save folder" on the tab: the same discovery, asked once per press.
   const discover = useMutation({
-    mutationFn: async () => ipc.discover(scope, null),
+    mutationFn: async () => ipc.discover(gameId, null),
     onSuccess: (found) => {
       setCandidates(found)
       setNotice(
         found.length
-          ? `${found.length} scoped candidates found. Review the intended profile.`
-          : 'No supported locations found. Add exact manual paths or a compatible definition.',
+          ? `${found.length} ${found.length === 1 ? 'folder' : 'folders'} found. Review the one you want to use.`
+          : 'Nothing in Steam’s save folder for this game. Add the exact folder.',
       )
     },
   })
   useEffect(() => {
-    if (discoverSignal > 0 && scope) discover.mutate()
+    if (discoverSignal > 0) discover.mutate()
     // Only a new press asks again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discoverSignal])
@@ -108,208 +98,139 @@ export function SaveManagement({
     <>
       {view.isPending && <p role="status">Loading local save history…</p>}
       {view.error && <p role="alert">{saveError(view.error)}</p>}
-      {!gameId && view.data && (
-        <Policy
-          settings={view.data.settings}
-          total={view.data.totalBytes}
-          onSaved={refresh}
-        />
-      )}
-      {!gameId && view.data && (
-        <p className="field-help">
-          Snapshot files on disk (including staging):{' '}
-          {view.data.storedBytes == null
-            ? 'Unavailable — inspect local storage before setting a cap.'
-            : bytes(view.data.storedBytes)}
-          . Excludes filesystem allocation overhead.
-        </p>
-      )}
-      {!gameId && (
-        <div className="settings-form">
+      <details open={addOpen || undefined}>
+        <summary>Add a save profile or discover locations</summary>
+        <form
+          className="settings-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            action.mutate(async () => {
+              const roots = paths
+                .split('\n')
+                .map((p) => p.trim())
+                .filter(Boolean)
+                .map((path) => ({
+                  path,
+                  filters:
+                    candidates.find((c) => c.path === path)?.filters ??
+                    emptyFilters,
+                }))
+              await ipc.create(gameId, name.trim(), roots, source || null)
+              setPaths('')
+              setConsent(false)
+              return 'Profile saved. Use Inspect scope to check availability, file count and size.'
+            })
+          }}
+        >
           <label>
-            Find a game
+            Profile name
             <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              maxLength={200}
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
             />
           </label>
           <label>
-            Game for custom paths
-            <select
-              value={selected}
-              onChange={(e) => {
-                setSelected(e.target.value)
-                setConsent(false)
-                setPage(0)
-                setSource('')
-                setPaths('')
-                setCandidates([])
-                setDefinition('')
-                setConfirm(null)
-                setNotice('')
-              }}
-            >
-              <option value="">All existing save profiles</option>
-              {games.data?.items.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.title}
+            Source attribution
+            <select value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">
+                Game-wide (stays with the original game on split)
+              </option>
+              {sources.map((s) => (
+                <option key={s.gameSourceId} value={s.gameSourceId}>
+                  {s.sourceLabel}
                 </option>
               ))}
             </select>
           </label>
-          {games.error && (
-            <p role="alert">
-              Game search is unavailable. Open a game’s details to configure its
-              saves.
-            </p>
-          )}
-        </div>
-      )}
-      {scope && (
-        <details open={addOpen || undefined}>
-          <summary>Add a save profile or discover locations</summary>
-          <form
-            className="settings-form"
-            onSubmit={(e) => {
-              e.preventDefault()
-              action.mutate(async () => {
-                const roots = paths
-                  .split('\n')
-                  .map((p) => p.trim())
-                  .filter(Boolean)
-                  .map((path) => ({
-                    path,
-                    filters:
-                      candidates.find((c) => c.path === path)?.filters ??
-                      emptyFilters,
-                  }))
-                await ipc.create(scope, name.trim(), roots, source || null)
-                setPaths('')
+          <label>
+            Exact save paths, one file or directory per line
+            <textarea
+              required
+              rows={4}
+              value={paths}
+              onChange={(e) => {
+                setPaths(e.target.value)
                 setConsent(false)
-                return 'Profile saved. Use Inspect scope to check availability, file count and size.'
+              }}
+              maxLength={32768 * 16}
+            />
+          </label>
+          <p className="field-help">
+            Up to 16 local roots. Directories include their descendants within
+            safety limits. Do not choose the Windows folder, a drive, or your
+            whole user profile.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            I reviewed these exact paths and approve local backups for this
+            game/profile.
+          </label>
+          <button disabled={busy || !consent || !paths.trim() || !name.trim()}>
+            Add profile
+          </button>
+        </form>
+        <div className="settings-form">
+          <label>
+            Optional compatible save-definition JSON
+            <textarea
+              value={definition}
+              onChange={(e) => setDefinition(e.target.value)}
+              maxLength={131072}
+              rows={3}
+            />
+          </label>
+          <p className="field-help">
+            Leave blank for supported platform conventions. Definitions must
+            match this game exactly; discovery does not grant file access or run
+            scripts.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              action.mutate(async () => {
+                const found = await ipc.discover(
+                  gameId,
+                  definition.trim() || null,
+                )
+                setCandidates(found)
+                return found.length
+                  ? `${found.length} ${found.length === 1 ? 'folder' : 'folders'} found. Review the one you want to use.`
+                  : 'Nothing in Steam’s save folder for this game. Add the exact folder.'
               })
-            }}
+            }
           >
-            <label>
-              Profile name
-              <input
-                required
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label>
-              Source attribution
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              >
-                <option value="">
-                  Game-wide (stays with the original game on split)
-                </option>
-                {(gameId
-                  ? sources
-                  : (games.data?.items.find((g) => g.id === selected)
-                      ?.sources ?? [])
-                ).map((s) => (
-                  <option key={s.gameSourceId} value={s.gameSourceId}>
-                    {s.sourceLabel}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Exact save paths, one file or directory per line
-              <textarea
-                required
-                rows={4}
-                value={paths}
-                onChange={(e) => {
-                  setPaths(e.target.value)
+            Discover locations
+          </button>
+          {candidates.map((c, i) => (
+            <div className="extension-row" key={`${c.path}-${i}`}>
+              <strong>{c.profile}</strong>
+              <p>{c.path}</p>
+              <p>{c.message}</p>
+              <button
+                type="button"
+                disabled={!c.available || busy}
+                onClick={() => {
+                  const group = candidates.filter(
+                    (x) => x.profile === c.profile && x.available,
+                  )
+                  setPaths(group.map((x) => x.path).join('\n'))
+                  setName(c.profile)
                   setConsent(false)
                 }}
-                maxLength={32768 * 16}
-              />
-            </label>
-            <p className="field-help">
-              Up to 16 local roots. Directories include their descendants within
-              safety limits. Do not choose the Windows folder, a drive, or your
-              whole user profile.
-            </p>
-            <label>
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
-              />
-              I reviewed these exact paths and approve local backups for this
-              game/profile.
-            </label>
-            <button
-              disabled={busy || !consent || !paths.trim() || !name.trim()}
-            >
-              Add profile
-            </button>
-          </form>
-          <div className="settings-form">
-            <label>
-              Optional compatible save-definition JSON
-              <textarea
-                value={definition}
-                onChange={(e) => setDefinition(e.target.value)}
-                maxLength={131072}
-                rows={3}
-              />
-            </label>
-            <p className="field-help">
-              Leave blank for supported platform conventions. Definitions must
-              match this game exactly; discovery does not grant file access or
-              run scripts.
-            </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                action.mutate(async () => {
-                  const found = await ipc.discover(
-                    scope,
-                    definition.trim() || null,
-                  )
-                  setCandidates(found)
-                  return found.length
-                    ? `${found.length} scoped candidates found. Review the intended profile.`
-                    : 'No supported locations found. Add exact manual paths or a compatible definition.'
-                })
-              }
-            >
-              Discover locations
-            </button>
-            {candidates.map((c, i) => (
-              <div className="extension-row" key={`${c.path}-${i}`}>
-                <strong>{c.profile}</strong>
-                <p>{c.path}</p>
-                <p>{c.message}</p>
-                <button
-                  type="button"
-                  disabled={!c.available || busy}
-                  onClick={() => {
-                    const group = candidates.filter(
-                      (x) => x.profile === c.profile && x.available,
-                    )
-                    setPaths(group.map((x) => x.path).join('\n'))
-                    setName(c.profile)
-                    setConsent(false)
-                  }}
-                >
-                  Review this profile
-                </button>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
+              >
+                Review this profile
+              </button>
+            </div>
+          ))}
+        </div>
+      </details>
       {notice && <p role="status">{notice}</p>}
       {action.error && <p role="alert">{saveError(action.error)}</p>}
       {action.isPending && (
@@ -369,8 +290,9 @@ export function SaveManagement({
       )}
       {view.data?.profiles.length === 0 && (
         <p>
-          No save profiles yet. Discover a supported location or add exact
-          custom paths for a game.
+          No save profiles yet. Add the exact folder where this game keeps its
+          saves. For a Steam game, Discover locations looks in Steam’s save
+          folder.
         </p>
       )}
       {view.data?.profiles.slice(page * 10, (page + 1) * 10).map((p) => (
@@ -411,9 +333,10 @@ export function SaveManagement({
         .map((j) => (
           <div className="extension-row" key={j.id}>
             <p role="alert">
-              Restore {j.state}:{' '}
-              {j.errorCode ??
-                'Interrupted; review before further save operations.'}
+              This restore didn’t finish.{' '}
+              {j.errorCode
+                ? saveError(j.errorCode)
+                : 'Check it before backing up or restoring again.'}
             </p>
             <p>Safety version: {new Date(j.createdAt).toLocaleString()}</p>
             <button
@@ -449,115 +372,8 @@ export function SaveManagement({
       className="settings-panel save-management"
       aria-label="Save Management"
     >
-      <h3>Save Management</h3>
-      <p>
-        Free, local backups. No save data is uploaded.{' '}
-        {gameTitle && `Game: ${gameTitle}.`}
-      </p>
-      <p className="field-help">
-        Only approved roots are read. Close the game before backing up or
-        restoring. A restore keeps a safety snapshot and never repairs
-        proprietary save formats.
-      </p>
       {inner}
     </section>
-  )
-}
-
-function Policy({
-  settings,
-  total,
-  onSaved,
-}: {
-  settings: SaveSettings
-  total: number
-  onSaved: () => Promise<unknown>
-}) {
-  const [draft, setDraft] = useState<SaveSettings | null>(null)
-  const value = draft ?? settings
-  const save = useMutation({
-    mutationFn: () => ipc.settings(value),
-    onSuccess: async () => {
-      setDraft(null)
-      await onSaved()
-    },
-  })
-  return (
-    <details>
-      <summary>
-        Global backup settings · {bytes(total)} retained logical data
-      </summary>
-      <form
-        className="settings-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save.mutate()
-        }}
-      >
-        <label>
-          <input
-            type="checkbox"
-            checked={value.autoBackup}
-            onChange={(e) =>
-              setDraft({ ...value, autoBackup: e.target.checked })
-            }
-          />
-          Automatic backup after verified session completion
-        </label>
-        <label>
-          Keep latest automatic versions
-          <input
-            type="number"
-            min={2}
-            max={1000}
-            required
-            value={value.keepLatest}
-            onChange={(e) =>
-              setDraft({ ...value, keepLatest: Number(e.target.value) })
-            }
-          />
-        </label>
-        <label>
-          Keep recent daily versions for days
-          <input
-            type="number"
-            min={0}
-            max={3650}
-            required
-            value={value.dailyDays}
-            onChange={(e) =>
-              setDraft({ ...value, dailyDays: Number(e.target.value) })
-            }
-          />
-        </label>
-        <label>
-          Optional local cap (MiB; blank means no cap)
-          <input
-            type="number"
-            min={1}
-            value={value.capBytes === null ? '' : value.capBytes / 1048576}
-            onChange={(e) =>
-              setDraft({
-                ...value,
-                capBytes:
-                  e.target.value === ''
-                    ? null
-                    : Number(e.target.value) * 1048576,
-              })
-            }
-          />
-        </label>
-        <p className="field-help">
-          Pinned, manual, and pre-restore versions are preserved. Retention runs
-          only after a newer verified backup. The cap counts logical bytes
-          conservatively; reaching it keeps existing backups and reports a
-          failure.
-        </p>
-        <button disabled={save.isPending}>Save backup settings</button>
-        {save.error && <p role="alert">{saveError(save.error)}</p>}
-        {save.isSuccess && <p role="status">Backup settings saved.</p>}
-      </form>
-    </details>
   )
 }
 

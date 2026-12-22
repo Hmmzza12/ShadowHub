@@ -1,11 +1,13 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import logoIcon from '@/assets/brand/logo-icon.png'
 import { Button } from '@/components/feedback/button'
 import { ONBOARDING_KEY, uiIpc } from '@/lib/ui-ipc'
 import { appIpc } from '@/lib/app-ipc'
 import { MotionSoundLab } from '@/features/dev/motion-sound-lab'
 import { launchPlayer } from '@/features/launch/launch-store'
+import { CloudTestService } from '@/features/cloud/cloud-settings'
 import { recoveryIpc } from '@/lib/ipc'
 import { SettingRow, SettingsSection, Toggle } from './settings-controls'
 import { useDeveloperOptions } from './ui-preferences'
@@ -253,7 +255,7 @@ function LibrarySnapshot() {
   )
 }
 
-/** Developer options: shows Extensions, Local achievement packs and Save rules under ADVANCED. */
+/** Developer options: shows Extensions and Save rules under ADVANCED. */
 function DeveloperOptions() {
   const navigate = useNavigate()
   const developer = useDeveloperOptions()
@@ -264,11 +266,6 @@ function DeveloperOptions() {
       'extensions',
       'Extensions',
       'Install local add-ons (.shadowext). They only get the permissions you allow.',
-    ],
-    [
-      'achievements',
-      'Local achievement packs',
-      'Install .shadowpack rule packs for games without store achievements.',
     ],
     [
       'save-rules',
@@ -305,6 +302,9 @@ function DeveloperOptions() {
               </SettingRow>
             ))
           : null}
+        {developer.on && __TEST_SERVICE__ && !__BETA__ ? (
+          <CloudTestService />
+        ) : null}
       </SettingsSection>
       {developer.saveError ? (
         <p className="sh-set-error" role="alert">
@@ -333,9 +333,9 @@ function Licences() {
   const list = useQuery({
     queryKey: ['app', 'licences'],
     queryFn: async () => (await import('./licences.json')).default as Licence[],
-    enabled: open,
     staleTime: Infinity,
   })
+  const parts = list.data?.filter((item) => item.kind !== 'Credit').length
   const query = term.trim().toLowerCase()
   const shown = (list.data ?? []).filter(
     (item) =>
@@ -346,7 +346,7 @@ function Licences() {
   return (
     <SettingRow
       title="Open-source licences"
-      description="The software SHADOW HUB is built with, and the licence of each part. Projects studied for ideas are named too."
+      description={`${parts ? `The ${parts.toLocaleString()} parts` : 'The parts'} SHADOW HUB is built with, and the licence of each. Thanks to SuccessStory (MIT) for its achievement ideas.`}
       extra={
         open ? (
           <div className="sh-set-form">
@@ -427,38 +427,74 @@ function ShowWelcome() {
   })
   return (
     <Button
-      variant="secondary"
+      aria-label="Show the welcome again"
       busy={again.isPending}
       busyLabel="Opening…"
       onClick={() => again.mutate()}
     >
-      Show the welcome again
+      Show again
     </Button>
   )
 }
 
-function ReplayIntro() {
-  return (
-    <Button variant="secondary" onClick={() => launchPlayer.play('intro')}>
-      Replay intro
-    </Button>
-  )
-}
-
-/** About (W-E4). */
+/** About: this version, where people meet, the first-launch steps again, and the licences. */
 export function AboutPage() {
   const about = useAbout()
+  const [copied, setCopied] = useState(false)
+  const open = useMutation({ mutationFn: appIpc.openCommunity })
+  const version = about.data?.version
+  const community = about.data?.community ?? []
   return (
     <>
-      <SettingsSection title="SHADOW HUB">
-        <SettingRow
-          title={`${__BETA__ ? 'Beta · ' : ''}Version ${about.data?.version ?? '…'}`}
-          description={
-            __BETA__
-              ? 'A test build for friends. Every local feature is on; Cloud arrives after the beta.'
-              : 'Every local feature is free. Cloud is optional.'
-          }
-        />
+      <div className="sh-about">
+        <img className="sh-about__logo" src={logoIcon} alt="" />
+        <div className="sh-about__text">
+          <h2 className="sh-about__name">SHADOW HUB</h2>
+          <p>
+            {__BETA__ ? 'Beta · ' : ''}Version {version ?? '…'} ·{' '}
+            {__BETA__
+              ? 'Every local feature is on. Cloud arrives after the beta.'
+              : 'Every local feature is free. Cloud is optional.'}
+          </p>
+          <p>Made in Morocco</p>
+        </div>
+        <Button
+          variant="ghost"
+          disabled={!version}
+          onClick={() => {
+            void navigator.clipboard
+              ?.writeText(`SHADOW HUB ${version}`)
+              .then(() => setCopied(true))
+              .catch(() => setCopied(false))
+          }}
+        >
+          {copied ? 'Copied' : 'Copy version'}
+        </Button>
+      </div>
+      {community.length ? (
+        <SettingsSection title="Community">
+          {community.map((link) => (
+            <SettingRow
+              key={link.id}
+              title={link.title}
+              description={link.line}
+            >
+              <Button
+                aria-label={`Open ${link.title}`}
+                onClick={() => open.mutate(link.id)}
+              >
+                Open ↗
+              </Button>
+            </SettingRow>
+          ))}
+        </SettingsSection>
+      ) : null}
+      {open.error ? (
+        <p className="sh-set-error" role="alert">
+          {words(open.error, 'The page could not be opened.')}
+        </p>
+      ) : null}
+      <SettingsSection title="This app">
         <SettingRow
           title="Welcome"
           description="The first-launch steps: find your games, theme and start-up."
@@ -467,12 +503,21 @@ export function AboutPage() {
         </SettingRow>
         <SettingRow
           title="Replay intro"
-          description="The first-launch intro, from the beginning. Esc skips it."
+          description="The first-launch intro. Esc skips it."
         >
-          <ReplayIntro />
+          <Button
+            aria-label="Replay intro"
+            onClick={() => launchPlayer.play('intro')}
+          >
+            Replay
+          </Button>
         </SettingRow>
         <Licences />
       </SettingsSection>
+      <p className="sh-set-note">
+        SHADOW HUB is not affiliated with Valve, Epic Games, GOG, Sony or
+        Nintendo. Game names and pictures belong to their owners.
+      </p>
       {/* D91: the beta's Motion & sound lab; a build for other people leaves it out. */}
       {__BETA__ ? <MotionSoundLab /> : null}
     </>

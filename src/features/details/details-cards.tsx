@@ -15,7 +15,12 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
-import { saveError, saveIpc, type SaveCandidate } from '@/lib/save-ipc'
+import {
+  samePath,
+  saveError,
+  saveIpc,
+  type SaveCandidate,
+} from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
 import {
   formatBytes,
@@ -77,7 +82,7 @@ export function SavesCard({
   } else if (saves.profiles.length === 0) {
     dot = 'off'
     title = 'No save backups yet'
-    line = 'Find where this game keeps its saves to start backing them up.'
+    line = 'Set where this game keeps its saves to start backing them up.'
   } else if (saves.lastBackupAt === null) {
     dot = 'off'
     title = 'Not backed up yet'
@@ -143,6 +148,11 @@ export function SavesCard({
           autoBackup={saves.activeProfile.autoBackup}
           path={saves.activeRoot.path}
         />
+      ) : null}
+      {backup.isError ? (
+        <p className="sh-card__text sh-card__warn" role="alert">
+          {saveError(backup.error)}
+        </p>
       ) : null}
       <div className="sh-card__actions">
         {saves.conflict ? (
@@ -406,11 +416,8 @@ function SaveFolder({
     staleTime: 5 * 60_000,
     retry: false,
   })
-  const same = (a: string, b: string) =>
-    a.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() ===
-    b.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
   const candidates = (found.data ?? []).filter((c) => c.available)
-  const automatic = candidates.some((c) => same(c.path, path))
+  const automatic = candidates.some((c) => samePath(c.path, path))
   const suggestion = automatic ? null : (candidates[0] ?? null)
   const [error, setError] = useState<string | null>(null)
   const open = useMutation({
@@ -425,7 +432,7 @@ function SaveFolder({
         {found.isPending
           ? '…'
           : automatic
-            ? 'found automatically'
+            ? 'Steam’s save folder'
             : 'chosen by you'}
       </div>
       <p className="sh-card__path" title={path}>
@@ -462,7 +469,7 @@ function SaveFolder({
 
 /**
  * "Set location…" for a game whose save folder isn't known, "Change folder…" for one that is, and
- * "Use automatic" for the folder SHADOW HUB found: the user confirms the folder once, then it is backed
+ * "Use Steam's save folder" for the one found there: the user confirms the folder once, then it is backed
  * up like any other game's saves. The folder it replaces stops being backed up; its copies stay.
  */
 export function SetSaveLocation({
@@ -531,7 +538,7 @@ export function SetSaveLocation({
     <>
       {replacing ? (
         <button type="button" className="sh-link" onClick={() => void pick()}>
-          {automatic ? 'Use automatic' : 'Change folder…'}
+          {automatic ? 'Use Steam’s save folder' : 'Change folder…'}
         </button>
       ) : (
         <Button variant="ghost" onClick={() => void pick()}>

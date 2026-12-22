@@ -917,6 +917,7 @@ mod tests {
             portable: false,
             data_folder: "C:\\Users\\Someone\\AppData\\Local\\SHADOW HUB".into(),
             edition: "beta".into(),
+            community: Vec::new(),
         };
         let reader = DiagnosticsLogReader::new(logs_dir);
         let package = collect(database.pool(), &about, &reader, 1_796_473_200)

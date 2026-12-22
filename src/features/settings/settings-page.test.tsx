@@ -390,14 +390,18 @@ describe('Steam Web API key (in Connected accounts)', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('marks the accounts that are not built yet as coming soon', async () => {
+  it('offers only the accounts that work, and says why Epic is not one', async () => {
     configureSettings()
     mockKeys(null)
     await steamCard()
-    for (const name of ['Epic Games', 'Xbox', 'GOG', 'RetroAchievements'])
-      expect(screen.getByText(name)).toBeVisible()
-    for (const button of screen.getAllByRole('button', { name: 'Connect' }))
-      expect(button).toBeDisabled()
+    expect(screen.getByText('RetroAchievements')).toBeVisible()
+    for (const name of ['Epic Games', 'Xbox', 'GOG', 'Coming soon'])
+      expect(screen.queryByText(name)).toBeNull()
+    expect(
+      screen.getByText(
+        'Epic doesn’t offer a way for other apps to read your achievements. You can tick them by hand.',
+      ),
+    ).toBeVisible()
     expect(
       screen.getByText(
         'Connecting is optional. Hand ticks always keep working.',

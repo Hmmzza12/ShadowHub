@@ -15,6 +15,12 @@ impl Store {
             .await
             .map_err(db)
     }
+    pub async fn all_roots(&self) -> Result<Vec<Root>> {
+        sqlx::query_as("SELECT * FROM save_roots ORDER BY id")
+            .fetch_all(&self.0)
+            .await
+            .map_err(db)
+    }
     pub async fn roots(&self, profile: &str) -> Result<Vec<Root>> {
         sqlx::query_as("SELECT * FROM save_roots WHERE profile_id=? ORDER BY id")
             .bind(profile)

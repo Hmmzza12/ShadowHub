@@ -18,71 +18,29 @@ import {
   SettingsSection,
   Toggle,
 } from './settings-controls'
+import { SteamAccountRow } from './steam-account-row'
 
 const STEAM_QUERY = ['settings', 'steam'] as const
 
-/** Accounts that are not built yet: shown honestly, never as a working control. */
-const LATER: {
-  id: string
-  mark: string
-  title: string
-  line: string
-}[] = [
-  {
-    id: 'epic',
-    mark: 'epic',
-    title: 'Epic Games',
-    line: 'Reads your achievements from your Epic account.',
-  },
-  {
-    id: 'xbox',
-    mark: 'xbox',
-    title: 'Xbox',
-    line: 'Reads your Xbox and PC Game Pass achievements from your Microsoft account.',
-  },
-  {
-    id: 'gog',
-    mark: 'gog',
-    title: 'GOG',
-    line: 'Reads your achievements and play time from your GOG account.',
-  },
-]
-
-/** Settings › Connected accounts: stores (Steam's key; accounts coming later), then emulators (RetroAchievements, RPCS3). */
+/** Settings › Connected accounts: Steam (its key, and whose achievements are read), then emulators (RetroAchievements, RPCS3). */
 export function ConnectedAccounts() {
   return (
     <>
       <SettingsSection title="Stores">
         <SteamCard />
-        <Later />
+        <SteamAccountRow />
       </SettingsSection>
       <SettingsSection title="Emulators">
         <RetroAchievementsCard />
         <Rpcs3Card />
       </SettingsSection>
       <p className="sh-set-note">
+        Epic doesn’t offer a way for other apps to read your achievements. You
+        can tick them by hand.
+      </p>
+      <p className="sh-set-note">
         Connecting is optional. Hand ticks always keep working.
       </p>
-    </>
-  )
-}
-
-function Later() {
-  return (
-    <>
-      {LATER.map((account) => (
-        <SettingRow
-          key={account.id}
-          icon={<StoreMark source={account.mark} />}
-          title={account.title}
-          description={account.line}
-        >
-          <RowActions>
-            <Chip>Coming soon</Chip>
-            <Button disabled>Connect</Button>
-          </RowActions>
-        </SettingRow>
-      ))}
     </>
   )
 }

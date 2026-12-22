@@ -11,7 +11,7 @@ declare const __BETA__: boolean
 declare const __TEST_SERVICE__: boolean
 
 /**
- * The Cloud address the sign-in form starts with: empty unless a test build sets VITE_CLOUD_ENDPOINT
- * (scripts/full-test/build-full-test.mjs). The person can still change it.
+ * The Cloud address this build uses, set when it is built (VITE_CLOUD_ENDPOINT; a development run reads it
+ * when it starts). It is never shown or asked for; while it is empty the app offers no Cloud sign-in.
  */
 declare const __CLOUD_ENDPOINT__: string

@@ -151,9 +151,11 @@ describe('Settings › Profile (D)', () => {
     configure(shadow)
     show('/settings?page=profile')
     expect(await screen.findByRole('heading', { name: 'Shadow' })).toBeVisible()
-    // This page, not the Save Guard one beside it in the list, is finished.
     const page = screen.getByRole('region', { name: 'Profile' })
-    expect(within(page).queryByText(/preview/i)).toBeNull()
+    expect(within(page).queryByText('Preview')).toBeNull()
+    expect(
+      within(page).getByRole('button', { name: 'Preview on TV' }),
+    ).toBeVisible()
     expect(within(page).queryByText(/sample/i)).toBeNull()
     expect(screen.getByRole('button', { name: 'Profile' })).toBeVisible()
     // The numbers are the real ones; the pinned game shows its hours and achievements.
@@ -167,10 +169,7 @@ describe('Settings › Profile (D)', () => {
     expect(
       within(showcase).getByText('86 h · 12 of 40 achievements'),
     ).toBeVisible()
-    // Friends, online status, sync and sharing are "after the beta", not controls.
-    const note = screen.getByRole('note')
-    expect(within(note).getByText('After the beta')).toBeVisible()
-    expect(within(note).getByText(/Friends, online status/)).toBeVisible()
+    // Nothing that doesn't exist is on offer.
     expect(
       screen.queryByRole('button', { name: /friend|share|sync/i }),
     ).toBeNull()
@@ -187,14 +186,14 @@ describe('Settings › Profile (D)', () => {
     // 32 characters at most.
     fireEvent.change(field, { target: { value: 'x'.repeat(40) } })
     expect(field).toHaveValue('x'.repeat(32))
-    expect(screen.getByText(/32 of 32 characters/)).toBeVisible()
+    expect(screen.getByText(/32 of 32\./)).toBeVisible()
     fireEvent.change(field, { target: { value: '  Dark Hub ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setName).toHaveBeenCalledWith('Dark Hub'))
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: '' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save name' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setName).toHaveBeenLastCalledWith(null))
   })
 
@@ -211,12 +210,12 @@ describe('Settings › Profile (D)', () => {
       expect(colour).toHaveBeenCalledWith('initials', null, 'warning'),
     )
     // An image file: the Open dialog runs in Rust; cancelling changes nothing.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Image file…' })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Image…' })[0]!)
     expect(file).toHaveBeenCalledWith('avatar')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Image file…' })[1]!)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Image…' })[1]!)
     expect(file).toHaveBeenCalledWith('banner')
     // A game's cover for the picture.
-    fireEvent.click(screen.getByRole('button', { name: 'A game’s cover…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Game cover…' }))
     const picker = await screen.findByRole('dialog')
     fireEvent.click(
       await within(picker).findByRole('button', { name: /Neon Harbor/ }),
@@ -225,9 +224,7 @@ describe('Settings › Profile (D)', () => {
       expect(colour).toHaveBeenLastCalledWith('game_cover', 'b', 'saves'),
     )
     // A game's background for the banner.
-    fireEvent.click(
-      screen.getByRole('button', { name: 'A game’s background…' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Game background…' }))
     const second = await screen.findByRole('dialog')
     fireEvent.click(
       await within(second).findByRole('button', { name: /Ashen Gate/ }),
@@ -235,7 +232,7 @@ describe('Settings › Profile (D)', () => {
     await waitFor(() => expect(banner).toHaveBeenCalledWith('game', 'a'))
     // A refusal from the backend is shown, in words.
     colour.mockRejectedValueOnce('That game has no icon yet.')
-    fireEvent.click(screen.getByRole('button', { name: 'A game’s icon…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Game icon…' }))
     const third = await screen.findByRole('dialog')
     fireEvent.click(
       await within(third).findByRole('button', { name: /Ashen Gate/ }),
@@ -378,14 +375,14 @@ describe('bio and rarest achievements', () => {
     ).toBeVisible()
     fireEvent.change(field, { target: { value: 'y'.repeat(200) } })
     expect(field).toHaveValue('y'.repeat(120))
-    expect(screen.getByText(/120 of 120 characters/)).toBeVisible()
+    expect(screen.getByText(/120 of 120\./)).toBeVisible()
     fireEvent.change(field, { target: { value: '  Back at nine ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setBio).toHaveBeenCalledWith('Back at nine'))
     fireEvent.change(await screen.findByLabelText('Bio'), {
       target: { value: '' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save bio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setBio).toHaveBeenLastCalledWith(null))
   })
 
@@ -398,12 +395,10 @@ describe('bio and rarest achievements', () => {
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     expect(within(rows[0]!).getByText('Ashbearer')).toBeVisible()
-    expect(
-      within(rows[0]!).getByText('Ashen Gate · 1.8% of players'),
-    ).toBeVisible()
-    expect(
-      within(rows[1]!).getByText(/Neon Harbor · 12% of players/),
-    ).toBeVisible()
+    expect(within(rows[0]!).getByText('Ashen Gate')).toBeVisible()
+    expect(within(rows[0]!).getByText('1.8%')).toBeVisible()
+    expect(within(rows[1]!).getByText('Neon Harbor')).toBeVisible()
+    expect(within(rows[1]!).getByText('12%')).toBeVisible()
     first.unmount()
     vi.restoreAllMocks()
     configure(empty)

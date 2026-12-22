@@ -7,7 +7,7 @@ import { formatBytes, useSaveSummary } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
-import { saveIpc } from '@/lib/save-ipc'
+import { saveError, saveIpc } from '@/lib/save-ipc'
 import { SaveManagement } from './save-management'
 import './game-saves.css'
 
@@ -67,10 +67,10 @@ export function GameSaves({ game }: { game: LibraryItem }) {
       {none ? (
         <EmptyCard
           title="No save location yet"
-          text={`Say where ${gameTitle} keeps its saves, or let SHADOW HUB look, and they are backed up here.`}
+          text={`Say where ${gameTitle} keeps its saves and they are backed up here. For a Steam game, SHADOW HUB can look in Steam’s save folder.`}
         >
           <Button variant="primary" onClick={() => open(true)}>
-            Find it automatically
+            Look in Steam’s save folder
           </Button>
           <SetSaveLocation game={game} />
         </EmptyCard>
@@ -109,6 +109,11 @@ export function GameSaves({ game }: { game: LibraryItem }) {
                 Restore…
               </Button>
             </div>
+            {backup.isError ? (
+              <p className="sh-card__text sh-card__warn" role="alert">
+                {saveError(backup.error)}
+              </p>
+            ) : null}
           </div>
           {copies.length ? (
             <ol className="sh-copies" aria-label="Copies">

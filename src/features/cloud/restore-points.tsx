@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
+import { SelectField } from '@/features/settings/settings-controls'
 import { cloudIpc as ipc, cloudError, type CloudPin } from '@/lib/cloud-ipc'
 import { saveIpc, saveError } from '@/lib/save-ipc'
 
 const when = (ms: number) => new Date(ms).toLocaleString()
 const problem = (error: unknown) =>
-  String(error).startsWith('save_') ? saveError(error) : cloudError(error)
+  /^(cloud|auth|identity|billing|device)_/.test(String(error))
+    ? cloudError(error)
+    : saveError(error)
 // Without a Cloud account (or before the recovery key is entered) there is
 // nothing to show: local backups and pins above stay free.
 const HIDDEN = ['cloud_not_connected', 'cloud_key_locked']
@@ -54,7 +58,7 @@ export function RestorePoints({ gameId }: { gameId: string }) {
       <h3>Restore points</h3>
       <p>
         Named Cloud versions of this game's saves, kept beyond your history
-        window and available on every PC. Up to 10 per game.
+        window and available on your other PCs. Up to 10 per game.
       </p>
       {pins.isPending && <p role="status">Loading restore points…</p>}
       {pins.error && <p role="alert">{cloudError(pins.error)}</p>}
@@ -67,6 +71,7 @@ export function RestorePoints({ gameId }: { gameId: string }) {
       )}
       {pins.data && !readOnly && profiles.length > 0 && (
         <form
+          className="sh-set-form"
           onSubmit={(e) => {
             e.preventDefault()
             action.mutate(async () => {
@@ -76,37 +81,31 @@ export function RestorePoints({ gameId }: { gameId: string }) {
           }}
         >
           {profiles.length > 1 && (
-            <label>
-              Save profile{' '}
-              <select
-                value={chosen}
-                onChange={(e) => setProfile(e.target.value)}
-              >
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label="Save profile"
+              value={chosen}
+              options={profiles.map((p) => ({ value: p.id, label: p.name }))}
+              onChange={setProfile}
+            />
           )}
-          <label>
-            Name{' '}
+          <label className="sh-field">
+            <span className="sh-set-select__label">Name</span>
             <input
+              className="sh-input"
               value={label}
               maxLength={80}
               placeholder="Before final boss"
               onChange={(e) => setLabel(e.target.value)}
             />
           </label>
-          <button
+          <Button
             type="submit"
             disabled={!label.trim() || action.isPending || !chosen}
           >
             {action.isPending
               ? 'Uploading and pinning…'
               : 'Create restore point'}
-          </button>
+          </Button>
         </form>
       )}
       {mine.length > 0 && (
@@ -115,6 +114,7 @@ export function RestorePoints({ gameId }: { gameId: string }) {
             <li key={p.snapshotId}>
               {renaming?.id === p.snapshotId ? (
                 <form
+                  className="sh-set-inline"
                   onSubmit={(e) => {
                     e.preventDefault()
                     action.mutate(async () => {
@@ -124,6 +124,7 @@ export function RestorePoints({ gameId }: { gameId: string }) {
                   }}
                 >
                   <input
+                    className="sh-input"
                     aria-label="New name"
                     value={renaming.label}
                     maxLength={80}
@@ -131,9 +132,9 @@ export function RestorePoints({ gameId }: { gameId: string }) {
                       setRenaming({ id: p.snapshotId, label: e.target.value })
                     }
                   />
-                  <button type="submit" disabled={!renaming.label.trim()}>
+                  <Button type="submit" disabled={!renaming.label.trim()}>
                     Save name
-                  </button>
+                  </Button>
                 </form>
               ) : (
                 <>
@@ -141,28 +142,21 @@ export function RestorePoints({ gameId }: { gameId: string }) {
                   {p.thisPc ? 'from this PC' : 'from another PC'}
                 </>
               )}{' '}
-              <button
-                type="button"
-                onClick={() => setConfirm({ kind: 'restore', pin: p })}
-              >
+              <Button onClick={() => setConfirm({ kind: 'restore', pin: p })}>
                 Restore
-              </button>
+              </Button>
               {!readOnly && renaming?.id !== p.snapshotId && (
-                <button
-                  type="button"
+                <Button
                   onClick={() =>
                     setRenaming({ id: p.snapshotId, label: p.label ?? '' })
                   }
                 >
                   Rename
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                onClick={() => setConfirm({ kind: 'delete', pin: p })}
-              >
+              <Button onClick={() => setConfirm({ kind: 'delete', pin: p })}>
                 Delete
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -174,8 +168,7 @@ export function RestorePoints({ gameId }: { gameId: string }) {
               ? `Restore "${confirm.pin.label ?? 'this restore point'}" on this PC? A safety snapshot of the current save is kept first.`
               : `Delete "${confirm.pin.label ?? 'this restore point'}"? The version then follows normal history and may be removed if it is older than your plan's window.`}
           </p>
-          <button
-            type="button"
+          <Button
             disabled={action.isPending}
             onClick={() =>
               action.mutate(async () => {
@@ -189,10 +182,8 @@ export function RestorePoints({ gameId }: { gameId: string }) {
             }
           >
             {confirm.kind === 'restore' ? 'Restore now' : 'Delete'}
-          </button>
-          <button type="button" onClick={() => setConfirm(undefined)}>
-            Cancel
-          </button>
+          </Button>
+          <Button onClick={() => setConfirm(undefined)}>Cancel</Button>
         </div>
       )}
       {notice && <p role="status">{notice}</p>}

@@ -14,7 +14,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { AccountPage, CloudSettings } from './cloud-settings'
+import { AccountPage, CloudSettings, CloudTestService } from './cloud-settings'
 import { CloudSaves } from './cloud-saves'
 import {
   cloudIpc as ipc,
@@ -58,7 +58,7 @@ function show(
   game = false,
   saves = local,
   account: Partial<CloudStatus> = {},
-  page: 'cloud' | 'account' = 'cloud',
+  page: 'cloud' | 'account' | 'test-service' = 'cloud',
 ) {
   vi.spyOn(authIpc, 'state').mockResolvedValue({
     status: 'signed_out',
@@ -105,7 +105,13 @@ function show(
   const router = createRouter({
     routeTree: createRootRoute({
       component: () =>
-        page === 'account' ? <AccountPage /> : <CloudSettings />,
+        page === 'account' ? (
+          <AccountPage />
+        ) : page === 'test-service' ? (
+          <CloudTestService />
+        ) : (
+          <CloudSettings />
+        ),
     }),
     history: createMemoryHistory(),
   })
@@ -118,11 +124,15 @@ function show(
 }
 it('does not request network account status for a disconnected free local user', async () => {
   show()
-  expect(await screen.findByText(/Local backup is free/)).toBeInTheDocument()
-  expect(ipc.status).not.toHaveBeenCalled()
   expect(
-    screen.getByText(/Production sign-in requires owner configuration/),
+    await screen.findByText(/Everything local stays free forever/),
   ).toBeInTheDocument()
+  expect(ipc.status).not.toHaveBeenCalled()
+  expect(screen.queryByText('Connect to local test service')).toBeNull()
+})
+it('keeps the local test service, with nothing sent before consent (Developer options)', async () => {
+  show(disconnected, false, local, {}, 'test-service')
+  await screen.findByText('Connect to local test service')
   expect(
     screen.getByRole('button', {
       name: 'Sign in to test service',
@@ -132,7 +142,7 @@ it('does not request network account status for a disconnected free local user',
 })
 it('requires synthetic-data consent before fixture sign-in', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
-  show()
+  show(disconnected, false, local, {}, 'test-service')
   fireEvent.click(await screen.findByText('Connect to local test service'))
   const button = screen.getByRole('button', { name: 'Sign in to test service' })
   expect(button).toBeDisabled()
@@ -210,9 +220,10 @@ it('device revocation requires a second explicit confirmation and cancel does no
 it('Cloud account deletion explains local preservation and does not run on the first click', async () => {
   const action = vi.spyOn(ipc, 'action').mockResolvedValue()
   show(connected, false, local, {}, 'account')
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Delete Cloud account data' }),
-  )
+  const button = await screen.findByRole('button', { name: 'Delete account…' })
+  expect(button).toBeDisabled()
+  fireEvent.click(screen.getByRole('switch', { name: /can’t be recovered/ }))
+  fireEvent.click(button)
   expect(action).not.toHaveBeenCalled()
   expect(
     screen.getByText(/Permanently delete this Cloud account/),

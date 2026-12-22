@@ -11,9 +11,9 @@ use crate::{
 
 type Files<'a> = State<'a, Arc<AchievementFilesProvider>>;
 
-/// Reads the files of every game that has one, then works out what each game shows again.
+/// Reads the files of every game that has one or had one before, then works out what each game shows again.
 pub async fn read_all(provider: &AchievementFilesProvider, achievements: &AchievementService) {
-    for game in provider.games_with_files().await {
+    for game in provider.games_to_read().await {
         if let Err(error) = achievements.refresh_overlays(&game).await {
             tracing::info!(event = "achievement_files_read_skipped", game_id = %game, message = %error, "Local achievement files were not read for a game");
         }

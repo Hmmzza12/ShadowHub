@@ -102,7 +102,10 @@ export function billingError(error: unknown): string {
     'Billing could not complete. Refresh status before retrying a change. Local backups and all other local features remain available.'
   )
 }
-const TIER_NAMES: Record<Tier, string> = { cloud: 'Cloud', plus: 'Cloud Plus' }
+export const TIER_NAMES: Record<Tier, string> = {
+  cloud: 'Cloud',
+  plus: 'Cloud Plus',
+}
 export function tierOf(plan: string): Tier | null {
   const tier = plan.split('_')[0]
   return tier === 'cloud' || tier === 'plus' ? tier : null

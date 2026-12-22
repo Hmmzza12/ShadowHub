@@ -100,9 +100,7 @@
   display: grid;
   gap: 2px;
 }
-.sh-preview__pickbody span,
-.sh-preview__fine,
-.sh-preview__row span span {
+.sh-preview__pickbody span {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
@@ -169,16 +167,11 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
-.sh-preview__cardhead,
-.sh-preview__row {
+.sh-preview__cardhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-.sh-preview__row > span {
-  display: grid;
-  gap: 2px;
 }
 .sh-preview__label {
   margin: 0;
@@ -190,44 +183,6 @@
 }
 .sh-preview__card p {
   margin: 0;
-}
-.sh-preview__switch {
-  position: relative;
-  width: 44px;
-  height: 26px;
-  border: none;
-  border-radius: 13px;
-  background: var(--sh-line-2, var(--sh-line));
-  cursor: pointer;
-}
-.sh-preview__switch::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--sh-foreground);
-  transition: transform 120ms;
-}
-.sh-preview__switch[aria-checked='true'] {
-  background: var(--sh-accent);
-}
-.sh-preview__switch[aria-checked='true']::after {
-  transform: translateX(18px);
-  background: var(--on-accent);
-}
-.sh-preview__discord {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise-2, var(--sh-line));
-}
-.sh-preview__discord span {
-  color: var(--sh-text-2);
-  font-size: var(--sh-size-small);
 }
 .sh-preview__checks li {
   display: flex;

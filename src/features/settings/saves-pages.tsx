@@ -11,9 +11,9 @@ import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { useLaunchStatuses } from '@/features/library/library-data'
-import { SaveManagement } from '@/features/saves/save-management'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { RestorePoints } from '@/features/cloud/restore-points'
+import { appIpc } from '@/lib/app-ipc'
 import { libraryIpc } from '@/lib/ipc'
 import {
   saveError,
@@ -30,6 +30,7 @@ import {
   SettingsSection,
   Toggle,
 } from './settings-controls'
+import { SaveProfiles } from './save-rules'
 import './saves-pages.css'
 
 const REASON: Record<string, string> = {
@@ -365,12 +366,28 @@ export function SavesPage() {
           title="Size limit per game"
           description="Bigger saves are skipped, and the game's Saves card tells you why. Leave it empty for no limit."
         >
-          <GameCap
+          <GbLimit
             // A saved value starts the field again from what is stored.
             key={String(current.gameCapBytes ?? '')}
             bytes={current.gameCapBytes ?? null}
             disabled={settings.isPending}
+            label="Size limit per game in GB"
+            describedBy="game-cap-desc"
             onChange={(gameCapBytes) => change({ gameCapBytes })}
+          />
+        </SettingRow>
+        <SettingRow
+          id="total-cap"
+          title="Size limit for all backups"
+          description="At the limit no new copies are made and SHADOW HUB tells you; the ones you have stay. Leave it empty for no limit."
+        >
+          <GbLimit
+            key={String(current.capBytes ?? '')}
+            bytes={current.capBytes}
+            disabled={settings.isPending}
+            label="Size limit for all backups in GB"
+            describedBy="total-cap-desc"
+            onChange={(capBytes) => change({ capBytes })}
           />
         </SettingRow>
       </SettingsSection>
@@ -390,7 +407,7 @@ export function SavesPage() {
       <SettingsSection title="Save locations">
         <SettingRow
           title="Now on each game's page"
-          description="SHADOW HUB finds the save folder for most games on its own. If a game saves somewhere unusual, open the game and set it in its Saves card."
+          description="Say once where each game keeps its saves: open the game, then set the folder in its Saves card. For Steam games, SHADOW HUB can look in Steam’s save folder when you ask."
         />
         <SettingRow
           title="Save rules in JSON and approved folders"
@@ -426,7 +443,7 @@ const DAILY = [
 ] as const
 
 /**
- * The presets, plus the stored value when it is none of them (set in an earlier version or in Save rules),
+ * The presets, plus the stored value when it is none of them (set in an earlier version),
  * so the control shows what is really saved and never rewrites it on its own.
  */
 function withCurrent(
@@ -447,14 +464,18 @@ function gameOf(view: SaveView, profileId: string) {
 
 const GIB = 1024 ** 3
 
-/** The size limit per game in GB; empty is no limit. Saved when the field is left or Enter is pressed. */
-function GameCap({
+/** A size limit in GB; empty is no limit. Saved when the field is left or Enter is pressed. */
+function GbLimit({
   bytes,
   disabled,
+  label,
+  describedBy,
   onChange,
 }: {
   bytes: number | null
   disabled: boolean
+  label: string
+  describedBy: string
   onChange: (bytes: number | null) => void
 }) {
   const shown =
@@ -482,8 +503,8 @@ function GameCap({
       <input
         className="sh-input"
         inputMode="decimal"
-        aria-label="Size limit per game in GB"
-        aria-describedby="game-cap-desc"
+        aria-label={label}
+        aria-describedby={describedBy}
         aria-invalid={problem ? true : undefined}
         placeholder="No limit"
         value={text}
@@ -505,11 +526,52 @@ function GameCap({
 }
 
 /**
- * Settings › Save rules (Developer options): save definitions as JSON, approved folders and the total
- * limit for all backups, moved here from Saves & backups.
+ * Settings › Save rules (Developer options): each game's save profiles with the folders approved for it,
+ * save definitions as JSON, and what the backups take on disk. How backups work is in Saves & backups.
  */
 export function SaveRulesPage() {
-  return <SaveManagement />
+  const navigate = useNavigate()
+  const view = useSavesView(null)
+  const open = useMutation({ mutationFn: appIpc.openDataFolder })
+  const stored = view.data?.storedBytes
+  return (
+    <>
+      <div className="sh-set-grp">
+        <SettingRow
+          title="Backup settings are in Saves & backups"
+          description="Copies kept, daily copies and size limits. This page only holds the rules themselves."
+        >
+          <Button
+            onClick={() =>
+              void navigate({ to: '/settings', search: { page: 'saves' } })
+            }
+          >
+            Open Saves &amp; backups
+          </Button>
+        </SettingRow>
+      </div>
+      <SettingsSection title="Save profiles" plain>
+        <SaveProfiles view={view.data} problem={view.error} />
+      </SettingsSection>
+      <SettingsSection title="Storage">
+        <SettingRow
+          title="Backup files on disk"
+          description={`${view.isPending ? 'Measuring…' : stored == null ? 'Not measured' : formatBytes(stored)}, unfinished copies included. They are in the data folder, under backups.`}
+          extra={
+            open.isError ? (
+              <p className="sh-set-error" role="alert">
+                The data folder could not be opened.
+              </p>
+            ) : undefined
+          }
+        >
+          <Button variant="ghost" onClick={() => open.mutate()}>
+            Open data folder
+          </Button>
+        </SettingRow>
+      </SettingsSection>
+    </>
+  )
 }
 
 /** Settings › Saves & backups › one game's save history (Batch F2). */
@@ -599,9 +661,9 @@ export function SaveHistoryPage({ gameId }: { gameId: string }) {
           </Button>
         </span>
       </div>
-      {view.isError || openFolder.isError ? (
+      {view.isError || backup.isError || openFolder.isError ? (
         <p className="sh-set-error" role="alert">
-          {saveError(view.error ?? openFolder.error)}
+          {saveError(view.error ?? backup.error ?? openFolder.error)}
         </p>
       ) : null}
 

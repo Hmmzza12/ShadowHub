@@ -2,13 +2,19 @@ import { Button } from '@/components/feedback/button'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { diagnosticIpc } from '@/lib/ipc'
 
+/** A few entries first; "Show more" loads the older ones in bigger steps. */
+const FIRST_PAGE = 5
 const PAGE_SIZE = 25
 
 export function DiagnosticLogPanel() {
   const logs = useInfiniteQuery({
     queryKey: ['diagnostics', 'logs'],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => diagnosticIpc.page(pageParam, PAGE_SIZE),
+    queryFn: ({ pageParam }) =>
+      diagnosticIpc.page(
+        pageParam,
+        pageParam === null ? FIRST_PAGE : PAGE_SIZE,
+      ),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
   })
@@ -67,7 +73,7 @@ export function DiagnosticLogPanel() {
           busyLabel="Loading…"
           onClick={() => void logs.fetchNextPage()}
         >
-          Load older entries
+          Show more
         </Button>
       ) : null}
     </div>

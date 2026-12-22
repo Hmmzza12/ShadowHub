@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { diagnosticIpc } from '@/lib/ipc'
 import { defaultUiPreferences, uiIpc } from '@/lib/ui-ipc'
 import * as engine from '@/features/sound/engine'
-import { PrivacyPage, SoundPage } from './sound-privacy-pages'
+import { PrivacyPage } from './privacy-page'
+import { SoundPage } from './sound-page'
 
 function wrapper({ children }: { children: ReactNode }) {
   return (

@@ -139,7 +139,9 @@ it('adds a ROM folder with a found emulator and shows the dry-run count', async 
   )
   fireEvent.click(screen.getByRole('button', { name: 'Browse…' }))
   expect(await screen.findByText('E:\\Shelf\\PS2 discs')).toBeVisible()
-  expect(screen.getByLabelText('System')).toHaveValue('playstation-2')
+  expect(screen.getByRole('button', { name: 'System' })).toHaveTextContent(
+    'PlayStation 2',
+  )
   expect(await screen.findByText('Found 3 games in this folder')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
   await waitFor(() =>

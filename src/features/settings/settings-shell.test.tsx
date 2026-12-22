@@ -46,7 +46,6 @@ describe('settings shell (Batch E)', () => {
     ).toEqual([
       'Saves & backups',
       'Disk space',
-      'Save Guard & Discord',
       'Cloud & devices',
       'Connected accounts',
       'Plans & billing',
@@ -66,7 +65,7 @@ describe('settings shell (Batch E)', () => {
     configure()
     const nav = await renderAt('/settings')
     const row = within(nav).getByRole('button', {
-      name: /^Save Guard & Discord/,
+      name: /^Privacy & diagnostics/,
     })
     // Two parts and nothing else: the icon, then the text. Every name starts where every other one does.
     expect([...row.children].map((part) => part.className)).toEqual([
@@ -74,12 +73,11 @@ describe('settings shell (Batch E)', () => {
       'sh-settings__text',
     ])
     expect(row.querySelector('.sh-settings__label')!.textContent).toBe(
-      'Save Guard & Discord',
+      'Privacy & diagnostics',
     )
-    // Built in round 3E: no Preview chip any more (Settings redesign).
     expect(row.querySelector('.sh-settings__tag')).toBeNull()
     // The whole name is in the tooltip, for when a narrow row cuts it with an ellipsis.
-    expect(row).toHaveAttribute('title', 'Save Guard & Discord')
+    expect(row).toHaveAttribute('title', 'Privacy & diagnostics')
     // Finished pages have no chip.
     expect(
       within(nav)
@@ -90,7 +88,7 @@ describe('settings shell (Batch E)', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: 'Save Guard & Discord',
+        name: 'Privacy & diagnostics',
       }),
     ).toBeVisible()
   })

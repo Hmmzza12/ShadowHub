@@ -58,7 +58,7 @@ describe('identity error messages', () => {
 
   it('explains a revoked session for both global logout and a revoked PC', () => {
     const text = authError('identity_session_revoked')
-    expect(text).toMatch(/Log out all devices/)
+    expect(text).toMatch(/Sign out all PCs/)
     expect(text).toMatch(/PC was revoked from another device/)
     expect(text).toMatch(
       /local data is unchanged.*Wait 30 seconds, then sign in again/,

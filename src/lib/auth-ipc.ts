@@ -36,9 +36,9 @@ export function authError(error: unknown): string {
   const code = typeof error === 'string' ? error : ''
   const messages: Record<string, string> = {
     auth_password_changed_revocation_pending:
-      'Your password changed, but session revocation could not be confirmed. Keep this window open and retry Log out all devices when the service is available.',
+      'Your password changed, but session revocation could not be confirmed. Keep this window open and retry Sign out all PCs when the service is available.',
     auth_password_changed_provider_logout_pending:
-      'Your password changed and SHADOW HUB sessions were revoked. Provider logout could not be confirmed. Wait 30 seconds, sign in again, and retry Log out all devices.',
+      'Your password changed and SHADOW HUB sessions were revoked. Provider logout could not be confirmed. Wait 30 seconds, sign in again, and retry Sign out all PCs.',
     auth_linking_disabled:
       'Manual identity linking is a provider beta capability. The owner has not enabled it for this project.',
     auth_last_method:
@@ -56,7 +56,7 @@ export function authError(error: unknown): string {
     auth_session_revoked:
       'Your authentication session has expired or was revoked. Sign in again.',
     identity_session_revoked:
-      'This session was revoked, either by Log out all devices or because this PC was revoked from another device. Your local data is unchanged. Wait 30 seconds, then sign in again.',
+      'This session was revoked, either by Sign out all PCs or because this PC was revoked from another device. Your local data is unchanged. Wait 30 seconds, then sign in again.',
     identity_reauthentication_required:
       'Sign in again just before this action. If two-factor authentication is enabled, verify a fresh authenticator code.',
     auth_reauthentication_required:
@@ -87,4 +87,11 @@ export function authError(error: unknown): string {
       'The identity configuration does not match the approved Supabase project. Contact the service owner.',
   }
   return messages[code] ?? cloudError(error)
+}
+
+/** "s•••••@gmail.com": enough to recognise the address, not to read it. */
+export function maskEmail(email: string) {
+  const at = email.indexOf('@')
+  if (at < 1) return '•••••'
+  return `${email[0]}•••••${email.slice(at)}`
 }

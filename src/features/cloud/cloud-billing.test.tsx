@@ -76,10 +76,10 @@ it('keeps unconfigured billing explicit and offers no invented prices', async ()
   ).toBeInTheDocument()
   expect(ipc.plans).not.toHaveBeenCalled()
   expect(
-    screen.queryByRole('button', { name: /Subscribe/ }),
+    screen.queryByRole('button', { name: /^Choose / }),
   ).not.toBeInTheDocument()
   expect(
-    screen.getByText(/Local backups are free; only Cloud sync is paid/),
+    screen.getByText(/Local backups are free; only Cloud is paid/),
   ).toBeInTheDocument()
 })
 it('fetches prices on request and confirms before opening checkout without granting entitlement', async () => {
@@ -87,7 +87,7 @@ it('fetches prices on request and confirms before opening checkout without grant
   const client = show()
   await plans('monthly')
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+    await screen.findByRole('button', { name: 'Choose Cloud monthly' }),
   )
   expect(action).not.toHaveBeenCalled()
   expect(
@@ -96,9 +96,7 @@ it('fetches prices on request and confirms before opening checkout without grant
   expect(screen.getByText(/Review the final price/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Keep unchanged' }))
   expect(action).not.toHaveBeenCalled()
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Subscribe Cloud monthly' }),
-  )
+  fireEvent.click(screen.getByRole('button', { name: 'Choose Cloud monthly' }))
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm billing action' }),
   )
@@ -114,7 +112,7 @@ it('fetches prices on request and confirms before opening checkout without grant
   ).toBeInTheDocument()
   expect(client.getQueryData(['cloud', 'billing'])).toEqual(free)
   expect(
-    screen.getByRole('button', { name: 'Subscribe Cloud monthly' }),
+    screen.getByRole('button', { name: 'Choose Cloud monthly' }),
   ).toBeDisabled()
 })
 it('fails visibly when provider prices are unavailable', async () => {
@@ -125,7 +123,7 @@ it('fails visibly when provider prices are unavailable', async () => {
     'Prices are unavailable',
   )
   expect(
-    screen.queryByRole('button', { name: 'Subscribe Cloud monthly' }),
+    screen.queryByRole('button', { name: 'Choose Cloud monthly' }),
   ).not.toBeInTheDocument()
 })
 it('requires a provider preview followed by confirmation for a plan switch', async () => {
@@ -290,7 +288,7 @@ it('cancel renewal and management links need confirmation; no local feature is g
   await waitFor(() =>
     expect(action).toHaveBeenCalledWith({ action: 'cancel', confirmed: true }),
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Manage billing' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open Paddle portal ↗' }))
   expect(action).toHaveBeenCalledTimes(1)
   expect(
     screen.getByText(/No payment details are collected/),
@@ -301,7 +299,7 @@ it('uncertain checkout warns against another charge', async () => {
   show()
   await plans('yearly')
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Subscribe Cloud yearly' }),
+    await screen.findByRole('button', { name: 'Choose Cloud yearly' }),
   )
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm billing action' }),
@@ -315,7 +313,7 @@ it('a rejected checkout says nothing was charged and allows a retry', async () =
   show()
   await plans('monthly')
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+    await screen.findByRole('button', { name: 'Choose Cloud monthly' }),
   )
   fireEvent.click(
     screen.getByRole('button', { name: 'Confirm billing action' }),
@@ -345,7 +343,7 @@ it('activation polling stops after four reconciliations and never repeats checko
   show()
   await plans('monthly')
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+    await screen.findByRole('button', { name: 'Choose Cloud monthly' }),
   )
   vi.useFakeTimers()
   await act(async () => {
@@ -386,7 +384,7 @@ it('activation polls stay outside the 30 s throttle and a throttled poll is not 
   show()
   await plans('monthly')
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Subscribe Cloud monthly' }),
+    await screen.findByRole('button', { name: 'Choose Cloud monthly' }),
   )
   vi.useFakeTimers()
   await act(async () => {
@@ -428,14 +426,14 @@ it('formats provider minor units including zero-decimal currencies', () => {
 it('shows each tier for the chosen interval with tax-included prices and limits', async () => {
   show()
   await plans('monthly')
-  await screen.findAllByRole('button', { name: /^Subscribe / })
+  await screen.findAllByRole('button', { name: /^Choose / })
   const subscribe = () =>
     screen
-      .getAllByRole('button', { name: /^Subscribe / })
-      .map((b) => b.textContent)
+      .getAllByRole('button', { name: /^Choose / })
+      .map((b) => b.getAttribute('aria-label'))
   expect(subscribe()).toEqual([
-    'Subscribe Cloud monthly',
-    'Subscribe Cloud Plus monthly',
+    'Choose Cloud monthly',
+    'Choose Cloud Plus monthly',
   ])
   expect(
     screen.getByText(/^Yearly: Cloud .*29\.40, Cloud Plus .*47\.88/),
@@ -445,10 +443,11 @@ it('shows each tier for the chosen interval with tax-included prices and limits'
   ).toBeInTheDocument()
   await plans('yearly')
   expect(subscribe()).toEqual([
-    'Subscribe Cloud yearly',
-    'Subscribe Cloud Plus yearly',
+    'Choose Cloud yearly',
+    'Choose Cloud Plus yearly',
   ])
-  expect(screen.getByText('50 GB · 5 PCs · 1-year history')).toBeInTheDocument()
+  expect(screen.getByText('50 GB · 1-year history')).toBeInTheDocument()
+  expect(screen.getByText('Up to 5 PCs')).toBeInTheDocument()
   expect(screen.getAllByText('/ year, tax included')).toHaveLength(2)
   expect(
     screen.queryByRole('button', { name: 'Upgrade to Cloud Plus' }),

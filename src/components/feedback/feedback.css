@@ -18,6 +18,7 @@
   font-weight: var(--sh-weight-strong);
   white-space: nowrap;
   cursor: pointer;
+  user-select: none;
   transition:
     background-color var(--sh-motion-fast) ease-out,
     border-color var(--sh-motion-fast) ease-out;

@@ -78,19 +78,6 @@ describe('Preview screens (Part 5)', () => {
     expect(screen.getByText('Not available in the preview.')).toBeVisible()
   })
 
-  it('Save Guard and Discord are labelled Preview and their switches only change the sample', async () => {
-    configure()
-    show('/settings?page=saveguard')
-    expect(
-      await screen.findByRole('switch', { name: 'Save Guard' }),
-    ).toBeChecked()
-    expect(screen.getByRole('note')).toHaveTextContent('Preview')
-    fireEvent.click(screen.getByRole('switch', { name: 'Save Guard' }))
-    expect(screen.getByText(/Off: no copy is made at Play/)).toBeVisible()
-    fireEvent.click(screen.getByRole('switch', { name: 'Discord status' }))
-    expect(screen.queryByLabelText(/What friends would see/)).toBeNull()
-  })
-
   it('the sidebar marks the unfinished entries Preview and lists Stats', async () => {
     configure()
     show('/library')

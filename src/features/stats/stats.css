@@ -331,14 +331,8 @@
 }
 
 /* Disk space */
-.sh-disk {
-  display: grid;
-  gap: 18px;
-}
-.sh-disk__drives {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
+.sh-disk__drives,
+.sh-disk__list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -347,8 +341,10 @@
   display: grid;
   gap: 10px;
   padding: 16px 18px;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise);
+  border-top: 1px solid var(--sh-line);
+}
+.sh-disk__drive:first-child {
+  border-top: none;
 }
 .sh-disk__drivehead {
   display: flex;
@@ -393,17 +389,9 @@
   margin-right: 6px;
   border-radius: 2px;
 }
-.sh-disk__list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise);
-}
 .sh-disk__row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 80px minmax(0, 240px);
+  grid-template-columns: 36px minmax(0, 1fr) 80px minmax(0, 250px);
   align-items: center;
   gap: 14px;
   padding: 10px 18px;
@@ -422,8 +410,7 @@
   white-space: nowrap;
 }
 .sh-disk__name span,
-.sh-disk__none,
-.sh-disk__note {
+.sh-disk__none {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
 }
@@ -436,21 +423,6 @@
   justify-items: end;
   gap: 4px;
 }
-.sh-disk__own {
-  display: grid;
-  gap: 2px;
-  padding: 14px 18px;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise);
-}
-.sh-disk__own span {
-  color: var(--sh-text-2);
-  font-size: var(--sh-size-small);
-}
-.sh-disk__note {
-  margin: 0;
-}
-
 /* Studio: light titles and mono figures */
 :root[data-theme='studio'] .sh-statp__head h1,
 :root[data-theme='studio'] .sh-yir__side h1,

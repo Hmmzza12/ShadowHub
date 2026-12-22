@@ -59,6 +59,8 @@ pub struct RarestAchievement {
     pub icon_path: Option<String>,
     /// The share of players that unlocked it, in percent.
     pub percent: f64,
+    /// Where the unlock comes from, as the game's page tags it (STEAM, RA, RPCS3, LOCAL, BY YOU).
+    pub source: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -85,6 +87,9 @@ pub struct ProfileView {
     pub showcase: Vec<ShowcaseGame>,
     pub stats: ProfileStats,
 }
+
+/// Game id, game title, achievement name, icon, share of players, and who gave the unlock.
+type RarestRow = (String, String, String, Option<String>, f64, Option<String>);
 
 #[derive(Clone)]
 pub struct ProfileService {
@@ -148,9 +153,29 @@ fn rarest_sql(games: &str, overlays: &[String]) -> String {
         )
     };
     format!(
-        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND ({STATE}='unlocked'{overlaid})          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
+        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent,            CASE WHEN COALESCE({STATE},'')<>'unlocked' THEN 'overlay' WHEN observation.unlock_state='unlocked' THEN definition.provider_id ELSE 'corrected' END          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND ({STATE}='unlocked'{overlaid})          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
         selection_cte(games)
     )
+}
+
+/// The tag of where an unlock comes from, the same words as on a game's achievement list. A list without a
+/// tag of its own (a rule pack) has none.
+fn source_tag(from: Option<&str>) -> Option<&'static str> {
+    use crate::{providers, sources::ps3};
+    match from {
+        // Unlocked only by a list that adds to the one the game shows: local achievement files.
+        None | Some("overlay") => Some("LOCAL"),
+        Some("corrected") => Some("BY YOU"),
+        Some(providers::achievement_files::PROVIDER_ID) => Some("LOCAL"),
+        Some(providers::retroachievements::PROVIDER_ID) => Some("RA"),
+        Some(ps3::provider::PROVIDER_ID) => Some("RPCS3"),
+        Some(
+            providers::steam_achievements::PROVIDER_ID
+            | providers::steam_local_achievements::PROVIDER_ID
+            | providers::steam_public_list::PROVIDER_ID,
+        ) => Some("STEAM"),
+        Some(_) => None,
+    }
 }
 
 /// Games the library lists: not hidden by the person (and so not removed).
@@ -233,7 +258,7 @@ impl ProfileService {
 
     /// The three rarest achievements the person has unlocked (nothing is made up: none when none has a figure).
     async fn rarest(&self) -> Result<Vec<RarestAchievement>, String> {
-        let rows: Vec<(String, String, String, Option<String>, f64)> =
+        let rows: Vec<RarestRow> =
             sqlx::query_as(sqlx::AssertSqlSafe(rarest_sql(VISIBLE, &self.overlays)))
                 .fetch_all(&self.pool)
                 .await
@@ -241,12 +266,13 @@ impl ProfileService {
         Ok(rows
             .into_iter()
             .map(
-                |(game_id, game_title, name, icon_path, percent)| RarestAchievement {
+                |(game_id, game_title, name, icon_path, percent, from)| RarestAchievement {
                     game_id,
                     game_title,
                     name,
                     icon_path,
                     percent,
+                    source: source_tag(from.as_deref()).map(str::to_owned),
                 },
             )
             .collect())

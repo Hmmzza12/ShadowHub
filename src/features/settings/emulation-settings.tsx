@@ -34,10 +34,16 @@ import {
 import { ConfirmRemove } from './metadata-settings'
 import {
   Chip,
+  SelectField,
   RowActions,
   SettingRow,
   SettingsSection,
 } from './settings-controls'
+
+const SYSTEM_OPTIONS = SYSTEMS.map((item) => ({
+  value: item.id,
+  label: item.name,
+}))
 
 const KEY = ['settings', 'emulation'] as const
 const SOURCE = 'emulation-local'
@@ -731,21 +737,12 @@ function CustomEmulatorForm({
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <div className="sh-field">
-          <label htmlFor={`${id}-system`}>System</label>
-          <select
-            id={`${id}-system`}
-            className="sh-input"
-            value={system}
-            onChange={(event) => setSystem(event.target.value)}
-          >
-            {SYSTEMS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          label="System"
+          value={system}
+          options={SYSTEM_OPTIONS}
+          onChange={setSystem}
+        />
         <div className="sh-field">
           <label htmlFor={`${id}-args`}>
             Launch options ({'{rom}'} is the game file)
@@ -1147,41 +1144,27 @@ function RomFolderForm({
             </Button>
           </div>
         </div>
-        <div className="sh-field">
-          <label htmlFor={`${id}-system`}>System</label>
-          <select
-            id={`${id}-system`}
-            className="sh-input"
-            value={systemId}
-            onChange={(event) => chooseSystem(event.target.value)}
-          >
-            {SYSTEMS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-            {!system ? <option value={systemId}>{systemId}</option> : null}
-          </select>
-        </div>
-        <div className="sh-field">
-          <label htmlFor={`${id}-play`}>Play with</label>
-          <select
-            id={`${id}-play`}
-            className="sh-input"
-            value={chosen?.key ?? ''}
-            disabled={options.length === 0}
-            onChange={(event) => setPlay(event.target.value)}
-          >
-            {options.length === 0 ? (
-              <option value="">No emulator for this system</option>
-            ) : null}
-            {options.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          label="System"
+          value={systemId}
+          options={
+            system
+              ? SYSTEM_OPTIONS
+              : [...SYSTEM_OPTIONS, { value: systemId, label: systemId }]
+          }
+          onChange={chooseSystem}
+        />
+        <SelectField
+          label="Play with"
+          value={chosen?.key ?? ''}
+          disabled={options.length === 0}
+          options={
+            options.length
+              ? options.map(({ key, label }) => ({ value: key, label }))
+              : [{ value: '', label: 'No emulator for this system' }]
+          }
+          onChange={setPlay}
+        />
       </div>
       {systemId === 'playstation-3' ? (
         <p className="sh-set-note">

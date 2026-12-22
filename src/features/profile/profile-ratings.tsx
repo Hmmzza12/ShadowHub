@@ -6,6 +6,7 @@ import {
   type Progress,
   type ShelfGame,
 } from '@/lib/progress-ipc'
+import { SettingsSection } from '@/features/settings/settings-controls'
 import { hoursText } from '@/lib/stats-ipc'
 
 const HOW: Record<NonNullable<Progress['beatenAs']>, string> = {
@@ -13,6 +14,24 @@ const HOW: Record<NonNullable<Progress['beatenAs']>, string> = {
   story_sides: 'Story + sides',
   full: '100%',
   unknown: 'Beaten',
+}
+
+/** "Beaten 12 Dec · Story · rated 9": only what is known. */
+function beatenLine(game: ShelfGame) {
+  const how = game.beatenAs && game.beatenAs !== 'unknown'
+  return [
+    game.beatenAt
+      ? `Beaten ${new Date(game.beatenAt).toLocaleDateString(undefined, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })}`
+      : 'Beaten',
+    how ? HOW[game.beatenAs!] : '',
+    game.rating !== null ? `rated ${scoreText(game.rating)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function Cover({ game }: { game: ShelfGame }) {
@@ -43,19 +62,18 @@ export function ProfileRatings({ hoursMs }: { hoursMs: number }) {
   const data = shelves.data
   if (!data) return null
   return (
-    <div className="sh-profile-section">
-      <h2>Beaten and rated</h2>
+    <SettingsSection title="Beaten and rated" plain>
       <dl className="sh-ratings__stats">
         <div>
           <dt>Beaten</dt>
           <dd>{data.beaten.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>100%</dt>
+          <dt>Completed 100%</dt>
           <dd>{data.hundred.toLocaleString()}</dd>
         </div>
         <div>
-          <dt>Avg rating</dt>
+          <dt>Average rating</dt>
           <dd>
             {data.averageRating === null
               ? '–'
@@ -88,15 +106,10 @@ export function ProfileRatings({ hoursMs }: { hoursMs: number }) {
                 <span className="sh-shelf__thumb">
                   <CachedArtwork id={game.coverId} alt="" fallback={null} />
                 </span>
-                <b>{game.title}</b>
-                <span className="sh-shelf__how">
-                  {HOW[game.beatenAs ?? 'unknown']}
+                <span className="sh-shelf__text">
+                  <b>{game.title}</b>
+                  <span>{beatenLine(game)}</span>
                 </span>
-                {game.rating !== null ? (
-                  <span className="sh-shelf__rate">
-                    {scoreText(game.rating)}
-                  </span>
-                ) : null}
               </li>
             ))}
           </ul>
@@ -126,6 +139,6 @@ export function ProfileRatings({ hoursMs }: { hoursMs: number }) {
           Rate a game from its page (Rate) and it shows up here.
         </p>
       ) : null}
-    </div>
+    </SettingsSection>
   )
 }

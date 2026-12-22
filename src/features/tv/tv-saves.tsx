@@ -7,7 +7,7 @@ import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { cloudIpc } from '@/lib/cloud-ipc'
-import { saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
+import { saveError, saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import {
   FAVORITE_HINT,
@@ -125,6 +125,12 @@ export function TvSaves() {
         detail: current!.title,
       })
     },
+    onError: (error) =>
+      toasts.done({
+        kind: 'error',
+        title: 'Not backed up',
+        detail: saveError(error),
+      }),
   })
   const pin = useMutation({
     mutationFn: (snapshot: SaveSnapshot) =>
@@ -137,11 +143,11 @@ export function TvSaves() {
       refresh()
       toasts.done({ title: 'Save restored', detail: current?.title ?? '' })
     },
-    onError: () =>
+    onError: (error) =>
       toasts.done({
         kind: 'error',
         title: 'The restore didn’t finish',
-        detail: 'Your current save is unchanged.',
+        detail: saveError(error),
       }),
   })
   // Restoring is asked in a Shadow Mode modal that starts on Cancel.
@@ -283,7 +289,7 @@ export function TvSaves() {
             <p className="tv-saves__note">
               {__BETA__
                 ? 'Backed up on this PC. Cloud arrives after the beta.'
-                : 'Backed up on this PC. Cloud keeps your saves on every PC you play on. Plans are on the desktop, in Plans & billing.'}
+                : 'Backed up on this PC. Cloud keeps your saves on the PCs you sign in to. Plans are on the desktop, in Plans & billing.'}
             </p>
           ) : null}
           <div className="tv-collections__actions">
