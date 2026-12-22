@@ -24,6 +24,7 @@ target/
 *.local.secret
 credentials.local.*
 /cloud/wrangler.sandbox.jsonc
+/cloud/wrangler.lists.jsonc
 *.pem
 *.p12
 *.pfx

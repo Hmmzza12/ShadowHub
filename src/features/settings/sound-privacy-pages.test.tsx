@@ -98,6 +98,29 @@ describe('Privacy & diagnostics (Batch E6)', () => {
     ).toBeVisible()
   })
 
+  it('says in the beta what the achievement-list server gets, keeps and for how long', () => {
+    vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
+      entries: [],
+      nextCursor: null,
+      malformedEntriesSkipped: 0,
+    })
+    Object.assign(globalThis, { __BETA__: true })
+    try {
+      render(<PrivacyPage />, { wrapper })
+      const row = screen.getByText(/public achievement list is needed/)
+      for (const words of [
+        'its Steam app number and your Windows language go to SHADOW HUB’s server, hosted on Cloudflare',
+        'sees your IP address but doesn’t save it',
+        'deleted within 3 hours, and from Cloudflare’s backups after 7 days',
+        'Lists are kept for about 37 days at most',
+        'No account, game names or play history are sent.',
+      ])
+        expect(row).toHaveTextContent(words)
+    } finally {
+      Object.assign(globalThis, { __BETA__: false })
+    }
+  })
+
   it('lists every file in the zip before saving, and saves exactly that export', async () => {
     vi.spyOn(diagnosticIpc, 'page').mockResolvedValue({
       entries: [],

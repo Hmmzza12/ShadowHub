@@ -2,7 +2,9 @@
 // per-user NSIS installer (unsigned), a scan of the result, and the installer plus its SHA-256 in
 // the folder given with --out. Never run the two halves apart: a half-applied beta would show
 // Cloud in the page or open it in the program.
-// node scripts/beta/build-beta.mjs --out <folder>
+// --lists names the server for achievement lists (scripts/beta/lists-address.mjs), or `none`. Accounts and payments
+// stay closed either way.
+// node scripts/beta/build-beta.mjs --out <folder> --lists <https address | none>
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -13,16 +15,30 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { listsAddress } from './lists-address.mjs'
 import { scanBeta } from './scan-beta.mjs'
 
 const outIndex = process.argv.indexOf('--out')
 if (outIndex < 0 || !process.argv[outIndex + 1]) {
-  console.error('usage: node scripts/beta/build-beta.mjs --out <folder>')
+  console.error(
+    'usage: node scripts/beta/build-beta.mjs --out <folder> --lists <https address | none>',
+  )
+  process.exit(2)
+}
+let lists
+try {
+  lists = listsAddress(process.argv)
+} catch (error) {
+  console.error(error.message)
   process.exit(2)
 }
 const out = resolve(process.argv[outIndex + 1])
 const root = resolve(import.meta.dirname, '..', '..')
 const env = { ...process.env, VITE_BETA: '1' }
+// Never whatever this PC happens to have set.
+delete env.VITE_CLOUD_ENDPOINT
+if (lists) env.VITE_CLOUD_ENDPOINT = lists
+console.log('achievement lists:', lists || 'no server')
 delete env.VITE_TEST_SERVICE
 delete env.VITE_DESIGN_PREVIEW
 
@@ -47,6 +63,16 @@ if (Object.keys(scan.page).length) {
   console.error(
     'The page of this beta still carries Cloud or test-service words.',
   )
+  process.exit(1)
+}
+
+if (
+  lists &&
+  !readFileSync(join(root, 'src-tauri', 'target', 'release', 'shadow-hub.exe'))
+    .toString('latin1')
+    .includes(lists)
+) {
+  console.error('The program does not carry the achievement-list address.')
   process.exit(1)
 }
 

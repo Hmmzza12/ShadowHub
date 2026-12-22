@@ -1,6 +1,9 @@
-import { hash, requireValue } from '../http.ts'
+import { requireValue } from '../http.ts'
+import { limitIdentity } from '../limits.ts'
 import type { Actor, Env, IdentityProvider, IdentitySubject } from '../types.ts'
 import { productionIdentity } from './supabase.ts'
+
+export { limitIdentity }
 
 export function identityKey(identity: IdentitySubject): string {
   return identity.provider === 'development'
@@ -27,20 +30,6 @@ export async function pinIdentity(
     'identity_environment_mismatch',
     503,
   )
-}
-export async function limitIdentity(
-  env: Env,
-  key: string,
-  maximum: number,
-  code = 'identity_rate_limited',
-): Promise<void> {
-  const start = Math.floor(Date.now() / 900_000) * 900_000
-  const row = await env.DB.prepare(
-    'INSERT INTO identity_limits(key_hash,window_start,attempts) VALUES(?,?,1) ON CONFLICT(key_hash) DO UPDATE SET window_start=excluded.window_start,attempts=CASE WHEN window_start=excluded.window_start THEN attempts+1 ELSE 1 END RETURNING attempts',
-  )
-    .bind(await hash(key), start)
-    .first<{ attempts: number }>()
-  requireValue(row && row.attempts <= maximum, code, 429)
 }
 export async function audit(
   env: Env,

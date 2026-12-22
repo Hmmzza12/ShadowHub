@@ -9,6 +9,15 @@ import { ExportDiagnostics } from './export-diagnostics'
 import { useProviderKeys } from './key-status'
 import { Chip, SettingRow, SettingsSection } from './settings-controls'
 
+const LISTS_SENT =
+  'When a game’s public achievement list is needed, its Steam app number and your Windows language go to SHADOW HUB’s server, hosted on Cloudflare.'
+const LISTS_NOT_SENT = 'No account, game names or play history are sent.'
+// The beta asks the lists-only server (cloud/src/lists-gate.ts): the code of an address goes with the second hourly
+// clean-up after it was made, lists 30 days after their 7, and the free database's own backups after 7 days.
+const LISTS_SERVER = `${LISTS_SENT} The server sees your IP address but doesn’t save it. When it has to ask Steam for a list, it keeps a code made from your IP address, to share the limit fairly. The code is deleted within 3 hours, and from Cloudflare’s backups after 7 days. Lists are kept for about 37 days at most and say nothing about you. ${LISTS_NOT_SENT}`
+// The full Cloud (cloud/src/limits.ts).
+const LISTS_CLOUD = `${LISTS_SENT} The server sees your IP address and keeps only a hash of it for about a day. ${LISTS_NOT_SENT}`
+
 /**
  * Privacy & diagnostics: every service the app contacts, what it is sent and when. Each row was checked
  * against the code that makes the request; change the row when that code changes. A row says "Automatic",
@@ -73,7 +82,7 @@ export function PrivacyPage() {
         <Sent
           title="Achievement lists"
           when={lists ? 'Automatic' : false}
-          description={`When a game’s public achievement list is needed, its Steam app number and the app’s language go to SHADOW HUB’s server. The server sees your IP address and keeps only a hash of it for about a day. No account and no game names are sent.${lists ? '' : ' This version of the app doesn’t use it.'}`}
+          description={`${__BETA__ ? LISTS_SERVER : LISTS_CLOUD}${lists ? '' : ' This version of the app doesn’t use it.'}`}
         />
         <Sent
           title="Cloud"
