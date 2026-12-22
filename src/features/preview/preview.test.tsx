@@ -1,7 +1,14 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
+import { SmartCollections, WhatToPlay } from './preview-pages'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
 import { libraryIpc, playIpc } from '@/lib/ipc'
 import { storeIpc } from '@/lib/store-ipc'
@@ -32,15 +39,11 @@ function configure() {
   vi.spyOn(storeIpc, 'count').mockResolvedValue(0)
 }
 
-const show = (path: string) =>
-  render(<App history={createMemoryHistory({ initialEntries: [path] })} />)
-
 afterEach(() => vi.restoreAllMocks())
 
 describe('Preview screens (Part 5)', () => {
   it('What to play tonight says it is a preview, shows sample picks and lets one be skipped', async () => {
-    configure()
-    show('/discover/play')
+    render(<WhatToPlay />)
     expect(
       await screen.findByRole('heading', {
         name: 'What should I play tonight?',
@@ -57,8 +60,7 @@ describe('Preview screens (Part 5)', () => {
   })
 
   it('Smart collections shows how rules will work, with a sample count and nothing saved', async () => {
-    configure()
-    show('/discover/smart')
+    render(<SmartCollections />)
     const rules = await screen.findByRole('list', { name: 'Rules' })
     expect(within(rules).getAllByRole('listitem')).toHaveLength(3)
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -78,18 +80,24 @@ describe('Preview screens (Part 5)', () => {
     expect(screen.getByText('Not available in the preview.')).toBeVisible()
   })
 
-  it('the sidebar marks the unfinished entries Preview and lists Stats', async () => {
+  it('are in no menu, and their addresses go to the library', async () => {
     configure()
-    show('/library')
-    const discover = await screen.findAllByRole('region', { name: 'Discover' })
-    const links = within(discover[0]!).getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('title'))).toEqual([
-      'What to play tonight',
-      'Store',
-      'Wishlist',
-      'Stats',
-    ])
-    expect(within(links[0]!).getByText('Preview')).toBeInTheDocument()
-    expect(within(links[3]!).queryByText('Preview')).toBeNull()
+    for (const address of ['/discover/play', '/discover/smart']) {
+      const history = createMemoryHistory({ initialEntries: [address] })
+      const app = render(<App history={history} />)
+      const discover = await screen.findAllByRole('region', {
+        name: 'Discover',
+      })
+      await waitFor(() => expect(history.location.pathname).toBe('/library'))
+      expect(
+        within(discover[0]!)
+          .getAllByRole('link')
+          .map((link) => link.getAttribute('title')),
+      ).toEqual(['Store', 'Wishlist', 'Stats'])
+      expect(screen.queryByText(/sample/i)).toBeNull()
+      expect(document.querySelector('[href*="/discover/smart"]')).toBeNull()
+      expect(document.querySelector('[href*="/discover/play"]')).toBeNull()
+      app.unmount()
+    }
   })
 })

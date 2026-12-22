@@ -28,6 +28,7 @@ import {
 import { StoreMark } from '@/components/library/store-mark'
 import { AchievementPanel } from '@/features/library/achievement-panel'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import { GameName } from '@/features/library/game-name'
 import { GameSaves } from '@/features/saves/game-saves'
 import { libraryIpc, type GameExtras, type LibraryItem } from '@/lib/ipc'
 import { rateSheet } from '@/features/rating/rate-store'
@@ -357,16 +358,7 @@ function Hero({
           </p>
         ) : null}
         <h1 id="details-title" className="sh-hero__title">
-          {facts.logoId ? (
-            <CachedArtwork
-              id={facts.logoId}
-              alt={game.title}
-              className="sh-hero__logo"
-              fallback={<>{game.title}</>}
-            />
-          ) : (
-            game.title
-          )}
+          <GameName title={game.title} logoId={facts.logoId ?? game.logoId} />
         </h1>
         <div className="sh-hero__meta">
           {meta.join(' · ')}

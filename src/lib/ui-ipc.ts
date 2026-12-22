@@ -39,6 +39,8 @@ export interface UiPreferences {
   startupAnimation: boolean
   /** D68: library tiles are cover art only (clean) or have a slim strip under the art (detailed). */
   libraryTiles: LibraryTiles
+  /** A game's own logo stands in for its name on its page and in the library's side panel. */
+  gameLogos: boolean
 }
 
 export const defaultUiPreferences: UiPreferences = {
@@ -59,6 +61,7 @@ export const defaultUiPreferences: UiPreferences = {
   glassStrength: 'calm',
   startupAnimation: true,
   libraryTiles: 'clean',
+  gameLogos: true,
 }
 
 export const uiIpc = {

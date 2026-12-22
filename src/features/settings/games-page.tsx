@@ -13,7 +13,7 @@ const WINDOW = [
   ['minimize', 'Minimize'],
 ] as const
 
-/** Games & launching (Batch E4): D39 window behaviour, start-up options and the close button. */
+/** Games & launching (Batch E4): D39 window behaviour, the first launch of a game and the F11 shortcut. */
 export function GamesPage() {
   const ui = useUiPreferences()
   const client = useQueryClient()

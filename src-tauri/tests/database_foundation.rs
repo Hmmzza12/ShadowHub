@@ -190,6 +190,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "save_size_skips",
             "save_snapshot_files",
             "save_snapshots",
+            "save_suggestions_later",
             "scan_runs",
             "session_tracking",
             "source_identifiers",
@@ -202,6 +203,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "user_collection_members",
             "user_collections",
             "user_profile",
+            "version_notice",
             "wishlist_entries",
             "wishlist_meta",
         ]

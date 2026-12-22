@@ -139,6 +139,17 @@ export interface RestoreBatch {
   items: RestoreBatchItem[]
   canUndo: boolean
 }
+/** A save folder a store keeps for a game, waiting for the person's approval. */
+export interface SaveSuggestion {
+  gameId: string
+  gameTitle: string
+  profile: string
+  path: string
+  changedAt: number | null
+  later: boolean
+}
+const named = (picks: SaveSuggestion[]) =>
+  picks.map(({ gameId, path }) => ({ gameId, path }))
 export const saveIpc = {
   view: (gameId: string | null) => invoke<SaveView>('save_view', { gameId }),
   create: (
@@ -204,6 +215,17 @@ export const saveIpc = {
     }),
   discover: (gameId: string, definition: string | null) =>
     invoke<SaveCandidate[]>('save_discover', { gameId, definition }),
+  /** Save folders found for games that have none approved. Only looks. */
+  suggestions: () => invoke<SaveSuggestion[]>('save_suggestions'),
+  /** Makes a save profile for each of these; nothing is backed up yet. */
+  approveSuggestions: (picks: SaveSuggestion[]) =>
+    invoke<{
+      approved: number
+      failed: { gameId: string; path: string; code: string }[]
+    }>('save_suggestions_approve', { picks: named(picks), confirmed: true }),
+  /** "Not now": remembered, so these aren't suggested again. */
+  suggestionsLater: (picks: SaveSuggestion[]) =>
+    invoke<void>('save_suggestions_later', { picks: named(picks) }),
 }
 /** An approved path as Windows shows it: it is stored in the long form, "\\?\C:\…". */
 export function plainPath(path: string) {

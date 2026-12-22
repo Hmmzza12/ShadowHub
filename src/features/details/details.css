@@ -97,14 +97,6 @@
   line-height: 1;
   color: var(--sh-foreground);
 }
-.sh-hero__logo,
-.sh-hero__logo > img {
-  display: block;
-  max-width: min(480px, 60%);
-  max-height: 120px;
-  object-fit: contain;
-  object-position: left bottom;
-}
 .sh-hero__meta {
   display: flex;
   flex-wrap: wrap;

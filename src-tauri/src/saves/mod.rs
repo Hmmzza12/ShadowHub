@@ -10,3 +10,4 @@ pub mod restore;
 mod safety_tests;
 pub mod service;
 pub mod store;
+pub mod suggestions;

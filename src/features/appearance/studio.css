@@ -251,7 +251,7 @@
 }
 
 /* Plans & billing (ST9): three flat cards, light names, big monospace prices, the Cloud card ringed
-   in blue; the buttons say "Current plan" and "Coming after the beta". */
+   in blue; the free card says "Current plan", the others "Coming after the beta" in plain words. */
 :root[data-theme='studio'] .sh-plans {
   gap: 16px;
 }
@@ -290,10 +290,6 @@
 }
 :root[data-theme='studio'] .sh-pc__current {
   background: none;
-  font-weight: 500;
-}
-:root[data-theme='studio'] .sh-pc__soon {
-  background: color-mix(in srgb, var(--sh-accent) 30%, var(--sh-raise));
   font-weight: 500;
 }
 :root[data-theme='studio'] .sh-pc li {

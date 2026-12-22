@@ -500,12 +500,9 @@ function SidebarPanel({
         </Section>
 
         <Section title="Discover">
-          <PageItem
-            page="play"
-            label="What to play tonight"
-            icon={<Icon name="moon" />}
-            preview
-          />
+          {/* "What to play tonight" and "Smart collections" are sample pages (preview-pages.tsx): out of the
+              menu until they work with the person's own games. A finished one goes back here and in
+              discover-page.tsx. */}
           <PageItem page="store" label="Store" icon={<Icon name="bag" />} />
           <PageItem
             page="wishlist"
@@ -610,12 +607,6 @@ function SidebarPanel({
                 </button>
               </div>
             )}
-          />
-          <PageItem
-            page="smart"
-            label="Smart collections"
-            icon={<Icon name="layers" />}
-            preview
           />
         </Section>
         {(c?.hidden ?? 0) > 0 ? (
