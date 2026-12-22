@@ -30,8 +30,9 @@ export function AccountSettings({
     retry: false,
     refetchInterval: 2000,
   })
-  const [configuredEndpoint, setEndpoint] = useState(__CLOUD_ENDPOINT__)
-  const endpoint = account?.endpoint ?? configuredEndpoint
+  // The address this build was made with (a development build can name another in VITE_CLOUD_ENDPOINT).
+  // It is never asked for or shown.
+  const endpoint = account?.endpoint ?? __CLOUD_ENDPOINT__
   const [name, setName] = useState('My PC')
   const [email, setEmail] = useState('')
   const [mode, setMode] = useState<'sign_in' | 'sign_up' | 'recover'>('sign_in')
@@ -152,23 +153,7 @@ export function AccountSettings({
       }}
     >
       <label className="sh-cloud-field">
-        SHADOW HUB Cloud service URL
-        <input
-          className="sh-input"
-          type="url"
-          value={endpoint}
-          onChange={(e) => setEndpoint(e.target.value)}
-          placeholder="https://your-cloud-service.example"
-          required
-          disabled={busy || flow}
-        />
-      </label>
-      <p className="sh-set-note">
-        Use only the HTTPS service address supplied by the owner. Never enter a
-        Supabase admin key here.
-      </p>
-      <label className="sh-cloud-field">
-        PC display name
+        This PC’s name in Cloud
         <input
           className="sh-input"
           value={name}
@@ -278,8 +263,8 @@ export function AccountSettings({
     <>
       <p className="sh-set-note">
         Add a backup authenticator so you can recover access if you lose your
-        primary one. Supabase does not provide recovery codes here; losing every
-        factor may require provider support.
+        primary one. There are no recovery codes, so losing every authenticator
+        can lock you out.
       </p>
       {enrollment && (
         <div className="sh-cloud-key">
@@ -429,33 +414,25 @@ export function AccountSettings({
       )}
 
       {signedIn && (
-        <SettingsSection title="Sign-in">
-          <SettingRow
-            title="Email"
-            description="Used to sign in and for receipts."
-          >
-            <span className="sh-glist__muted">
-              {state.data?.email ? maskEmail(state.data.email) : 'Not loaded'}
-            </span>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void submit({ type: 'security' })}
-            >
-              Refresh account security
-            </Button>
-          </SettingRow>
+        <SettingsSection title="Security">
           <SettingRow
             title="Sign-in methods"
             description={
               <>
                 {state.data?.methods.join(', ') || 'Not loaded'}
                 {!state.data?.manualLinking
-                  ? ' · Manual linking is disabled for this provider configuration.'
+                  ? ' · Linking another method isn’t available.'
                   : ''}
               </>
             }
           >
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void submit({ type: 'security' })}
+            >
+              Refresh
+            </Button>
             <Button
               variant="secondary"
               disabled={busy || !state.data?.manualLinking}
@@ -476,7 +453,7 @@ export function AccountSettings({
                 <span className="sh-set-row__desc">
                   {status === 'recovery_ready'
                     ? 'Reset your password now.'
-                    : 'Add or change a Supabase password.'}
+                    : 'Add or change the password you sign in with.'}
                 </span>
               </span>
               <span className="sh-set-link">Change password…</span>
@@ -549,12 +526,8 @@ export function AccountSettings({
             {factors}
           </details>
           <SettingRow
-            title="If you forget your password"
-            description="Use Forgot password? when signing in, from any device. Google-only accounts recover through Google; a Supabase reset cannot change a Google password."
-          />
-          <SettingRow
-            title="Sessions"
-            description="Sign in again before sensitive actions. If two-step verification is on, enter a fresh code. Refreshing a session alone is not reauthentication."
+            title="Sign out everywhere"
+            description="Signs out every PC. Local data on each PC stays."
           >
             <Button
               variant="secondary"
@@ -563,10 +536,16 @@ export function AccountSettings({
                 setConfirm({ type: 'logout_all', confirmed: true })
               }
             >
-              Log out all devices
+              Sign out all PCs
             </Button>
           </SettingRow>
         </SettingsSection>
+      )}
+      {signedIn && (
+        <p className="sh-set-note">
+          Forgot your password? Use “Forgot password?” when signing in. A
+          Google-only account is recovered through Google.
+        </p>
       )}
 
       {status === 'mfa_required' && (
@@ -575,8 +554,14 @@ export function AccountSettings({
         </SettingsSection>
       )}
 
+      {!signedIn && !endpoint ? (
+        <p className="sh-set-note" role="note">
+          This version of SHADOW HUB can’t sign in to Cloud yet.
+        </p>
+      ) : null}
       <details
         id={SENSITIVE_SIGN_IN_ID}
+        hidden={!endpoint || undefined}
         className={signedIn ? 'sh-set-more' : 'sh-set-sec sh-account-signin'}
         open={!signedIn}
       >
@@ -614,12 +599,10 @@ export function AccountSettings({
           </span>
         </div>
       )}
-      {!signedIn && (
+      {!signedIn && endpoint && (
         <p className="sh-set-note">
-          Google-only account recovery happens through Google. Supabase password
-          recovery cannot reset your Google password. Verified identity linking
-          is handled by Supabase; manual linking is beta and must be enabled by
-          the owner.
+          A Google-only account is recovered through Google: “Forgot password?”
+          can’t reset a Google password.
         </p>
       )}
       {confirm && (
@@ -632,7 +615,7 @@ export function AccountSettings({
             {confirm.type === 'link_google' || confirm.type === 'unlink_google'
               ? 'Change the Google identity linked to this account? Keep a verified working sign-in method before disconnecting Google.'
               : confirm.type === 'logout_all'
-                ? 'Revoke all SHADOW HUB sessions and request global Supabase logout? Local data stays on each PC.'
+                ? 'Sign out of SHADOW HUB on every PC, this one too? Local data stays on each PC.'
                 : 'Remove this authenticator? Make sure another usable sign-in and backup factor is available.'}
           </span>
           <span className="sh-alert__actions">
@@ -656,11 +639,4 @@ export function AccountSettings({
       )}
     </>
   )
-}
-
-/** "s•••••@gmail.com": enough to recognise the address, not to read it. */
-function maskEmail(email: string) {
-  const at = email.indexOf('@')
-  if (at < 1) return '•••••'
-  return `${email[0]}•••••${email.slice(at)}`
 }

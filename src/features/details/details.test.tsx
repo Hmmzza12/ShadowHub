@@ -839,7 +839,7 @@ describe('the save folder on the Saves card (Settings redesign)', () => {
     return view
   }
 
-  it('says a folder SHADOW HUB found is found automatically', async () => {
+  it('says when the folder is Steam’s own', async () => {
     configure({ saves: withFolder('C:\\Users\\You\\Saved Games\\Star Drift') })
     vi.spyOn(saveIpc, 'discover').mockResolvedValue([
       {
@@ -853,10 +853,10 @@ describe('the save folder on the Saves card (Settings redesign)', () => {
     ])
     await renderDetails()
     expect(
-      await within(side()).findByText(/Save folder · found automatically/),
+      await within(side()).findByText(/Save folder · Steam’s save folder/),
     ).toBeVisible()
     expect(
-      within(side()).queryByRole('button', { name: 'Use automatic' }),
+      within(side()).queryByRole('button', { name: 'Use Steam’s save folder' }),
     ).toBeNull()
   })
 
@@ -1116,7 +1116,7 @@ describe('The Saves and News tabs in the new style (C5)', () => {
     await waitFor(() => expect(saveIpc.backup).toHaveBeenCalledWith('p-1'))
   })
 
-  it('Saves: no save location is a centred card with Find it automatically and Set location…', async () => {
+  it('Saves: no save location is a centred card with Look in Steam’s save folder and Set location…', async () => {
     configure({ saves: { ...saves(0), profiles: [] } })
     const discover = vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
     await renderDetails('/game/g-1?tab=saves')
@@ -1126,7 +1126,9 @@ describe('The Saves and News tabs in the new style (C5)', () => {
       within(panel).getByRole('button', { name: 'Set location…' }),
     ).toBeVisible()
     fireEvent.click(
-      within(panel).getByRole('button', { name: 'Find it automatically' }),
+      within(panel).getByRole('button', {
+        name: 'Look in Steam’s save folder',
+      }),
     )
     await waitFor(() => expect(discover).toHaveBeenCalledWith('g-1', null))
   })

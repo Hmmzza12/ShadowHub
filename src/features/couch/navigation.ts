@@ -2,8 +2,18 @@ import { nearest } from '@/features/controller/spatial'
 import type { Direction } from '@/features/controller/input'
 
 export const MODE_EVENT = 'shadow-couch-mode'
-export function requestCouchMode(fullscreen: boolean) {
-  window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: fullscreen }))
+/** What the mode event carries: on or off, and the Shadow Mode page to open instead of Home. */
+export interface ModeRequest {
+  fullscreen: boolean
+  page?: '/tv/profile'
+}
+export function requestCouchMode(
+  fullscreen: boolean,
+  page?: ModeRequest['page'],
+) {
+  window.dispatchEvent(
+    new CustomEvent<ModeRequest>(MODE_EVENT, { detail: { fullscreen, page } }),
+  )
 }
 export function eraseLast(value: string) {
   const parts = [

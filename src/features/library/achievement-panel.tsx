@@ -475,7 +475,7 @@ export function AchievementPanel({
                     onClick={() =>
                       void navigate({
                         to: '/settings',
-                        search: { page: 'library' },
+                        search: { page: 'connected' },
                       })
                     }
                   >
@@ -679,7 +679,7 @@ export function AchievementPanel({
       summary.unlocked < summary.total ? (
         <p className="ach-note">
           This game&apos;s local setup isn&apos;t recording achievements right
-          now. You can tick the ones you&apos;ve done by hand.
+          now.
         </p>
       ) : null}
       {data.canTick ? <p className="ach-note">{data.message}</p> : null}

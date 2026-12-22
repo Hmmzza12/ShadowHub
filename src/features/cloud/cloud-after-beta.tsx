@@ -31,12 +31,12 @@ const BETA_PLANS = [
   {
     id: 'cloud',
     name: 'Cloud',
-    line: 'Saves on every PC',
+    line: 'Saves and library on your PCs',
     price: PRICE_LATER,
     features: [
       '10 GB encrypted save storage',
-      'Saves synced on every PC',
-      'Restore from the Cloud on any PC',
+      'Saves and library on up to 2 PCs',
+      'Restore from the Cloud on either PC',
     ],
   },
   {
@@ -46,6 +46,7 @@ const BETA_PLANS = [
     price: PRICE_LATER,
     features: [
       '25 GB encrypted save storage',
+      'Up to 5 PCs',
       'Restore points: any date',
       'Plus badge',
     ],

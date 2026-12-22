@@ -145,15 +145,34 @@ export function Dropdown({
       )?.focus()
   }, [open])
   const move = (event: KeyboardEvent) => {
-    const step =
-      event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-    if (!open || !step) return
-    event.preventDefault()
+    if (!open) return
+    if (event.key === 'Escape') {
+      // Closes the list only, not what it is in.
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      trigger.current?.focus()
+      return
+    }
     const items = [
       ...(box.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
     ]
     const at = items.indexOf(document.activeElement as HTMLElement)
-    items[Math.min(items.length - 1, Math.max(0, at + step))]?.focus()
+    const step =
+      event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+    let next: HTMLElement | undefined
+    if (step) next = items[Math.min(items.length - 1, Math.max(0, at + step))]
+    else if (event.key === 'Home') next = items[0]
+    else if (event.key === 'End') next = items.at(-1)
+    else if (/^[\p{L}\p{N}]$/u.test(event.key) && !event.ctrlKey) {
+      // A letter goes to the next choice that starts with it, as in Windows' own lists.
+      const letter = event.key.toLowerCase()
+      next = [...items.slice(at + 1), ...items.slice(0, at + 1)].find((item) =>
+        item.textContent?.trim().toLowerCase().startsWith(letter),
+      )
+    } else return
+    event.preventDefault()
+    next?.focus()
   }
   return (
     <div

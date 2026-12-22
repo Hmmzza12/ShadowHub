@@ -433,6 +433,29 @@ impl AchievementStore {
         Ok(())
     }
 
+    /// Locks again what one provider said was unlocked for a game, when its evidence is gone. A read never
+    /// does this by itself ([`Self::apply`] keeps an unlock). Corrections, ticks by hand and every other
+    /// provider's unlocks stay.
+    pub async fn clear_unlocks(
+        &self,
+        game_id: &str,
+        provider_id: &str,
+        now: i64,
+    ) -> Result<u64, String> {
+        sqlx::query(
+            "UPDATE achievement_observations SET unlock_state='locked',unlocked_at=NULL, \
+             progress_current=NULL,progress_target=NULL,observed_at=MAX(observed_at,?) \
+             WHERE game_id=? AND provider_id=? AND unlock_state='unlocked'",
+        )
+        .bind(now)
+        .bind(game_id)
+        .bind(provider_id)
+        .execute(&self.pool)
+        .await
+        .map(|done| done.rows_affected())
+        .map_err(db_error)
+    }
+
     pub async fn set_icon_path(
         &self,
         game_id: &str,

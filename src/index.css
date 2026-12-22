@@ -351,6 +351,12 @@
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
     --tw-ring-offset-color: var(--sh-background);
   }
+  /* A label is not text to select: dragging over a button marks nothing. */
+  button,
+  summary,
+  [role='button'] {
+    user-select: none;
+  }
 }
 
 @layer components {

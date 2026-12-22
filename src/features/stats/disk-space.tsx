@@ -1,10 +1,16 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { CachedArtwork } from '@/features/library/cached-artwork'
+import {
+  SettingRow,
+  SettingsSection,
+} from '@/features/settings/settings-controls'
 import { ago } from '@/features/shell/shell-data'
-import { playIpc } from '@/lib/ipc'
+import { diagnosticIpc, playIpc } from '@/lib/ipc'
+import { saveIpc } from '@/lib/save-ipc'
 import {
   bytesText,
   statsIpc,
@@ -15,7 +21,7 @@ import './stats.css'
 
 const SHOWN = 12
 
-function DriveCard({ drive }: { drive: DiskDrive }) {
+function DriveRow({ drive }: { drive: DiskDrive }) {
   const total = drive.totalBytes
   const free = drive.freeBytes
   const other =
@@ -26,10 +32,13 @@ function DriveCard({ drive }: { drive: DiskDrive }) {
   return (
     <li className="sh-disk__drive">
       <div className="sh-disk__drivehead">
-        <b>{drive.drive}</b>
+        <b>
+          {drive.drive}
+          {drive.label ? ` · ${drive.label}` : ''}
+        </b>
         <span>
           {total !== null && free !== null
-            ? `${bytesText(total)} · ${bytesText(free)} free`
+            ? `${bytesText(free)} free of ${bytesText(total)}`
             : 'Size not available'}
         </span>
       </div>
@@ -48,13 +57,13 @@ function DriveCard({ drive }: { drive: DiskDrive }) {
       ) : null}
       <p className="sh-disk__legend">
         <span>
-          <i className="sh-disk__games" aria-hidden="true" /> Games{' '}
-          {bytesText(drive.gamesBytes)}
+          <i className="sh-disk__games" aria-hidden="true" />
+          Games {bytesText(drive.gamesBytes)}
         </span>
         {other !== null ? (
           <span>
-            <i className="sh-disk__other" aria-hidden="true" /> Everything else{' '}
-            {bytesText(other)}
+            <i className="sh-disk__other" aria-hidden="true" />
+            Everything else {bytesText(other)}
           </span>
         ) : null}
       </p>
@@ -62,7 +71,7 @@ function DriveCard({ drive }: { drive: DiskDrive }) {
   )
 }
 
-function Row({ game, now }: { game: DiskGame; now: number }) {
+function GameRow({ game, now }: { game: DiskGame; now: number }) {
   const [notice, setNotice] = useState<string | null>(null)
   const choices = useQuery({
     queryKey: ['handoff', 'uninstall', game.gameId],
@@ -70,6 +79,19 @@ function Row({ game, now }: { game: DiskGame; now: number }) {
     retry: false,
   })
   const via = choices.data?.find((choice) => choice.available)
+  // A game no store can uninstall: its own folder, when it has one that can be shown.
+  const folder = useQuery({
+    queryKey: ['game', 'folder', game.gameId],
+    queryFn: () => playIpc.folder(game.gameId),
+    enabled: choices.isError || (choices.isSuccess && !via),
+    retry: false,
+  })
+  const run = (work: Promise<void>, failed: string) =>
+    void work
+      .then(() => setNotice(null))
+      .catch((cause: unknown) =>
+        setNotice(typeof cause === 'string' ? cause : failed),
+      )
   return (
     <li className="sh-disk__row">
       <span className="sh-disk__cover" aria-hidden="true">
@@ -95,23 +117,27 @@ function Row({ game, now }: { game: DiskGame; now: number }) {
       <span className="sh-disk__action">
         {via ? (
           <Button
-            variant="secondary"
             onClick={() =>
-              void playIpc
-                .handoff(game.gameId, via.associationId, 'uninstall')
-                .then(() => setNotice(null))
-                .catch((cause: unknown) =>
-                  setNotice(
-                    typeof cause === 'string'
-                      ? cause
-                      : 'The store could not be opened.',
-                  ),
-                )
+              run(
+                playIpc.handoff(game.gameId, via.associationId, 'uninstall'),
+                'The store could not be opened.',
+              )
             }
           >
             Uninstall in {via.label} ↗
           </Button>
-        ) : (
+        ) : folder.data ? (
+          <Button
+            onClick={() =>
+              run(
+                playIpc.openFolder(game.gameId),
+                'The folder could not be opened.',
+              )
+            }
+          >
+            Open folder
+          </Button>
+        ) : choices.isPending || folder.isLoading ? null : (
           <span className="sh-disk__none">Uninstall from its own store</span>
         )}
         {notice ? <span role="status">{notice}</span> : null}
@@ -120,8 +146,8 @@ function Row({ game, now }: { game: DiskGame; now: number }) {
   )
 }
 
-/** The picture cache: its size, and "Clear picture cache" (asks first; covers come back by themselves). */
-function PictureCache() {
+/** The picture cache: its size, and Clear (asks first; the pictures come back by themselves). */
+function Pictures() {
   const client = useQueryClient()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -133,7 +159,6 @@ function PictureCache() {
     staleTime: 30_000,
   })
   const view = usage.data
-  if (!view) return null
   const clear = () => {
     setBusy(true)
     statsIpc
@@ -161,29 +186,44 @@ function PictureCache() {
       })
   }
   return (
-    <div className="sh-disk__own sh-disk__pictures">
-      <b>Pictures</b>
-      <span>
-        {bytesText(view.bytes)} · {view.pictures.toLocaleString()}{' '}
-        {view.pictures === 1 ? 'picture' : 'pictures'}: covers, backgrounds and
-        achievement icons
-      </span>
-      {view.keptPictures > 0 ? (
-        <span>
-          {view.keptPictures.toLocaleString()} of them{' '}
-          {view.keptPictures === 1 ? 'is' : 'are'} your own (
-          {bytesText(view.keptBytes)}) and stay when you clear.
-        </span>
-      ) : null}
-      <span className="sh-disk__action">
-        <Button variant="secondary" onClick={() => setAsking(true)}>
-          Clear picture cache
+    <>
+      <SettingRow
+        title="Artwork and icons"
+        description={
+          view ? (
+            <>
+              {bytesText(view.bytes)} · {view.pictures.toLocaleString()}{' '}
+              downloaded {view.pictures === 1 ? 'picture' : 'pictures'}, safe to
+              clear. They come back when needed.
+              {view.keptPictures > 0
+                ? ` ${view.keptPictures.toLocaleString()} of them ${view.keptPictures === 1 ? 'is' : 'are'} your own (${bytesText(view.keptBytes)}) and stay when you clear.`
+                : ''}
+            </>
+          ) : usage.isError ? (
+            'Not measured'
+          ) : (
+            'Measuring…'
+          )
+        }
+        extra={
+          result ? (
+            <p className="sh-set-note" role="status">
+              {result}
+            </p>
+          ) : undefined
+        }
+      >
+        <Button
+          aria-label="Clear artwork and icons"
+          disabled={!view}
+          onClick={() => setAsking(true)}
+        >
+          Clear
         </Button>
-      </span>
-      {result ? <span role="status">{result}</span> : null}
+      </SettingRow>
       <ConfirmDialog
         open={asking}
-        title="Clear the picture cache?"
+        title="Clear artwork and icons?"
         description="Covers, backgrounds and achievement icons are removed from this PC and downloaded again by themselves. Your own images stay. Nothing is lost."
         confirmLabel="Clear pictures"
         busy={busy}
@@ -191,12 +231,13 @@ function PictureCache() {
         onConfirm={clear}
         onCancel={() => setAsking(false)}
       />
-    </div>
+    </>
   )
 }
 
-/** Settings › Disk space (C5): what installed games take, per drive, and SHADOW HUB's own files. */
+/** Settings › Disk space: the drives with games on them, SHADOW HUB's own files, the biggest games. */
 export function DiskSpace() {
+  const navigate = useNavigate()
   const [all, setAll] = useState(false)
   const disk = useQuery({
     queryKey: ['stats', 'disk'],
@@ -204,16 +245,23 @@ export function DiskSpace() {
     retry: false,
     staleTime: 60_000,
   })
+  const saves = useQuery({
+    queryKey: ['saves', null],
+    queryFn: () => saveIpc.view(null),
+    retry: false,
+  })
+  const again = useMutation({
+    mutationFn: () => statsIpc.disk(true).then(() => disk.refetch()),
+  })
+  const logs = useMutation({ mutationFn: diagnosticIpc.openFolder })
   const view = disk.data
   const [now] = useState(() => Date.now())
   const games = view ? (all ? view.games : view.games.slice(0, SHOWN)) : []
+  const backups = saves.data?.storedBytes
   return (
-    <section className="sh-disk" aria-labelledby="disk-title">
-      <h2 id="disk-title" className="sr-only">
-        Disk space
-      </h2>
+    <section aria-label="Disk space">
       {disk.isPending ? (
-        <p role="status" aria-busy="true">
+        <p className="sh-set-note" role="status" aria-busy="true">
           Measuring your installed games…
         </p>
       ) : null}
@@ -230,62 +278,100 @@ export function DiskSpace() {
         </div>
       ) : null}
       {view ? (
-        <>
+        <SettingsSection title="Drives">
           {view.drives.length ? (
             <ul className="sh-disk__drives" aria-label="Drives">
               {view.drives.map((drive) => (
-                <DriveCard key={drive.drive} drive={drive} />
+                <DriveRow key={drive.drive} drive={drive} />
               ))}
             </ul>
           ) : (
-            <p>No installed games to measure yet.</p>
+            <SettingRow title="No installed games to measure yet." />
           )}
+        </SettingsSection>
+      ) : null}
+      <SettingsSection title="SHADOW HUB’s own files">
+        <Pictures />
+        <SettingRow
+          title="Save backups"
+          description={
+            saves.isPending
+              ? 'Measuring…'
+              : `${backups == null ? 'Not measured' : bytesText(backups)} · your local copies, managed in Saves & backups.`
+          }
+        >
+          <Button
+            onClick={() =>
+              void navigate({ to: '/settings', search: { page: 'saves' } })
+            }
+          >
+            Open Saves &amp; backups
+          </Button>
+        </SettingRow>
+        <SettingRow
+          title="Logs"
+          description={`${view ? (view.logsBytes == null ? 'Not measured' : bytesText(view.logsBytes)) : 'Measuring…'} · only the newest 4 MB are kept.`}
+          extra={
+            logs.error ? (
+              <p className="sh-set-error" role="alert">
+                {typeof (logs.error as unknown) === 'string'
+                  ? String(logs.error)
+                  : 'The logs folder could not be opened.'}
+              </p>
+            ) : undefined
+          }
+        >
+          <Button variant="ghost" onClick={() => logs.mutate()}>
+            Open folder
+          </Button>
+        </SettingRow>
+      </SettingsSection>
+      {view?.ownBytes != null ? (
+        <p className="sh-set-note">
+          {bytesText(view.ownBytes)} in all, with your library and the app’s own
+          cache.
+        </p>
+      ) : null}
+      {view?.games.length ? (
+        <SettingsSection title="Biggest games">
+          <ul className="sh-disk__list" aria-label="Biggest games">
+            {games.map((game) => (
+              <GameRow key={game.gameId} game={game} now={now} />
+            ))}
+          </ul>
+        </SettingsSection>
+      ) : null}
+      {view ? (
+        <>
           {view.games.length ? (
-            <>
-              <h3 className="sh-statp__label">Biggest games</h3>
-              <ul className="sh-disk__list" aria-label="Biggest games">
-                {games.map((game) => (
-                  <Row key={game.gameId} game={game} now={now} />
-                ))}
-              </ul>
-              {view.games.length > SHOWN ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => setAll((value) => !value)}
-                >
-                  {all ? 'Show fewer' : `Show all ${view.games.length}`}
-                </Button>
-              ) : null}
-            </>
+            <p className="sh-set-note">
+              SHADOW HUB never deletes games itself: each one opens the store or
+              folder it came from.
+            </p>
           ) : null}
           {view.unknown > 0 ? (
-            <p className="sh-disk__note">
+            <p className="sh-set-note">
               {view.unknown} installed{' '}
               {view.unknown === 1 ? 'game’s size' : 'games’ sizes'} couldn’t be
               read, so {view.unknown === 1 ? 'it isn’t' : 'they aren’t'} listed.
               Nothing is estimated.
             </p>
           ) : null}
-          <div className="sh-disk__own">
-            <b>SHADOW HUB’s own files</b>
-            <span>
-              {view.ownBytes === null
-                ? 'Not measured'
-                : bytesText(view.ownBytes)}{' '}
-              · your library, save backups and logs
-            </span>
+          <div className="sh-set-actions">
+            {view.games.length > SHOWN ? (
+              <Button onClick={() => setAll((value) => !value)}>
+                {all ? 'Show fewer' : `Show all ${view.games.length}`}
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              busy={again.isPending}
+              busyLabel="Measuring…"
+              onClick={() => again.mutate()}
+            >
+              Measure again
+            </Button>
           </div>
-          <PictureCache />
-          <p className="sh-disk__note">
-            Uninstalling opens the game’s own store to do it. SHADOW HUB never
-            deletes a game itself.
-          </p>
-          <Button
-            variant="ghost"
-            onClick={() => void statsIpc.disk(true).then(() => disk.refetch())}
-          >
-            Measure again
-          </Button>
         </>
       ) : null}
     </section>

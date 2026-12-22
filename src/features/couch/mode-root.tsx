@@ -19,7 +19,7 @@ import {
   desktopBack,
 } from '@/features/controller/desktop-controller'
 
-import { MODE_EVENT } from './navigation'
+import { MODE_EVENT, type ModeRequest } from './navigation'
 import './couch.css'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
 import { UnlockWatcher } from '@/features/achievements/unlock-watcher'
@@ -70,13 +70,13 @@ export function ModeRoot() {
     } else if (state.data.fullscreen) void navigate({ to: '/tv' })
   }, [state.data, ready, onboarding.data, onWelcome, navigate])
   useEffect(() => {
-    const change = async (enabled: boolean) => {
+    const change = async (enabled: boolean, page?: ModeRequest['page']) => {
       if (changing.current) return
       changing.current = true
       try {
         await couchIpc.fullscreen(enabled)
         setError('')
-        await navigate({ to: enabled ? '/tv' : '/library' })
+        await navigate({ to: enabled ? (page ?? '/tv') : '/library' })
       } catch (cause) {
         setError(
           typeof cause === 'string'
@@ -88,7 +88,8 @@ export function ModeRoot() {
       }
     }
     const mode = (event: Event) => {
-      void change((event as CustomEvent<boolean>).detail)
+      const { fullscreen, page } = (event as CustomEvent<ModeRequest>).detail
+      void change(fullscreen, page)
     }
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === 'F11') {

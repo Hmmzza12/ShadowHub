@@ -594,6 +594,16 @@ pub async fn set_artwork_preferences(
     Ok(())
 }
 
+/// The games whose icon is big enough to be a small square picture on any screen, with the icon: one list for
+/// the whole library, so a long list asks for one picture per row. Only the pictures' headers are read.
+#[tauri::command]
+pub async fn artwork_large_icons(
+    min: u32,
+    editor: State<'_, MediaEditor>,
+) -> Result<Vec<(String, String)>, String> {
+    editor.large_icons(min).await
+}
+
 /// The games that have a Wide (or Square) pick, so a long library asks for pictures only where there are some.
 #[tauri::command]
 pub async fn artwork_variant_games(

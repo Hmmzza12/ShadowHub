@@ -141,7 +141,7 @@ pub fn run() -> Result<(), StartupError> {
     );
     let extensions = extensions::service::ExtensionService::new(
         database.pool().clone(),
-        &storage.paths().root,
+        storage.real_root(),
         std::env::current_exe()
             .map_err(infrastructure::storage::StorageError::CurrentExecutable)?,
     );
@@ -663,7 +663,7 @@ pub fn run() -> Result<(), StartupError> {
         }
     });
     let mut completed_sessions = launches.subscribe_completed_sessions();
-    let saves = saves::service::SaveEngine::new(database.pool().clone(), &storage.paths().root)
+    let saves = saves::service::SaveEngine::new(database.pool().clone(), storage.real_root())
         .with_runtime(launches.clone(), scans.clone())
         .with_discoveries(vec![Arc::new(
             sources::steam::save_locations::SteamSaveDiscovery,
@@ -672,7 +672,7 @@ pub fn run() -> Result<(), StartupError> {
     let cloud = cloud::service::CloudService::new(
         database.pool().clone(),
         saves.clone(),
-        &storage.paths().root,
+        storage.real_root(),
         Arc::new(NativeCredentialStore),
     )
     .with_metadata(metadata.clone())
@@ -873,6 +873,7 @@ pub fn run() -> Result<(), StartupError> {
             save_commands::save_restore_at_preview,
             save_commands::save_restore_at,
             save_commands::save_open_folder,
+            save_commands::save_missing_roots,
             save_commands::save_restore_batches,
             save_commands::save_restore_batch_undo,
             save_commands::save_manifest,
@@ -973,6 +974,7 @@ pub fn run() -> Result<(), StartupError> {
             art_picker_commands::artwork_in_use,
             art_picker_commands::artwork_variant_bytes,
             art_picker_commands::artwork_variant_games,
+            art_picker_commands::artwork_large_icons,
             art_picker_commands::artwork_animated_bytes,
             art_picker_commands::artwork_preferences,
             art_picker_commands::set_artwork_preferences,
@@ -1020,6 +1022,8 @@ pub fn run() -> Result<(), StartupError> {
             manual_commands::pick_emulator_program,
             manual_commands::pick_cover_image,
             manual_commands::pick_folder,
+            manual_commands::pick_extension_package,
+            manual_commands::pick_rule_pack,
             manual_commands::save_recovery_key_file,
             manual_commands::add_manual_game,
             manual_commands::remove_from_library,
@@ -1109,6 +1113,7 @@ pub fn run() -> Result<(), StartupError> {
             commands::open_logs_folder,
             app_info::app_about,
             app_info::open_data_folder,
+            app_info::open_community_link,
             diagnostics_export::diagnostics_export_prepare,
             diagnostics_export::diagnostics_export_save,
             commands::cancel_source_scan,

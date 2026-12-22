@@ -6,14 +6,18 @@ import {
   SettingsSection,
   Segmented,
 } from '@/features/settings/settings-controls'
+import { authIpc, maskEmail } from '@/lib/auth-ipc'
 import { cn } from '@/lib/utils'
 import '@/features/settings/saves-pages.css'
 import {
   billingIpc as ipc,
   billingError,
+  gibibytes,
+  historyText,
   limitsText,
   money,
   planName,
+  TIER_NAMES,
   tierOf,
   type BillingOperation,
   type Plan,
@@ -79,6 +83,11 @@ export function CloudBilling() {
     queryFn: ipc.plans,
     retry: false,
     enabled: !!status.data?.configured,
+  })
+  const auth = useQuery({
+    queryKey: ['auth'],
+    queryFn: authIpc.state,
+    retry: false,
   })
   const refresh = () => client.invalidateQueries({ queryKey: ['cloud'] })
   const action = useMutation({
@@ -198,6 +207,7 @@ export function CloudBilling() {
         button = (
           <Button
             variant={tier === 'cloud' ? 'primary' : 'secondary'}
+            aria-label={`Choose ${planName(p.plan)}`}
             disabled={busy || waiting}
             onClick={() =>
               ask(
@@ -206,7 +216,7 @@ export function CloudBilling() {
               )
             }
           >
-            Subscribe {planName(p.plan)}
+            Choose {TIER_NAMES[tier]}
           </Button>
         )
       else if (current === p.plan)
@@ -240,7 +250,7 @@ export function CloudBilling() {
     return (
       <li className={cn('sh-pc', own && 'sh-pc--on')}>
         <span className="sh-pc__n">
-          {tier === 'plus' ? 'Cloud Plus' : 'Cloud'}
+          {TIER_NAMES[tier]}
           {own ? (
             <span className="sh-set-chip sh-set-chip--accent">CURRENT</span>
           ) : null}
@@ -256,18 +266,20 @@ export function CloudBilling() {
           )}
         </span>
         <ul>
-          {features.map((feature) => (
+          {[
+            ...(p
+              ? [
+                  `Up to ${p.deviceLimit} PCs`,
+                  `${gibibytes(p.quotaBytes)} · ${historyText(p.historyDays)}`,
+                ]
+              : []),
+            ...features,
+          ].map((feature) => (
             <li key={feature}>
               <b aria-hidden="true">✓</b>
               {feature}
             </li>
           ))}
-          {p ? (
-            <li>
-              <b aria-hidden="true">✓</b>
-              {limitsText(p)}
-            </li>
-          ) : null}
         </ul>
         <span className="sh-pc__a">{button}</span>
       </li>
@@ -314,6 +326,14 @@ export function CloudBilling() {
               .join(', ')}
           </span>
         ) : null}
+        {s?.configured ? (
+          <span className="sh-set-note sh-plans-bar__note">
+            {auth.data?.email
+              ? `Signed in as ${maskEmail(auth.data.email)} · `
+              : ''}
+            {auth.data?.email ? 'prices' : 'Prices'} come from Paddle
+          </span>
+        ) : null}
         {s?.environment === 'sandbox' ? (
           <span className="sh-set-chip sh-set-chip--accent sh-plans-bar__test">
             TEST PAYMENTS
@@ -352,7 +372,7 @@ export function CloudBilling() {
             {[
               'Everything local, forever',
               'Backups on this PC',
-              'Collections, statuses, Shadow Mode',
+              'Collections, Shadow Mode, themes',
             ].map((feature) => (
               <li key={feature}>
                 <b aria-hidden="true">✓</b>
@@ -394,14 +414,15 @@ export function CloudBilling() {
           </span>
         </li>
         {tierCard('cloud', [
-          'Saves on every PC',
-          'Settings, collections and profile sync',
-          'End-to-end encrypted',
+          'Game saves kept the same on your PCs',
+          'Library: favorites, hidden games, status, edits, artwork choices and play time',
+          'Theme, layout and reduce motion',
+          'Encrypted on your PC before it is sent',
         ])}
         {tierCard('plus', [
           'Everything in Cloud',
           'Restore points · 10 per game',
-          'Longer history, Plus badge',
+          'Plus badge',
         ])}
       </ul>
 
@@ -448,7 +469,7 @@ export function CloudBilling() {
       )}
 
       {s?.configured && (
-        <SettingsSection title="Subscription">
+        <SettingsSection title="Billing">
           <SettingRow
             title={`${s.environment === 'sandbox' ? 'SANDBOX / TEST — test payments only' : 'LIVE billing'} · Plan: ${planName(s.plan)}`}
             description={
@@ -476,8 +497,8 @@ export function CloudBilling() {
             />
           )}
           <SettingRow
-            title="Card and billing details"
-            description="Handled by Paddle, our payment partner. SHADOW HUB never sees your card."
+            title="Payments and invoices"
+            description="Handled by Paddle, our reseller. SHADOW HUB never sees your card."
           >
             {s.subscriptionReference ? (
               <Button
@@ -490,18 +511,19 @@ export function CloudBilling() {
                   )
                 }
               >
-                Manage billing
+                Open Paddle portal ↗
               </Button>
             ) : (
               <span className="sh-glist__muted">No subscription</span>
             )}
           </SettingRow>
+          <SettingRow
+            title="Switching plans"
+            description="Takes effect right away. Paddle shows the exact amount before you confirm."
+          />
         </SettingsSection>
       )}
-      <p className="sh-set-note">
-        Local backups are free; only Cloud sync is paid. Switching plans takes
-        effect now; Paddle shows the exact amount before you confirm.
-      </p>
+      <p className="sh-set-note">Local backups are free; only Cloud is paid.</p>
       {s?.configured && (
         <details className="sh-set-more">
           <summary>Billing support references</summary>

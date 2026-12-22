@@ -52,6 +52,30 @@ pub async fn pick_emulator_program(app: AppHandle) -> Option<String> {
     .await
 }
 
+/// Opens Windows' Open dialog for an extension package. None when cancelled.
+#[tauri::command]
+pub async fn pick_extension_package(app: AppHandle) -> Option<String> {
+    pick(
+        app,
+        "Choose an extension",
+        Some(("Extensions", &["shadowext"])),
+        false,
+    )
+    .await
+}
+
+/// Opens Windows' Open dialog for an achievement rule pack. None when cancelled.
+#[tauri::command]
+pub async fn pick_rule_pack(app: AppHandle) -> Option<String> {
+    pick(
+        app,
+        "Choose an achievement rule pack",
+        Some(("Achievement rule packs", &["shadowpack"])),
+        false,
+    )
+    .await
+}
+
 /// Opens Windows' Open dialog for a cover image. None when cancelled. The picked image is
 /// checked right away, so one that is too big (over 20 MB) or cannot be used is refused here,
 /// with the reason.

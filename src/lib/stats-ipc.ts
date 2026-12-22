@@ -60,6 +60,8 @@ export interface DiskDrive {
   totalBytes: number | null
   freeBytes: number | null
   gamesBytes: number
+  /** The drive's name in File Explorer, when it has one. */
+  label?: string | null
 }
 
 export interface DiskView {
@@ -67,6 +69,8 @@ export interface DiskView {
   games: DiskGame[]
   unknown: number
   ownBytes: number | null
+  /** The log files' part of that. */
+  logsBytes?: number | null
 }
 
 /** The picture cache (covers, backgrounds, achievement icons). */

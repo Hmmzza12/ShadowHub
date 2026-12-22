@@ -26,9 +26,6 @@ function show(state = signedOut) {
   return client
 }
 function base() {
-  fireEvent.change(screen.getByLabelText('SHADOW HUB Cloud service URL'), {
-    target: { value: 'https://cloud.example' },
-  })
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'test@example.invalid' },
   })
@@ -42,7 +39,12 @@ it('keeps local mode available and clears submitted passwords without mutation c
   expect(password).toHaveValue('')
   await waitFor(() =>
     expect(authIpc.action).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'sign_in', password: 'SyntheticOnly!' }),
+      expect.objectContaining({
+        type: 'sign_in',
+        password: 'SyntheticOnly!',
+        // The address built in: it is never asked for.
+        endpoint: 'https://cloud.example',
+      }),
     ),
   )
   expect(client.getMutationCache().getAll()).toHaveLength(0)
@@ -121,9 +123,7 @@ it('MFA login submits a transient code and does not claim enrollment alone is su
       code: '123456',
     }),
   )
-  expect(
-    screen.getByText(/does not provide recovery codes/),
-  ).toBeInTheDocument()
+  expect(screen.getByText(/There are no recovery codes/)).toBeInTheDocument()
 })
 it('renders the enrollment QR only as an inert data: image, never as markup', async () => {
   const hostile =
@@ -267,7 +267,7 @@ it('cancelling or signing out discards the pending enrollment', async () => {
     vi.useRealTimers()
   }
 })
-it('shows the signed-in email masked, with password and two-step as rows (F6)', async () => {
+it('shows password and two-step as rows, and never the whole email (F6)', async () => {
   show({
     ...signedOut,
     status: 'signed_in',
@@ -275,9 +275,8 @@ it('shows the signed-in email masked, with password and two-step as rows (F6)', 
     methods: ['email'],
     factors: [{ id: 'factor', name: 'Primary', status: 'verified' }],
   })
-  expect(await screen.findByText('s•••••@example.test')).toBeInTheDocument()
+  expect(await screen.findByText('Change password…')).toBeInTheDocument()
   expect(screen.queryByText(/synthetic@example\.test/)).toBeNull()
-  expect(screen.getByText('Change password…')).toBeInTheDocument()
   expect(screen.getByText('Two-step verification')).toBeInTheDocument()
   expect(screen.getByText('Manage…')).toBeInTheDocument()
 })

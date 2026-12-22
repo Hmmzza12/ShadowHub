@@ -16,7 +16,7 @@ use shadow_hub_lib::{
     infrastructure::{artwork::ArtworkCache, storage::StoragePaths},
     persistence::{achievements::AchievementStore, Database},
     plugins::{AchievementProvider, AchievementProviderRegistry},
-    providers::achievement_files::{settings, AchievementFilesProvider},
+    providers::achievement_files::{places::Roots, settings, AchievementFilesProvider},
 };
 use tempfile::TempDir;
 
@@ -393,4 +393,105 @@ async fn several_files_for_one_game_merge_and_are_never_changed() {
         std::fs::read_to_string(ini_dir.join("achievements.ini")).unwrap(),
         ini
     );
+}
+
+/// "Read now" after a file is gone: its LOCAL unlocks are cleared only when every place it could be in can be
+/// looked at. Steam's own unlock and a tick by hand stay through all of it.
+#[tokio::test]
+async fn a_gone_file_clears_its_unlocks_and_an_unreachable_folder_keeps_them() {
+    let (temp, db) = database().await;
+    let pc = temp.path().join("pc");
+    for dir in [
+        "AppData/Roaming",
+        "AppData/Local",
+        "Documents",
+        "Public/Documents",
+        "ProgramData",
+    ] {
+        std::fs::create_dir_all(pc.join(dir)).unwrap();
+    }
+    let drive = temp.path().join("drive");
+    let added = drive.join("saves");
+    let file = added.join("620").join("achievements.json");
+    let write = || {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(
+            &file,
+            format!(r#"{{"A":{{"earned":true,"earned_time":{T}}}}}"#),
+        )
+        .unwrap();
+    };
+    write();
+    settings::add_folder(db.pool(), &added, 1).await.unwrap();
+    let steam = Fake::new(
+        "steam-local-achievements",
+        false,
+        snapshot(&[("C", Some(T * 1000))]),
+    );
+    let files = Arc::new(
+        AchievementFilesProvider::with_roots(db.pool().clone(), None, Some(Roots::under(&pc)))
+            .await
+            .unwrap(),
+    );
+    let service = service(&db, &temp, vec![steam, files.clone()]).await;
+    service
+        .refresh("steam", Some("steam-local-achievements"))
+        .await
+        .unwrap();
+    service.tick("steam", "B", true, Some(5_000)).await.unwrap();
+    let read = || async {
+        for game in files.games_to_read().await {
+            service.refresh_overlays(&game).await.unwrap();
+        }
+        let details = service.details("steam").await.unwrap();
+        details
+            .items
+            .iter()
+            .map(|item| (item.id.clone(), item.state.clone(), item.unlocked_at))
+            .collect::<Vec<_>>()
+    };
+    let expect = |a: bool| {
+        vec![
+            (
+                "A".to_owned(),
+                if a { "unlocked" } else { "locked" }.to_owned(),
+                a.then_some(T * 1000),
+            ),
+            ("B".to_owned(), "unlocked".to_owned(), Some(5_000)),
+            ("C".to_owned(), "unlocked".to_owned(), Some(T * 1000)),
+        ]
+    };
+    assert_eq!(read().await, expect(true));
+
+    // The drive is unplugged: kept, and Settings says that folder isn't there.
+    let away = temp.path().join("away");
+    std::fs::rename(&drive, &away).unwrap();
+    assert_eq!(read().await, expect(true));
+    let folder = |view: shadow_hub_lib::providers::achievement_files::FilesSettingsView| {
+        view.folders.into_iter().find(|f| f.added).unwrap()
+    };
+    assert!(!folder(files.settings_view().await.unwrap()).available);
+
+    // Back, but the game's install drive is missing: its file could be there, so it is kept.
+    std::fs::rename(&away, &drive).unwrap();
+    std::fs::remove_dir_all(added.join("620")).unwrap();
+    sqlx::query(
+        "INSERT INTO installations(id,game_source_id,location_key,state,install_path,discovered_at,updated_at) \
+         VALUES('i1','steam-gs','k','installed',?,1,1)",
+    )
+    .bind(temp.path().join("gone-drive/games/620").to_string_lossy().into_owned())
+    .execute(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(read().await, expect(true));
+
+    // Everything can be looked at and there is no file: cleared.
+    std::fs::create_dir_all(temp.path().join("gone-drive/games")).unwrap();
+    assert!(folder(files.settings_view().await.unwrap()).available);
+    assert_eq!(read().await, expect(false));
+    assert_eq!(summary(&db, "steam").await, ("manual".into(), 3, 2, 1));
+    // Nothing is left to look at, and a file that comes back counts again.
+    assert!(files.games_to_read().await.is_empty());
+    write();
+    assert_eq!(read().await, expect(true));
 }

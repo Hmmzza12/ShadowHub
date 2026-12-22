@@ -85,9 +85,6 @@
 }
 
 .sh-profile-page {
-  display: grid;
-  align-content: start;
-  gap: 20px;
   padding: 0 0 40px;
 }
 .sh-profile-page__hero {
@@ -95,6 +92,11 @@
 }
 .sh-profile-page__hero .sh-pbanner {
   height: 190px;
+}
+.sh-profile-page__tv {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 .sh-profile-page__who {
   position: absolute;
@@ -122,45 +124,39 @@
   color: var(--sh-text-2);
   font-size: var(--sh-size-body);
 }
-.sh-profile-section {
-  display: grid;
-  gap: 10px;
-}
-.sh-profile-section h2,
-.sh-profile-section h3 {
-  margin: 0;
-  color: var(--sh-text-3, var(--sh-text-2));
-  font-size: var(--sh-size-label);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.sh-profile-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-.sh-profile-name {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: flex-start;
-}
-.sh-profile-name input {
-  min-width: 260px;
-}
 .sh-profile-count {
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
+}
+/* Name and bio side by side in one card, Undo and Save under them. */
+.sh-profile-about {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+  padding: 18px;
+}
+.sh-profile-about .sh-set-note {
+  margin: 0;
+}
+.sh-profile-about__foot {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sh-profile-showcase {
+  padding: 18px;
+}
+.sh-profile-showcase > .sh-set-note {
+  margin: 0 0 14px;
 }
 .sh-swatches {
   display: flex;
   gap: 8px;
 }
 .sh-swatch {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: 50%;
@@ -172,22 +168,11 @@
     0 0 0 2px var(--sh-background),
     0 0 0 4px var(--sh-foreground);
 }
-.sh-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.sh-choice button[aria-pressed='true'] {
-  border-color: var(--sh-accent);
-  background: color-mix(in srgb, var(--sh-accent) 14%, var(--sh-raise));
-}
-
 /* Showcase: up to three pinned games. */
 .sh-showcase {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -195,17 +180,39 @@
 .sh-showcase__card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 150px;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  border-radius: var(--sh-radius-medium);
+}
+.sh-showcase__card--dragged {
+  position: relative;
+  z-index: 1;
+  opacity: 0.85;
+}
+.sh-showcase__card--over .sh-showcase__cover {
+  box-shadow:
+    0 0 0 2px var(--sh-raise),
+    0 0 0 4px var(--sh-accent);
 }
 .sh-showcase__cover {
   position: relative;
   display: block;
-  width: 150px;
-  height: 225px;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
-  border-radius: 8px;
-  background: var(--sh-raise);
+  border-radius: var(--sh-radius-medium);
+  background: var(--sh-sunk);
+}
+.sh-showcase__cover--grab {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.sh-showcase__card--dragged .sh-showcase__cover--grab {
+  cursor: grabbing;
+}
+.sh-showcase__cover img {
+  pointer-events: none;
 }
 .sh-showcase__cover .cached-artwork {
   width: 100%;
@@ -235,18 +242,48 @@
 .sh-showcase__empty {
   display: grid;
   place-items: center;
-  width: 150px;
-  height: 225px;
+  aspect-ratio: 3 / 4;
   border: 1px dashed var(--sh-line-2);
-  border-radius: 8px;
+  border-radius: var(--sh-radius-medium);
   color: var(--sh-text-2);
   font-size: var(--sh-size-small);
   text-align: center;
 }
 .sh-showcase__actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: auto;
+  padding-top: 4px;
+}
+.sh-showcase__move {
+  display: inline-flex;
+  margin-left: auto;
+}
+.sh-showcase__move button {
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--sh-radius-chip);
+  background: none;
+  color: var(--sh-text-2);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sh-showcase__move button:hover:not(:disabled) {
+  color: var(--sh-foreground);
+}
+.sh-showcase__move button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sh-showcase__move button:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: -2px;
 }
 
 /* The numbers: real figures only. */
@@ -276,16 +313,6 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.sh-after-beta {
-  display: grid;
-  gap: 4px;
-  padding: 12px 16px;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise);
-  color: var(--sh-text-2);
-  font-size: var(--sh-size-small);
-}
-
 /* The game picker. */
 .sh-gamepick {
   display: grid;
@@ -345,19 +372,28 @@
 
 /* The rarest achievements the person has unlocked. */
 .sh-rarest {
-  display: grid;
-  gap: 8px;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
   list-style: none;
 }
 .sh-rarest li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: var(--sh-radius-card);
-  background: var(--sh-raise);
+  gap: 16px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-rarest li:first-child {
+  border-top: none;
+}
+.sh-rarest__percent {
+  flex: none;
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .sh-rarest__icon {
   flex: none;
@@ -370,6 +406,7 @@
 }
 .sh-rarest__text {
   display: grid;
+  flex: 1;
   min-width: 0;
 }
 .sh-rarest__text b {
@@ -384,10 +421,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sh-input--wide {
-  min-width: min(520px, 100%);
-}
-
 /* Design 03: the ratings showcase and the avatar picker's grid of icons. */
 .sh-ratings__stats {
   display: grid;
@@ -397,16 +430,14 @@
 }
 .sh-ratings__stats > div {
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
-  box-shadow: inset 0 0 0 1px var(--sh-line);
 }
 .sh-ratings__stats dt {
   color: var(--sh-text-3);
-  font:
-    700 10.5px Consolas,
-    monospace;
-  letter-spacing: 0.14em;
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .sh-ratings__stats dd {
@@ -422,12 +453,16 @@
   align-items: baseline;
   gap: 12px;
   margin: 0 0 10px;
-  font-size: 15px;
+  color: var(--sh-text-3);
+  font-size: var(--sh-size-label);
+  font-weight: var(--sh-weight-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .sh-shelf h3 > span {
-  color: var(--sh-text-3);
-  font-size: 12px;
   font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .sh-shelf ul {
   display: flex;
@@ -474,19 +509,33 @@
   white-space: nowrap;
 }
 .sh-shelf ul.sh-shelf__list {
-  display: grid;
-  gap: 8px;
-  overflow: visible;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
 }
 .sh-shelf__list li {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--sh-raise);
-  box-shadow: inset 0 0 0 1px var(--sh-line);
+  gap: 16px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--sh-line);
+}
+.sh-shelf__list li:first-child {
+  border-top: none;
+}
+.sh-shelf__text {
+  display: grid;
+  min-width: 0;
+}
+.sh-shelf__text b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-shelf__text span {
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
 }
 .sh-shelf__thumb {
   display: block;
@@ -499,20 +548,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.sh-shelf__how {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: color-mix(
-    in srgb,
-    var(--sh-warning-text, #ffc56e) 14%,
-    transparent
-  );
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.sh-shelf__rate {
-  font-weight: 800;
 }
 .sh-gamepick__grid {
   display: grid;

@@ -74,6 +74,8 @@ export const localAchievementIpc = {
     }),
   view: (gameId: string | null) =>
     invoke<LocalView>('local_achievement_view', { gameId }),
+  /** Windows' Open dialog for a .shadowpack file; null when cancelled. */
+  pickPack: () => invoke<string | null>('pick_rule_pack'),
   install: (path: string, update: boolean) =>
     invoke<void>('local_pack_install', { path, update }),
   bind: (packId: string, gameId: string, profile: string) =>

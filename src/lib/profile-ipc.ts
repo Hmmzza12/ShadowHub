@@ -65,6 +65,8 @@ export interface RarestAchievement {
   iconPath: string | null
   /** The share of players that unlocked it, in percent. */
   percent: number
+  /** STEAM, RA, RPCS3, LOCAL or BY YOU: the tag the game's own list gives it. */
+  source?: string | null
 }
 
 export interface ProfileView {

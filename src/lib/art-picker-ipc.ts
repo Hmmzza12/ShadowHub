@@ -208,6 +208,9 @@ export const artPickerIpc = {
     invoke<ArrayBuffer>('artwork_variant_bytes', { gameId, kind }),
   variantGames: (kind: 'wide' | 'square') =>
     invoke<string[]>('artwork_variant_games', { kind }),
+  /** The games whose icon is at least `min` pixels both ways, each with that icon's id. */
+  largeIcons: (min: number) =>
+    invoke<[gameId: string, iconId: string][]>('artwork_large_icons', { min }),
   animatedBytes: (relativePath: string) =>
     invoke<ArrayBuffer>('artwork_animated_bytes', { relativePath }),
   /** The address of the picture in use for a kind (null for a file, a pasted picture or none). */

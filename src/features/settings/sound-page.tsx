@@ -1,9 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { playSound } from '@/features/sound/engine'
-import { diagnosticIpc } from '@/lib/ipc'
-import { DiagnosticLogPanel } from './diagnostic-log-panel'
-import { ExportDiagnostics } from './export-diagnostics'
 import {
   Segmented,
   SettingRow,
@@ -90,65 +86,4 @@ export function SoundPage() {
       </div>
     </>
   )
-}
-
-/** Privacy & diagnostics (Batch E6): logs stay on this PC; export and crash reports come later. */
-export function PrivacyPage() {
-  const open = useMutation({ mutationFn: diagnosticIpc.openFolder })
-  return (
-    <>
-      <SettingsSection title="Achievement lists">
-        <SettingRow
-          title="Fetched from SHADOW HUB's server"
-          description="Without a Steam key, a matched game's Steam app number and the app's language are sent to SHADOW HUB's server to fetch the game's public achievement list. The server sees your IP address and keeps only a hash of it for about a day. No account and no game names are sent."
-        />
-        <SettingRow
-          title="RetroAchievements"
-          description="Only when you connect it. SHADOW HUB then asks RetroAchievements for your progress with your own username and key, one game at a time: when you press Refresh on a game's achievements, and after you play an emulator game. RetroAchievements' list of games for a system is kept on this PC for a week. ROM files are matched on this PC: their hashes are compared with that list and are never sent."
-        />
-        <SettingRow
-          title="RPCS3 trophies"
-          description="Read from RPCS3's files on this PC only. Nothing is sent anywhere, and RPCS3's files are never changed."
-        />
-        <SettingRow
-          title="Local achievement files"
-          description="Local achievement files are read on this PC only. Nothing from them is uploaded."
-        />
-        <SettingRow
-          title="Epic store search"
-          description="“Search Epic’s store” opens Epic’s website in your browser with the game’s name. SHADOW HUB itself fetches nothing from Epic."
-        />
-      </SettingsSection>
-      <SettingsSection title="Diagnostics">
-        <SettingRow
-          title="Logs"
-          description="Kept on this PC, the newest 4 MB at most. Useful when something goes wrong."
-        >
-          <Button variant="secondary" onClick={() => open.mutate()}>
-            Open logs folder
-          </Button>
-        </SettingRow>
-        <SettingRow
-          title="Export diagnostics"
-          description="A zip you can send with a bug report: logs, versions and a few settings. You see the file list before you save it."
-        >
-          <ExportDiagnostics />
-        </SettingRow>
-      </SettingsSection>
-      {open.error ? (
-        <p className="sh-set-error" role="alert">
-          {openError(open.error)}
-        </p>
-      ) : null}
-      <SettingsSection title="Recent log entries" plain>
-        <DiagnosticLogPanel />
-      </SettingsSection>
-    </>
-  )
-}
-
-function openError(cause: unknown) {
-  return typeof cause === 'string' && cause.length > 0
-    ? cause
-    : 'The logs folder could not be opened.'
 }

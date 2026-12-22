@@ -10,9 +10,12 @@ import './profile.css'
 export function RarestAchievements({
   items,
   className = 'sh-rarest',
+  detailed = false,
 }: {
   items: RarestAchievement[]
   className?: string
+  /** The desktop page's rows: the source's tag and the share of players at the end. */
+  detailed?: boolean
 }) {
   if (items.length === 0) return null
   return (
@@ -23,9 +26,22 @@ export function RarestAchievements({
           <span className="sh-rarest__text">
             <b>{item.name}</b>
             <span>
-              {item.gameTitle} · {percentText(item.percent)} of players
+              {item.gameTitle}
+              {detailed ? '' : ` · ${percentText(item.percent)} of players`}
             </span>
           </span>
+          {detailed ? (
+            <>
+              {item.source ? (
+                <span className="ach-tag ach-tag--plain ach-tag--source">
+                  {item.source}
+                </span>
+              ) : null}
+              <b className="sh-rarest__percent" title="Players who have it">
+                {percentText(item.percent)}
+              </b>
+            </>
+          ) : null}
         </li>
       ))}
     </ul>

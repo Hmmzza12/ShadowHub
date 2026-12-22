@@ -7,6 +7,13 @@ use crate::saves::{
 use std::path::{Path, PathBuf};
 use tauri::State;
 
+/// The page shows a sentence; the code behind it goes to the log.
+fn logged<T>(command: &'static str, result: Result<T>) -> Result<T> {
+    if let Err(code) = &result {
+        tracing::warn!(event = "save_command_failed", command, error_code = %code, "A save action did not finish");
+    }
+    result
+}
 /// The folder to show for a save profile: the first root that is an existing absolute
 /// folder (a file root shows its folder), never through a link or junction.
 pub fn save_folder(roots: &[Root]) -> Option<PathBuf> {
@@ -23,20 +30,64 @@ pub fn save_folder(roots: &[Root]) -> Option<PathBuf> {
         .find(|path| {
             path.is_absolute()
                 && path.is_dir()
-                && !path.ancestors().any(crate::infrastructure::launch::reparse)
+                && !path.ancestors().any(|part| {
+                    !matches!(
+                        crate::infrastructure::links::kind(part),
+                        Ok(crate::infrastructure::links::Kind::Ordinary
+                            | crate::infrastructure::links::Kind::Cloud { .. })
+                    )
+                })
         })
 }
-/// Opens a save profile's folder in File Explorer (Save history, "Open save folder").
+/// Opens a save profile's folder in File Explorer (Save history, "Open save folder"): the one named, else
+/// the first that is there.
 #[tauri::command]
-pub async fn save_open_folder(engine: State<'_, SaveEngine>, profile_id: String) -> Result<()> {
-    let roots = engine.store.roots(&profile_id).await?;
-    let folder = save_folder(&roots).ok_or("save_folder_missing")?;
-    crate::infrastructure::explorer::open_folder(&folder)
-        .map_err(|_| "save_folder_open_failed".into())
+pub async fn save_open_folder(
+    engine: State<'_, SaveEngine>,
+    profile_id: String,
+    root_id: Option<String>,
+) -> Result<()> {
+    let mut roots = logged("save_open_folder", engine.store.roots(&profile_id).await)?;
+    if let Some(root_id) = root_id {
+        roots.retain(|root| root.id == root_id);
+    }
+    let folder = logged(
+        "save_open_folder",
+        save_folder(&roots).ok_or("save_folder_missing".into()),
+    )?;
+    logged(
+        "save_open_folder",
+        crate::infrastructure::explorer::open_folder(&folder)
+            .map_err(|_| "save_folder_open_failed".into()),
+    )
+}
+/// The approved files and folders that are not where they were (moved, deleted, or on a drive that is not
+/// connected). Only looks whether each one is there; nothing in it is read.
+pub fn missing_roots(roots: &[Root]) -> Vec<String> {
+    roots
+        .iter()
+        .filter(|root| {
+            let path = Path::new(&root.path);
+            if root.kind == "file" {
+                !path.is_file()
+            } else {
+                !path.is_dir()
+            }
+        })
+        .map(|root| root.id.clone())
+        .collect()
+}
+/// The ids of the approved folders that can't be found, for Settings › Save rules ("Folder missing").
+#[tauri::command]
+pub async fn save_missing_roots(engine: State<'_, SaveEngine>) -> Result<Vec<String>> {
+    let roots = engine.store.all_roots().await?;
+    tokio::task::spawn_blocking(move || missing_roots(&roots))
+        .await
+        .map_err(|_| "save_worker_failed".into())
 }
 #[tauri::command]
 pub async fn save_view(engine: State<'_, SaveEngine>, game_id: Option<String>) -> Result<View> {
-    engine.view(game_id.as_deref()).await
+    logged("save_view", engine.view(game_id.as_deref()).await)
 }
 #[tauri::command]
 pub async fn save_profile_create(
@@ -47,9 +98,12 @@ pub async fn save_profile_create(
     roots: Vec<RootInput>,
     confirmed: bool,
 ) -> Result<String> {
-    engine
-        .create_profile(game_id, game_source_id, name, roots, confirmed)
-        .await
+    logged(
+        "save_profile_create",
+        engine
+            .create_profile(game_id, game_source_id, name, roots, confirmed)
+            .await,
+    )
 }
 #[tauri::command]
 pub async fn save_profile_configure(
@@ -60,17 +114,20 @@ pub async fn save_profile_configure(
     auto_backup: bool,
     confirmed: bool,
 ) -> Result<()> {
-    engine
-        .configure_profile(&profile_id, &name, active, auto_backup, confirmed)
-        .await
+    logged(
+        "save_profile_configure",
+        engine
+            .configure_profile(&profile_id, &name, active, auto_backup, confirmed)
+            .await,
+    )
 }
 #[tauri::command]
 pub async fn save_settings(engine: State<'_, SaveEngine>, settings: Settings) -> Result<()> {
-    engine.configure(settings).await
+    logged("save_settings", engine.configure(settings).await)
 }
 #[tauri::command]
 pub async fn save_inspect(engine: State<'_, SaveEngine>, profile_id: String) -> Result<Inspection> {
-    engine.inspect(&profile_id).await
+    logged("save_inspect", engine.inspect(&profile_id).await)
 }
 #[tauri::command]
 pub async fn save_backup(
@@ -81,7 +138,7 @@ pub async fn save_backup(
     if !game_closed {
         return Err("save_close_game_confirmation_required".into());
     }
-    engine.backup(profile_id, "manual").await
+    logged("save_backup", engine.backup(profile_id, "manual").await)
 }
 #[tauri::command]
 pub async fn save_restore(
@@ -89,7 +146,7 @@ pub async fn save_restore(
     snapshot_id: String,
     confirmed: bool,
 ) -> Result<String> {
-    engine.restore(snapshot_id, confirmed).await
+    logged("save_restore", engine.restore(snapshot_id, confirmed).await)
 }
 /// Whole-PC restore from this PC's own history (free, D16).
 #[tauri::command]
@@ -97,7 +154,10 @@ pub async fn save_restore_at_preview(
     engine: State<'_, SaveEngine>,
     at: i64,
 ) -> Result<Vec<PreviewItem>> {
-    engine.restore_at_preview(at).await
+    logged(
+        "save_restore_at_preview",
+        engine.restore_at_preview(at).await,
+    )
 }
 #[tauri::command]
 pub async fn save_restore_at(
@@ -105,11 +165,11 @@ pub async fn save_restore_at(
     at: i64,
     confirmed: bool,
 ) -> Result<Batch> {
-    engine.restore_at(at, confirmed).await
+    logged("save_restore_at", engine.restore_at(at, confirmed).await)
 }
 #[tauri::command]
 pub async fn save_restore_batches(engine: State<'_, SaveEngine>) -> Result<Vec<Batch>> {
-    engine.restore_batches().await
+    logged("save_restore_batches", engine.restore_batches().await)
 }
 #[tauri::command]
 pub async fn save_restore_batch_undo(
@@ -117,7 +177,10 @@ pub async fn save_restore_batch_undo(
     batch_id: String,
     confirmed: bool,
 ) -> Result<Batch> {
-    engine.undo_restore_batch(&batch_id, confirmed).await
+    logged(
+        "save_restore_batch_undo",
+        engine.undo_restore_batch(&batch_id, confirmed).await,
+    )
 }
 #[tauri::command]
 pub async fn save_recover(
@@ -125,15 +188,15 @@ pub async fn save_recover(
     job_id: String,
     confirmed: bool,
 ) -> Result<()> {
-    engine.recover(job_id, confirmed).await
+    logged("save_recover", engine.recover(job_id, confirmed).await)
 }
 #[tauri::command]
 pub async fn save_manifest(engine: State<'_, SaveEngine>, snapshot_id: String) -> Result<Manifest> {
-    engine.manifest(&snapshot_id).await
+    logged("save_manifest", engine.manifest(&snapshot_id).await)
 }
 #[tauri::command]
 pub async fn save_verify(engine: State<'_, SaveEngine>, snapshot_id: String) -> Result<()> {
-    engine.verify(snapshot_id).await
+    logged("save_verify", engine.verify(snapshot_id).await)
 }
 #[tauri::command]
 pub async fn save_pin(
@@ -141,7 +204,7 @@ pub async fn save_pin(
     snapshot_id: String,
     pinned: bool,
 ) -> Result<()> {
-    engine.pin(&snapshot_id, pinned).await
+    logged("save_pin", engine.pin(&snapshot_id, pinned).await)
 }
 #[tauri::command]
 pub async fn save_discover(
@@ -149,7 +212,10 @@ pub async fn save_discover(
     game_id: String,
     definition: Option<String>,
 ) -> Result<Vec<Candidate>> {
-    engine.discover(&game_id, definition.as_deref()).await
+    logged(
+        "save_discover",
+        engine.discover(&game_id, definition.as_deref()).await,
+    )
 }
 
 #[cfg(test)]
@@ -167,6 +233,27 @@ mod tests {
             confidence: "user".into(),
             filters_json: "{}".into(),
         }
+    }
+
+    #[test]
+    fn names_only_the_approved_folders_and_files_that_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("slot1.sav");
+        std::fs::write(&file, b"synthetic").unwrap();
+        let named = |id: &str, path: &Path, kind: &str| Root {
+            id: id.into(),
+            ..root(path, kind)
+        };
+        let roots = [
+            named("folder", dir.path(), "directory"),
+            named("file", &file, "file"),
+            named("gone", &dir.path().join("gone"), "directory"),
+            named("gone-file", &dir.path().join("slot2.sav"), "file"),
+            // A folder where the approved file was is not that file.
+            named("changed", dir.path(), "file"),
+        ];
+        assert_eq!(missing_roots(&roots), ["gone", "gone-file", "changed"]);
+        assert_eq!(std::fs::read(&file).unwrap(), b"synthetic");
     }
 
     #[test]

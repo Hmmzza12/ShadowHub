@@ -42,7 +42,7 @@ Object.assign(globalThis, {
   __DESIGN_PREVIEW__: false,
   __BETA__: false,
   __TEST_SERVICE__: true,
-  __CLOUD_ENDPOINT__: '',
+  __CLOUD_ENDPOINT__: 'https://cloud.example',
 })
 
 // Long screen tests (TV collections, saves) can take over a second to settle when the whole

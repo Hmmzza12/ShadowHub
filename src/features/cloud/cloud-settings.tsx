@@ -12,11 +12,15 @@ import {
   type CloudAction,
   type CloudAccount,
 } from '@/lib/cloud-ipc'
+import { authIpc, maskEmail } from '@/lib/auth-ipc'
 import { historyText, levelName } from '@/lib/billing-ipc'
 import { parseRecovery, recoveryWords } from '@/lib/recovery-key'
 import {
+  Chip,
+  RowActions,
   SettingRow,
   SettingsSection,
+  Toggle,
 } from '@/features/settings/settings-controls'
 import { CloudSaves } from './cloud-saves'
 import { LibrarySync } from './library-sync'
@@ -252,26 +256,40 @@ export function CloudSettings() {
       )}
 
       {view.data && !connected && (
-        <div className="sh-plus sh-cloud-off">
-          <span className="sh-plus__ic" aria-hidden="true">
-            ☁
-          </span>
-          <span className="sh-plus__text">
-            <span className="sh-plus__t">Cloud is off on this PC</span>
-            <span className="sh-plus__d">
-              Local backup is free. Only optional encrypted Cloud storage and
-              synchronization are paid. Sign in to keep your saves and settings
-              on every PC you play on.
-            </span>
-          </span>
-          <span className="sh-plus__actions">
-            <Button variant="primary" onClick={() => go('account')}>
-              Sign in…
-            </Button>
-            <Button variant="ghost" onClick={() => go('plans')}>
-              See plans
-            </Button>
-          </span>
+        <div className="sh-cloud-intro">
+          <div>
+            <h2 className="sh-cloud-intro__title">Cloud is off on this PC</h2>
+            <p className="sh-cloud-intro__text">
+              Everything local stays free forever. Cloud is the optional paid
+              part: your saves and library follow you to your other PCs.
+            </p>
+            {__CLOUD_ENDPOINT__ ? null : (
+              <p className="sh-set-note">
+                This version of SHADOW HUB can’t sign in to Cloud yet.
+              </p>
+            )}
+            <div className="sh-set-actions">
+              {__CLOUD_ENDPOINT__ ? (
+                <Button variant="primary" onClick={() => go('account')}>
+                  Sign in
+                </Button>
+              ) : null}
+              <Button onClick={() => go('plans')}>See plans</Button>
+            </div>
+          </div>
+          <ul className="sh-cloud-intro__list" aria-label="What Cloud does">
+            {[
+              'Saves uploaded after you play, with older versions to restore',
+              'Favorites, statuses, your edits, artwork choices and play time synced',
+              'Encrypted on this PC before upload',
+              'Cancel any time: your local data never goes away',
+            ].map((line) => (
+              <li key={line}>
+                <b aria-hidden="true">✓</b>
+                {line}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -363,7 +381,7 @@ export function CloudSettings() {
               </span>
               <span className="sh-plus__text">
                 <span className="sh-plus__t">
-                  Keep your saves and library on every PC
+                  Keep your saves and library on your other PCs
                 </span>
                 <span className="sh-plus__d">
                   Local backup stays free. A Cloud plan adds encrypted copies of
@@ -678,17 +696,41 @@ export function CloudSettings() {
         </section>
       )}
       <Feedback actions={actions} />
-
-      {/* A development and test-build tool: builds meant for people leave it out (owner, 2026-12-05). */}
-      {__TEST_SERVICE__ ? (
-        <TestService
-          account={account ?? null}
-          connected={connected}
-          busy={busy}
-          send={actions.send}
-        />
-      ) : null}
     </>
+  )
+}
+
+/**
+ * System › Developer options › the local test service: a development and test-build tool that builds meant
+ * for people leave out (`__TEST_SERVICE__`). Synthetic saves only.
+ */
+export function CloudTestService() {
+  const view = useQuery({
+    queryKey: ['cloud', 'view'],
+    queryFn: ipc.view,
+    retry: false,
+  })
+  const actions = useCloudActions()
+  return (
+    <SettingRow
+      title="Cloud test service"
+      description={
+        import.meta.env.DEV
+          ? `Sign-in uses ${__CLOUD_ENDPOINT__ || 'no address'}, from VITE_CLOUD_ENDPOINT. Only development and test builds show this row.`
+          : 'Only development and test builds show this row.'
+      }
+      extra={
+        <>
+          <TestService
+            account={view.data?.account ?? null}
+            connected={!!view.data?.account}
+            busy={actions.action.isPending || !!view.data?.busy}
+            send={actions.send}
+          />
+          <Feedback actions={actions} />
+        </>
+      }
+    />
   )
 }
 
@@ -796,34 +838,61 @@ function TestService({
   )
 }
 
-/**
- * Account & security › This PC and Delete account (Batch F6): sign out of Cloud
- * on this PC, and delete the Cloud account's data. Both ask again before running.
- */
-export function CloudAccountControls() {
-  const view = useQuery({
-    queryKey: ['cloud', 'view'],
-    queryFn: ipc.view,
+/** Account & security › who is signed in on this PC, with the plan, and Sign out. */
+function AccountCard({ account }: { account: CloudAccount | null }) {
+  const auth = useQuery({
+    queryKey: ['auth'],
+    queryFn: authIpc.state,
     retry: false,
-    refetchInterval: 3000,
+  })
+  const status = useQuery({
+    queryKey: ['cloud', 'status'],
+    queryFn: ipc.status,
+    enabled: !!account,
+    retry: false,
+  })
+  const devices = useQuery({
+    queryKey: ['cloud', 'devices'],
+    queryFn: ipc.devices,
+    enabled: !!account,
+    retry: false,
   })
   const actions = useCloudActions()
-  const busy = actions.action.isPending || !!view.data?.busy
-  if (!view.data?.account) return null
+  if (!account) return null
+  const email = auth.data?.email
+  const methods = (auth.data?.methods ?? []).map((method) =>
+    method === 'google' ? 'Google' : method,
+  )
+  const name = devices.data?.find((d) => d.id === account.deviceId)?.name
+  const line = [
+    methods.length ? `Signed in with ${methods.join(' and ')}` : 'Signed in',
+    name ? `this PC is “${name}”` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <>
-      <SettingsSection title="This PC">
+      <div className="sh-set-grp">
         <SettingRow
-          title="Sign out of this PC"
-          description="Local games, backups and settings stay. Cloud stops syncing here."
+          icon={<span>{(email?.trim()[0] ?? '☁').toLocaleUpperCase()}</span>}
+          title={
+            <>
+              {email ? maskEmail(email) : 'Cloud account'}{' '}
+              {status.data ? (
+                <Chip tone="ok">
+                  {levelName(status.data.level, status.data.granted)}
+                </Chip>
+              ) : null}
+            </>
+          }
+          description={`${line}. Signing out keeps your games, backups and settings.`}
         >
           <Button
-            variant="secondary"
-            disabled={busy}
+            disabled={actions.action.isPending}
             onClick={() =>
               actions.ask({
                 text: 'Sign out and remove this PC’s Cloud keys and queued transfers? Keep your recovery key first. Local save history is unchanged. Offline sign-out cannot revoke the server token until it expires.',
-                label: 'Sign out',
+                label: 'Sign out of this PC',
                 action: { type: 'sign_out', confirmed: true },
               })
             }
@@ -831,38 +900,10 @@ export function CloudAccountControls() {
             Sign out
           </Button>
         </SettingRow>
-      </SettingsSection>
-      <section className="sh-set-sec" aria-labelledby="delete-account">
-        <h2 className="sh-set-sec__label" id="delete-account">
-          Delete account
-        </h2>
-        <div className="sh-set-grp sh-danger">
-          <SettingRow
-            title="Delete your Cloud data"
-            description="Deletes this account’s encrypted Cloud saves. Everything on this PC stays."
-          >
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                actions.ask({
-                  text: 'Permanently delete this Cloud account’s encrypted saves? This cannot be undone. Local saves and snapshots remain intact. First cancel any Paddle subscription in Plans & billing. Deletion is blocked until cancellation actually takes effect; deleting data does not silently cancel billing.',
-                  label: 'Delete Cloud data',
-                  action: { type: 'delete_account', confirmed: true },
-                })
-              }
-            >
-              Delete Cloud account data
-            </Button>
-          </SettingRow>
-        </div>
-        <p className="sh-set-note">
-          Cancel any running subscription first in Plans & billing.
-        </p>
-      </section>
+      </div>
       <ConfirmPanel
         actions={actions}
-        busy={busy}
+        busy={actions.action.isPending}
         onSignIn={openSensitiveSignIn}
       />
       <Feedback actions={actions} />
@@ -870,7 +911,72 @@ export function CloudAccountControls() {
   )
 }
 
-/** Settings › Account & security (Batch F6). */
+/**
+ * Account & security › Delete account: the switch says what is lost before the button works, and it asks
+ * once more before running. The server refuses while a plan is still running.
+ */
+function DeleteAccount() {
+  const navigate = useNavigate()
+  const actions = useCloudActions()
+  const [understood, setUnderstood] = useState(false)
+  const busy = actions.action.isPending
+  return (
+    <section className="sh-set-sec" aria-labelledby="delete-account">
+      <h2 className="sh-set-sec__label" id="delete-account">
+        Delete account
+      </h2>
+      <div className="sh-set-grp sh-danger">
+        <SettingRow
+          title="Delete my account and Cloud data"
+          description="Removes your account and everything in Cloud. Your games, saves and backups on this PC are not touched."
+        />
+        <SettingRow title="I understand my Cloud saves can’t be recovered">
+          <Toggle
+            label="I understand my Cloud saves can’t be recovered"
+            checked={understood}
+            onChange={setUnderstood}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Cancel your plan first"
+          description="Deleting is refused until a running plan has ended, so you are never billed for an account that is gone."
+        >
+          <RowActions>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                void navigate({ to: '/settings', search: { page: 'plans' } })
+              }
+            >
+              Plans &amp; billing
+            </Button>
+            <Button
+              variant="danger"
+              disabled={busy || !understood}
+              onClick={() =>
+                actions.ask({
+                  text: 'Permanently delete this Cloud account and its encrypted saves? This cannot be undone. Local saves and snapshots remain intact.',
+                  label: 'Delete account',
+                  action: { type: 'delete_account', confirmed: true },
+                })
+              }
+            >
+              Delete account…
+            </Button>
+          </RowActions>
+        </SettingRow>
+      </div>
+      <ConfirmPanel
+        actions={actions}
+        busy={busy}
+        onSignIn={openSensitiveSignIn}
+      />
+      <Feedback actions={actions} />
+    </section>
+  )
+}
+
+/** Settings › Account & security: the account card, security, deleting; or sign-in when signed out. */
 export function AccountPage() {
   const view = useQuery({
     queryKey: ['cloud', 'view'],
@@ -878,10 +984,12 @@ export function AccountPage() {
     retry: false,
     refetchInterval: 3000,
   })
+  const account = view.data?.account ?? null
   return (
     <>
-      <AccountSettings account={view.data?.account} />
-      <CloudAccountControls />
+      <AccountCard account={account} />
+      <AccountSettings account={account} />
+      {account ? <DeleteAccount /> : null}
     </>
   )
 }

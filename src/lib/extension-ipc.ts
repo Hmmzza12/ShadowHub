@@ -43,6 +43,8 @@ export const extensionIpc = {
   action: (gameId: string, extensionId: string, actionId: string) =>
     invoke<string>('extension_game_action', { gameId, extensionId, actionId }),
   list: () => invoke<ExtensionView[]>('extension_list'),
+  /** Windows' Open dialog for a .shadowext file; null when cancelled. */
+  pickPackage: () => invoke<string | null>('pick_extension_package'),
   install: (path: string, replaceId: string | null) =>
     invoke<void>('extension_install', { path, replaceId }),
   configure: (

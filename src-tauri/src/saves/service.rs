@@ -172,16 +172,18 @@ impl SaveEngine {
         let data = self.data.clone();
         let base = self.base.clone();
         tokio::task::spawn_blocking(move || {
-            let _guard = fs::guard(&data)?;
+            // Its own folder, not the game's: said apart, so nobody looks for the fault in their saves.
+            let own = |path: &Path| fs::guard(path).map_err(|_| "save_data_folder_unavailable");
+            let _guard = own(&data)?;
             let saves = data.join("saves");
             if !saves.exists() {
                 std::fs::create_dir(&saves).map_err(|_| "save_storage_unavailable")?;
             }
-            let _save_guard = fs::guard(&saves)?;
+            let _save_guard = own(&saves)?;
             if !base.exists() {
                 std::fs::create_dir(&base).map_err(|_| "save_storage_unavailable")?;
             }
-            let _base_guard = fs::guard(&base)?;
+            let _base_guard = own(&base)?;
             Ok(())
         })
         .await

@@ -3,6 +3,11 @@ pub fn open_hltb() -> Result<(), String> {
     open("https://howlongtobeat.com/")
 }
 
+/// A fixed page of the app's own (Settings › About). `'static`: an address built while running can't get here.
+pub fn open_fixed_page(url: &'static str) -> Result<(), String> {
+    open(url)
+}
+
 /// A game's page on Steam's store. The number is checked by the caller (digits only).
 pub fn open_steam_store_page(app_id: &str) -> Result<(), String> {
     if app_id.is_empty() || app_id.len() > 16 || !app_id.bytes().all(|c| c.is_ascii_digit()) {

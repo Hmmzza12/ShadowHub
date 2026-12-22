@@ -146,7 +146,7 @@ function WelcomeFlow() {
         <ModalDialog
           open
           title="Sign in to SHADOW HUB"
-          description="For Cloud: saves and settings on every PC. Your library works without an account."
+          description="For Cloud: saves and library on your PCs. Your library works without an account."
           onCancel={() => setSignIn(false)}
           layout="wide"
           actions={
@@ -683,8 +683,7 @@ function Ready({
         <div className="sh-wel__cloud">
           <span className="sh-wel__cloud-t">Play on more than one PC?</span>
           <span className="sh-wel__cloud-d">
-            Cloud keeps your saves and settings on every PC, encrypted.
-            Optional.
+            Cloud keeps your saves and library on your PCs, encrypted. Optional.
           </span>
           <button type="button" className="sh-set-link" onClick={onCloud}>
             Learn about Cloud

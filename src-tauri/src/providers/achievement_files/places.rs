@@ -238,6 +238,73 @@ pub struct KnownFolder {
     pub path: PathBuf,
     /// How many app folders it holds.
     pub apps: usize,
+    /// False for a folder the person added that can't be reached now (an unplugged drive).
+    pub available: bool,
+}
+
+/// Whether a folder is there, really gone, or somewhere that can't be looked at now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Here,
+    /// Not there, while the folder it was in is: it was removed.
+    Gone,
+    /// Its drive or the folder it was in is missing, or Windows refused: nothing is known.
+    Away,
+}
+
+pub fn reach(dir: &Path) -> Reach {
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => Reach::Here,
+        Ok(_) => Reach::Gone,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if dir.parent().is_some_and(Path::is_dir) {
+                Reach::Gone
+            } else {
+                Reach::Away
+            }
+        }
+        Err(_) => Reach::Away,
+    }
+}
+
+/// Whether a folder is there but can't be listed.
+fn refused(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
+}
+
+/// Whether any place a game's file could be in can't be looked at now. Only when this is false does "no file
+/// was found" mean the file is gone. `installs` are the game's install folders the library knows; `None` is
+/// one whose place is not known any more.
+pub fn any_away(
+    roots: &Roots,
+    added: &[PathBuf],
+    installs: &[Option<PathBuf>],
+    app_id: Option<u32>,
+) -> bool {
+    let app = app_id.map(|id| id.to_string());
+    let in_app = |dir: &Path| app.as_ref().is_some_and(|id| refused(&dir.join(id)));
+    [
+        &roots.app_data,
+        &roots.local_app_data,
+        &roots.documents,
+        &roots.public_documents,
+        &roots.program_data,
+    ]
+    .into_iter()
+    .any(|root| reach(root) == Reach::Away)
+        || SHARED.iter().any(|shared| {
+            let base = (shared.base)(roots);
+            refused(&base) || in_app(&base)
+        })
+        || refused(&program_data_steam(roots))
+        || added
+            .iter()
+            .any(|dir| reach(dir) != Reach::Here || refused(dir) || in_app(dir))
+        || installs.iter().any(|install| {
+            install
+                .as_deref()
+                .is_none_or(|dir| reach(dir) == Reach::Away || refused(dir))
+        })
 }
 
 fn is_app_id(name: &str) -> bool {
@@ -365,6 +432,7 @@ pub fn known_folders(roots: &Roots, added: &[PathBuf]) -> Vec<KnownFolder> {
             out.push(KnownFolder {
                 kind: shared.kind,
                 apps: count(&dir),
+                available: true,
                 path: dir,
             });
         }
@@ -378,6 +446,7 @@ pub fn known_folders(roots: &Roots, added: &[PathBuf]) -> Vec<KnownFolder> {
                 kind: Kind::LocalFiles,
                 path: dir,
                 apps,
+                available: true,
             });
         }
     }
@@ -385,6 +454,7 @@ pub fn known_folders(roots: &Roots, added: &[PathBuf]) -> Vec<KnownFolder> {
         out.push(KnownFolder {
             kind: Kind::Added,
             apps: count(folder),
+            available: reach(folder) == Reach::Here,
             path: folder.clone(),
         });
     }

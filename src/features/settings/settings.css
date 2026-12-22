@@ -73,7 +73,7 @@
     0 0 0 2px var(--sh-sunk),
     0 0 0 4px var(--sh-accent);
 }
-/* OB1: group titles with a hairline; YOUR DATA in the saves colour (ice). */
+/* OB1: group titles with a hairline, all in the same grey. */
 .sh-settings__group {
   display: flex;
   align-items: center;
@@ -89,9 +89,6 @@
   flex: 1;
   height: 1px;
   background: var(--sh-line);
-}
-[aria-label='YOUR DATA'] > .sh-settings__group {
-  color: var(--sh-saves-text);
 }
 /* D73: a row is the library sidebar's row (shell.css .sh-nav-item): 32 px, the icon, a 12 px gap and the
    name, all from the same left edge. The name is cut with an ellipsis when it is too long, and a chip
@@ -246,6 +243,10 @@
   border-radius: var(--sh-radius-card);
   background: var(--sh-raise);
 }
+/* An open dropdown is drawn over what follows the group, not cut at its edge. */
+.sh-set-grp:has([role='listbox']) {
+  overflow: visible;
+}
 .sh-set-row {
   display: flex;
   align-items: center;
@@ -382,7 +383,7 @@ button.sh-set-typechip {
   cursor: pointer;
 }
 button.sh-set-typechip:focus-visible {
-  outline: 2px solid var(--sh-focus-ring);
+  outline: 2px solid var(--sh-ring);
   outline-offset: 2px;
 }
 /* Saves & backups: the page's own buttons above the summary, the GB field. */
@@ -571,13 +572,15 @@ button.sh-set-typechip:focus-visible {
 .sh-seg__option:hover {
   color: var(--sh-foreground);
 }
-.sh-seg__option[aria-checked='true'] {
+.sh-seg__option[aria-checked='true'],
+.sh-seg__option[aria-pressed='true'] {
   background: var(--sh-accent);
   color: var(--on-accent);
   font-weight: var(--sh-weight-strong);
 }
 /* The chosen option is a filled pill; while focused it has one ring, outside. */
-.sh-seg__option[aria-checked='true']:focus-visible {
+.sh-seg__option[aria-checked='true']:focus-visible,
+.sh-seg__option[aria-pressed='true']:focus-visible {
   box-shadow:
     0 0 0 2px var(--sh-background),
     0 0 0 4px var(--sh-ring);
@@ -642,14 +645,14 @@ button.sh-set-typechip:focus-visible {
   gap: 6px;
   padding: 3px 9px;
   border-radius: var(--sh-radius-pill);
-  background: color-mix(in srgb, var(--sh-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--sh-foreground) 8%, transparent);
   font-size: var(--sh-size-label);
   font-weight: var(--sh-weight-label);
   letter-spacing: 0.04em;
   color: var(--sh-text-2);
 }
 .sh-set-chip--accent {
-  background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--sh-accent) 10%, transparent);
   color: var(--sh-accent-text);
 }
 .sh-set-chip--info {
@@ -990,4 +993,93 @@ button.sh-set-typechip:focus-visible {
   display: block;
   margin-top: 4px;
   color: var(--sh-text-2);
+}
+
+/* About: the app itself, with its version */
+.sh-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-about__logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+.sh-about__text {
+  flex: 1;
+  min-width: 240px;
+}
+.sh-about__text p {
+  margin: 4px 0 0;
+  font-size: var(--sh-size-small);
+  line-height: 1.5;
+  color: var(--sh-text-2);
+}
+.sh-about__name {
+  margin: 0;
+  font-size: var(--sh-size-value);
+  font-weight: var(--sh-weight-strong);
+}
+
+/* Dropdown in a form (SelectField): the look and size of a text field, with a list that scrolls. */
+.sh-set-select {
+  min-width: 0;
+}
+.sh-set-select__label {
+  font-weight: var(--sh-weight-strong);
+}
+.sh-set-select__hint {
+  color: var(--sh-text-3);
+  overflow-wrap: anywhere;
+}
+.sh-set-select .sh-pw__dd-button {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  border-radius: calc(var(--sh-radius-card) / 1.5);
+  background: var(--sh-background);
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-body);
+}
+.sh-set-select .sh-pw__dd-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-set-select .sh-pw__dd-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--sh-accent);
+}
+.sh-set-select .sh-pw__list {
+  left: 0;
+  max-height: 280px;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+.sh-set-select .sh-pw__option {
+  overflow: hidden;
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-small);
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.sh-set-select .sh-pw__option:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: -2px;
+}
+.sh-set-consent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  font-size: var(--sh-size-small);
+  color: var(--sh-foreground);
 }

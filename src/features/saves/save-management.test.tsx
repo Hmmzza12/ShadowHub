@@ -109,7 +109,7 @@ it('requires scope consent for manual paths and retains user input on error', as
   fireEvent.click(screen.getByLabelText(/I reviewed these exact paths/))
   fireEvent.click(screen.getByRole('button', { name: 'Add profile' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'save_protected_root',
+    'Choose the game’s own save folder inside it.',
   )
   expect(
     screen.getByLabelText('Exact save paths, one file or directory per line'),
@@ -141,7 +141,7 @@ it('corruption is isolated with actionable recovery guidance', async () => {
     await screen.findByRole('button', { name: 'Verify integrity' }),
   )
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Try an earlier healthy version',
+    'Try an earlier one',
   )
 })
 

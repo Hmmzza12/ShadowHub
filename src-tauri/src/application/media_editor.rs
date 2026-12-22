@@ -382,6 +382,32 @@ impl MediaEditor {
         }
     }
 
+    /// The games whose icon is at least `min` pixels both ways, each with the icon to show. Only the pictures'
+    /// headers are read.
+    pub async fn large_icons(&self, min: u32) -> Result<Vec<(String, String)>, String> {
+        let icons: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT game_id, id, relative_path FROM artwork_assets \
+             WHERE kind='icon' AND selected=1 AND relative_path IS NOT NULL ORDER BY game_id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        let cache = self.cache.clone();
+        tokio::task::spawn_blocking(move || {
+            icons
+                .into_iter()
+                .filter(|(_, _, path)| {
+                    cache
+                        .dimensions(path)
+                        .is_some_and(|(width, height)| width.min(height) >= min)
+                })
+                .map(|(game, id, _)| (game, id))
+                .collect()
+        })
+        .await
+        .map_err(|_| "The pictures could not be listed.".to_owned())
+    }
+
     /// An animated original kept for a SteamGridDB pick.
     pub fn animated_bytes(&self, relative: &str) -> Result<Vec<u8>, String> {
         self.cache.read_animated(relative).map(|(bytes, _)| bytes)

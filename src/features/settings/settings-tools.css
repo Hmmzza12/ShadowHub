@@ -90,51 +90,59 @@
   color: var(--sh-text-2);
 }
 
-.settings-tools .extension-list {
-  gap: 8px;
-}
 .settings-tools .extension-row {
   display: grid;
   gap: 4px;
 }
-.extension-row__head {
+
+/* Extensions and Achievement rule packs: the file to install, dropped or chosen */
+.sh-pack-file {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.extension-row__head h3 {
-  margin: 0;
-  font-size: var(--sh-size-body);
-}
-.ext-state {
-  padding: 2px 12px;
-  border: 1px solid var(--sh-line-2, var(--sh-border));
-  border-radius: var(--sh-radius-pill);
-  color: var(--sh-text-2);
+  gap: 10px;
+  padding: 28px 18px;
+  border: 1px dashed var(--sh-line-2);
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
   font-size: var(--sh-size-small);
+  text-align: center;
+  color: var(--sh-text-2);
 }
-.ext-state--on {
-  border-color: var(--sh-saves);
-  color: var(--sh-saves-text);
+.sh-pack-file--over {
+  border-color: var(--sh-accent);
+  background: color-mix(in srgb, var(--sh-accent) 8%, var(--sh-raise));
 }
-.ext-chips {
+.sh-pack-file__name {
+  font-size: var(--sh-size-body);
+  font-weight: var(--sh-weight-strong);
+  color: var(--sh-foreground);
+  overflow-wrap: anywhere;
+}
+.sh-ext__name {
+  margin: 0;
+  font: inherit;
+}
+.sh-ext__meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--sh-text-3);
+  overflow-wrap: anywhere;
+}
+.sh-ext__chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
-.ext-chip {
-  padding: 2px 10px;
-  border-radius: 6px;
-  background: var(--sh-raise-2, var(--color-muted));
-  color: var(--sh-text-2);
-  font-size: var(--sh-size-label);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.sh-ext__ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
 }
-.ext-chip--ask {
-  color: var(--sh-warning-text);
+.sh-pack-games {
+  gap: 8px;
 }

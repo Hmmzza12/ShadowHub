@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/app'
 import { appearanceIpc, fallbackAppearance } from '@/lib/appearance-ipc'
@@ -141,31 +141,37 @@ describe('the friends’ beta has no Cloud', () => {
 })
 
 describe('the local test service is a development and test-build tool', () => {
-  it('is shown when the build has it and left out when it does not', async () => {
-    const open = async () => {
-      configure()
-      vi.spyOn(cloudIpc, 'view').mockResolvedValue({
-        account: null,
-        bindings: [],
-        localHeads: {},
-        busy: false,
-        productionReady: false,
-      } as never)
-      render(
-        <App
-          history={createMemoryHistory({
-            initialEntries: ['/settings?page=cloud'],
-          })}
-        />,
-      )
-      await screen.findByRole('heading', { level: 1, name: 'Cloud & devices' })
-    }
+  it('is in Developer options when the build has it, and never on the Cloud page', async () => {
     Object.assign(globalThis, { __TEST_SERVICE__: true })
-    await open()
+    configure()
+    vi.spyOn(uiIpc, 'developerOptions').mockResolvedValue(true)
+    vi.spyOn(cloudIpc, 'view').mockResolvedValue({
+      account: null,
+      bindings: [],
+      localHeads: {},
+      busy: false,
+      productionReady: false,
+    } as never)
+    const cloud = render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=cloud'],
+        })}
+      />,
+    )
+    expect(await screen.findByText('Cloud is off on this PC')).toBeVisible()
+    expect(screen.queryByText('Connect to local test service')).toBeNull()
+    cloud.unmount()
+    render(
+      <App
+        history={createMemoryHistory({
+          initialEntries: ['/settings?page=system'],
+        })}
+      />,
+    )
     expect(
       await screen.findByText('Connect to local test service'),
     ).toBeVisible()
-    fireEvent.click(screen.getByText('Connect to local test service'))
   })
 
   it('leaves it out of builds meant for people', async () => {

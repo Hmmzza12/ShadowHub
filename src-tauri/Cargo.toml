@@ -55,3 +55,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globali
 tempfile = "3"
 wat = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
+
+# A made-up cloud folder for the save tests (Windows' own API; OneDrive is not involved).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_CloudFilters", "Win32_System_CorrelationVector", "Win32_System_IO"] }

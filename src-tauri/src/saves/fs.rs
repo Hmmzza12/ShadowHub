@@ -1,6 +1,6 @@
 //! Windows filesystem boundary. Guards live for the entire operation, not just validation.
 use super::model::*;
-use crate::infrastructure::launch::path_key;
+use crate::infrastructure::{launch::path_key, links};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
@@ -35,8 +35,38 @@ pub fn validate(path: &Path) -> Result<()> {
     }
     #[cfg(windows)]
     crate::local_achievements::windows::validate_local_path(path)?;
-    crate::extensions::service::reject_links(path)
-        .map_err(|_| "save_path_link_or_unavailable".into())
+    // From the drive down, so the first thing that is wrong is the one named. Only real links are refused: a
+    // OneDrive folder is an ordinary place, whatever Windows marks it with.
+    for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        match links::kind(part) {
+            Ok(links::Kind::Link) => return Err("save_path_link".into()),
+            Ok(_) => {}
+            Err(error) if links::is_missing(&error) => return Err("save_path_missing".into()),
+            Err(_) => return Err("save_path_unavailable".into()),
+        }
+    }
+    Ok(())
+}
+/// How to open a file for reading: as itself, never through a link. A cloud file is opened the ordinary way,
+/// so Windows downloads what is not on this PC; the callers then check that it is still the file at that path.
+#[cfg(windows)]
+fn open_flags(path: &Path) -> u32 {
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+    match links::kind(path) {
+        Ok(links::Kind::Cloud { .. }) => 0,
+        _ => FILE_FLAG_OPEN_REPARSE_POINT,
+    }
+}
+/// A file that could not be opened or read: its contents are only in the cloud, or `otherwise`.
+fn unread(error: &std::io::Error, online_only: bool, otherwise: &str) -> String {
+    if online_only || links::cloud_failure(error) {
+        "save_file_online_only".into()
+    } else {
+        otherwise.into()
+    }
+}
+fn is_online_only(kind: std::io::Result<links::Kind>) -> bool {
+    matches!(kind, Ok(links::Kind::Cloud { online_only: true }))
 }
 #[cfg(windows)]
 fn directory(path: &Path) -> Result<File> {
@@ -200,13 +230,19 @@ pub fn root_guard(root: &Root, data: &Path) -> Result<Guards> {
 #[cfg(windows)]
 pub fn open_read(path: &Path) -> Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .custom_flags(open_flags(path))
         .open(path)
-        .map_err(|_| "save_file_busy_or_unavailable")?;
+        .map_err(|error| {
+            unread(
+                &error,
+                is_online_only(links::kind(path)),
+                "save_file_busy_or_unavailable",
+            )
+        })?;
     let (resolved, _) = identity(&file)?;
     if path_key(&resolved) != path_key(path)
         || !file
@@ -352,7 +388,13 @@ pub fn hash_file(file: &mut File, expected: u64, cancel: &AtomicBool) -> Result<
     let mut buffer = [0; 65536];
     loop {
         check_cancel(cancel)?;
-        let n = file.read(&mut buffer).map_err(|_| "save_read_failed")?;
+        let n = file.read(&mut buffer).map_err(|error| {
+            unread(
+                &error,
+                is_online_only(links::file_kind(file)),
+                "save_read_failed",
+            )
+        })?;
         if n == 0 {
             break;
         }
@@ -538,17 +580,23 @@ pub fn movable(path: &Path, create: bool) -> Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::{
         Foundation::{GENERIC_READ, GENERIC_WRITE},
-        Storage::FileSystem::{DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ},
+        Storage::FileSystem::{DELETE, FILE_SHARE_READ},
     };
     let f = OpenOptions::new()
         .read(true)
         .write(create)
         .access_mode(GENERIC_READ | DELETE | if create { GENERIC_WRITE } else { 0 })
         .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .custom_flags(open_flags(path))
         .create_new(create)
         .open(path)
-        .map_err(|_| "save_restore_file_busy_or_unavailable")?;
+        .map_err(|error| {
+            unread(
+                &error,
+                !create && is_online_only(links::kind(path)),
+                "save_restore_file_busy_or_unavailable",
+            )
+        })?;
     let (resolved, _) = identity(&f)?;
     if path_key(&resolved) != path_key(path)
         || !f.metadata().map_err(|_| "save_file_unavailable")?.is_file()

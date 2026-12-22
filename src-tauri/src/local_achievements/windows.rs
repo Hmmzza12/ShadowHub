@@ -36,7 +36,10 @@ pub fn identity(file: &File) -> Result<(std::path::PathBuf, String), String> {
     unsafe {
         let mut info: BY_HANDLE_FILE_INFORMATION = zeroed();
         if GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) == 0
-            || info.dwFileAttributes & 0x400 != 0
+            || matches!(
+                crate::infrastructure::links::file_kind(file),
+                Err(_) | Ok(crate::infrastructure::links::Kind::Link)
+            )
             || info.nNumberOfLinks != 1
         {
             return Err("file_identity_unavailable_or_linked".into());

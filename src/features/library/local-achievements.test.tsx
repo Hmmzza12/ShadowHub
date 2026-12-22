@@ -61,7 +61,7 @@ const fixture: LocalView = {
   ],
 }
 afterEach(() => vi.restoreAllMocks())
-function show(gameId?: string) {
+function show() {
   return render(
     <QueryClientProvider
       client={
@@ -73,14 +73,14 @@ function show(gameId?: string) {
         })
       }
     >
-      <LocalAchievements gameId={gameId} />
+      <LocalAchievements />
     </QueryClientProvider>,
   )
 }
 it('requires explicit approval and invalidates it when an exact path changes', async () => {
   vi.spyOn(ipc, 'view').mockResolvedValue(fixture)
   const configure = vi.spyOn(ipc, 'configure').mockResolvedValue()
-  show('game')
+  show()
   fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
   const approve = screen.getByRole('button', {
     name: 'Approve files and enable',
@@ -111,7 +111,7 @@ it('revokes without reading or evaluating and requires confirmation for custom u
   const configure = vi.spyOn(ipc, 'configure').mockResolvedValue()
   const unlock = vi.spyOn(ipc, 'unlock').mockResolvedValue()
   const evaluate = vi.spyOn(ipc, 'evaluate').mockResolvedValue()
-  show('game')
+  show()
   fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
   fireEvent.click(
     screen.getByRole('button', { name: 'Disable and revoke files' }),
@@ -148,7 +148,7 @@ it('renders malformed grant state without inferring permission', async () => {
     ...fixture,
     bindings: [{ ...fixture.bindings[0]!, grantsJson: 'null' }],
   })
-  show('game')
+  show()
   fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
   expect(
     screen.getByRole('button', { name: 'Approve files and enable' }),
@@ -159,7 +159,7 @@ it('shows game identity, author, refresh policy and hidden rule state', async ()
   const copy = structuredClone(fixture)
   copy.packs[0]!.pack.rules[0]!.hidden = true
   vi.spyOn(ipc, 'view').mockResolvedValue(copy)
-  show('game')
+  show()
   fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
   expect(screen.getByText(/Game: Synthetic game/)).toBeInTheDocument()
   expect(
@@ -173,7 +173,7 @@ it('shows game identity, author, refresh policy and hidden rule state', async ()
 it('keeps revocation available for a corrupt pack', async () => {
   vi.spyOn(ipc, 'view').mockResolvedValue({ ...fixture, packs: [] })
   const revoke = vi.spyOn(ipc, 'configure').mockResolvedValue()
-  show('game')
+  show()
   fireEvent.click(
     await screen.findByRole('button', { name: 'Revoke inaccessible pack' }),
   )
@@ -217,7 +217,7 @@ it('loads an older explanation on demand instead of treating a bounded recent li
     evidenceHash: 'a'.repeat(64),
     observedAt: 1,
   })
-  show('game')
+  show()
   fireEvent.click(await screen.findByText(/CUSTOM · Test pack/))
   fireEvent.click(screen.getByText('Rules and unlock explanations'))
   expect(explanation).not.toHaveBeenCalled()

@@ -189,6 +189,8 @@ pub struct Drive {
     pub free_bytes: Option<u64>,
     /// What the installed games on this drive take.
     pub games_bytes: u64,
+    /// The drive's own name, such as "Games"; none when it has none.
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -201,6 +203,35 @@ pub struct DiskView {
     pub unknown: i64,
     /// SHADOW HUB's own data: library, saves backups, logs.
     pub own_bytes: Option<u64>,
+    /// The log files' part of that.
+    pub logs_bytes: Option<u64>,
+}
+
+/// The name a drive has in File Explorer ("Games"), when it was given one.
+#[cfg(windows)]
+fn drive_label(drive: &str) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
+    let mut name = [0_u16; 261];
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    let end = name.iter().position(|unit| *unit == 0)?;
+    let label = String::from_utf16_lossy(&name[..end]).trim().to_owned();
+    (ok != 0 && !label.is_empty()).then_some(label)
+}
+#[cfg(not(windows))]
+fn drive_label(_drive: &str) -> Option<String> {
+    None
 }
 
 /// Total and free bytes of a drive such as "D:", from Windows.
@@ -281,6 +312,7 @@ impl StatsService {
                     drives.push(Drive {
                         total_bytes: space.map(|(total, _)| total),
                         free_bytes: space.map(|(_, free)| free),
+                        label: drive_label(&name),
                         drive: name,
                         games_bytes: game.bytes,
                     });
@@ -289,15 +321,24 @@ impl StatsService {
         }
         drives.sort_by(|a, b| a.drive.cmp(&b.drive));
         let root = self.data_root.clone();
-        let own_bytes = tokio::task::spawn_blocking(move || folder_size(&root))
-            .await
-            .ok()
-            .flatten();
+        let (own_bytes, logs_bytes) = tokio::task::spawn_blocking(move || {
+            // The logs folder appears with the first entry: not there yet is nothing used.
+            let logs = root.join("logs");
+            let logs = if logs.is_dir() {
+                folder_size(&logs)
+            } else {
+                Some(0)
+            };
+            (folder_size(&root), logs)
+        })
+        .await
+        .unwrap_or((None, None));
         let view = DiskView {
             drives,
             games,
             unknown,
             own_bytes,
+            logs_bytes,
         };
         *self.disk.lock().await = Some((now, view.clone()));
         Ok(view)

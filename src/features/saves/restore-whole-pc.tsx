@@ -21,9 +21,9 @@ function unitOf(rows: { gameTitle: string }[]) {
     each ? games(n) : `${n} save ${n === 1 ? 'profile' : 'profiles'}`
 }
 function problem(error: unknown) {
-  return String(error).startsWith('save_')
-    ? saveError(error)
-    : cloudError(error)
+  return /^(cloud|auth|identity|billing|device)_/.test(String(error))
+    ? cloudError(error)
+    : saveError(error)
 }
 function line(i: RestorePreviewItem) {
   const name = `${i.gameTitle} (${i.profileName})`
@@ -59,9 +59,9 @@ function batchMessage(b: RestoreBatch) {
   if (b.state === 'rolled_back')
     return `${
       failed ? `${failed.gameTitle} (${failed.profileName})` : 'A game'
-    } could not be restored (${saveError(
+    } could not be restored. ${saveError(
       failed?.errorCode ?? b.errorCode,
-    )}). The ${units} already restored were put back as they were.`
+    )} The ${units} already restored were put back as they were.`
   if (b.state === 'interrupted')
     return `The restore stopped part-way and could not put everything back. Use "Undo this restore" for the ${units} already restored.`
   return 'Nothing was restored. A safety copy of the current saves could not be made.'

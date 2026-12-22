@@ -43,36 +43,35 @@ function show(items: ExtensionView[] = [fixture]) {
     </QueryClientProvider>,
   )
 }
-it('explains empty state and installs a local package without granting execution', async () => {
+it('installs a chosen file turned off, only after the button is pressed', async () => {
+  vi.spyOn(extensionIpc, 'pickPackage').mockResolvedValue(
+    'C:\\Synthetic\\fixture.shadowext',
+  )
   const install = vi.spyOn(extensionIpc, 'install').mockResolvedValue()
   show([])
-  expect(await screen.findByText(/No extensions installed/)).toBeVisible()
-  fireEvent.change(screen.getByLabelText('Local .shadowext package path'), {
-    target: { value: 'C:\\Synthetic\\fixture.shadowext' },
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Install package' }))
+  expect(await screen.findByText('No extensions yet')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }))
+  expect(await screen.findByText('fixture.shadowext')).toBeVisible()
+  expect(install).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Check and install' }))
   await waitFor(() =>
     expect(install).toHaveBeenCalledWith(
       'C:\\Synthetic\\fixture.shadowext',
       null,
     ),
   )
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    /installed disabled/,
-  )
+  expect(await screen.findByText(/Installed, and turned off/)).toBeVisible()
 })
 it('requires both permission selection and explicit confirmation before enabling', async () => {
   const configure = vi.spyOn(extensionIpc, 'configure').mockResolvedValue()
   show()
   await screen.findByRole('heading', { name: 'Synthetic fixture' })
-  fireEvent.click(screen.getByText('Permissions and non-secret settings'))
-  const enable = screen.getByRole('button', { name: 'Save and enable' })
+  fireEvent.click(screen.getByRole('button', { name: 'Permissions' }))
+  const enable = screen.getByRole('button', { name: 'Save and turn on' })
   expect(enable).toBeDisabled()
-  fireEvent.click(screen.getByLabelText(/Provide library observations/))
+  fireEvent.click(screen.getByRole('switch', { name: /^Add games/ }))
   expect(enable).toBeDisabled()
-  fireEvent.click(
-    screen.getByLabelText('I approve these permissions for this extension.'),
-  )
+  fireEvent.click(screen.getByRole('switch', { name: /^I approve/ }))
   fireEvent.click(enable)
   await waitFor(() =>
     expect(configure).toHaveBeenCalledWith(
@@ -84,45 +83,42 @@ it('requires both permission selection and explicit confirmation before enabling
     ),
   )
 })
-it('revokes immediately and requires separate confirmation for removal', async () => {
+it('turns off at once and asks before removing', async () => {
   const configure = vi.spyOn(extensionIpc, 'configure').mockResolvedValue()
   const remove = vi.spyOn(extensionIpc, 'remove').mockResolvedValue()
   show([{ ...fixture, enabled: true, grants: ['source_observations'] }])
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Disable and revoke' }),
-  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
   await waitFor(() =>
     expect(configure).toHaveBeenCalledWith('ext-fixture', [], {}, false, false),
   )
   await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Remove extension' }),
-    ).toBeEnabled(),
+    expect(screen.getByRole('button', { name: 'Remove…' })).toBeEnabled(),
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Remove extension' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove…' }))
   expect(remove).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
   await waitFor(() => expect(remove).toHaveBeenCalledWith('ext-fixture'))
 })
 it('shows corrupt manifest recovery without offering execution', async () => {
   show([{ ...fixture, manifest: null, errorCode: 'invalid_manifest' }])
-  expect(await screen.findByText(/Invalid manifest/)).toBeVisible()
   expect(
-    screen.queryByRole('button', { name: 'Save and enable' }),
-  ).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Remove extension' })).toBeEnabled()
+    await screen.findByText(/can’t be read, so it can’t run/),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Permissions' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Remove…' })).toBeEnabled()
 })
-it('isolates install errors and retains the entered package path', async () => {
-  vi.spyOn(extensionIpc, 'install').mockRejectedValue('imports_denied')
-  show([])
-  fireEvent.change(screen.getByLabelText('Local .shadowext package path'), {
-    target: { value: 'C:\\fixture.shadowext' },
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Install package' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('imports_denied')
-  expect(screen.getByLabelText('Local .shadowext package path')).toHaveValue(
+it('says why an install failed and keeps the chosen file', async () => {
+  vi.spyOn(extensionIpc, 'pickPackage').mockResolvedValue(
     'C:\\fixture.shadowext',
   )
+  vi.spyOn(extensionIpc, 'install').mockRejectedValue('imports_denied')
+  show([])
+  fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Check and install' }),
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('imports_denied')
+  expect(screen.getByText('fixture.shadowext')).toBeVisible()
 })
 it('shows each extension with its permissions as chips and On or Off (H4)', async () => {
   show([
