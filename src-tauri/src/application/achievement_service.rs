@@ -134,6 +134,41 @@ pub struct AchievementService {
     full_game: Option<LearnFullGame>,
     /// Unlocks found by a refresh, waiting for the page to show them.
     unlocks: Arc<std::sync::Mutex<Vec<UnlockNotice>>>,
+    /// Achievement pictures on their way.
+    pictures: Arc<std::sync::Mutex<Pictures>>,
+}
+
+#[derive(Default)]
+struct Pictures {
+    /// Games whose pictures are being fetched now, and by how many passes.
+    busy: BTreeMap<String, usize>,
+    /// Addresses that gave no picture, and when: not asked again for a while.
+    failed: BTreeMap<String, std::time::Instant>,
+}
+
+/// Marks a game's pictures as being fetched for as long as it lives.
+struct FetchingPictures(Arc<std::sync::Mutex<Pictures>>, String);
+
+impl FetchingPictures {
+    fn start(pictures: &Arc<std::sync::Mutex<Pictures>>, game_id: &str) -> Self {
+        if let Ok(mut all) = pictures.lock() {
+            *all.busy.entry(game_id.to_owned()).or_default() += 1;
+        }
+        Self(pictures.clone(), game_id.to_owned())
+    }
+}
+
+impl Drop for FetchingPictures {
+    fn drop(&mut self) {
+        if let Ok(mut all) = self.0.lock() {
+            if let Some(passes) = all.busy.get_mut(&self.1) {
+                *passes -= 1;
+                if *passes == 0 {
+                    all.busy.remove(&self.1);
+                }
+            }
+        }
+    }
 }
 
 struct ProviderState {
@@ -157,6 +192,8 @@ const KEYED: &str = steam_achievements::PROVIDER_ID;
 /// An unlock older than this is not news: it is recorded without a toast.
 const ANNOUNCE_WITHIN_MS: i64 = 7 * 24 * 3_600_000;
 const LOCAL_STEAM: &str = steam_local_achievements::PROVIDER_ID;
+/// How long an address that gave no picture is left alone.
+const PICTURE_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
 /// Steam's public list through SHADOW HUB's Cloud: what can be unlocked, never what is.
 const PUBLIC_STEAM: &str = steam_public_list::PROVIDER_ID;
 
@@ -187,6 +224,7 @@ impl AchievementService {
             playing: None,
             full_game: None,
             unlocks: Arc::new(std::sync::Mutex::new(Vec::new())),
+            pictures: Arc::default(),
         })
     }
 
@@ -370,6 +408,16 @@ impl AchievementService {
                 item.state = "locked".into();
             }
         }
+        // The picture for the state each row ended up in, whatever unlocked it: one another list of the same
+        // achievements already has, else fetched in the background.
+        borrow_icons(
+            &mut items,
+            candidates
+                .iter()
+                .filter(|candidate| candidate.state.provider.tick_scope() == scope)
+                .map(|candidate| candidate.items.as_slice()),
+        );
+        self.fetch_missing_icons_later(game_id, id, &items);
         // Every list can be ticked by hand (owner decision, Dec 2026): what its source already shows as
         // unlocked stays the source's, the rest can be ticked, and ticks are never wiped.
         let can_tick = !items.is_empty();
@@ -1130,14 +1178,87 @@ impl AchievementService {
         let service = self.clone();
         let (game_id, provider_id) = (game_id.to_owned(), provider_id.to_owned());
         let (snapshot, cancellation) = (snapshot.clone(), cancellation.clone());
+        let fetching = FetchingPictures::start(&self.pictures, &game_id);
         tokio::spawn(async move {
+            let _fetching = fetching;
             service
                 .cache_icons(&game_id, &provider_id, &snapshot, &cancellation)
                 .await;
         });
     }
 
-    /// The picture each achievement shows now (the colour icon when unlocked, the grey one when locked),
+    /// Pictures the page shows but no list has yet: for an unlock that came from somewhere other than the list
+    /// itself (a local file, a hand tick), and for lists saved before their pictures arrived. Needs no refresh;
+    /// nothing is asked while a game runs, while the game's pictures are already on their way, or again soon
+    /// after an address gave none.
+    fn fetch_missing_icons_later(
+        &self,
+        game_id: &str,
+        provider_id: &str,
+        items: &[AchievementItemView],
+    ) {
+        let missing: BTreeMap<String, bool> = items
+            .iter()
+            .filter_map(|item| {
+                let unlocked = item.state == "unlocked";
+                let shown =
+                    item.icon_path.is_some() || (!unlocked && item.icon_locked_path.is_some());
+                (!shown).then(|| (item.id.clone(), unlocked))
+            })
+            .collect();
+        let busy = self
+            .pictures
+            .lock()
+            .map_or(true, |all| all.busy.contains_key(game_id));
+        if missing.is_empty() || busy {
+            return;
+        }
+        let service = self.clone();
+        let (game_id, provider_id) = (game_id.to_owned(), provider_id.to_owned());
+        let fetching = FetchingPictures::start(&self.pictures, &game_id);
+        tokio::spawn(async move {
+            let _fetching = fetching;
+            let addresses = service
+                .store
+                .icon_urls(&game_id, &provider_id)
+                .await
+                .unwrap_or_default();
+            for (id, colour, grey) in addresses {
+                let Some(unlocked) = missing.get(&id) else {
+                    continue;
+                };
+                for (locked, url) in icon_choices(*unlocked, colour.as_deref(), grey.as_deref()) {
+                    let rested = service.pictures.lock().is_ok_and(|all| {
+                        all.failed
+                            .get(url)
+                            .is_none_or(|at| at.elapsed() >= PICTURE_AGAIN_AFTER)
+                    });
+                    if !rested {
+                        continue;
+                    }
+                    // The page asks again once the game has ended.
+                    if let Some(playing) = &service.playing {
+                        if playing().await {
+                            return;
+                        }
+                    }
+                    if let Ok(path) = service.cache.download(url).await {
+                        let _ = service
+                            .store
+                            .set_icon_path(&game_id, &provider_id, &id, locked, &path)
+                            .await;
+                        break;
+                    }
+                    if let Ok(mut all) = service.pictures.lock() {
+                        all.failed.insert(url.to_owned(), std::time::Instant::now());
+                    }
+                }
+            }
+        });
+    }
+
+    /// The picture each achievement shows now (the colour icon when unlocked, the grey one when locked, or the
+    /// colour one, which the page draws grey, when Steam has no grey one),
     /// when it has none stored yet; never while a game runs.
     async fn cache_icons(
         &self,
@@ -1203,39 +1324,40 @@ impl AchievementService {
                 }
                 continue;
             }
-            let wanted = if unlocked.contains(definition.id.as_str()) {
-                (!has_colour).then_some((false, definition.icon_url.as_deref()))
-            } else if definition.icon_locked_url.is_some() {
-                (!has_grey).then_some((true, definition.icon_locked_url.as_deref()))
-            } else {
-                (!has_colour).then_some((false, definition.icon_url.as_deref()))
-            };
-            let Some((locked, Some(url))) = wanted else {
-                continue;
-            };
-            while let Some(playing) = &self.playing {
+            for (locked, url) in icon_choices(
+                unlocked.contains(definition.id.as_str()),
+                definition.icon_url.as_deref(),
+                definition.icon_locked_url.as_deref(),
+            ) {
+                let have = if locked { has_grey } else { has_colour };
+                if have {
+                    break;
+                }
+                while let Some(playing) = &self.playing {
+                    if cancellation.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if !playing().await {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                }
                 if cancellation.load(Ordering::Acquire) {
                     return;
                 }
-                if !playing().await {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
-            if cancellation.load(Ordering::Acquire) {
-                return;
-            }
-            match self.cache.download(url).await {
-                Ok(path) => {
-                    let _ = self
-                        .store
-                        .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
-                        .await;
-                    fetched += 1;
-                }
-                Err(error) => {
-                    failed += 1;
-                    first_error.get_or_insert(error);
+                match self.cache.download(url).await {
+                    Ok(path) => {
+                        let _ = self
+                            .store
+                            .set_icon_path(game_id, provider_id, &definition.id, locked, &path)
+                            .await;
+                        fetched += 1;
+                        break;
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        first_error.get_or_insert(error);
+                    }
                 }
             }
         }
@@ -1596,6 +1718,40 @@ fn merge_overlay(items: &mut [AchievementItemView], overlay: &[AchievementItemVi
     }
 }
 
+/// Fills the pictures the shown list has not stored with those other lists of the same achievements have.
+fn borrow_icons<'a>(
+    items: &mut [AchievementItemView],
+    lists: impl Iterator<Item = &'a [AchievementItemView]>,
+) {
+    let mut known: BTreeMap<&str, (Option<&String>, Option<&String>)> = BTreeMap::new();
+    for other in lists.flatten() {
+        let (colour, grey) = known.entry(other.id.as_str()).or_default();
+        *colour = colour.or(other.icon_path.as_ref());
+        *grey = grey.or(other.icon_locked_path.as_ref());
+    }
+    for item in items {
+        if let Some((colour, grey)) = known.get(item.id.as_str()) {
+            item.icon_path = item.icon_path.take().or_else(|| colour.cloned());
+            item.icon_locked_path = item.icon_locked_path.take().or_else(|| grey.cloned());
+        }
+    }
+}
+
+/// The pictures that fit an achievement's state, best first, each with whether it is the grey one. Locked: the
+/// grey one, then the colour one. Steam's address for a picture the game never gave has no file name (saved
+/// lists still hold some): that is no picture.
+fn icon_choices<'a>(
+    unlocked: bool,
+    colour: Option<&'a str>,
+    grey: Option<&'a str>,
+) -> impl Iterator<Item = (bool, &'a str)> {
+    grey.filter(|_| !unlocked)
+        .map(|url| (true, url))
+        .into_iter()
+        .chain(colour.map(|url| (false, url)))
+        .filter(|(_, url)| !url.ends_with('/'))
+}
+
 fn custom_item(custom: &CustomAchievement) -> AchievementItemView {
     AchievementItemView {
         id: custom.id.clone(),
@@ -1711,5 +1867,25 @@ fn now_ms() -> Result<i64, String> {
 async fn wait_for_cancellation(cancellation: Arc<AtomicBool>) {
     while !cancellation.load(Ordering::Acquire) {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_locked_achievement_without_a_grey_picture_takes_the_colour_one() {
+        let pick = |unlocked, colour, grey| icon_choices(unlocked, colour, grey).next();
+        let (colour, grey) = ("https://p.example/1/c.jpg", "https://p.example/1/g.jpg");
+        assert_eq!(pick(false, Some(colour), Some(grey)), Some((true, grey)));
+        // Steam's address for a picture the game never gave: the folder, without a file name.
+        let none = Some("https://p.example/1/");
+        assert_eq!(pick(false, Some(colour), none), Some((false, colour)));
+        assert_eq!(pick(false, Some(colour), None), Some((false, colour)));
+        assert_eq!(pick(true, Some(colour), Some(grey)), Some((false, colour)));
+        // No picture at all: the page keeps its trophy. An unlocked one is never shown grey.
+        assert_eq!(pick(false, None, none), None);
+        assert_eq!(pick(true, None, Some(grey)), None);
     }
 }

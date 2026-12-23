@@ -430,6 +430,10 @@ const ICON_PATH: &str = "/steamcommunity/public/images/apps/";
 
 pub(super) fn steam_icon(raw: Option<String>) -> Option<String> {
     let mut url = reqwest::Url::parse(&raw?).ok()?;
+    // The game never gave this picture: Steam then sends the folder's address without a file name.
+    if url.path().ends_with('/') {
+        return None;
+    }
     if url.host_str()? == OLD_ICON_HOST && url.path().starts_with(ICON_PATH) {
         url.set_host(Some(ICON_HOST)).ok()?;
     }
@@ -589,6 +593,7 @@ mod tests {
         );
         assert_eq!(icon(served).as_deref(), Some(served));
         for refused in [
+            "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/",
             "http://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg",
             "https://steamcdn-a.akamaihd.net/elsewhere/a.jpg",
             "https://steamcdn-b.akamaihd.net/steamcommunity/public/images/apps/440/a.jpg",
