@@ -140,20 +140,25 @@ fn achievements_sql(games: &str) -> String {
 /// An achievement a list that adds to others (`overlays`: local achievement files) has unlocked counts too,
 /// as it does on the game's page.
 fn rarest_sql(games: &str, overlays: &[String]) -> String {
-    let overlaid = if overlays.is_empty() {
-        String::new()
+    // The second part is the picture: such an unlock's colour one may be stored with the list that unlocked it.
+    let (overlaid, picture) = if overlays.is_empty() {
+        (String::new(), "definition.icon_path".to_owned())
     } else {
         let ids = overlays
             .iter()
             .map(|id| format!("'{}'", id.replace('\'', "''")))
             .collect::<Vec<_>>()
             .join(",");
-        format!(
+        (format!(
             " OR EXISTS(SELECT 1 FROM achievement_observations overlay              WHERE overlay.game_id=definition.game_id AND overlay.achievement_id=definition.achievement_id                AND overlay.provider_id IN ({ids}) AND overlay.unlock_state='unlocked')"
-        )
+        ), format!(
+            "COALESCE(definition.icon_path,(SELECT other.icon_path FROM achievement_definitions other \
+             WHERE other.game_id=definition.game_id AND other.achievement_id=definition.achievement_id \
+               AND other.provider_id IN ({ids}) AND other.icon_path IS NOT NULL LIMIT 1))"
+        ))
     };
     format!(
-        "{} SELECT definition.game_id, g.title, definition.display_name, definition.icon_path, definition.global_percent,            CASE WHEN COALESCE({STATE},'')<>'unlocked' THEN 'overlay' WHEN observation.unlock_state='unlocked' THEN definition.provider_id ELSE 'corrected' END          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND ({STATE}='unlocked'{overlaid})          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
+        "{} SELECT definition.game_id, g.title, definition.display_name, {picture}, definition.global_percent,            CASE WHEN COALESCE({STATE},'')<>'unlocked' THEN 'overlay' WHEN observation.unlock_state='unlocked' THEN definition.provider_id ELSE 'corrected' END          {JOINS} JOIN games g ON g.id=definition.game_id          WHERE definition.global_percent IS NOT NULL AND ({STATE}='unlocked'{overlaid})          ORDER BY definition.global_percent ASC, g.title, definition.achievement_id LIMIT 3",
         selection_cte(games)
     )
 }

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use shadow_hub_lib::{
-    application::achievement_service::AchievementService,
+    application::achievement_service::{AchievementDetails, AchievementService},
     domain::{
         AchievementDefinition, AchievementFetchResult, AchievementObservation,
         AchievementProviderKind, AchievementRefreshContext, AchievementRefreshResult,
@@ -494,4 +494,87 @@ async fn a_gone_file_clears_its_unlocks_and_an_unreachable_folder_keeps_them() {
     assert!(files.games_to_read().await.is_empty());
     write();
     assert_eq!(read().await, expect(true));
+}
+
+/// A picture in the app's cache, a different one for each shade.
+fn picture(cache: &ArtworkCache, shade: u8) -> String {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(8, 8, image::Rgb([shade; 3])))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    cache.store_bytes(png.get_ref()).unwrap()
+}
+
+fn icon(details: &AchievementDetails, id: &str) -> (Option<String>, Option<String>) {
+    let item = details.items.iter().find(|item| item.id == id).unwrap();
+    (item.icon_path.clone(), item.icon_locked_path.clone())
+}
+
+#[tokio::test]
+async fn a_local_or_hand_unlock_shows_the_colour_picture_another_list_already_has() {
+    let (temp, db) = database().await;
+    let steam = Fake::new("steam-local-achievements", false, snapshot(&[]));
+    let files = Fake::new("achievement-files", true, snapshot(&[("A", None)]));
+    let service = service(&db, &temp, vec![steam, files]).await;
+    service.refresh("steam", None).await.unwrap();
+    let store = AchievementStore::new(db.pool().clone());
+    let cache = ArtworkCache::new(&temp.path().join("data")).unwrap();
+    let (grey, colour) = (picture(&cache, 40), picture(&cache, 200));
+    for id in ["A", "B"] {
+        for (list, locked, path) in [
+            ("steam-local-achievements", true, &grey),
+            ("achievement-files", false, &colour),
+        ] {
+            store
+                .set_icon_path("steam", list, id, locked, path)
+                .await
+                .unwrap();
+        }
+    }
+    // A by a local file, B by hand; the list itself only has the grey pictures.
+    let details = service.tick("steam", "B", true, None).await.unwrap();
+    assert_eq!(details.unlocked, 2);
+    assert_eq!(icon(&details, "A").0, Some(colour.clone()));
+    assert_eq!(icon(&details, "B").0, Some(colour));
+    assert_eq!(icon(&details, "C"), (None, None));
+}
+
+#[tokio::test]
+async fn a_saved_list_gets_its_missing_pictures_without_a_refresh() {
+    let (temp, db) = database().await;
+    let steam = Fake::new("steam-local-achievements", false, snapshot(&[]));
+    let seed = ArtworkCache::new(&temp.path().join("data")).unwrap();
+    let (a, b) = (picture(&seed, 60), picture(&seed, 220));
+    // The cache remembers which address gave which picture, so nothing is downloaded here.
+    let folder = "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/620/";
+    std::fs::write(
+        temp.path().join("data/images/addresses.json"),
+        serde_json::json!([[format!("{folder}a.jpg"), a], [format!("{folder}b.jpg"), b]])
+            .to_string(),
+    )
+    .unwrap();
+    let service = service(&db, &temp, vec![steam]).await;
+    service.refresh("steam", None).await.unwrap();
+    // As an earlier version saved it: A has no grey picture, only its folder; B's grey one is stored.
+    sqlx::query(
+        "UPDATE achievement_definitions SET icon_url=?1||lower(achievement_id)||'.jpg', icon_locked_url=?1, \
+         icon_locked_path=CASE achievement_id WHEN 'B' THEN ?2 END WHERE achievement_id IN ('A','B')",
+    )
+    .bind(folder)
+    .bind(&a)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    // B is ticked by hand, so it needs its colour picture.
+    service.tick("steam", "B", true, None).await.unwrap();
+    let mut shown = (None, None);
+    for _ in 0..100 {
+        let details = service.details("steam").await.unwrap();
+        shown = (icon(&details, "A").0, icon(&details, "B").0);
+        if shown.0.is_some() && shown.1.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(shown, (Some(a), Some(b)));
 }

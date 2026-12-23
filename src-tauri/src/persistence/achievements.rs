@@ -486,6 +486,22 @@ impl AchievementStore {
         Ok(())
     }
 
+    /// Where each achievement's pictures come from: its id, the colour one and the grey one.
+    pub async fn icon_urls(
+        &self,
+        game_id: &str,
+        provider_id: &str,
+    ) -> Result<Vec<(String, Option<String>, Option<String>)>, String> {
+        sqlx::query_as(
+            "SELECT achievement_id,icon_url,icon_locked_url FROM achievement_definitions WHERE game_id=? AND provider_id=?",
+        )
+        .bind(game_id)
+        .bind(provider_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_error)
+    }
+
     pub async fn items(
         &self,
         game_id: &str,
