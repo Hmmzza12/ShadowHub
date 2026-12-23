@@ -35,4 +35,4 @@ SHADOW HUB includes the following third-party material.
 - **Licence:** MIT, copyright 2013–2020 James Simpson and GoldFire Studios.
 - **The sounds:** the 31 sounds in `src/assets/sounds/` (one file, `sprite.webm`, with an `.mp3` fallback and a
   map, `sprite.json`) are original: they were synthesised for SHADOW HUB, so no licence has to be tracked for
-  them.
+  them. The launch and intro sounds (`launch-sprite.webm` and `.mp3`) are SHADOW HUB's own too.

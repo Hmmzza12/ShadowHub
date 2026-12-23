@@ -29,7 +29,9 @@ pub const PROVIDER_ID: &str = "steam-public-list";
 /// For a game in the person's Steam library the list alone says nothing about their unlocks.
 const LIST_ONLY: &str =
     "This is Steam's public list. Start the game once, or add your Steam key in Settings, to read your own unlocks.";
-const BUSY: &str = "Too many lists were asked for just now. Try again in a few minutes.";
+/// The server is at a limit (its own, or its host's for the day) or resting. Lists already on this PC stay.
+const BUSY: &str =
+    "This achievement list isn't available right now. Nothing is wrong with your game. Try again later.";
 const UNREACHED: &str =
     "The achievement list could not be loaded. Check your connection and try again.";
 
@@ -229,10 +231,10 @@ impl AchievementProvider for SteamPublicListProvider {
                     "The public achievement list could not be loaded"
                 );
                 return Ok(AchievementRefreshResult::Unavailable {
-                    reason: if code == "rate_limited" {
-                        BUSY
-                    } else {
+                    reason: if code == "network_unavailable" {
                         UNREACHED
+                    } else {
+                        BUSY
                     }
                     .into(),
                 });
@@ -363,6 +365,18 @@ mod tests {
                 reason: BUSY.into()
             }
         );
+        // Whatever a host answers when its day is used up, the words stay calm.
+        for status in ["503 Service Unavailable", "403 Forbidden", "404 Not Found"] {
+            let (base, _asked) = cloud(status, "<html>error code: 1027</html>");
+            let provider = SteamPublicListProvider::new(&base, "english").unwrap();
+            assert_eq!(
+                provider.refresh(&game(false), &context).await.unwrap(),
+                AchievementRefreshResult::Unavailable {
+                    reason: BUSY.into()
+                },
+                "{status}"
+            );
+        }
         let (base, _asked) = cloud("200 OK", r#"{"app_id":570,"achievements":[]}"#);
         let provider = SteamPublicListProvider::new(&base, "english").unwrap();
         assert!(provider.refresh(&game(false), &context).await.is_err());

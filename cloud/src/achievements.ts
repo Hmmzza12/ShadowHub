@@ -1,6 +1,6 @@
 import type { Fetcher } from './billing/paddle.ts'
 import { Fault, reply, requireValue } from './http.ts'
-import { limitIdentity } from './identity/security.ts'
+import { limitIdentity } from './limits.ts'
 import type { Env } from './types.ts'
 
 // GET /v1/achievements/schema/:appid, optionally ?l=<a Steam language>.
@@ -17,7 +17,7 @@ export const KEEP = 7 * DAY
 // "No list" and a list without its percentages are asked for again sooner.
 const KEEP_INCOMPLETE = DAY
 // An expired list still answers while Steam does not, for at most this long.
-export const STALE = 7 * DAY
+export const STALE = 30 * DAY
 // Per address and 15 minutes: all answers, and the ones that have to ask Steam.
 export const ANSWERS = 240
 export const ASKED = 60
@@ -52,6 +52,29 @@ export interface PublicList {
   fetched_at: number
 }
 type Log = (entry: Record<string, string | number>) => void
+export type ListEnv = Pick<Env, 'DB' | 'STEAM_WEB_API_KEY'>
+/** How much may be asked. Both refuse with a 429 Fault; `caller` is the address the request came from. */
+export interface ListGate {
+  /** Before any answer. */
+  answer(caller: string): Promise<void>
+  /** Before Steam is asked. */
+  ask(caller: string): Promise<void>
+  /** Seconds until asking again makes sense. */
+  wait(): number
+}
+
+/** The full Cloud's limits, counted in its database per 15 minutes. */
+function cloudGate(env: ListEnv): ListGate {
+  const limited = 'achievements_rate_limited'
+  return {
+    answer: (caller) => limitIdentity(env, `lists:${caller}`, ANSWERS, limited),
+    async ask(caller) {
+      await limitIdentity(env, `lists-asked:${caller}`, ASKED, limited)
+      await limitIdentity(env, 'lists-asked-by-all', ASKED_BY_ALL, limited)
+    },
+    wait: () => Math.max(900 - (Math.floor(Date.now() / 1000) % 900), 60),
+  }
+}
 
 export function isAchievementRoute(path: string): boolean {
   return ROUTE.test(path)
@@ -126,6 +149,9 @@ function icon(value: unknown): string | null {
   }
 }
 
+const listed = (schema: unknown): unknown[] =>
+  rows(record(record(record(schema).game).availableGameStats).achievements)
+
 export function publicRows(
   schema: unknown,
   percent: unknown,
@@ -147,9 +173,7 @@ export function publicRows(
       shares.set(name, value)
   }
   const list = new Map<string, PublicAchievement>()
-  for (const row of rows(
-    record(record(record(schema).game).availableGameStats).achievements,
-  ).slice(0, MAX_ROWS)) {
+  for (const row of listed(schema).slice(0, MAX_ROWS)) {
     const item = record(row)
     const id = text(item.name, 512)
     if (!id || list.has(id)) continue
@@ -167,26 +191,36 @@ export function publicRows(
   return [...list.values()]
 }
 
-// "Busy" says when the 15-minute window ends, so an app does not ask again before that.
+// A saved list is already the JSON to send: not reading it again keeps an answer cheap.
+function saved(body: string): Response {
+  const response = reply(null)
+  return new Response(body, { headers: response.headers })
+}
+
+// "Busy" says how long to wait, so an app does not ask again before that.
 export async function achievementList(
-  ...input: Parameters<typeof answer>
+  request: Request,
+  env: ListEnv,
+  fetcher: Fetcher = fetch,
+  log: Log = console.warn,
+  gate: ListGate = cloudGate(env),
 ): Promise<Response> {
   try {
-    return await answer(...input)
+    return await answer(request, env, fetcher, log, gate)
   } catch (error) {
     if (!(error instanceof Fault) || error.status !== 429) throw error
     const response = reply({ error: error.code }, 429)
-    const left = 900 - (Math.floor(Date.now() / 1000) % 900)
-    response.headers.set('retry-after', String(Math.max(left, 60)))
+    response.headers.set('retry-after', String(gate.wait()))
     return response
   }
 }
 
 async function answer(
   request: Request,
-  env: Env,
-  fetcher: Fetcher = fetch,
-  log: Log = console.warn,
+  env: ListEnv,
+  fetcher: Fetcher,
+  log: Log,
+  gate: ListGate,
 ): Promise<Response> {
   const url = new URL(request.url)
   const named = url.pathname.match(ROUTE)?.[1] ?? ''
@@ -195,8 +229,7 @@ async function answer(
   const language = url.searchParams.get('l') ?? 'english'
   requireValue(LANGUAGES.has(language), 'invalid_language')
   const caller = request.headers.get('cf-connecting-ip') ?? 'local'
-  const limited = 'achievements_rate_limited'
-  await limitIdentity(env, `lists:${caller}`, ANSWERS, limited)
+  await gate.answer(caller)
 
   const now = Date.now()
   const kept = await env.DB.prepare(
@@ -204,17 +237,16 @@ async function answer(
   )
     .bind(app, language, now - STALE)
     .first<{ body: string; expires_at: number }>()
-  if (kept && kept.expires_at > now) return reply(JSON.parse(kept.body))
+  if (kept && kept.expires_at > now) return saved(kept.body)
   const orKept = (fault: Fault): Response => {
-    if (kept) return reply(JSON.parse(kept.body))
+    if (kept) return saved(kept.body)
     throw fault
   }
 
   const key = env.STEAM_WEB_API_KEY
   if (!key) return orKept(new Fault('achievements_unavailable', 503))
   try {
-    await limitIdentity(env, `lists-asked:${caller}`, ASKED, limited)
-    await limitIdentity(env, 'lists-asked-by-all', ASKED_BY_ALL, limited)
+    await gate.ask(caller)
   } catch (error) {
     if (error instanceof Fault) return orKept(error)
     throw error
@@ -231,9 +263,9 @@ async function answer(
   const known = schema.status === 200
   if (!known && schema.status !== 400 && schema.status !== 404)
     return orKept(new Fault('achievements_unavailable', 503))
-  let achievements = publicRows(schema.body, null)
-  let complete = achievements.length > 0
-  if (achievements.length) {
+  let achievements: PublicAchievement[] = []
+  let complete = false
+  if (listed(schema.body).length) {
     // Public at Steam: no key is sent.
     const percent = await ask(
       `${PERCENT}?gameid=${app}`,
@@ -242,8 +274,8 @@ async function answer(
       fetcher,
       log,
     )
-    complete = percent.status === 200
     achievements = publicRows(schema.body, percent.body)
+    complete = percent.status === 200 && achievements.length > 0
   }
   const list: PublicList = {
     app_id: app,
@@ -253,16 +285,28 @@ async function answer(
   }
   const body = JSON.stringify(list)
   // A list too big for one row is still answered, only not kept.
-  if (new TextEncoder().encode(body).length <= MAX_BODY)
-    await env.DB.prepare(
-      'INSERT INTO achievement_lists(app_id,language,body,fetched_at,expires_at) VALUES(?,?,?,?,?) ON CONFLICT(app_id,language) DO UPDATE SET body=excluded.body,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at',
-    )
-      .bind(app, language, body, now, now + (complete ? KEEP : KEEP_INCOMPLETE))
-      .run()
-  return reply(list)
+  if (new TextEncoder().encode(body).length <= MAX_BODY) {
+    try {
+      await env.DB.prepare(
+        'INSERT INTO achievement_lists(app_id,language,body,fetched_at,expires_at) VALUES(?,?,?,?,?) ON CONFLICT(app_id,language) DO UPDATE SET body=excluded.body,fetched_at=excluded.fetched_at,expires_at=excluded.expires_at',
+      )
+        .bind(
+          app,
+          language,
+          body,
+          now,
+          now + (complete ? KEEP : KEEP_INCOMPLETE),
+        )
+        .run()
+    } catch {
+      // The database is full or takes no more today: this list is still answered.
+      log({ event: 'achievement_list_not_saved' })
+    }
+  }
+  return saved(body)
 }
 
-export async function forgetOldLists(env: Env, now = Date.now()) {
+export async function forgetOldLists(env: ListEnv, now = Date.now()) {
   await env.DB.prepare('DELETE FROM achievement_lists WHERE expires_at<?')
     .bind(now - STALE)
     .run()
