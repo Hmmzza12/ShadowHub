@@ -235,4 +235,111 @@ describe('motion pack 1 (D66, moments 1 to 13)', () => {
     expect(fresher.style.opacity).toBe('0')
     await vi.waitFor(() => expect(anime.targets).toBeGreaterThan(0))
   })
+
+  describe('a big page of Shadow Mode is replaced (LT / RT)', () => {
+    interface Played {
+      element: Element
+      frames: Keyframe[]
+      options: KeyframeAnimationOptions
+      cancelled: boolean
+      end: () => void
+    }
+    let played: Played[] = []
+    beforeEach(() => {
+      played = []
+      Element.prototype.animate = function (
+        this: Element,
+        frames: Keyframe[],
+        options: KeyframeAnimationOptions,
+      ) {
+        let end = () => {}
+        let drop = () => {}
+        const finished = new Promise<void>((resolve, reject) => {
+          end = resolve
+          drop = () => reject(new Error('cancelled'))
+        })
+        finished.catch(() => undefined)
+        const one = {
+          element: this,
+          frames,
+          options,
+          cancelled: false,
+          end,
+        }
+        played.push(one)
+        return {
+          finished,
+          finish: end,
+          cancel: () => {
+            one.cancelled = true
+            drop()
+          },
+        }
+      } as never
+    })
+    afterEach(() => {
+      delete (Element.prototype as Partial<Element>).animate
+    })
+    const ghosts = () => document.querySelectorAll('[data-page-ghost]')
+    function screen() {
+      document.body.innerHTML =
+        '<div><main class="tv-main"><button id="one" data-game-id="g-1">Old</button></main></div>'
+      return document.querySelector<HTMLElement>('.tv-main')!
+    }
+
+    it('fades the old page out first; the new one waits for it, then slides in', async () => {
+      const { motion, pack } = await fresh()
+      motion.setMotionConditions({})
+      const page = screen()
+      pack.leavePage(page)
+      expect(ghosts()).toHaveLength(1)
+      expect(
+        document.querySelectorAll('#one, [data-game-id="g-1"]'),
+      ).toHaveLength(1)
+      page.innerHTML = 'New'
+      pack.slideTab(null, page, 1)
+      const [out, into] = played
+      expect(out!.element).toBe(ghosts()[0])
+      expect(out!.options.duration).toBe(90)
+      expect(out!.frames.at(-1)).toEqual({ opacity: 0 })
+      // Not to be seen until the old one has gone.
+      expect(into!.element).toBe(page)
+      expect(into!.options).toMatchObject({
+        delay: 90,
+        duration: 200,
+        fill: 'backwards',
+      })
+      expect(into!.frames[0]).toEqual({
+        opacity: 0,
+        transform: 'translateX(40px)',
+      })
+      out!.end()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(ghosts()).toHaveLength(0)
+    })
+
+    it('a quick second press ends the first change and leaves one copy at most', async () => {
+      const { motion, pack } = await fresh()
+      motion.setMotionConditions({})
+      const page = screen()
+      pack.leavePage(page)
+      pack.slideTab(null, page, 1)
+      const first = played[1]!
+      pack.leavePage(page)
+      pack.slideTab(null, page, 1)
+      expect(first.cancelled).toBe(true)
+      expect(ghosts()).toHaveLength(1)
+    })
+
+    it.each(OFF)('changes at once with %s', async (_name, conditions) => {
+      const { motion, pack } = await fresh()
+      motion.setMotionConditions(conditions)
+      const page = screen()
+      pack.leavePage(page)
+      pack.slideTab(null, page, 1)
+      expect(ghosts()).toHaveLength(0)
+      expect(played).toHaveLength(0)
+    })
+  })
 })

@@ -48,6 +48,9 @@ interface LibraryGridProps {
   fetchNextPage: () => void
   /** The game shown in the detail pane. */
   selectedId?: string | null
+  /** A game to bring into view once the list has it (an Undo); nothing moves while it is in view already. */
+  revealId?: string | null
+  onRevealed?: () => void
   /** Focus or a click shows a game in the detail pane. */
   onSelect?: (game: LibraryItem) => void
   /** Games picked for a merge (Ctrl+click or Space). */
@@ -80,6 +83,8 @@ export function LibraryGrid({
   isFetchingNextPage,
   fetchNextPage,
   selectedId = null,
+  revealId = null,
+  onRevealed,
   onSelect,
   checkedIds = [],
   onToggleCheck,
@@ -172,6 +177,14 @@ export function LibraryGrid({
   useEffect(() => {
     virtualizer.measure()
   }, [layout, rowHeight, virtualizer])
+
+  useEffect(() => {
+    if (!revealId) return
+    const at = items.findIndex((item) => item.id === revealId)
+    if (at < 0) return
+    virtualizer.scrollToIndex(Math.floor(at / columns), { align: 'auto' })
+    onRevealed?.()
+  }, [columns, items, onRevealed, revealId, virtualizer])
 
   useEffect(() => {
     const loadedRows = Math.ceil(items.length / columns)

@@ -5,14 +5,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { OtherListHint } from '@/components/controller/action-key'
+import { useActionKeys } from '@/components/controller/action-keys'
 import { PadKey } from '@/components/controller/pad-key'
 import { storeLabel } from '@/components/library/game-text'
 import {
   useIsAurora,
   useIsStudio,
 } from '@/features/appearance/appearance-context'
-import { useController } from '@/features/controller/controller-context'
-import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { usePrioritizeArt } from '@/features/library/library-data'
 import { useLibraryCounts } from '@/features/shell/shell-data'
@@ -28,6 +28,7 @@ import {
   useTvSettings,
 } from './tv-data'
 import { TvHints, type TvHint } from './tv-hints'
+import { keptList } from './tv-return'
 import { TvCover, TvLandscape, TvListRow } from './tv-tiles'
 import './tv.css'
 
@@ -140,7 +141,10 @@ function PortraitGrid({
   /** D56 STV2: Studio's one-game-a-line rows instead of the cover grid. */
   list?: boolean
 }) {
-  const [filter, setFilter] = useState<Filter>('all')
+  // B from a game's page brings back the list it was opened from.
+  const [filter, setFilter] = useState<Filter>(
+    () => (keptList() as Filter | undefined) ?? 'all',
+  )
   const [focused, setFocused] = useState<LibraryItem | null>(null)
   // The last hidden game was shown again: the Hidden tab goes away, back to All.
   const hiddenLeft = count('hidden')
@@ -273,6 +277,7 @@ function PortraitGrid({
             ? 'tv-screen tv-library tv-library--list'
             : 'tv-screen tv-library tv-library--portrait'
       }
+      data-tv-view={filter}
       aria-label="Library"
     >
       {orbit && shown ? (
@@ -564,15 +569,10 @@ function OrbitHero({
 
 /** LB and RB as the pad draws them, either side of a pill row (AU4, AU5); arrows without a pad. */
 export function Bumper({ side }: { side: 'left' | 'right' }) {
-  const { pads, active } = useController()
-  const style = useHintStyle()
-  const detected = pads.find((candidate) => candidate.index === active)
-  const { showPad, model } = hintGlyphs(detected, style)
-  return showPad ? (
-    <PadKey
-      model={model}
-      button={side === 'left' ? 'leftBumper' : 'rightBumper'}
-    />
+  const { pad, model, roleOf } = useActionKeys()
+  const role = roleOf(side === 'left' ? 'previous' : 'next')
+  return pad && role ? (
+    <PadKey model={model} button={role} />
   ) : (
     <span className="tv-filters__bumper" aria-hidden="true">
       {side === 'left' ? '‹' : '›'}
@@ -638,9 +638,11 @@ function EmptyFilter({ filter }: { filter: Filter }) {
       </span>
       <h1>{filter === 'all' ? 'No games yet' : `Nothing in ${label}`}</h1>
       <p>
-        {filter === 'all'
-          ? 'Add games on the desktop: “Scan this PC” in the library finds them.'
-          : 'Press LB or RB for another list.'}
+        {filter === 'all' ? (
+          'Add games on the desktop: “Scan this PC” in the library finds them.'
+        ) : (
+          <OtherListHint />
+        )}
       </p>
     </div>
   )

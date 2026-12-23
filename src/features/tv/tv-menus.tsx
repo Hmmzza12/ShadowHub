@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { ActionKey } from '@/components/controller/action-key'
 import { playSound } from '@/features/sound/engine'
 import {
   useEffect,
@@ -327,7 +328,9 @@ export function PowerMenu({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <div className="tv-sheet__title">Power</div>
-      <p className="tv-sheet__meta">Hold ≡ anywhere to open this.</p>
+      <p className="tv-sheet__meta">
+        Hold <ActionKey action="menu" /> anywhere to open this.
+      </p>
       {running ? (
         <div className="tv-sheet__warning" role="status">
           <b>{running.title ?? 'A game'} is still running.</b> Sleep, restart

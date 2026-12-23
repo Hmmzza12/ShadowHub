@@ -62,6 +62,27 @@ const LIST_TITLES: Record<string, string> = {
   unmatched: 'Needs a match',
 }
 
+/** Focus follows the selection from one tile to another; it is never taken from anything else (a field, a menu). */
+function focusSelected() {
+  const { game } = librarySelection.get()
+  const active = document.activeElement
+  const free =
+    !active ||
+    active === document.body ||
+    active.closest('.sh-library [data-flip]')
+  if (game && free)
+    document
+      .querySelector<HTMLElement>(
+        `.sh-library [data-flip="${CSS.escape(game.id)}"]`,
+      )
+      ?.focus({ preventScroll: true })
+}
+/** Undo: the game is in the list again and its place in view. */
+function revealed() {
+  librarySelection.shownAgain()
+  setTimeout(focusSelected, 60)
+}
+
 /**
  * The library (N-DesktopLibrary, Batch C states). The list lives in the URL (?filter=…) so the
  * sidebar and Ctrl K can set it; a search can be handed in the same way (?q=…), and the route
@@ -152,7 +173,18 @@ export function LibraryPage({
     () => library.data?.pages.flatMap((page) => page.items) ?? [],
     [library.data],
   )
-  useEffect(() => librarySelection.refresh(items), [items])
+  const listKey = [filter, searchTerm, sort, installedOnly].join('|')
+  useEffect(() => librarySelection.refresh(items, listKey), [items, listKey])
+  // The next game took the place of one that left: it has focus too, unless something else does. Under a game's page
+  // that waits until the library is back.
+  const away = useContext(LibrarySearchContext) !== null
+  const handled = useRef(selection.moved)
+  useEffect(() => {
+    if (away || handled.current === selection.moved) return
+    handled.current = selection.moved
+    const timer = setTimeout(focusSelected, 60)
+    return () => clearTimeout(timer)
+  }, [away, selection.moved])
 
   const firstPage = library.data?.pages[0]
   const total = firstPage?.total ?? 0
@@ -362,6 +394,8 @@ export function LibraryPage({
                 isFetchingNextPage={library.isFetchingNextPage}
                 fetchNextPage={() => void library.fetchNextPage()}
                 selectedId={selection.game?.id ?? null}
+                revealId={selection.back}
+                onRevealed={revealed}
                 onSelect={(game) => librarySelection.select(game)}
                 onOpen={(game) =>
                   void navigate({

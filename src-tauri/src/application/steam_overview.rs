@@ -52,6 +52,9 @@ pub struct Overview {
     pub languages: Vec<Language>,
     /// "full" or "partial" when the store says so.
     pub controller: Option<String>,
+    /// When Steam's US store was asked for trailers because the person's own store lists none (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub us_asked_at: Option<i64>,
 }
 
 impl Overview {
@@ -165,6 +168,16 @@ pub fn language_rows(html: &str) -> Vec<Language> {
         .collect()
 }
 
+/// The trailers alone, of an answer that may hold nothing else.
+pub fn parse_trailers(value: &Value, app_id: &str) -> Vec<Trailer> {
+    value
+        .get(app_id)
+        .filter(|entry| entry.get("success").and_then(Value::as_bool) == Some(true))
+        .and_then(|entry| entry.get("data"))
+        .map(trailers)
+        .unwrap_or_default()
+}
+
 /// `appdetails` for one app: `{ "<id>": { "success": true, "data": { ... } } }`. None when Steam has no page for it
 /// or it says nothing the Overview shows.
 pub fn parse_overview(value: &Value, app_id: &str) -> Option<Overview> {
@@ -193,6 +206,7 @@ pub fn parse_overview(value: &Value, app_id: &str) -> Option<Overview> {
         controller: text(data, "controller_support")
             .filter(|kind| matches!(*kind, "full" | "partial"))
             .map(str::to_owned),
+        us_asked_at: None,
     };
     (!overview.is_empty()).then_some(overview)
 }

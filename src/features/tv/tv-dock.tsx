@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
+import { ActionKey } from '@/components/controller/action-key'
+import { useActionKeys } from '@/components/controller/action-keys'
 import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { playSound } from '@/features/sound/engine'
 import { useDockShown } from './tv-dock-store'
@@ -64,6 +66,8 @@ export function TvDock({
       )
     was.current.current = current
   }, [current])
+
+  const { pad } = useActionKeys()
 
   // Showing and hiding (design 07's showDock and hideDock).
   useEffect(() => {
@@ -146,7 +150,12 @@ export function TvDock({
         ))}
       </nav>
       <div className="tv-dock__peek" data-shown={!shown} aria-hidden="true">
-        <b>L2</b> · <b>R2</b> · ▲ Menu
+        {pad ? (
+          <>
+            <ActionKey action="pageUp" /> <ActionKey action="pageDown" /> ·{' '}
+          </>
+        ) : null}
+        ↑ Menu
       </div>
     </>
   )

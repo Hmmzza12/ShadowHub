@@ -14,3 +14,17 @@
 .sh-pad-key + .sh-pad-key {
   margin-left: 2px;
 }
+/* A button inside a sentence (action-key.tsx): in line with the words around it. */
+.sh-action-key {
+  display: inline-block;
+  vertical-align: -0.16em;
+  white-space: nowrap;
+}
+.sh-action-key--keyboard {
+  padding: 0 0.45em;
+  border-radius: var(--sh-radius-chip);
+  background: color-mix(in srgb, currentcolor 16%, transparent);
+  font: inherit;
+  font-weight: var(--sh-weight-label);
+  vertical-align: baseline;
+}

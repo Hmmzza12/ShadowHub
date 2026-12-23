@@ -377,6 +377,13 @@ export async function foldAway(
   element.style.cssText += `;position:absolute;left:${at.x - origin.x + container.scrollLeft}px;top:${at.y - origin.y + container.scrollTop}px;width:${at.width}px;height:${at.height}px;margin:0;pointer-events:none;transform:none`
   element.setAttribute('aria-hidden', 'true')
   element.removeAttribute('data-flip')
+  // Only a picture of it from here on: it cannot take focus, and nothing takes it for the game.
+  element.setAttribute('inert', '')
+  for (const one of [
+    element,
+    ...element.querySelectorAll<HTMLElement>('[data-game-id]'),
+  ])
+    one.removeAttribute('data-game-id')
   container.appendChild(element)
   try {
     await animateFromTo(

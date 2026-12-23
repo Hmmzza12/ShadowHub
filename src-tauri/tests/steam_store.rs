@@ -1,9 +1,12 @@
 use async_trait::async_trait;
 use shadow_hub_lib::{
-    application::steam_store::{
-        info_url, news_excerpt, parse_histogram, parse_info, parse_news, parse_reviews,
-        steam_label, steam_link, GameInfo, NewsItem, ReviewSummary, SteamStoreClient,
-        SteamStoreService, INFO_TTL_MS, NEWS_TTL_MS, REVIEWS_TTL_MS,
+    application::{
+        steam_overview::{parse_overview, parse_trailers, Overview, Trailer},
+        steam_store::{
+            info_url, news_excerpt, parse_histogram, parse_info, parse_news, parse_reviews,
+            steam_label, steam_link, GameInfo, NewsItem, ReviewSummary, SteamStoreClient,
+            SteamStoreService, INFO_TTL_MS, NEWS_TTL_MS, REVIEWS_TTL_MS,
+        },
     },
     infrastructure::{region::steam_language, storage::StoragePaths},
     persistence::Database,
@@ -21,6 +24,11 @@ struct FakeSteam {
     news: AtomicUsize,
     infos: AtomicUsize,
     failing: std::sync::atomic::AtomicBool,
+    /// The game's store page in the person's country, and in the US; how often each was asked for.
+    page: std::sync::Mutex<serde_json::Value>,
+    us_page: std::sync::Mutex<serde_json::Value>,
+    pages: AtomicUsize,
+    us_pages: AtomicUsize,
 }
 
 #[async_trait]
@@ -50,6 +58,17 @@ impl SteamStoreClient for FakeSteam {
             full_game: (app_id == "2848330").then(|| "1627720".into()),
             source: None,
         }))
+    }
+    async fn overview(&self, app_id: &str) -> Result<Option<Overview>, String> {
+        self.pages.fetch_add(1, Ordering::SeqCst);
+        Ok(parse_overview(&self.page.lock().unwrap(), app_id))
+    }
+    async fn us_trailers(&self, app_id: &str) -> Result<Vec<Trailer>, String> {
+        self.us_pages.fetch_add(1, Ordering::SeqCst);
+        if self.failing.load(Ordering::SeqCst) {
+            return Err("offline".into());
+        }
+        Ok(parse_trailers(&self.us_page.lock().unwrap(), app_id))
     }
     async fn players(&self, _app_id: &str) -> Result<Option<u64>, String> {
         if self.failing.load(Ordering::SeqCst) {
@@ -433,4 +452,62 @@ fn a_news_post_gives_its_first_lines_as_plain_text() {
     assert!(!serde_json::to_string(&parsed[0])
         .unwrap()
         .contains("steampowered"));
+}
+
+#[tokio::test]
+async fn a_game_without_trailers_here_gets_only_them_from_the_us_store() {
+    const DAY: i64 = 24 * 3_600_000;
+    let movie = |name: &str| serde_json::json!([{"name": name, "hls_h264": "https://video.akamai.steamstatic.com/store_trailers/440/a.m3u8"}]);
+    let asked = |f: &Fixture| {
+        (
+            f.steam.pages.load(Ordering::SeqCst),
+            f.steam.us_pages.load(Ordering::SeqCst),
+        )
+    };
+    let f = fixture().await;
+    let open = || f.service.overview("g-steam", true);
+    *f.steam.us_page.lock().unwrap() = serde_json::json!({"440": {"success": true, "data": {
+        "movies": movie("Launch Trailer"), "supported_languages": "Klingon", "controller_support": "partial"}}});
+
+    // Hidden in the person's country: never looked for in another one.
+    *f.steam.page.lock().unwrap() = serde_json::json!({"440": {"success": false}});
+    assert_eq!(open().await.unwrap(), None);
+    assert_eq!(asked(&f), (1, 0));
+
+    // A record from before this existed, without trailers: only the US store is asked, once, by two pages at a time.
+    let visible = serde_json::json!({"440": {"success": true, "data": {
+        "supported_languages": "French", "controller_support": "full"}}});
+    let old = serde_json::to_string(&parse_overview(&visible, "440")).unwrap();
+    assert!(!old.contains("usAskedAt"));
+    sqlx::query("UPDATE game_overview_cache SET payload_json=?")
+        .bind(old)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let kept = f.service.overview("g-steam", false).await.unwrap().unwrap();
+    assert!(kept.trailers.is_empty());
+    let (page, same) = tokio::join!(open(), open());
+    let page = page.unwrap().unwrap();
+    assert_eq!(same.unwrap().as_ref(), Some(&page));
+    assert_eq!(page.trailers[0].name, "Launch Trailer");
+    assert_eq!(page.languages[0].name, "French");
+    assert_eq!(page.controller.as_deref(), Some("full"));
+    assert_eq!(asked(&f), (1, 1));
+
+    // Three days later both are asked again. A failure keeps the trailers and is not repeated before its time.
+    *f.steam.page.lock().unwrap() = visible;
+    f.steam.failing.store(true, Ordering::SeqCst);
+    f.now.fetch_add(3 * DAY, Ordering::SeqCst);
+    assert_eq!(open().await.unwrap().unwrap().trailers.len(), 1);
+    f.now.fetch_add(2 * DAY, Ordering::SeqCst);
+    assert_eq!(open().await.unwrap().unwrap().trailers.len(), 1);
+    assert_eq!(asked(&f), (2, 2));
+
+    // Trailers of the person's own store are used as they are.
+    *f.steam.page.lock().unwrap() =
+        serde_json::json!({"440": {"success": true, "data": {"movies": movie("Bande-annonce")}}});
+    f.now.fetch_add(DAY, Ordering::SeqCst);
+    let page = open().await.unwrap().unwrap();
+    assert_eq!(page.trailers[0].name, "Bande-annonce");
+    assert_eq!(asked(&f), (3, 2));
 }

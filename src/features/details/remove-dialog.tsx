@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
 import { toasts } from '@/features/feedback/toast-queue'
@@ -7,6 +6,7 @@ import { librarySelection } from '@/features/library/selection'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
+import { useLeaveGame } from './leave-game'
 import { undoFailed } from './undo-failed'
 
 /** "Remove from library" for a game no store manages: asks first, and the toast has Undo. */
@@ -19,7 +19,7 @@ export function RemoveDialog({
   onClose: () => void
   onError: (message: string) => void
 }) {
-  const navigate = useNavigate()
+  const leaveGame = useLeaveGame()
   const queryClient = useQueryClient()
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['metadata'] })
@@ -29,7 +29,7 @@ export function RemoveDialog({
   const remove = async () => {
     const { id, title } = game
     const entries = await manualIpc.remove(id)
-    const wasShown = librarySelection.clear(id)
+    const wasShown = librarySelection.leave(id)
     refresh()
     toasts.done({
       title: 'Removed from library',
@@ -41,7 +41,7 @@ export function RemoveDialog({
           void manualIpc
             .restore(id, entries)
             .then(() => {
-              if (wasShown) librarySelection.select(game)
+              if (wasShown) librarySelection.putBack(game)
               toasts.done({ title: 'Back in your library', detail: title })
             })
             .catch((cause: unknown) =>
@@ -56,7 +56,7 @@ export function RemoveDialog({
             .finally(refresh),
       },
     })
-    void navigate({ to: '/library' })
+    leaveGame()
   }
   return (
     <ModalDialog

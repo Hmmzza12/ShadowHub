@@ -72,6 +72,22 @@ describe('The trailer on the game page', () => {
     expect(screen.getByRole('button', { name: 'Turn sound off' })).toBeVisible()
   })
 
+  it('goes on, with its sound, when the page around it is drawn again', async () => {
+    const page = open()
+    await wait(1000)
+    fireEvent.click(screen.getByRole('button', { name: 'Turn sound on' }))
+    play.mockClear()
+    pause.mockClear()
+    page.rerender(
+      <QueryClientProvider client={client}>
+        <OverviewMedia overview={{ ...overview }} />
+      </QueryClientProvider>,
+    )
+    expect(pause).not.toHaveBeenCalled()
+    expect(play).not.toHaveBeenCalled()
+    expect(video()!.muted).toBe(false)
+  })
+
   it('stops when the page is left, and its download with it', async () => {
     const page = open()
     await wait(1000)

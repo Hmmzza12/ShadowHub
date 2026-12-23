@@ -1,8 +1,11 @@
 import { Icon } from '@/components/icons'
 import { TvLiveBackground } from './tv-live-background'
+import { ActionKey } from '@/components/controller/action-key'
 import { useOpenArrival } from './tv-open'
+import { BeforeChange } from './before-change'
+import { playTab, readTab, type TabPicture } from './tv-tab-motion'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -90,13 +93,27 @@ export function TvDetails() {
     },
   })
   const tab = TABS.some(([id]) => id === search.tab) ? search.tab! : 'overview'
-  const setTab = (next: TvTab) =>
+  // The tab asked for last: a quick press goes on from it, not from the one still on the screen.
+  const wanted = useRef(tab)
+  const setTab = (next: TvTab) => {
+    wanted.current = next
     void navigate({
       to: '/tv/game/$gameId',
       params: { gameId },
       search: next === 'overview' ? {} : { tab: next },
       replace: true,
     })
+  }
+  const was = useRef<TabPicture | null>(null)
+  const shown = useRef(tab)
+  useLayoutEffect(() => {
+    wanted.current = tab
+    const at = (id: TvTab) => TABS.findIndex(([one]) => one === id)
+    const step = at(tab) - at(shown.current)
+    shown.current = tab
+    if (step) playTab(page.current, was.current, step > 0 ? 1 : -1)
+    was.current = null
+  }, [tab])
 
   useEffect(() => {
     tvFocus.set(game.data ?? null)
@@ -104,7 +121,7 @@ export function TvDetails() {
   useEffect(() => {
     const onTab = (event: Event) => {
       event.preventDefault()
-      const at = TABS.findIndex(([id]) => id === tab)
+      const at = TABS.findIndex(([id]) => id === wanted.current)
       const step = (event as CustomEvent<1 | -1>).detail
       setTab(TABS[(at + step + TABS.length) % TABS.length]![0])
     }
@@ -119,7 +136,9 @@ export function TvDetails() {
       <section className="tv-screen tv-details">
         <div className="tv-empty" data-focus-default tabIndex={0}>
           <h1>This game isn’t in your library</h1>
-          <p>Press B to go back.</p>
+          <p>
+            Press <ActionKey action="back" /> to go back.
+          </p>
         </div>
       </section>
     )
@@ -175,10 +194,17 @@ export function TvDetails() {
           <HeroFallback title={item.title} />
         )}
         {/* Studio's page is an album: its background is only a tint. */}
-        {tab === 'overview' && !studio ? (
-          <TvLiveBackground gameId={gameId} />
-        ) : null}
+        {studio ? null : (
+          <LiveOnOverview on={tab === 'overview'} gameId={gameId} />
+        )}
+        <div className="tv-details__shade" />
       </div>
+      <BeforeChange
+        value={tab}
+        read={() => {
+          was.current = readTab(page.current)
+        }}
+      />
       {aurora &&
       tab === 'overview' &&
       ringsToShow(item, facts, achievements.data).length > 0 ? (
@@ -355,6 +381,22 @@ export function TvDetails() {
       />
     </section>
   )
+}
+
+/** The trailer behind the Overview. On another tab it fades away with the picture's lower part, and then stops. */
+function LiveOnOverview({ on, gameId }: { on: boolean; gameId: string }) {
+  const [kept, setKept] = useState(on)
+  if (on && !kept) setKept(true)
+  useEffect(() => {
+    if (on) return
+    const timer = setTimeout(() => setKept(false), 220)
+    return () => clearTimeout(timer)
+  }, [on])
+  return kept ? (
+    <div className="tv-details__live" data-off={!on || undefined}>
+      <TvLiveBackground gameId={gameId} />
+    </div>
+  ) : null
 }
 
 /** One stat card (label, value, and a meter or a line). */
@@ -567,10 +609,10 @@ function News({
   return (
     <ul className="tv-list">
       {news.slice(0, 8).map((item) => (
-        <li key={item.gid} className="tv-list__item">
+        <li key={item.gid} className="tv-list__item tv-news__item">
           <span aria-hidden="true">✦</span>
           <span className="tv-list__title">{item.title}</span>
-          <span className="tv-list__meta">
+          <span className="tv-list__meta tv-news__meta">
             Steam news · {ago(item.publishedAt)}
           </span>
         </li>

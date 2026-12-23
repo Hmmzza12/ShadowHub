@@ -5,10 +5,13 @@ import type { LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 
 /**
- * Shows a hidden game in the library again. The game's collection entry is read afresh so a
- * favourite or status set meanwhile is kept.
+ * Shows a hidden game in the library again, or makes one a favorite again (Undo). The game's collection entry is
+ * read afresh so what was set meanwhile is kept.
  */
-export async function showInLibrary(gameId: string) {
+export async function changeEntry(
+  gameId: string,
+  change: { hidden: false } | { favorite: true },
+) {
   const now = await metadataIpc.details(gameId)
   await metadataIpc.collection(
     {
@@ -16,11 +19,15 @@ export async function showInLibrary(gameId: string) {
       favorite: now.collection?.favorite ?? false,
       status: now.collection?.status ?? null,
       updatedAt: now.collection?.updatedAt ?? 0,
-      hidden: false,
+      hidden: now.collection?.hidden ?? false,
+      ...change,
     },
     now.revision,
   )
 }
+
+export const showInLibrary = (gameId: string) =>
+  changeEntry(gameId, { hidden: false })
 
 export function useShowInLibrary() {
   const queryClient = useQueryClient()

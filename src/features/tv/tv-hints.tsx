@@ -5,6 +5,7 @@ import { popHints } from '@/features/motion/pack-2'
 import { toasts } from '@/features/feedback/toast-queue'
 import { useController } from '@/features/controller/controller-context'
 import type { Action } from '@/features/controller/input'
+import { KEYBOARD } from '@/components/controller/action-keys'
 import { PadKey } from '@/components/controller/pad-key'
 import {
   buttonRole,
@@ -18,22 +19,27 @@ import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { HintSlotContext } from './tv-hint-slot'
 import './tv.css'
 
-/** Keyboard keys shown when no controller is in use. */
-const KEYBOARD: Partial<Record<Action | 'move', string>> = {
-  confirm: 'Enter',
-  back: 'Esc',
-  move: 'Arrows',
-  menu: 'M',
-  favorite: 'F',
-  search: '/',
-}
-
 export interface TvHint {
   /** A controller action from the bindings, or "move" for the D-pad / stick. */
   action: Action | 'move'
   label: string
   /** Shown on its own (for example "LB RB") instead of one bound button. */
   buttons?: (PadButton | 'rightStick')[]
+}
+
+/** The bumpers and triggers go by what they do: when that was given another button, that one is shown. */
+const DOES: Partial<Record<PadButton | 'rightStick', Action>> = {
+  leftBumper: 'previous',
+  rightBumper: 'next',
+  leftTrigger: 'pageUp',
+  rightTrigger: 'pageDown',
+}
+function bound(button: PadButton | 'rightStick', bindings: number[]) {
+  const action = DOES[button]
+  if (!action) return button
+  return (
+    buttonRole(bindings[buttonActions.indexOf(action as never)] ?? -1) ?? button
+  )
 }
 
 function KeysFor({
@@ -47,7 +53,7 @@ function KeysFor({
 }): ReactNode {
   if (hint.buttons)
     return hint.buttons.map((button) => (
-      <PadKey key={button} model={model} button={button} />
+      <PadKey key={button} model={model} button={bound(button, bindings)} />
     ))
   if (hint.action === 'move') return <PadKey model={model} button="dpad" />
   const index = bindings[buttonActions.indexOf(hint.action as never)]

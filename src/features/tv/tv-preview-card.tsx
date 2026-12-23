@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { ActionKey } from '@/components/controller/action-key'
 import { TvHints } from './tv-hints'
 import { LaunchPreview } from '@/features/launch/launch-preview'
 import type { LaunchStyle } from '@/lib/launch-ipc'
@@ -17,7 +18,9 @@ export function PreviewCard({
     <div className="tv-set__preview">
       <div className="tv-set__preview-tag">
         <span>LIVE PREVIEW</span>
-        <span>Y · Full screen</span>
+        <span>
+          <ActionKey action="favorite" /> · Full screen
+        </span>
       </div>
       {launch ? (
         <LaunchPreview style={launch} tv />

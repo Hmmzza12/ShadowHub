@@ -20,6 +20,8 @@ import {
   SEARCH_HINT,
   useFocusWithin,
 } from './tv-data'
+import { keptList } from './tv-return'
+import { ActionKey } from '@/components/controller/action-key'
 import { tvModal } from './tv-modal-store'
 import { TvHints } from './tv-hints'
 import { TvKeyboard } from './tv-keyboard'
@@ -45,7 +47,7 @@ export function TvCollections() {
       count: c.gameCount,
     })),
   ]
-  const [open, setOpen] = useState(search.open ?? FAVORITES)
+  const [open, setOpen] = useState(keptList() ?? search.open ?? FAVORITES)
   const [naming, setNaming] = useState<null | {
     mode: 'new' | 'rename'
     value: string
@@ -207,7 +209,10 @@ export function TvCollections() {
             ▤
           </span>
           <h1>No collections yet</h1>
-          <p>Press Y on any game to start one.</p>
+          <p>
+            Make one here, or press <ActionKey action="favorite" /> on any game
+            to add it to Favorites.
+          </p>
           <button
             type="button"
             className="tv-button"
@@ -234,6 +239,7 @@ export function TvCollections() {
           ? 'tv-screen tv-collections tv-collections--carousel'
           : 'tv-screen tv-collections'
       }
+      data-tv-view={current.id}
       aria-label="Collections"
     >
       {aurora ? (
@@ -243,7 +249,8 @@ export function TvCollections() {
             <div className="tv-collections__sub">
               {collections.data?.length ?? 0}{' '}
               {collections.data?.length === 1 ? 'collection' : 'collections'} ·
-              add games from a game’s ≡ menu
+              add games from a game’s menu (
+              <ActionKey action="menu" />)
             </div>
           </div>
           <div className="tv-collections__actions">
@@ -377,7 +384,8 @@ export function TvCollections() {
             ))
           ) : (
             <p className="tv-list-empty">
-              Nothing here yet. Add games from a game’s ≡ menu.
+              Nothing here yet. Press <ActionKey action="menu" /> on a game to
+              add it.
             </p>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { usePictureCounts } from '@/features/library/picture-counts'
+import { trailerName } from '@/features/trailers/trailer-name'
 import { useTrailerConditions } from '@/features/trailers/trailer-conditions'
 import { playTrailer } from '@/features/trailers/trailer-video'
 import type { GameOverview, Trailer } from '@/lib/overview-ipc'
@@ -15,11 +16,13 @@ const START_AFTER = 600
  */
 function Player({
   trailer,
+  name,
   startMuted,
   waiting,
   onStop,
 }: {
   trailer: Trailer
+  name: string
   startMuted: boolean
   waiting: boolean
   onStop: () => void
@@ -57,7 +60,7 @@ function Player({
         data-moving={moving || undefined}
         controls
         playsInline
-        aria-label={trailer.name}
+        aria-label={name}
         onPlaying={() => setMoving(true)}
         onVolumeChange={(event) =>
           setMuted(
@@ -123,9 +126,11 @@ export function OverviewMedia({
   ])
   if (!overview) return null
   const items = [
-    ...overview.trailers.map((trailer) => ({
+    ...overview.trailers.map((trailer, place) => ({
       kind: 'trailer' as const,
+      // As Steam gave it, the same object at every redraw: a new one would start the video again.
       trailer,
+      name: trailerName(trailer.name, place),
     })),
     ...overview.screenshots.map((shot) => ({ kind: 'shot' as const, shot })),
   ]
@@ -159,6 +164,7 @@ export function OverviewMedia({
               <Player
                 key={at}
                 trailer={item.trailer}
+                name={item.name}
                 startMuted={playing === 'muted'}
                 waiting={!shown}
                 onStop={() => setPlaying(null)}
@@ -168,7 +174,7 @@ export function OverviewMedia({
                 <button
                   type="button"
                   className="sh-ov__play"
-                  aria-label={`Play ${item.trailer.name}`}
+                  aria-label={`Play ${item.name}`}
                   onClick={() => {
                     setStarted(true)
                     setPlaying('sound')
@@ -178,7 +184,7 @@ export function OverviewMedia({
                     <path d="M8 5v14l11-7z" />
                   </svg>
                 </button>
-                <span className="sh-ov__label">{item.trailer.name}</span>
+                <span className="sh-ov__label">{item.name}</span>
               </>
             )}
           </>
@@ -205,7 +211,7 @@ export function OverviewMedia({
             aria-current={index === at || undefined}
             aria-label={
               entry.kind === 'trailer'
-                ? `Trailer: ${entry.trailer.name}`
+                ? `Trailer: ${entry.name}`
                 : `Screenshot ${index + 1 - overview.trailers.length}`
             }
             onClick={() => go(index)}

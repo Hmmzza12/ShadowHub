@@ -27,6 +27,8 @@ import {
 import { TvStatCard } from './tv-details'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
+import { OtherListHint } from '@/components/controller/action-key'
+import { keptList } from './tv-return'
 import { TvLiveBackground } from './tv-live-background'
 import { TvPan } from './tv-pan'
 import { TvCover } from './tv-tiles'
@@ -134,7 +136,9 @@ function savesLine(saves: ReturnType<typeof useSaveSummary>) {
 
 /** Inspector (Inspector.html): a game list on the left, the focused game on the right. */
 export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
-  const [filter, setFilter] = useState<HomeFilter>('all')
+  const [filter, setFilter] = useState<HomeFilter>(
+    () => (keptList() as HomeFilter | undefined) ?? 'all',
+  )
   const games = useTvGames(filter, 60, 'recent')
   const items = games.data?.items ?? []
   const [focusedId, setFocusedId] = useState<string | null>(null)
@@ -147,7 +151,11 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
   useFilterCycle(INSPECTOR_FILTERS, filter, setFilter)
   usePlayFocused(items, open)
   return (
-    <section className="tv-screen tv-home tv-inspector" aria-label="Home">
+    <section
+      className="tv-screen tv-home tv-inspector"
+      aria-label="Home"
+      data-tv-view={filter}
+    >
       <div className="tv-inspector__list">
         <div className="tv-row__head">
           <span className="tv-row__label">Library</span>
@@ -192,7 +200,7 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
           ))}
           {games.isSuccess && !items.length ? (
             <p className="tv-list-empty">
-              Nothing here yet. Press LB or RB for another list.
+              Nothing here yet. <OtherListHint />
             </p>
           ) : null}
         </div>
@@ -392,7 +400,9 @@ export function Shelf({
 /** Wall (Wall.html): every cover at once, most recently played first; Y searches. */
 export function Wall({ open }: { open: (game: LibraryItem) => void }) {
   const navigate = useNavigate()
-  const [filter, setFilter] = useState<HomeFilter>('all')
+  const [filter, setFilter] = useState<HomeFilter>(
+    () => (keptList() as HomeFilter | undefined) ?? 'all',
+  )
   const games = useTvGames(filter, 48, 'recent')
   const items = games.data?.items ?? []
   const total = games.data?.total ?? 0
@@ -405,7 +415,11 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
   useFilterCycle(WALL_FILTERS, filter, setFilter)
   usePlayFocused(items, open)
   return (
-    <section className="tv-screen tv-home tv-wall" aria-label="Home">
+    <section
+      className="tv-screen tv-home tv-wall"
+      aria-label="Home"
+      data-tv-view={filter}
+    >
       <div className="tv-wall__bar">
         <Chips filters={WALL_FILTERS} filter={filter} setFilter={setFilter} />
         <span className="tv-wall__sort">Recently played first</span>
@@ -433,7 +447,7 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
         ) : null}
         {games.isSuccess && !items.length ? (
           <p className="tv-list-empty">
-            Nothing here yet. Press LB or RB for another list.
+            Nothing here yet. <OtherListHint />
           </p>
         ) : null}
       </div>

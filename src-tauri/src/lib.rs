@@ -813,7 +813,7 @@ pub fn run() -> Result<(), StartupError> {
     );
 
     let app = tauri::Builder::default()
-        .manage(display_commands::DisplayRuntime::default())
+        .manage(display_commands::DisplayRuntime::new(window_size_root))
         .manage(database)
         .manage(library)
         .manage(collections)
@@ -1194,29 +1194,12 @@ pub fn run() -> Result<(), StartupError> {
         })?;
 
     app.run(move |app, event| match event {
-        // D1: the size the window had when it was closed is kept for the next start.
+        // Where the window was is kept for the next start.
         tauri::RunEvent::WindowEvent {
             label,
-            event: tauri::WindowEvent::CloseRequested { .. },
+            event: tauri::WindowEvent::Moved(_),
             ..
-        } if label == "main" => {
-            if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
-                let plain = !window.is_maximized().unwrap_or(false)
-                    && !window.is_fullscreen().unwrap_or(false)
-                    && !window.is_minimized().unwrap_or(false);
-                if let (true, Ok(inner), Ok(scale)) =
-                    (plain, window.inner_size(), window.scale_factor())
-                {
-                    window_size::save(
-                        &window_size_root,
-                        window_size::Size {
-                            width: f64::from(inner.width) / scale,
-                            height: f64::from(inner.height) / scale,
-                        },
-                    );
-                }
-            }
-        }
+        } if label == "main" => follow_window(app),
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::Destroyed,
@@ -1230,6 +1213,9 @@ pub fn run() -> Result<(), StartupError> {
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 install_check.request();
             }
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                follow_window(app);
+            }
             if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
                 events::window_hidden(
                     window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true),
@@ -1237,6 +1223,7 @@ pub fn run() -> Result<(), StartupError> {
             }
         }
         tauri::RunEvent::Exit => {
+            tauri::Manager::state::<display_commands::DisplayRuntime>(app).save();
             tauri::async_runtime::block_on(shutdown_cloud.shutdown());
             tauri::async_runtime::block_on(shutdown_local.shutdown());
             tauri::async_runtime::block_on(shutdown_saves.shutdown());
@@ -1260,30 +1247,6 @@ fn create_main_window(
     webview_data: PathBuf,
     fullscreen: bool,
 ) -> tauri::Result<()> {
-    // D1: the first launch opens at about 75% of the work area, centred; later ones keep the last size.
-    let data_root = webview_data
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| webview_data.clone());
-    let size = app
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .map(|monitor| {
-            let scale = monitor.scale_factor().max(0.5);
-            let work = monitor.work_area();
-            window_size::initial(
-                &data_root,
-                window_size::Size {
-                    width: f64::from(work.size.width) / scale,
-                    height: f64::from(work.size.height) / scale,
-                },
-            )
-        })
-        .unwrap_or(window_size::Size {
-            width: 1280.0,
-            height: 800.0,
-        });
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title(edition::Edition::current().window_title())
         // Frameless with the app's own 40 px title bar (D35); the window keeps its resize
@@ -1293,9 +1256,11 @@ fn create_main_window(
         // paints its own solid background on the page, so nothing else looks different.
         .transparent(true)
         .shadow(true)
-        .inner_size(size.width, size.height)
+        // Only for a PC that tells of no screen; else `DisplayRuntime::open` puts it in its place before it shows.
+        .inner_size(1280.0, 800.0)
         .min_inner_size(window_size::MIN_WIDTH, window_size::MIN_HEIGHT)
         .center()
+        .visible(false)
         .data_directory(webview_data);
     // D104: the launch animation may make its sound before the first click of the person, in this window only.
     // WebView2 is given Tauri's own default arguments in the same string (setting any replaces them).
@@ -1306,10 +1271,22 @@ fn create_main_window(
     let window = builder.build()?;
     #[cfg(windows)]
     window_commands::set_large_window_icon(&window);
+    let display = tauri::Manager::state::<display_commands::DisplayRuntime>(app);
+    display.open(&window);
     if fullscreen {
         if let Err(error) = window.set_fullscreen(true) {
             tracing::warn!(event="fullscreen_start_failed",error=%error,"Starting in desktop mode");
         }
     }
+    window.show()?;
+    display.opened(&window, fullscreen);
     Ok(())
+}
+
+/// The main window moved or changed its size.
+fn follow_window(app: &tauri::AppHandle) {
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+        tauri::Manager::state::<display_commands::DisplayRuntime>(app).follow(&window);
+        display_commands::DisplayRuntime::save_soon(app);
+    }
 }

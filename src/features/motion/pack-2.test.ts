@@ -106,6 +106,19 @@ describe('motion pack 2 (D66, moments 14 to 24)', () => {
     expect(document.body.querySelector('[data-cover-ghost]')).toBeNull()
   })
 
+  it('leaves only a picture of a tile that folds away: no focus, not taken for the game', async () => {
+    const { pack } = await fresh()
+    const box = div()
+    const tile = document.createElement('button')
+    tile.dataset.gameId = 'g'
+    const done = pack.foldAway(tile, box, { x: 0, y: 0, width: 10, height: 10 })
+    expect(box.contains(tile)).toBe(true)
+    expect(box.querySelector('[data-game-id]')).toBeNull()
+    expect(tile.hasAttribute('inert')).toBe(true)
+    await done
+    expect(box.contains(tile)).toBe(false)
+  })
+
   it('counts a discount up to the real value', async () => {
     const { motion, pack } = await fresh()
     motion.setMotionConditions({})

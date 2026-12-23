@@ -23,10 +23,13 @@
 }
 .sh-search {
   display: flex;
-  flex: 1 1 260px;
+  /* Gives way before the bar takes a second line: at 960 wide, + Add still sits beside the rest. */
+  flex: 1 1 150px;
+  container-type: inline-size;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
+  min-width: 0;
   height: var(--sh-control-height);
   padding: 0 14px;
   border-radius: var(--sh-radius-pill);
@@ -55,6 +58,11 @@
 }
 .sh-search .sh-kbd {
   margin-right: 0;
+}
+@container (max-width: 200px) {
+  .sh-search .sh-kbd {
+    display: none;
+  }
 }
 .sh-pill,
 .sh-select-pill select {

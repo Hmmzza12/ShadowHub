@@ -4,9 +4,8 @@
    so the D-pad walks them and the panel scrolls; a focused row keeps its 6 px ring whole. */
 
 /* Room for the list: the hero gives way, the panel takes the rest. */
-.tv-details[data-tab='achievements'] .tv-backdrop {
-  -webkit-mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
-  mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+.tv-details[data-tab='achievements'] .tv-details__shade {
+  opacity: 1;
 }
 .tv-details[data-tab='achievements'] > .tv-details__hero {
   flex: none;
