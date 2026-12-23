@@ -699,6 +699,120 @@ describe('detail pane game summary', () => {
     )
   })
 
+  it('asks a running game to close, and offers Force close only once it stays open', async () => {
+    const item = game('g-1', 'Ashen Gate')
+    const run = launch('g-1', 'running', { startedAt: Date.now() })
+    const launches = [run]
+    configure({ page: () => ({ items: [item] }), launches })
+    const close = vi.spyOn(playIpc, 'close').mockImplementation(async () => {
+      launches[0] = { ...run, closing: 'asked' }
+      return launches[0]
+    })
+    const pane = await selectGame(item)
+    fireEvent.click(
+      await within(pane).findByRole('button', { name: 'Close game' }),
+    )
+    expect(await within(pane).findByText('Closing…')).toBeVisible()
+    expect(close).toHaveBeenCalledWith(run.id)
+    expect(
+      within(pane).queryByRole('button', { name: 'Force close' }),
+    ).toBeNull()
+  })
+
+  it('warns before Force close, beside Keep playing, for a game that stays open', async () => {
+    const item = game('g-1', 'Ashen Gate')
+    const run = launch('g-1', 'running', {
+      startedAt: Date.now(),
+      closing: 'open',
+    })
+    const launches = [run]
+    configure({ page: () => ({ items: [item] }), launches })
+    const force = vi.spyOn(playIpc, 'forceClose').mockResolvedValue()
+    const keep = vi.spyOn(playIpc, 'keepOpen').mockImplementation(async () => {
+      launches[0] = { ...run, closing: null }
+    })
+    const pane = await selectGame(item)
+    expect(
+      await within(pane).findByText(/progress you haven’t saved .* is lost/),
+    ).toBeVisible()
+    expect(force).not.toHaveBeenCalled()
+    fireEvent.click(within(pane).getByRole('button', { name: 'Force close' }))
+    await waitFor(() => expect(force).toHaveBeenCalledWith(run.id))
+    await waitFor(() =>
+      expect(
+        within(pane).getByRole('button', { name: 'Keep playing' }),
+      ).not.toHaveAttribute('aria-disabled'),
+    )
+    fireEvent.click(within(pane).getByRole('button', { name: 'Keep playing' }))
+    expect(
+      await within(pane).findByRole('button', { name: 'Close game' }),
+    ).toBeVisible()
+    expect(keep).toHaveBeenCalledWith(run.id)
+  })
+
+  it('says calmly when Windows refuses to close the game', async () => {
+    const item = game('g-1', 'Ashen Gate')
+    configure({
+      page: () => ({ items: [item] }),
+      launches: [launch('g-1', 'running', { closing: 'refused' })],
+    })
+    const pane = await selectGame(item)
+    expect(
+      await within(pane).findByText(/Close it from inside the game/),
+    ).toBeVisible()
+    expect(
+      within(pane).queryByRole('button', { name: 'Force close' }),
+    ).toBeNull()
+  })
+
+  it('offers Cancel while a game is starting', async () => {
+    const item = game('g-1', 'Ashen Gate')
+    const run = launch('g-1', 'waiting')
+    configure({ page: () => ({ items: [item] }), launches: [run] })
+    const cancel = vi.spyOn(playIpc, 'cancelStart').mockResolvedValue(true)
+    const pane = await selectGame(item)
+    fireEvent.click(await within(pane).findByRole('button', { name: 'Cancel' }))
+    expect(cancel).toHaveBeenCalledWith(run.id)
+  })
+
+  it('says a drive is not connected instead of not installed', async () => {
+    const item = game('g-1', 'Ashen Gate')
+    item.installations[0]!.driveAway = true
+    configure({ page: () => ({ items: [item] }) })
+    const pane = await selectGame(item)
+    const away = await within(pane).findByRole('button', {
+      name: 'Drive not connected',
+    })
+    expect(away).toHaveAttribute('aria-disabled', 'true')
+    expect(within(pane).queryByRole('button', { name: 'Play' })).toBeNull()
+    expect(within(pane).queryByText('Not installed')).toBeNull()
+  })
+
+  it('offers Locate… and Remove from library for an added game that is gone', async () => {
+    const item = game('g-1', 'Ashen Gate', {}, false)
+    item.sources[0]!.sourceTypeId = 'manual'
+    configure({ page: () => ({ items: [item] }) })
+    vi.spyOn(manualIpc, 'uninstaller').mockResolvedValue(null)
+    vi.spyOn(manualIpc, 'pickProgram').mockResolvedValue('D:\\New\\game.exe')
+    const locate = vi.spyOn(manualIpc, 'locate').mockResolvedValue()
+    const pane = await selectGame(item)
+    expect(
+      await within(pane).findByRole('button', { name: 'Not found' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(within(pane).getByRole('button', { name: 'Locate…' }))
+    await waitFor(() =>
+      expect(locate).toHaveBeenCalledWith('g-1', 'D:\\New\\game.exe'),
+    )
+    fireEvent.click(
+      within(pane).getByRole('button', { name: 'Remove from library' }),
+    )
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'Remove Ashen Gate from your library?',
+      }),
+    ).toBeVisible()
+  })
+
   it('keeps a failed start on the game until dismissed, with what the store reported', async () => {
     const item = game('g-1', 'Ashen Gate')
     configure({

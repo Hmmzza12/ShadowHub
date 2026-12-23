@@ -282,7 +282,8 @@ impl LibraryStore {
                     preference.game_source_id AS preferred_source_id, \
                     gs.id AS game_source_id, gs.external_id, gs.ownership_status, \
                     si.id AS source_instance_id, si.source_type_id, si.display_name, \
-                    i.location_key, i.state AS installation_state, i.install_path \
+                    i.location_key, i.state AS installation_state, i.install_path, \
+                    COALESCE(checked.presence='away',0) AS drive_away \
              FROM requested_games g \
              LEFT JOIN collection_entries collection ON collection.game_id=g.id \
              LEFT JOIN artwork_assets art ON art.game_id=g.id AND art.kind='cover' AND art.selected=1 AND art.relative_path IS NOT NULL \
@@ -293,6 +294,7 @@ impl LibraryStore {
              LEFT JOIN game_sources gs ON gs.game_id = g.id \
              LEFT JOIN source_instances si ON si.id = gs.source_instance_id \
              LEFT JOIN installations i ON i.game_source_id = gs.id \
+             LEFT JOIN installation_checks checked ON checked.installation_id = i.id \
              ORDER BY ");
         page.push(outer_ordering)
             .push(", si.source_type_id, si.id, gs.id, i.location_key");
@@ -373,6 +375,7 @@ impl LibraryStore {
                             row.try_get::<String, _>("installation_state")?,
                         )?,
                         install_path: path.map(PathBuf::from),
+                        drive_away: row.try_get("drive_away")?,
                     });
                 }
             }
@@ -1000,6 +1003,8 @@ pub struct LibraryInstallation {
     pub location_key: String,
     pub state: InstallationState,
     pub install_path: Option<PathBuf>,
+    /// The drive it is on was not connected when it was last looked for.
+    pub drive_away: bool,
 }
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]

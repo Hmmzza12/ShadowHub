@@ -1,13 +1,16 @@
 pub mod artwork;
 pub mod billing_browser;
+pub mod controllers;
 pub mod credentials;
 pub mod diagnostics;
 pub mod explorer;
 pub mod external_lookup;
+pub mod game_processes;
 pub mod launch;
 pub mod links;
 pub mod recovery;
 pub mod region;
 pub mod startup_error;
 pub mod storage;
+pub mod volumes;
 pub mod wallpaper;

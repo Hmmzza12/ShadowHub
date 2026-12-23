@@ -25,7 +25,7 @@ import { SaveStatus } from '@/components/library/save-status'
 import { StoreMark } from '@/components/library/store-mark'
 import {
   formatPlaytime,
-  isInstalled,
+  notReadyWords,
   launchStateFor,
   minutesSince,
   preferredSource,
@@ -284,12 +284,14 @@ function Caption({
   }
   if (launch?.kind === 'starting')
     return <span className="sh-caption sh-caption--now">Starting…</span>
-  if (!isInstalled(item)) {
+  const notReady = notReadyWords(item)
+  if (notReady) {
     if (hideNotInstalled) return null
     const store = storeLabel(item)
     return (
       <span className="sh-caption">
-        {inList && store ? `${store} · ` : ''}Not installed
+        {inList && store ? `${store} · ` : ''}
+        {notReady}
       </span>
     )
   }
@@ -338,14 +340,15 @@ function GameCard({
   const grid = layout === 'cover_grid'
   // D56: in Studio a list is a track list with columns; the grid stays the grid.
   const studio = useIsStudio() && !grid
-  const installed = isInstalled(item)
+  const notReady = notReadyWords(item)
+  const installed = notReady === null
   const running = launchStateFor(item.id, launches)?.kind === 'running'
   const store = storeLabel(item)
   const status = running
     ? 'Playing now'
     : installed
       ? `${store ? `${store}, ` : ''}installed`
-      : 'Not installed'
+      : notReady
 
   // D66 (14): the cover that was pressed is remembered, to fly into the game page and back.
   const open = (card: HTMLElement) => {
@@ -410,7 +413,7 @@ function GameCard({
     </span>
   ) : detailed && !installed ? (
     // D68: a label on the art only for what is unusual; "Ready" is never one.
-    <span className="sh-art__badge">Not installed</span>
+    <span className="sh-art__badge">{notReady}</span>
   ) : null
   const badge = (
     <>

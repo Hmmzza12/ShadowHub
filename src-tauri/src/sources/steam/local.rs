@@ -8,6 +8,7 @@ use std::{
 use thiserror::Error;
 
 use super::vdf::{self, Value};
+use crate::plugins::{InstalledCopy, Presence};
 
 const LIBRARY_FOLDERS_LIMIT: u64 = 4 * 1024 * 1024;
 const APP_MANIFEST_LIMIT: u64 = 2 * 1024 * 1024;
@@ -85,6 +86,63 @@ impl LocalSteamScanner {
             complete: issues.is_empty(),
             issues,
         })
+    }
+
+    /// Whether each copy is still installed. Steam's own manifest decides (it is removed when a game is
+    /// uninstalled, while the game's folder can stay behind with mods or saves in it); a copy's location is
+    /// its Steam library.
+    pub fn presence(&self, copies: &[InstalledCopy]) -> Vec<Presence> {
+        // The libraries Steam lists now, read once and only when something is missing from its place.
+        let mut libraries: Option<Vec<PathBuf>> = None;
+        copies
+            .iter()
+            .map(|copy| {
+                let Ok(app_id) = copy.source_game_id.parse::<u32>() else {
+                    return Presence::Unknown;
+                };
+                let here =
+                    (!copy.location_key.is_empty()).then(|| PathBuf::from(&copy.location_key));
+                let state = match &here {
+                    Some(library) => manifest_presence(library, app_id),
+                    None => Presence::Unknown,
+                };
+                if here.is_some() && state != Presence::Gone {
+                    return state;
+                }
+                let elsewhere = libraries
+                    .get_or_insert_with(|| self.libraries())
+                    .iter()
+                    .filter(|library| {
+                        here.as_deref().is_none_or(|here| {
+                            normalized_path_key(here) != normalized_path_key(library)
+                        })
+                    })
+                    .any(|library| manifest_presence(library, app_id) == Presence::Present);
+                if elsewhere {
+                    Presence::FoundElsewhere
+                } else {
+                    state
+                }
+            })
+            .collect()
+    }
+
+    /// Steam's root and the other library folders it lists.
+    fn libraries(&self) -> Vec<PathBuf> {
+        let Ok(root) = self.resolve_root() else {
+            return Vec::new();
+        };
+        let mut libraries = vec![root.clone()];
+        if let Ok(listed) = read_bounded(
+            &root.join("steamapps").join("libraryfolders.vdf"),
+            LIBRARY_FOLDERS_LIMIT,
+        )
+        .map_err(|_| ())
+        .and_then(|contents| parse_library_roots(&contents))
+        {
+            libraries.extend(listed.into_iter().filter(|path| safe_absolute_path(path)));
+        }
+        libraries
     }
 
     /// What Steam's own files say about play: minutes played and the last play of each game, from the
@@ -453,6 +511,47 @@ fn scan_library(
         }
     }
     true
+}
+
+fn manifest_presence(library: &Path, app_id: u32) -> Presence {
+    if !safe_absolute_path(library) {
+        return Presence::Unknown;
+    }
+    let manifest = library
+        .join("steamapps")
+        .join(format!("appmanifest_{app_id}.acf"));
+    match fs::metadata(&manifest) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Presence::Gone,
+        Err(_) => return Presence::Unknown,
+    }
+    match parse_manifest(library, &manifest, app_id) {
+        Ok(game) if game.state == LocalInstallState::Installed => Presence::Present,
+        // Steam still lists it, but the files were deleted by hand.
+        Ok(game)
+            if fs::metadata(&game.install_path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                && fully_installed(&manifest) =>
+        {
+            Presence::Gone
+        }
+        // Downloading, updating or being removed.
+        _ => Presence::Unknown,
+    }
+}
+
+/// Steam's own "fully installed" mark, whatever is left on disk.
+fn fully_installed(manifest: &Path) -> bool {
+    read_bounded(manifest, APP_MANIFEST_LIMIT)
+        .ok()
+        .and_then(|contents| vdf::parse(&contents).ok())
+        .and_then(|parsed| match vdf::field(&parsed, "AppState") {
+            Some(Value::Object(state)) => {
+                string_field(state, "StateFlags").and_then(|flags| flags.parse::<u64>().ok())
+            }
+            _ => None,
+        })
+        .is_some_and(|flags| flags & 4 != 0)
 }
 
 fn parse_manifest(

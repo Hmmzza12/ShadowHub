@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button, UnavailableButton } from '@/components/feedback/button'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import {
-  isInstalled,
+  availability,
   launchStateFor,
   minutesSince,
   storeLabel,
@@ -17,6 +17,9 @@ import {
 import { playLaunch, runningLabelIn } from '@/features/motion/pack-1'
 import { splashThen } from '@/features/motion/play-splash'
 import { useRunningGame } from '@/features/shell/shell-data'
+import { useLaunchControls } from './launch-controls'
+import { MissingGame } from './missing-game'
+import { DRIVE_AWAY } from './missing-words'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import './details.css'
@@ -47,8 +50,9 @@ export function PlayAction({
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [confirmAlongside, setConfirmAlongside] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const installed = isInstalled(game)
+  const state = availability(game)
   const store = storeLabel(game)
+  const controls = useLaunchControls(game, launch, store)
   const row = useRef<HTMLDivElement>(null)
   const fill = useRef<HTMLSpanElement>(null)
   const runningLabel = useRef<HTMLElement>(null)
@@ -65,26 +69,24 @@ export function PlayAction({
 
   const play = useMutation({
     mutationFn: async () => {
-      const usable = (await playIpc.choices(game.id)).filter(
-        (choice) => choice.available,
-      )
+      const choices = await playIpc.choices(game.id)
+      const usable = choices.filter((choice) => choice.available)
       if (usable.length === 1) {
         await splashThen(game.title, () =>
           playIpc.launch(game.id, usable[0]!.associationId),
         )
-        return 'started' as const
+        return null
       }
-      return usable.length === 0 ? ('none' as const) : ('choose' as const)
-    },
-    onSuccess: (outcome) => {
-      setNotice(
-        outcome === 'none'
-          ? 'No way to start this game was found. Check its stores in Properties.'
-          : outcome === 'choose'
-            ? 'This game has more than one way to start. Choose one in Properties.'
-            : null,
+      if (usable.length > 1)
+        return 'This game has more than one way to start. Choose one in Properties.'
+      // Pressing Play looked for the game again: one that is gone now shows Install or Not found.
+      void queryClient.invalidateQueries({ queryKey: ['library'] })
+      return (
+        choices.find((choice) => choice.message)?.message ??
+        'No way to start this game was found. Check its stores in Properties.'
       )
     },
+    onSuccess: setNotice,
     onError: () => setNotice('The game couldn’t be started. Try again.'),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: LAUNCH_STATUSES_QUERY_KEY }),
@@ -121,34 +123,62 @@ export function PlayAction({
         {launch?.kind === 'running' ? (
           <UnavailableButton
             className="sh-play-action__running"
-            reason="Saves back up when you close the game."
+            reason={
+              controls.message ?? 'Saves back up when you close the game.'
+            }
           >
             <span className="sh-play-action__dot" aria-hidden="true" />
             <span ref={runningLabel}>
               Running{minutes === null ? '' : ` · ${minutes} min`}
             </span>
           </UnavailableButton>
-        ) : installed ? (
+        ) : state === 'ready' || launch?.kind === 'starting' ? (
           <Button
             variant="primary"
             className="sh-play-action__play"
             busy={launch?.kind === 'starting' || play.isPending}
-            busyLabel="Starting…"
+            busyLabel={controls.closing ? 'Closing…' : 'Starting…'}
             onClick={start}
           >
             <PlayIcon />
             Play
           </Button>
+        ) : state === 'away' ? (
+          <UnavailableButton
+            className="sh-play-action__running"
+            reason={DRIVE_AWAY}
+          >
+            Drive not connected
+          </UnavailableButton>
+        ) : state === 'missing' ? (
+          <MissingGame game={game} />
         ) : (
           <InstallAction game={game} />
+        )}
+        {controls.closing && running ? (
+          <Button className="sh-play-action__close" busy busyLabel="Closing…">
+            Close game
+          </Button>
+        ) : (
+          controls.controls.map((control) => (
+            <Button
+              key={control.id}
+              className="sh-play-action__close"
+              variant={control.id === 'force' ? 'danger' : 'secondary'}
+              busy={controls.pending}
+              onClick={control.run}
+            >
+              {control.label}
+            </Button>
+          ))
         )}
       </div>
       {launch?.kind === 'starting' ? (
         <p className="sh-why" role="status">
-          {store ?? 'The store'} is opening {game.title}
+          {controls.message}
         </p>
       ) : null}
-      {notice ? (
+      {notice && launch?.kind !== 'running' && launch?.kind !== 'starting' ? (
         <p className="sh-why" role="status">
           {notice}{' '}
           {size === 'pane' ? (

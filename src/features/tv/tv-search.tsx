@@ -4,7 +4,7 @@ import { shakeIcon } from '@/features/motion/pack-3'
 import { staggerResults } from '@/features/motion/pack-2'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { isInstalled, storeLabel } from '@/components/library/game-text'
+import { notReadyWords, storeLabel } from '@/components/library/game-text'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useCollections } from '@/features/shell/shell-data'
 import { libraryIpc } from '@/lib/ipc'
@@ -135,7 +135,7 @@ export function TvSearch() {
                   <div className="tv-search__name">{game.title}</div>
                   <div className="tv-search__meta">
                     {storeLabel(game) ?? 'Personal'}
-                    {isInstalled(game) ? '' : ' · Not installed'}
+                    {notReadyWords(game) ? ` · ${notReadyWords(game)}` : ''}
                   </div>
                 </div>
               ))}

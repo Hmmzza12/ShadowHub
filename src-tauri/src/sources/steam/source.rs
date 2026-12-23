@@ -10,8 +10,8 @@ use crate::{
         SourceTypeId,
     },
     plugins::{
-        ConfigurationFieldDescriptor, ConfigurationFieldKind, LibrarySource, ScanSink,
-        SourceCapabilities, SourceDescriptor,
+        ConfigurationFieldDescriptor, ConfigurationFieldKind, InstalledCopy, LibrarySource,
+        Presence, ScanSink, SourceCapabilities, SourceDescriptor,
     },
 };
 
@@ -155,6 +155,13 @@ impl LibrarySource for SteamSource {
         Ok(crate::domain::LaunchTarget::Uri(format!(
             "steam://{verb}/{id}"
         )))
+    }
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let count = copies.len();
+        let scanner = self.local.clone();
+        tokio::task::spawn_blocking(move || scanner.presence(&copies))
+            .await
+            .unwrap_or_else(|_| vec![Presence::Unknown; count])
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         let local_available = self

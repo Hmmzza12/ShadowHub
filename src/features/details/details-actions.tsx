@@ -7,13 +7,18 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { Menu, MenuItem } from '@/components/menu/menu'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
-import { isInstalled, unlinked } from '@/components/library/game-text'
-import { banners } from '@/features/feedback/banners'
+import {
+  availability,
+  isInstalled,
+  unlinked,
+} from '@/components/library/game-text'
 import { popStar } from '@/features/motion/moments'
 import { toasts } from '@/features/feedback/toast-queue'
 import { rateSheet } from '@/features/rating/rate-store'
 import { PropertiesDialog } from './properties-dialog'
 import { useOpenFolder } from './open-folder'
+import { RemoveDialog } from './remove-dialog'
+import { undoFailed } from './undo-failed'
 import { artworkPicker } from '@/features/artwork/artwork-store'
 import { librarySelection } from '@/features/library/selection'
 import { useCollections } from '@/features/shell/shell-data'
@@ -266,17 +271,6 @@ function NewCollectionDialog({
   )
 }
 
-/** An Undo that failed. A problem is never a toast: it stays as a banner until dismissed. */
-function undoFailed(banner: string, title: string, detail: string) {
-  banners.show({
-    id: banner,
-    kind: 'problem',
-    title,
-    detail,
-    actions: [{ label: 'Dismiss', run: () => banners.clear(banner) }],
-  })
-}
-
 /** D31: everything after Play, ★ and Collections lives behind "···". */
 export function MoreMenu({
   game,
@@ -311,6 +305,8 @@ export function MoreMenu({
   const uninstallVia = uninstall.data?.find((choice) => choice.available)
   // Games no store manages: Windows' own uninstaller if the game registered one.
   const own = unlinked(game)
+  // Its files are gone: there is nothing left to uninstall.
+  const missing = availability(game) === 'missing'
   const windowsUninstaller = useQuery({
     queryKey: ['manual', 'uninstaller', game.id],
     queryFn: () => manualIpc.uninstaller(game.id),
@@ -437,7 +433,7 @@ export function MoreMenu({
             >
               {hidden ? 'Show in library' : 'Hide from library'}
             </MenuItem>
-            {own && windowsUninstaller.data ? (
+            {own && windowsUninstaller.data && !missing ? (
               <MenuItem
                 onSelect={() => {
                   close()
@@ -521,65 +517,10 @@ export function MoreMenu({
         />
       ) : null}
       {asking === 'remove' ? (
-        <ModalDialog
-          open
-          title={`Remove ${game.title} from your library?`}
-          description="The game's files stay on this PC. You can add it again with + Add."
-          onCancel={() => setAsking(null)}
-          actions={
-            <>
-              <Button
-                variant="ghost"
-                data-safe-choice
-                onClick={() => setAsking(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setAsking(null)
-                  void run(async () => {
-                    const { id, title } = game
-                    const entries = await manualIpc.remove(id)
-                    const wasShown = librarySelection.clear(id)
-                    refresh()
-                    toasts.done({
-                      title: 'Removed from library',
-                      detail: title,
-                      // This page is gone by the time Undo is pressed, so it uses nothing from it.
-                      action: {
-                        label: 'Undo',
-                        run: () =>
-                          void manualIpc
-                            .restore(id, entries)
-                            .then(() => {
-                              if (wasShown) librarySelection.select(game)
-                              toasts.done({
-                                title: 'Back in your library',
-                                detail: title,
-                              })
-                            })
-                            .catch((cause: unknown) =>
-                              undoFailed(
-                                `undo-remove:${id}`,
-                                `${title} was not put back.`,
-                                typeof cause === 'string'
-                                  ? cause
-                                  : 'Add it again with + Add. The game’s files are still on this PC.',
-                              ),
-                            )
-                            .finally(refresh),
-                      },
-                    })
-                    void navigate({ to: '/library' })
-                  }, 'The game could not be removed.')
-                }}
-              >
-                Remove
-              </Button>
-            </>
-          }
+        <RemoveDialog
+          game={game}
+          onClose={() => setAsking(null)}
+          onError={setNotice}
         />
       ) : null}
       {properties ? (
@@ -588,7 +529,9 @@ export function MoreMenu({
           revision={revision}
           onClose={() => setProperties(false)}
           onRemove={
-            own && windowsUninstaller.isSuccess && !windowsUninstaller.data
+            own &&
+            windowsUninstaller.isSuccess &&
+            (missing || !windowsUninstaller.data)
               ? () => {
                   setProperties(false)
                   setAsking('remove')

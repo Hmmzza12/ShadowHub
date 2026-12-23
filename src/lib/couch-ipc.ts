@@ -15,6 +15,10 @@ export interface CouchSettings {
   tvTopBar: TvTopBar | null
   /** Spotlight: the focused tile opens to a landscape picture. */
   tvLandscapeFocus: boolean
+  /** Shadow Mode opens by itself when a controller is connected. */
+  openOnConnect: boolean
+  /** Shadow Mode: a game's trailer plays, without sound, behind its page after a moment. */
+  backgroundTrailers: boolean
 }
 export type TvTopBar = 'icons' | 'tabs'
 export type TvLayout = 'spotlight' | 'rows' | 'inspector' | 'shelf' | 'wall'
@@ -29,6 +33,8 @@ export const defaultCouchSettings: CouchSettings = {
   rumble: true,
   tvTopBar: null,
   tvLandscapeFocus: true,
+  openOnConnect: true,
+  backgroundTrailers: true,
 }
 export const couchIpc = {
   state: () =>

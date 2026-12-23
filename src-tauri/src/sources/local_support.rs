@@ -4,7 +4,7 @@ use crate::{
         InstallationObservation, InstallationState, OwnershipState, ScanCompletion, ScanContext,
         ScanObservation, ScanSummary, SourceError, SourceGameRef, SourceInstanceId, SourceTypeId,
     },
-    plugins::{ScanSink, SourceCapabilities, SourceDescriptor},
+    plugins::{InstalledCopy, Presence, ScanSink, SourceCapabilities, SourceDescriptor},
 };
 use std::{
     collections::BTreeMap,
@@ -126,6 +126,110 @@ pub fn installed(
             install_path: Some(path),
         }],
     })
+}
+
+/// Whether the game's folder is still there and holds anything. Only "not found" counts as gone: a folder
+/// that cannot be read keeps what the library knew.
+pub fn folder_presence(copy: &InstalledCopy) -> Presence {
+    match &copy.install_path {
+        Some(folder) => folder_state(folder),
+        None => Presence::Unknown,
+    }
+}
+
+pub fn folder_state(folder: &Path) -> Presence {
+    if !safe_absolute(folder) {
+        return Presence::Unknown;
+    }
+    match std::fs::read_dir(folder) {
+        // Uninstallers often leave the empty folder behind.
+        Ok(mut entries) => match entries.next() {
+            None => Presence::Gone,
+            Some(_) => Presence::Present,
+        },
+        Err(error) => missing(&error),
+    }
+}
+
+/// Whether a file (a program, a ROM) is still there.
+pub fn file_state(file: &Path) -> Presence {
+    if !safe_absolute(file) {
+        return Presence::Unknown;
+    }
+    match std::fs::metadata(file) {
+        Ok(meta) if meta.is_file() => Presence::Present,
+        Ok(_) => Presence::Gone,
+        Err(error) => missing(&error),
+    }
+}
+
+fn missing(error: &io::Error) -> Presence {
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Presence::Gone,
+        _ => Presence::Unknown,
+    }
+}
+
+/// Lower case, backslashes, no trailing separator: two spellings of one folder compare equal.
+pub fn folder_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// The presence of a copy whose store keeps a list of what is installed. Leftover files do not make a game
+/// installed when the store no longer lists it; but that is only believed of a list read whole (`complete`).
+/// Otherwise the folder alone decides, and one that is still there proves nothing.
+pub fn listed_presence(copy: &InstalledCopy, known: &[ListedInstall], complete: bool) -> Presence {
+    let folder = folder_presence(copy);
+    let here = copy.install_path.as_deref().map(folder_key);
+    let mut elsewhere = false;
+    for entry in known.iter().filter(|entry| entry.id == copy.source_game_id) {
+        if here.as_deref() == Some(folder_key(&entry.folder).as_str()) {
+            return match folder {
+                Presence::Present if !entry.ready => Presence::Unknown,
+                state => state,
+            };
+        }
+        elsewhere |= entry.ready && folder_state(&entry.folder) == Presence::Present;
+    }
+    if elsewhere {
+        return Presence::FoundElsewhere;
+    }
+    if copy.install_path.is_none() {
+        return Presence::Unknown;
+    }
+    if complete || folder == Presence::Gone {
+        Presence::Gone
+    } else {
+        Presence::Unknown
+    }
+}
+
+/// `listed_presence` for every copy, with the list read off the async threads.
+pub async fn listed_presences<F>(copies: Vec<InstalledCopy>, read: F) -> Vec<Presence>
+where
+    F: FnOnce() -> (Vec<ListedInstall>, bool) + Send + 'static,
+{
+    let count = copies.len();
+    tokio::task::spawn_blocking(move || {
+        let (known, complete) = read();
+        copies
+            .iter()
+            .map(|copy| listed_presence(copy, &known, complete))
+            .collect()
+    })
+    .await
+    .unwrap_or_else(|_| vec![Presence::Unknown; count])
+}
+
+/// One installed game in a store's own list.
+#[derive(Clone, Debug)]
+pub struct ListedInstall {
+    pub id: String,
+    pub folder: PathBuf,
+    pub ready: bool,
 }
 
 pub fn failure(reason: &str) -> SourceError {

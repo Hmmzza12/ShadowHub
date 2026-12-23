@@ -22,6 +22,7 @@ import {
   useTvSettings,
 } from './tv-data'
 import { Inspector, Shelf, Wall } from './tv-home-layouts'
+import { TvLiveBackground } from './tv-live-background'
 import { TvPan } from './tv-pan'
 import { TvHints, type TvHint } from './tv-hints'
 import { TvCover, TvLandscape } from './tv-tiles'
@@ -136,6 +137,7 @@ function Backdrop({ game }: { game: LibraryItem | null }) {
       {hero ? (
         <CachedArtwork id={hero} alt="" className="tv-backdrop__image" />
       ) : null}
+      <TvLiveBackground gameId={game?.id} />
     </div>
   )
 }

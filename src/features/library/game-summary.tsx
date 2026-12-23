@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import {
   formatPlaytime,
-  isInstalled,
+  notReadyWords,
   storeLabel,
 } from '@/components/library/game-text'
 import { FavoriteButton, MoreMenu } from '@/features/details/details-actions'
@@ -74,9 +74,7 @@ export function GameSummary({ game }: { game: LibraryItem }) {
         </h2>
         <div className="sh-summary__chips">
           {store ? <span className="sh-chip">{store}</span> : null}
-          <span className="sh-chip">
-            {isInstalled(game) ? 'Installed' : 'Not installed'}
-          </span>
+          <span className="sh-chip">{notReadyWords(game) ?? 'Installed'}</span>
         </div>
         <div className="sh-summary__actions">
           <PlayAction game={game} />

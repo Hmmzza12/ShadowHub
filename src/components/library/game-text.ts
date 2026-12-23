@@ -47,6 +47,38 @@ export function isInstalled(game: LibraryItem) {
   )
 }
 
+/**
+ * What can be done with a game right now: play it; nothing until its drive is connected; look for it (a game
+ * no store manages whose files are gone); or install it from its store.
+ */
+export type Availability = 'ready' | 'away' | 'missing' | 'install'
+
+export function availability(game: LibraryItem): Availability {
+  const installed = game.installations.filter(
+    (installation) => installation.state === 'installed',
+  )
+  if (installed.some((installation) => !installation.driveAway)) return 'ready'
+  if (installed.length > 0) return 'away'
+  return game.installations.length > 0 &&
+    game.sources.length > 0 &&
+    game.sources.every((source) => NO_STORE.has(source.sourceTypeId))
+    ? 'missing'
+    : 'install'
+}
+const NO_STORE = new Set(['manual', 'folder', 'emulation'])
+
+const NOT_READY: Record<Exclude<Availability, 'ready'>, string> = {
+  away: 'Drive not connected',
+  missing: 'Not found',
+  install: 'Not installed',
+}
+
+/** "Not installed", "Not found" or "Drive not connected"; null for a game that can be played. */
+export function notReadyWords(game: LibraryItem) {
+  const now = availability(game)
+  return now === 'ready' ? null : NOT_READY[now]
+}
+
 /** A game only the user added (no store, no game folder). */
 export function addedByYou(game: LibraryItem) {
   return (
@@ -88,10 +120,17 @@ export function preferredSource(game: LibraryItem) {
   return preferred ?? game.sources[0]
 }
 
+type Closing = NonNullable<LaunchStatus['closing']>
+
 /** What a game is doing right now, from SHADOW HUB's own launches. */
 export type LaunchState =
-  | { kind: 'starting'; statusId: string }
-  | { kind: 'running'; statusId: string; startedAt: number | null }
+  | { kind: 'starting'; statusId: string; closing?: Closing }
+  | {
+      kind: 'running'
+      statusId: string
+      startedAt: number | null
+      closing?: Closing
+    }
   | { kind: 'failed'; statusId: string; message: string }
 
 const STARTING = new Set(['launching', 'waiting'])
@@ -104,13 +143,15 @@ export function launchStateFor(
 ): LaunchState | null {
   const status = statuses?.find((candidate) => candidate.gameId === gameId)
   if (!status) return null
+  const closing = status.closing ? { closing: status.closing } : {}
   if (STARTING.has(status.state))
-    return { kind: 'starting', statusId: status.id }
+    return { kind: 'starting', statusId: status.id, ...closing }
   if (status.state === 'running')
     return {
       kind: 'running',
       statusId: status.id,
       startedAt: status.startedAt ?? null,
+      ...closing,
     }
   if (FAILED.has(status.state))
     return { kind: 'failed', statusId: status.id, message: status.message }

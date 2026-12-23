@@ -49,6 +49,8 @@ async fn preferences_round_trip_and_legacy_restore_default() {
         rumble: false,
         tv_top_bar: Some("icons".into()),
         tv_landscape_focus: false,
+        open_on_connect: false,
+        background_trailers: false,
         ..CouchSettings::default()
     };
     settings.save(database.pool()).await.unwrap();
@@ -162,6 +164,11 @@ async fn migration_009_preserves_all_prior_schema_and_rows() {
         .unwrap();
     // And the top bar and landscape focus (0045).
     sqlx::raw_sql(include_str!("../migrations/0045_tv_top_bar.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    // And opening with a controller and the trailers behind a game (0058).
+    sqlx::raw_sql(include_str!("../migrations/0058_shadow_mode_extras.sql"))
         .execute(&pool)
         .await
         .unwrap();

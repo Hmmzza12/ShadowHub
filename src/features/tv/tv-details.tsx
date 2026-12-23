@@ -1,4 +1,5 @@
 import { Icon } from '@/components/icons'
+import { TvLiveBackground } from './tv-live-background'
 import { useOpenArrival } from './tv-open'
 import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { useEffect, useRef } from 'react'
@@ -173,6 +174,10 @@ export function TvDetails() {
         ) : (
           <HeroFallback title={item.title} />
         )}
+        {/* Studio's page is an album: its background is only a tint. */}
+        {tab === 'overview' && !studio ? (
+          <TvLiveBackground gameId={gameId} />
+        ) : null}
       </div>
       {aurora &&
       tab === 'overview' &&

@@ -9,7 +9,9 @@ import { Btn, Pane, Row, Section, Toggle } from './properties-kit'
 /** "Installed", "Install state unknown" or "Not installed", for one of the game's stores. */
 function installState(game: LibraryItem, id: string) {
   const rows = game.installations.filter((row) => row.gameSourceId === id)
-  if (rows.some((row) => row.state === 'installed')) return 'Installed'
+  const installed = rows.filter((row) => row.state === 'installed')
+  if (installed.some((row) => !row.driveAway)) return 'Installed'
+  if (installed.length > 0) return 'Drive not connected'
   if (rows.some((row) => row.state === 'unknown'))
     return 'Install state unknown'
   return 'Not installed'

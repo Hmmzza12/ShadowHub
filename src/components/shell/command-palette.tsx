@@ -1,4 +1,5 @@
 import { Icon, type IconName } from '@/components/icons'
+import { notReadyWords } from '@/components/library/game-text'
 import { playSound } from '@/features/sound/engine'
 import {
   useEffect,
@@ -53,10 +54,7 @@ function highlight(text: string, query: string): ReactNode {
 
 function gameMeta(game: LibraryItem) {
   const store = game.sources[0]?.sourceLabel ?? 'Personal'
-  const installed = game.installations.some(
-    (installation) => installation.state === 'installed',
-  )
-  return `${store} · ${installed ? 'Installed' : 'Not installed'}`
+  return `${store} · ${notReadyWords(game) ?? 'Installed'}`
 }
 
 /**

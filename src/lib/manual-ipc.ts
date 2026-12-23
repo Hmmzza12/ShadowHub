@@ -27,6 +27,9 @@ export const manualIpc = {
    */
   remove: (gameId: string) =>
     invoke<ManualEntry[]>('remove_from_library', { gameId }),
+  /** "Locate…": the game was moved and `program` is where it is now. It stays the same game. */
+  locate: (gameId: string, program: string) =>
+    invoke<void>('locate_manual_game', { gameId, program }),
   /** Undo for `remove`: the game is back as it was. */
   restore: (gameId: string, entries: ManualEntry[]) =>
     invoke<void>('restore_to_library', { gameId, entries }),

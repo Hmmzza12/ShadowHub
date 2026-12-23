@@ -59,7 +59,7 @@ describe('System and About', () => {
     const open = vi.spyOn(appIpc, 'openCommunity').mockResolvedValue()
     render(<AboutPage />, { wrapper })
     expect(await screen.findByText(/Version 0\.1\.0/)).toBeVisible()
-    expect(screen.getByText('Made in Morocco')).toBeVisible()
+    expect(screen.queryByText(/Morocco/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Open Discord' }))
     await waitFor(() => expect(open.mock.calls[0]?.[0]).toBe('discord'))
   })

@@ -6,10 +6,12 @@ import { Icon, type IconName } from '@/components/icons'
 import { ArtFallback } from '@/components/library/game-art'
 import {
   formatPlaytime,
-  isInstalled,
+  availability,
   launchStateFor,
   minutesSince,
+  notReadyWords,
   storeLabel,
+  unlinked,
 } from '@/components/library/game-text'
 import { useController } from '@/features/controller/controller-context'
 import { buttonActions, emitAction } from '@/features/controller/input'
@@ -21,6 +23,12 @@ import {
 } from '@/features/controller/pad-info'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { useSaveSummary } from '@/features/details/details-data'
+import { useLaunchControls } from '@/features/details/launch-controls'
+import {
+  DRIVE_AWAY,
+  MISSING_FILE,
+  MISSING_PROGRAM,
+} from '@/features/details/missing-words'
 import { useBanner } from '@/features/feedback/banners'
 import { toasts } from '@/features/feedback/toast-queue'
 import { playLaunch } from '@/features/motion/pack-1'
@@ -43,6 +51,8 @@ import {
   useTvSettings,
 } from './tv-data'
 import { TvHints } from './tv-hints'
+import { tvModal } from './tv-modal-store'
+import { removeFromLibraryTv } from './tv-remove'
 import './tv-quick-menu.css'
 
 /** The saves line under the title, in the saves colour, from the real backup state. */
@@ -123,16 +133,18 @@ function PlayRow({
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const client = useQueryClient()
   const launches = useLaunchStatuses()
   const launch = launchStateFor(game.id, launches.data)
   const now = useNow(launch?.kind === 'running')
-  const installed = isInstalled(game)
+  const state = availability(game)
   const store = storeLabel(game) ?? 'its store'
+  const controls = useLaunchControls(game, launch, storeLabel(game))
   const reasonId = useId()
   const install = useQuery({
     queryKey: ['handoff', 'install', game.id],
     queryFn: () => playIpc.handoffChoices(game.id, 'install'),
-    enabled: !installed,
+    enabled: state === 'install',
     retry: false,
   })
   const usable = (install.data ?? []).find((choice) => choice.available)
@@ -166,19 +178,33 @@ function PlayRow({
     const minutes = minutesSince(launch.startedAt, now)
     kind = 'running'
     label = `Playing now${minutes === null ? '' : ` · ${minutes} min`}`
-    side = 'Running'
+    side = controls.closing ? 'Closing…' : 'Running'
+    reason = controls.message
     action = null
   } else if (launch?.kind === 'starting') {
     kind = 'starting'
-    label = 'Starting…'
+    label = controls.closing ? 'Closing…' : 'Starting…'
     side = null
+    reason = controls.message
     action = null
-  } else if (!installed && usable) {
+  } else if (state === 'away') {
+    kind = 'unavailable'
+    label = 'Drive not connected'
+    side = null
+    reason = DRIVE_AWAY
+    action = null
+  } else if (state === 'missing') {
+    kind = 'unavailable'
+    label = 'Not found'
+    side = null
+    reason = unlinked(game) ? MISSING_PROGRAM : MISSING_FILE
+    action = null
+  } else if (state === 'install' && usable) {
     kind = 'install'
     label = `Install on ${usable.label}`
     side = `opens ${usable.label} ↗`
     action = () => handoff.mutate(usable.associationId)
-  } else if (!installed) {
+  } else if (state === 'install') {
     kind = 'unavailable'
     label = `Install on ${store}`
     side = null
@@ -229,6 +255,47 @@ function PlayRow({
         <p id={reasonId} className="tv-quick__why">
           {reason}
         </p>
+      ) : null}
+      {controls.controls.map((control) => (
+        <button
+          key={control.id}
+          type="button"
+          className="tv-quick__row tv-quick__row--game"
+          data-tone={control.id === 'force' ? 'danger' : undefined}
+          aria-disabled={controls.pending || undefined}
+          onClick={control.run}
+        >
+          <Icon name={control.id === 'keep' ? 'play' : 'power'} size={22} />
+          <span className="tv-quick__row-label">{control.label}</span>
+        </button>
+      ))}
+      {state === 'missing' && !launch && unlinked(game) ? (
+        <>
+          <button
+            type="button"
+            className="tv-quick__row tv-quick__row--game"
+            onClick={() => {
+              onClose()
+              void tvModal
+                .needsDesktop('Finding a moved game')
+                .then((go) => (go ? requestCouchMode(false) : undefined))
+            }}
+          >
+            <Icon name="search" size={22} />
+            <span className="tv-quick__row-label">Locate…</span>
+          </button>
+          <button
+            type="button"
+            className="tv-quick__row tv-quick__row--game"
+            onClick={() => {
+              onClose()
+              void removeFromLibraryTv(game, client)
+            }}
+          >
+            <Icon name="eyeoff" size={22} />
+            <span className="tv-quick__row-label">Remove from library</span>
+          </button>
+        </>
       ) : null}
     </div>
   )
@@ -546,7 +613,7 @@ export function QuickMenu({
                   game.playedMs
                     ? `${formatPlaytime(game.playedMs)} played`
                     : null,
-                  isInstalled(game) ? null : 'Not installed',
+                  notReadyWords(game),
                 ]
                   .filter(Boolean)
                   .join(' · ')}

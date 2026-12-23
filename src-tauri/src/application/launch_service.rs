@@ -1,18 +1,25 @@
 use super::{
+    install_check::{missing_reason, InstallCheck},
     launch_settings,
     play_watcher::{WatchAction, Watcher},
     ScanCoordinator,
 };
 use crate::{
     domain::{Availability, LaunchTarget, SourceGameRef},
-    infrastructure::launch::{candidates, reparse, Launcher, ProcessEnumerator},
+    infrastructure::{
+        game_processes::{
+            game_processes, CloseAnswer, GameScope, NativeProcessControl, ProcessControl,
+            RunningProcess,
+        },
+        launch::{candidates, reparse, Launcher, ProcessEnumerator},
+    },
     persistence::playtime::{now_ms, PlaytimeStore},
     plugins::{LibrarySourceRegistry, StoreHandoff},
 };
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -34,7 +41,14 @@ pub struct LaunchStatus {
     pub session_id: Option<String>,
     /// When the verified session started (Unix ms), for the title bar's "Playing · 42 min".
     pub started_at: Option<i64>,
+    /// "Close game" was pressed: "asked", then "open" once the game is still there after ten seconds (only
+    /// then can it be forced), or "refused" when Windows did not let the request through.
+    pub closing: Option<&'static str>,
 }
+/// How long a game has to close by itself (and to ask about saving) before forcing it is offered.
+const CLOSE_WAIT: Duration = Duration::from_secs(10);
+/// How long a game that has just ended can still count as running (two absent polls and one more).
+const ENDING: Duration = Duration::from_secs(6);
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchChoice {
@@ -57,6 +71,29 @@ struct Active {
     watcher: Watcher,
     requested: Instant,
     session_clock: Option<(i64, Instant)>,
+    /// The game's folders, for a game its store starts.
+    folders: Vec<PathBuf>,
+    /// When the process SHADOW HUB started began: a reused process id has another time.
+    process_started: Option<u64>,
+    close: Option<CloseRequest>,
+}
+struct CloseRequest {
+    since: Instant,
+    /// The windows that were asked.
+    windows: HashSet<isize>,
+}
+impl Active {
+    fn scope(&self) -> Option<GameScope> {
+        if let Some((process_id, path)) = self.watcher.claimed_process() {
+            return Some(GameScope::Started {
+                process_id,
+                path,
+                started: self.process_started,
+            });
+        }
+        (!self.watcher.is_direct() && !self.folders.is_empty())
+            .then(|| GameScope::Folders(self.folders.clone()))
+    }
 }
 #[derive(Default)]
 pub struct Watches {
@@ -75,6 +112,9 @@ pub struct LaunchService {
     preparation: Arc<Semaphore>,
     stopping: Arc<AtomicBool>,
     completed_sessions: broadcast::Sender<String>,
+    control: Arc<dyn ProcessControl>,
+    close_wait: Duration,
+    installs: Option<InstallCheck>,
 }
 impl LaunchService {
     pub async fn new(
@@ -98,7 +138,25 @@ impl LaunchService {
             preparation: Arc::new(Semaphore::new(1)),
             stopping: Arc::new(AtomicBool::new(false)),
             completed_sessions,
+            control: Arc::new(NativeProcessControl),
+            close_wait: CLOSE_WAIT,
+            installs: None,
         })
+    }
+    /// Looks at whether a game is still on this PC before it starts.
+    pub fn with_install_check(mut self, installs: InstallCheck) -> Self {
+        self.installs = Some(installs);
+        self
+    }
+    /// Another way to see and close processes, and another wait before forcing is offered (tests).
+    pub fn with_process_control(
+        mut self,
+        control: Arc<dyn ProcessControl>,
+        close_wait: Duration,
+    ) -> Self {
+        self.control = control;
+        self.close_wait = close_wait;
+        self
     }
     pub fn subscribe_completed_sessions(&self) -> broadcast::Receiver<String> {
         self.completed_sessions.subscribe()
@@ -126,6 +184,9 @@ impl LaunchService {
         if !a.enabled {
             return Err("Source is disabled.".into());
         }
+        if let Some(reason) = missing_reason(&self.pool, &a.id).await {
+            return Err(reason.into());
+        }
         let source = self
             .registry
             .get(&a.source_instance_id.as_str().into())
@@ -144,7 +205,7 @@ impl LaunchService {
             Availability::Unavailable { reason } => return Err(reason),
             _ => return Err("Source requires configuration.".into()),
         }
-        let roots:Vec<String>=sqlx::query_scalar("SELECT install_path FROM installations WHERE game_source_id=? AND state='installed' AND install_path IS NOT NULL ORDER BY location_key LIMIT 17").bind(&a.id).fetch_all(&self.pool).await.map_err(|_|"Cannot read installation paths.")?;
+        let roots:Vec<String>=sqlx::query_scalar("SELECT i.install_path FROM installations i LEFT JOIN installation_checks c ON c.installation_id=i.id WHERE i.game_source_id=? AND i.state='installed' AND i.install_path IS NOT NULL AND COALESCE(c.presence,'')!='away' ORDER BY i.location_key LIMIT 17").bind(&a.id).fetch_all(&self.pool).await.map_err(|_|"Cannot read installation paths.")?;
         if roots.is_empty() {
             return Err(
                 "No verified installed directory. Refresh this source or install the game first."
@@ -214,6 +275,9 @@ impl LaunchService {
         ))
     }
     pub async fn choices(&self, game: &str) -> Result<Vec<LaunchChoice>, String> {
+        if let Some(installs) = &self.installs {
+            installs.check_game(game).await;
+        }
         let preferred: Option<String> =
             sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
                 .bind(game)
@@ -251,6 +315,9 @@ impl LaunchService {
         if self.stopping.load(Ordering::Acquire) {
             return Err("Application is stopping.".into());
         }
+        if let Some(installs) = &self.installs {
+            installs.check_game(game).await;
+        }
         let associations = self.associations(game).await?;
         let preferred: Option<String> =
             sqlx::query_scalar("SELECT game_source_id FROM preferred_game_sources WHERE game_id=?")
@@ -268,6 +335,7 @@ impl LaunchService {
             _ => return Err("Choose a source explicitly; no usable preference is saved.".into()),
         };
         let (target, roots, elevated) = self.target(game, a).await?;
+        let folders = roots.clone();
         let direct_program = match &target {
             LaunchTarget::Executable { program, .. } => Some(
                 program
@@ -316,6 +384,7 @@ impl LaunchService {
             candidates: paths,
             session_id: None,
             started_at: None,
+            closing: None,
         };
         state.active.insert(
             status.id.clone(),
@@ -324,6 +393,9 @@ impl LaunchService {
                 watcher,
                 requested: Instant::now(),
                 session_clock: None,
+                folders,
+                process_started: None,
+                close: None,
             },
         );
         // A slow native protocol handler must not hold up existing watchers or shutdown.
@@ -340,6 +412,16 @@ impl LaunchService {
         .await
         .map_err(|_| "Launch dispatcher failed.".to_string())
         .and_then(|r| r);
+        let started_at = match result.as_ref().ok().and_then(|e| e.process_id) {
+            Some(process_id) => self
+                .running()
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .find(|process| process.process_id == process_id)
+                .map(|process| process.started),
+            None => None,
+        };
         let mut state = self.state.lock().await;
         let evidence = match result {
             Ok(evidence) => evidence,
@@ -379,6 +461,7 @@ impl LaunchService {
                 "Tracking stopped while Windows was dispatching; the game may still open.",
             )?;
             active.watcher.claim_spawned(process_id, image_path)?;
+            active.process_started = started_at;
         }
         let active = state
             .active
@@ -538,6 +621,7 @@ impl LaunchService {
         if state.active.is_empty() {
             return Ok(());
         }
+        self.keep_closing(&mut state).await;
         let processes = self.processes.clone();
         let snapshot = tokio::task::spawn_blocking(move || processes.snapshot())
             .await
@@ -620,10 +704,193 @@ impl LaunchService {
         }
         active.status.state = status.into();
         active.status.message = message.into();
+        active.status.closing = None;
         Ok(())
+    }
+    async fn running(&self) -> Result<Vec<RunningProcess>, String> {
+        let control = self.control.clone();
+        tokio::task::spawn_blocking(move || control.running())
+            .await
+            .map_err(|_| "Windows didn’t say what is running.".to_owned())?
+    }
+    /// The processes of one tracked game, never those of another.
+    fn own_processes(state: &Watches, id: &str, running: &[RunningProcess]) -> Vec<RunningProcess> {
+        let Some(scope) = state.active.get(id).and_then(Active::scope) else {
+            return Vec::new();
+        };
+        let others = state
+            .active
+            .iter()
+            .filter(|(other, _)| other.as_str() != id)
+            .filter_map(|(_, active)| active.watcher.claimed_process_id())
+            .collect();
+        game_processes(&scope, running, &others, std::process::id())
+    }
+    /// Asks a running game to close, as its own ✕ does; it can still ask about saving. Nothing is forced.
+    pub async fn close(&self, id: &str) -> Result<LaunchStatus, String> {
+        let mut state = self.state.lock().await;
+        let active = state
+            .active
+            .get_mut(id)
+            .ok_or("This game isn’t running any more.")?;
+        if active.close.is_none() || active.status.closing == Some("refused") {
+            active.close = Some(CloseRequest {
+                since: Instant::now(),
+                windows: HashSet::new(),
+            });
+            active.status.closing = Some("asked");
+        }
+        self.keep_closing(&mut state).await;
+        let status = state
+            .active
+            .get(id)
+            .map(|active| active.status.clone())
+            .ok_or("This game isn’t running any more.")?;
+        crate::events::notify("launch");
+        Ok(status)
+    }
+    /// "Keep playing": the game stays open and nothing more is asked of it.
+    pub async fn keep_open(&self, id: &str) -> Result<(), String> {
+        let mut state = self.state.lock().await;
+        if let Some(active) = state.active.get_mut(id) {
+            active.close = None;
+            active.status.closing = None;
+        }
+        crate::events::notify("launch");
+        Ok(())
+    }
+    /// Ends the game at once; anything not saved in it is lost. Only after it was asked to close and is still
+    /// open ten seconds later.
+    pub async fn force_close(&self, id: &str) -> Result<(), String> {
+        let mut state = self.state.lock().await;
+        let ready = state
+            .active
+            .get(id)
+            .ok_or("This game isn’t running any more.")?
+            .close
+            .as_ref()
+            .is_some_and(|close| close.since.elapsed() >= self.close_wait);
+        if !ready {
+            return Err("Give the game a moment to close by itself first.".into());
+        }
+        let running = self.running().await?;
+        let own = Self::own_processes(&state, id, &running);
+        let control = self.control.clone();
+        let refused = tokio::task::spawn_blocking(move || {
+            own.iter()
+                .map(|process| control.end(process))
+                .filter(|answer| *answer == CloseAnswer::Refused)
+                .count()
+                > 0
+        })
+        .await
+        .map_err(|_| "The game couldn’t be closed.".to_owned())?;
+        if let Some(active) = state.active.get_mut(id) {
+            if refused {
+                active.close = None;
+                active.status.closing = Some("refused");
+            }
+        }
+        crate::events::notify("launch");
+        Ok(())
+    }
+    /// For each game that was asked to close: asks windows that opened since (a game that was still starting
+    /// had none yet), and after ten seconds says it is still open.
+    async fn keep_closing(&self, state: &mut Watches) {
+        let closing: Vec<String> = state
+            .active
+            .iter()
+            .filter(|(_, active)| active.close.is_some())
+            .map(|(id, _)| id.clone())
+            .collect();
+        if closing.is_empty() {
+            return;
+        }
+        let Ok(running) = self.running().await else {
+            return;
+        };
+        let mut never_started = Vec::new();
+        for id in closing {
+            let own = Self::own_processes(state, &id, &running);
+            let Some(active) = state.active.get_mut(&id) else {
+                continue;
+            };
+            let Some(close) = active.close.as_mut() else {
+                continue;
+            };
+            if close.since.elapsed() >= self.close_wait {
+                if active.status.closing != Some("asked") {
+                    continue;
+                }
+                if !own.is_empty() {
+                    active.status.closing = Some("open");
+                    crate::events::notify("launch");
+                } else if close.since.elapsed() >= self.close_wait + ENDING {
+                    if active.status.state != "running" {
+                        // Cancelled while it was starting, and nothing of it is there: it is not waited for.
+                        never_started.push(id);
+                        continue;
+                    }
+                    // Still running as far as can be told, but Windows does not let it be looked at.
+                    active.close = None;
+                    active.status.closing = Some("refused");
+                    crate::events::notify("launch");
+                }
+                continue;
+            }
+            let control = self.control.clone();
+            let mut windows = std::mem::take(&mut close.windows);
+            let asked = tokio::task::spawn_blocking(move || {
+                let refused = own
+                    .iter()
+                    .map(|process| control.ask_to_close(process, &mut windows))
+                    .filter(|answer| *answer == CloseAnswer::Refused)
+                    .count()
+                    > 0;
+                (windows, refused)
+            })
+            .await;
+            let Ok((windows, refused)) = asked else {
+                continue;
+            };
+            if refused {
+                active.close = None;
+                active.status.closing = Some("refused");
+                crate::events::notify("launch");
+            } else {
+                close.windows = windows;
+            }
+        }
+        for id in never_started {
+            if let Err(message) = self.stop_waiting(state, &id).await {
+                tracing::warn!(event = "launch_cancel_failed", message = %message, "A cancelled start could not be ended");
+            }
+        }
+    }
+    /// Cancel while a game is still starting. A game SHADOW HUB started itself is asked to close as soon as
+    /// it has a window; for one its store starts, SHADOW HUB stops waiting (the store may still open it).
+    /// Answers true in that case.
+    pub async fn cancel_start(&self, id: &str) -> Result<bool, String> {
+        let direct = self
+            .state
+            .lock()
+            .await
+            .active
+            .get(id)
+            .ok_or("This game isn’t starting any more.")?
+            .watcher
+            .is_direct();
+        if direct {
+            self.close(id).await.map(|_| false)
+        } else {
+            self.cancel(id).await.map(|()| true)
+        }
     }
     pub async fn cancel(&self, id: &str) -> Result<(), String> {
         let mut state = self.state.lock().await;
+        self.stop_waiting(&mut state, id).await
+    }
+    async fn stop_waiting(&self, state: &mut Watches, id: &str) -> Result<(), String> {
         let active = state
             .active
             .get_mut(id)

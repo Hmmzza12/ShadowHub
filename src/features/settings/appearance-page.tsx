@@ -152,6 +152,7 @@ export function AppearancePage() {
   const saveTv = (changes: {
     tvLayout?: TvLayout
     tvLibraryStyle?: TvLibraryStyle
+    backgroundTrailers?: boolean
   }) => {
     setTvError(null)
     tv.save(changes).catch(() =>
@@ -379,6 +380,18 @@ export function AppearancePage() {
               ['landscape', 'Landscape rows'],
             ]}
             onChange={(style) => saveTv({ tvLibraryStyle: style })}
+          />
+        </SettingRow>
+        <SettingRow
+          id="background-trailers"
+          title="Play trailers in the background"
+          description="After a moment on a game, its trailer plays behind it without sound. Never with Reduce motion or while a game runs."
+        >
+          <Toggle
+            label="Play trailers in the background"
+            describedBy="background-trailers-desc"
+            checked={tv.settings.backgroundTrailers}
+            onChange={(on) => saveTv({ backgroundTrailers: on })}
           />
         </SettingRow>
         <SettingRow

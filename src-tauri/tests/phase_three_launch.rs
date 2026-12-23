@@ -5,6 +5,7 @@ use shadow_hub_lib::{
     },
     domain::*,
     infrastructure::{
+        game_processes::{CloseAnswer, ProcessControl, RunningProcess},
         launch::{
             candidates, DispatchEvidence, Launcher, ProcessEnumerator, ProcessInfo, ProcessSnapshot,
         },
@@ -15,11 +16,13 @@ use shadow_hub_lib::{
     sources::local_support::descriptor,
 };
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
     },
+    time::Duration,
 };
 
 struct Source {
@@ -586,4 +589,181 @@ async fn native_helper_dispatch_full_path_session_and_reopen() {
         view.local_ms,
         after.local_ms
     );
+}
+
+/// A made-up list of what runs, and what was asked of it.
+#[derive(Default)]
+struct Control {
+    running: Mutex<Vec<RunningProcess>>,
+    asked: Mutex<Vec<u32>>,
+    ended: Mutex<Vec<u32>>,
+    refuse: bool,
+}
+impl ProcessControl for Control {
+    fn running(&self) -> Result<Vec<RunningProcess>, String> {
+        Ok(self.running.lock().unwrap().clone())
+    }
+    fn ask_to_close(&self, process: &RunningProcess, asked: &mut HashSet<isize>) -> CloseAnswer {
+        if asked.insert(process.process_id as isize) {
+            self.asked.lock().unwrap().push(process.process_id);
+        }
+        self.answer()
+    }
+    fn end(&self, process: &RunningProcess) -> CloseAnswer {
+        self.ended.lock().unwrap().push(process.process_id);
+        self.answer()
+    }
+}
+impl Control {
+    fn answer(&self) -> CloseAnswer {
+        if self.refuse {
+            CloseAnswer::Refused
+        } else {
+            CloseAnswer::Asked
+        }
+    }
+}
+const WAIT: Duration = Duration::from_millis(150);
+
+async fn closing(refuse: bool) -> (Fixture, LaunchService, Arc<Control>, String) {
+    let f = Fixture::new(false).await;
+    let control = Arc::new(Control {
+        refuse,
+        ..Default::default()
+    });
+    let process = |process_id, path: PathBuf, started| RunningProcess {
+        process_id,
+        parent_id: 1,
+        path,
+        started,
+    };
+    *control.running.lock().unwrap() = vec![
+        process(42, f.program.clone(), 500),
+        // The same program, not started by SHADOW HUB (an emulator with another game).
+        process(77, f.program.clone(), 400),
+        process(78, PathBuf::from(r"C:\Steam\steam.exe"), 100),
+    ];
+    let service = f
+        .service
+        .clone()
+        .with_process_control(control.clone(), WAIT);
+    let id = service.launch(&f.game, None).await.unwrap().id;
+    (f, service, control, id)
+}
+
+#[tokio::test]
+async fn close_game_asks_only_the_game_and_the_session_ends_as_usual() {
+    let (f, service, control, id) = closing(false).await;
+    let mut completed = service.subscribe_completed_sessions();
+    f.present();
+    service.poll().await.unwrap();
+    assert_eq!(service.close(&id).await.unwrap().closing, Some("asked"));
+    // Pressed twice, and polled: its window is asked once.
+    service.close(&id).await.unwrap();
+    service.poll().await.unwrap();
+    assert_eq!(*control.asked.lock().unwrap(), [42]);
+    // Too early to force, and nothing was ended.
+    assert!(service.force_close(&id).await.is_err());
+    f.absent();
+    control.running.lock().unwrap().remove(0);
+    service.poll().await.unwrap();
+    service.poll().await.unwrap();
+    let status = &service.statuses().await[0];
+    assert_eq!((status.state.as_str(), status.closing), ("completed", None));
+    // What the after-game backup and the play time wait for.
+    assert_eq!(completed.try_recv().unwrap(), f.game);
+    assert!(control.ended.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_game_that_stays_open_can_be_forced_only_after_the_wait_and_only_when_asked() {
+    let (f, service, control, id) = closing(false).await;
+    f.present();
+    service.poll().await.unwrap();
+    assert!(
+        service.force_close(&id).await.is_err(),
+        "never asked to close"
+    );
+    service.close(&id).await.unwrap();
+    tokio::time::sleep(WAIT * 2).await;
+    service.poll().await.unwrap();
+    assert_eq!(service.statuses().await[0].closing, Some("open"));
+    assert!(control.ended.lock().unwrap().is_empty(), "never by itself");
+    // "Keep playing" takes the offer away again.
+    service.keep_open(&id).await.unwrap();
+    assert_eq!(service.statuses().await[0].closing, None);
+    assert!(service.force_close(&id).await.is_err());
+    service.close(&id).await.unwrap();
+    tokio::time::sleep(WAIT * 2).await;
+    service.poll().await.unwrap();
+    service.force_close(&id).await.unwrap();
+    assert_eq!(*control.ended.lock().unwrap(), [42]);
+}
+
+#[tokio::test]
+async fn a_reused_process_id_is_never_closed_and_a_refusal_is_said() {
+    let (f, service, control, id) = closing(false).await;
+    f.present();
+    service.poll().await.unwrap();
+    // The game ended and Windows gave its id to the same program, started again by someone else.
+    control.running.lock().unwrap()[0].started = 900;
+    service.close(&id).await.unwrap();
+    assert!(control.asked.lock().unwrap().is_empty());
+
+    let (f, service, _, id) = closing(true).await;
+    f.present();
+    service.poll().await.unwrap();
+    assert_eq!(service.close(&id).await.unwrap().closing, Some("refused"));
+    assert_eq!(service.statuses().await[0].state, "running");
+    assert!(service.force_close(&id).await.is_err());
+}
+
+#[tokio::test]
+async fn cancel_while_starting_closes_the_window_as_soon_as_there_is_one() {
+    let (f, service, control, id) = closing(false).await;
+    let game = control.running.lock().unwrap().remove(0);
+    service.cancel_start(&id).await.unwrap();
+    assert!(control.asked.lock().unwrap().is_empty());
+    control.running.lock().unwrap().push(game);
+    f.present();
+    service.poll().await.unwrap();
+    assert_eq!(*control.asked.lock().unwrap(), [42]);
+}
+
+/// The Windows calls themselves, on a copy of a harmless program of Windows' own (it waits and does nothing).
+#[cfg(windows)]
+#[test]
+fn windows_ends_only_the_very_process_that_was_named() {
+    use shadow_hub_lib::infrastructure::game_processes::NativeProcessControl;
+    use std::os::windows::process::CommandExt;
+    let temp = tempfile::tempdir().unwrap();
+    let program = temp.path().join("quiet.exe");
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &program).unwrap();
+    let mut child = std::process::Command::new(&program)
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .unwrap();
+    let found = NativeProcessControl
+        .running()
+        .unwrap()
+        .into_iter()
+        .find(|process| process.process_id == child.id())
+        .unwrap();
+    assert_eq!(found.path.file_name().unwrap(), "quiet.exe");
+    assert_eq!(found.parent_id, std::process::id());
+    let other = RunningProcess {
+        started: found.started - 1,
+        ..found.clone()
+    };
+    NativeProcessControl.ask_to_close(&found, &mut HashSet::new());
+    NativeProcessControl.end(&other);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "another start time: left alone"
+    );
+    assert_eq!(NativeProcessControl.end(&found), CloseAnswer::Asked);
+    assert_eq!(child.wait().unwrap().code(), Some(1));
 }

@@ -204,6 +204,9 @@
 .sh-play-action__row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
 }
 /* D66 (4): the fill that runs across the button when Play is pressed (scaleX, then it fades). */
 .sh-play-action__fill {
@@ -263,6 +266,24 @@
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+}
+/* Close game, Cancel and Force close stand beside Play's place; in the narrow pane they go under it. */
+.sh-play-action__close.sh-btn {
+  height: var(--sh-control-height-lg);
+  padding: 0 20px;
+}
+.sh-play-action--pane .sh-play-action__row > .sh-play-action__close.sh-btn {
+  flex: 1 1 auto;
+  height: 40px;
+}
+.sh-play-action--pane .sh-play-action__row > .sh-play-action__play,
+.sh-play-action--pane .sh-play-action__row > .sh-play-action__running {
+  flex: 1 1 100%;
+}
+.sh-play-action__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .sh-play-action__install .sh-why,
 .sh-play-action__running .sh-why {

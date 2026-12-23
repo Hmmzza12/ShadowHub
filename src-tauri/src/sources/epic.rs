@@ -1,11 +1,16 @@
-use super::local_support::{descriptor, failure, installed, read_text, stream_local};
+use super::local_support::{
+    descriptor, failure, installed, listed_presences, read_text, stream_local, ListedInstall,
+};
 use crate::{
     domain::*,
-    plugins::{LibrarySource, ScanSink, SourceDescriptor},
+    plugins::{InstalledCopy, LibrarySource, Presence, ScanSink, SourceDescriptor, StoreHandoff},
 };
 use async_trait::async_trait;
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -47,6 +52,78 @@ impl EpicSource {
         }
     }
 }
+/// JSON tuple is collision-free even when IDs contain punctuation.
+fn identity(manifest: &Manifest) -> Option<String> {
+    serde_json::to_string(&[
+        &manifest.catalog_namespace,
+        &manifest.catalog_item_id,
+        &manifest.app_name,
+    ])
+    .ok()
+}
+
+/// Every game the launcher's manifests list, and whether all of them could be read.
+fn listed(directory: &Path) -> (Vec<ListedInstall>, bool) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return (Vec::new(), false);
+    };
+    let mut found = Vec::new();
+    let mut complete = true;
+    for entry in entries.take(100_001) {
+        let Ok(entry) = entry else {
+            complete = false;
+            continue;
+        };
+        let path = entry.path();
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("item"))
+        {
+            continue;
+        }
+        let manifest = read_text(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Manifest>(&text).ok());
+        match manifest.and_then(|manifest| Some((identity(&manifest)?, manifest))) {
+            Some((id, manifest)) => found.push(ListedInstall {
+                id,
+                folder: manifest.install_location,
+                ready: !manifest.incomplete,
+            }),
+            None => complete = false,
+        }
+    }
+    (found, complete)
+}
+
+/// The launcher's address for one game: its namespace, catalog and artifact ids, all of a safe alphabet.
+fn app_address(
+    game: &SourceGameRef,
+    instance: &SourceInstanceId,
+    action: &str,
+) -> Result<LaunchTarget, SourceError> {
+    if &game.source_instance_id != instance {
+        return Err(failure("Wrong source instance."));
+    }
+    let parts: [String; 3] = serde_json::from_str(&game.source_game_id)
+        .map_err(|_| failure("Invalid Epic identity."))?;
+    if parts.iter().any(|p| {
+        p.is_empty()
+            || p.len() > 128
+            || !p
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+    }) {
+        return Err(failure(
+            "Epic launch requires valid namespace, catalog and artifact IDs.",
+        ));
+    }
+    Ok(LaunchTarget::Uri(format!(
+        "com.epicgames.launcher://apps/{}%3A{}%3A{}?action={action}",
+        parts[0], parts[1], parts[2]
+    )))
+}
+
 #[async_trait]
 impl LibrarySource for EpicSource {
     fn instance_id(&self) -> &SourceInstanceId {
@@ -59,26 +136,25 @@ impl LibrarySource for EpicSource {
         &self,
         game: &crate::domain::SourceGameRef,
     ) -> Result<crate::domain::LaunchTarget, SourceError> {
-        if &game.source_instance_id != self.instance_id() {
-            return Err(failure("Wrong source instance."));
+        app_address(game, self.instance_id(), "launch")
+    }
+    /// The launcher opens its own install window. It has no address of its own for uninstalling, so that is
+    /// left to the launcher's library page.
+    fn store_handoff(
+        &self,
+        game: &SourceGameRef,
+        action: StoreHandoff,
+    ) -> Result<LaunchTarget, SourceError> {
+        match action {
+            StoreHandoff::Install => app_address(game, self.instance_id(), "install"),
+            StoreHandoff::Uninstall => Err(SourceError::UnsupportedOperation {
+                operation: "store_handoff",
+            }),
         }
-        let parts: [String; 3] = serde_json::from_str(&game.source_game_id)
-            .map_err(|_| failure("Invalid Epic identity."))?;
-        if parts.iter().any(|p| {
-            p.is_empty()
-                || p.len() > 128
-                || !p
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
-        }) {
-            return Err(failure(
-                "Epic launch requires valid namespace, catalog and artifact IDs.",
-            ));
-        }
-        Ok(crate::domain::LaunchTarget::Uri(format!(
-            "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch",
-            parts[0], parts[1], parts[2]
-        )))
+    }
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let directory = self.directory.clone();
+        listed_presences(copies, move || listed(&directory)).await
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         match std::fs::metadata(&self.directory) {
@@ -139,13 +215,8 @@ impl LibrarySource for EpicSource {
                     issues += 1;
                     continue;
                 }
-                // JSON tuple is collision-free even when IDs contain punctuation.
-                let id = serde_json::to_string(&[
-                    &manifest.catalog_namespace,
-                    &manifest.catalog_item_id,
-                    &manifest.app_name,
-                ])
-                .map_err(|_| failure("Epic identity encoding failed."))?;
+                let id =
+                    identity(&manifest).ok_or_else(|| failure("Epic identity encoding failed."))?;
                 let Ok(mut game) = installed(
                     &instance,
                     id.clone(),

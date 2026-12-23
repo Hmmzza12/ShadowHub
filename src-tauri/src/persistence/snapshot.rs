@@ -135,7 +135,7 @@ impl SnapshotStore {
         .fetch_one(&mut *transaction)
         .await?;
         let couch = sqlx::query_as::<_, crate::application::couch_settings::CouchSettings>(
-            "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble,tv_top_bar,tv_landscape_focus FROM couch_settings WHERE singleton=1"
+            "SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble,tv_top_bar,tv_landscape_focus,open_on_connect,background_trailers FROM couch_settings WHERE singleton=1"
         ).fetch_one(&mut *transaction).await?;
         let ui = crate::application::ui_preferences::UiPreferences::read(&mut transaction).await?;
         let extensions = sqlx::query_as::<_, crate::extensions::service::ExtensionRecord>(
@@ -471,11 +471,12 @@ impl SnapshotStore {
         .bind(snapshot.presentation.updated_at)
         .execute(&mut *transaction)
         .await?;
-        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=?,tv_top_bar=?,tv_landscape_focus=? WHERE singleton=1")
+        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=?,tv_top_bar=?,tv_landscape_focus=?,open_on_connect=?,background_trailers=? WHERE singleton=1")
             .bind(snapshot.couch.startup_fullscreen).bind(snapshot.couch.deadzone)
             .bind(&snapshot.couch.bindings_json).bind(snapshot.couch.allow_unmapped)
             .bind(&snapshot.couch.tv_layout).bind(&snapshot.couch.tv_library_style).bind(snapshot.couch.rumble)
             .bind(&snapshot.couch.tv_top_bar).bind(snapshot.couch.tv_landscape_focus)
+            .bind(snapshot.couch.open_on_connect).bind(snapshot.couch.background_trailers)
             .execute(&mut *transaction).await?;
         snapshot
             .ui

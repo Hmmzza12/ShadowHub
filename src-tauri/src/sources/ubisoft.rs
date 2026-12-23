@@ -1,7 +1,9 @@
-use super::local_support::{descriptor, failure, installed, stream_local, RegistryReader};
+use super::local_support::{
+    descriptor, failure, installed, listed_presences, stream_local, ListedInstall, RegistryReader,
+};
 use crate::{
     domain::*,
-    plugins::{LibrarySource, ScanSink, SourceDescriptor},
+    plugins::{InstalledCopy, LibrarySource, Presence, ScanSink, SourceDescriptor},
 };
 use async_trait::async_trait;
 use std::{path::PathBuf, sync::Arc};
@@ -42,6 +44,28 @@ impl LibrarySource for UbisoftSource {
         Ok(crate::domain::LaunchTarget::Uri(format!(
             "uplay://launch/{id}/0"
         )))
+    }
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let registry = self.registry.clone();
+        listed_presences(copies, move || {
+            match registry.children(INSTALLS, &["InstallDir"]) {
+                Ok(entries) => (
+                    entries
+                        .into_iter()
+                        .filter_map(|mut entry| {
+                            Some(ListedInstall {
+                                folder: entry.values.remove("InstallDir")?.into(),
+                                id: entry.key,
+                                ready: true,
+                            })
+                        })
+                        .collect(),
+                    true,
+                ),
+                Err(_) => (Vec::new(), false),
+            }
+        })
+        .await
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         let registry = self.registry.clone();

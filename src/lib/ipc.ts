@@ -19,6 +19,11 @@ export interface LaunchStatus {
   sessionId: string | null
   /** Unix ms when the verified session started; set while running. */
   startedAt?: number | null
+  /**
+   * "Close game" was pressed: "asked"; "open" when it is still there ten seconds later (only then can it be
+   * forced); "refused" when Windows did not let SHADOW HUB ask.
+   */
+  closing?: 'asked' | 'open' | 'refused' | null
 }
 export interface PlaytimeCorrection {
   id: string
@@ -75,6 +80,15 @@ export const playIpc = {
     invoke<LaunchStatus>('launch_game', { gameId, associationId }),
   statuses: () => invoke<LaunchStatus[]>('launch_statuses'),
   cancel: (id: string) => invoke<void>('cancel_launch', { id }),
+  /** Cancel while a game is still starting; true when its store may still open it. */
+  cancelStart: (id: string) => invoke<boolean>('cancel_game_start', { id }),
+  /** Asks a running game to close, as its own ✕ does; it can still ask about saving. */
+  close: (id: string) => invoke<LaunchStatus>('close_game', { id }),
+  /** "Keep playing": nothing more is asked of the game. */
+  keepOpen: (id: string) => invoke<void>('keep_game_open', { id }),
+  /** Ends a game that did not close by itself; what is not saved in it is lost. */
+  forceClose: (id: string) =>
+    invoke<void>('force_close_game', { id, confirmed: true }),
   time: (gameId: string) => invoke<PlaytimeView>('game_playtime', { gameId }),
   correct: (
     gameId: string,
@@ -107,6 +121,8 @@ export interface LibraryInstallation {
   gameSourceId: string
   locationKey: string
   state: InstallationState
+  /** The drive it is on isn't connected: it is still installed there. */
+  driveAway?: boolean
 }
 
 /** Where a game's saves stand: one status line everywhere (SaveStatus). */

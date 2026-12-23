@@ -1,9 +1,11 @@
 //! Galaxy's local installed-product view, with offline-installer registry fallback.
 //! Format evidence and intentionally unsupported layouts: docs/source-formats.md.
-use super::local_support::{descriptor, failure, installed, stream_local, RegistryReader};
+use super::local_support::{
+    descriptor, failure, installed, listed_presences, stream_local, ListedInstall, RegistryReader,
+};
 use crate::{
     domain::*,
-    plugins::{LibrarySource, ScanSink, SourceDescriptor},
+    plugins::{InstalledCopy, LibrarySource, Presence, ScanSink, SourceDescriptor},
 };
 use async_trait::async_trait;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
@@ -58,6 +60,30 @@ impl GogSource {
             .execute(&mut connection).await.map_err(|_| failure("Unsupported GOG Galaxy schema: required installed-product tables or columns are missing."))?;
         Ok(connection)
     }
+
+    /// What Galaxy lists as installed; none when its database is there and cannot be read.
+    async fn galaxy(&self) -> Option<Vec<ListedInstall>> {
+        if !self.database.try_exists().ok()? {
+            return Some(Vec::new());
+        }
+        let mut connection = self.connection().await.ok()?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT CAST(productId AS TEXT), installationPath FROM InstalledBaseProducts \
+             WHERE installationPath IS NOT NULL LIMIT 100000",
+        )
+        .fetch_all(&mut connection)
+        .await
+        .ok()?;
+        Some(
+            rows.into_iter()
+                .map(|(id, folder)| ListedInstall {
+                    id,
+                    folder: folder.into(),
+                    ready: true,
+                })
+                .collect(),
+        )
+    }
 }
 
 #[async_trait]
@@ -91,6 +117,31 @@ impl LibrarySource for GogSource {
         Ok(crate::domain::LaunchTarget::Uri(format!(
             "goggalaxy://openGameView/{id}"
         )))
+    }
+    /// Galaxy's list and Windows' own entries for GOG's offline installers together: a game is gone when
+    /// neither has it.
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let galaxy = self.galaxy().await;
+        let registry = self.registry.clone();
+        listed_presences(copies, move || {
+            let entries = registry.children(REGISTRY, &["path"]);
+            let complete = galaxy.is_some() && entries.is_ok();
+            let mut known = galaxy.unwrap_or_default();
+            known.extend(
+                entries
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|mut entry| {
+                        Some(ListedInstall {
+                            folder: entry.values.remove("path")?.into(),
+                            id: entry.key,
+                            ready: true,
+                        })
+                    }),
+            );
+            (known, complete)
+        })
+        .await
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self

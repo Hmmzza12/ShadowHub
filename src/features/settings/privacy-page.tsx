@@ -54,7 +54,12 @@ export function PrivacyPage() {
         <Sent
           title="Steam’s public store"
           when="Automatic"
-          description="Pictures, game details and how rare each achievement is, asked for by Steam app number. The names of your games from other stores are sent to Steam’s search, to find their pictures and details. Opening a game or the Store also loads reviews, news, player counts, trailers and prices for your Windows region."
+          description="Pictures, game details and how rare each achievement is, asked for by Steam app number. The names of your games from other stores are sent to Steam’s search, to find their pictures and details. Opening a game or the Store also loads reviews, news, player counts and prices for your Windows region."
+        />
+        <Sent
+          title="Trailers"
+          when="Automatic"
+          description="A game’s trailer loads from Steam’s video server when you open the game’s page, and in Shadow Mode when you stay on a game for a moment. Steam’s server sees your IP address and which trailer it is. Never offline, with Reduce motion or while a game runs. You can turn the Shadow Mode ones off in Settings › Appearance."
         />
         <Sent
           title="Your Steam account"

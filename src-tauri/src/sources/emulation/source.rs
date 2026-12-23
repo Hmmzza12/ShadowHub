@@ -4,8 +4,10 @@ use crate::{
         Availability, LaunchTarget, ScanContext, ScanSummary, SourceError, SourceGameRef,
         SourceInstanceId,
     },
-    plugins::{LibrarySource, ScanSink, SourceCapabilities, SourceDescriptor},
-    sources::local_support::safe_absolute,
+    plugins::{
+        InstalledCopy, LibrarySource, Presence, ScanSink, SourceCapabilities, SourceDescriptor,
+    },
+    sources::local_support::{file_state, safe_absolute},
 };
 use async_trait::async_trait;
 use sqlx::{FromRow, SqlitePool};
@@ -201,6 +203,39 @@ impl LibrarySource for EmulationSource {
 
     fn launch_notice(&self) -> &str {
         "The configured emulator is started directly; Running requires verification of that new process."
+    }
+
+    /// Each copy is one ROM file (its id is the location).
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+            "SELECT f.id, rs.directory_path, f.relative_path, f.available FROM rom_files f \
+             JOIN rom_sources rs ON rs.id=f.rom_source_id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        let files: BTreeMap<String, (PathBuf, bool)> = rows
+            .into_iter()
+            .map(|(id, directory, relative, available)| {
+                (id, (Path::new(&directory).join(relative), available))
+            })
+            .collect();
+        let count = copies.len();
+        tokio::task::spawn_blocking(move || {
+            copies
+                .iter()
+                .map(|copy| match files.get(&copy.location_key) {
+                    // Back again after a scan had missed it: only a scan makes it startable.
+                    Some((file, false)) if file_state(file) == Presence::Present => {
+                        Presence::FoundElsewhere
+                    }
+                    Some((file, _)) => file_state(file),
+                    None => Presence::Unknown,
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_else(|_| vec![Presence::Unknown; count])
     }
 
     async fn availability(&self) -> Result<Availability, SourceError> {

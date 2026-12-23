@@ -143,6 +143,7 @@ async fn fresh_database_applies_migration_and_records_identity() {
             "game_sources",
             "game_sync_keys",
             "games",
+            "installation_checks",
             "installations",
             "launch_prefs",
             "library_meta",

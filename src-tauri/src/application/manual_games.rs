@@ -581,6 +581,126 @@ impl ManualGames {
             .collect())
     }
 
+    /// "Locate…": the game was moved, and `program` is where it is now. The game keeps its id, so its play
+    /// time, achievements, art, saves and settings stay with it. A game added by hand points to the new
+    /// program from now on; a game from a game folder gets it as an entry of its own.
+    pub async fn locate(&self, game_id: &str, program: &str) -> Result<(), String> {
+        if self.unlinked_folders(game_id).await?.is_none() {
+            return Err("This game belongs to a store. Install it there.".into());
+        }
+        let program = PathBuf::from(program.trim());
+        if !valid_program(&program) {
+            return Err("Choose the game's program (.exe).".into());
+        }
+        let key = identity(&program);
+        let folder = program
+            .parent()
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .ok_or("Choose the game's program (.exe).")?;
+        let db = |_| "The game could not be saved.".to_owned();
+        let now = (self.clock)();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let used: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT gs.id, gs.game_id, g.title FROM game_sources gs JOIN games g ON g.id=gs.game_id \
+             WHERE gs.source_instance_id=? AND gs.external_id=?",
+        )
+        .bind(INSTANCE)
+        .bind(&key)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let Some((_, other, title)) = &used {
+            if other != game_id {
+                return Err(format!(
+                    "That program is already in your library as “{title}”."
+                ));
+            }
+        }
+        // The entry that is looked for: one whose program is gone, else any the game has.
+        let entries: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT gs.id, gs.external_id, EXISTS(SELECT 1 FROM installations i \
+                 WHERE i.game_source_id=gs.id AND i.state='installed') \
+             FROM game_sources gs WHERE gs.game_id=? AND gs.source_instance_id=? ORDER BY 3, gs.id",
+        )
+        .bind(game_id)
+        .bind(INSTANCE)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let source = match (&used, entries.first()) {
+            (Some((id, _, _)), _) => id.clone(),
+            (None, Some((id, old, _))) => {
+                sqlx::query("UPDATE game_sources SET external_id=?, last_seen_at=MAX(last_seen_at, ?) WHERE id=?")
+                    .bind(&key)
+                    .bind(now)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                sqlx::query("UPDATE manual_games SET program=? WHERE program=?")
+                    .bind(&key)
+                    .bind(old)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                id.clone()
+            }
+            (None, None) => {
+                let id = uuid::Uuid::new_v4().to_string();
+                sqlx::query(
+                    "INSERT INTO game_sources(id,game_id,source_instance_id,external_id,ownership_status,first_seen_at,last_seen_at,reported_title) \
+                     SELECT ?, id, ?, ?, 'unknown', ?, ?, title FROM games WHERE id=?",
+                )
+                .bind(&id)
+                .bind(INSTANCE)
+                .bind(&key)
+                .bind(now)
+                .bind(now)
+                .bind(game_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                id
+            }
+        };
+        sqlx::query(
+            "INSERT INTO manual_games(program,title,created_at) SELECT ?, title, ? FROM games WHERE id=? \
+             ON CONFLICT(program) DO NOTHING",
+        )
+        .bind(&key)
+        .bind(now)
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Where the entry is now; the place it was is no longer looked at.
+        let location = normal(&folder);
+        sqlx::query("DELETE FROM installations WHERE game_source_id=? AND location_key!=?")
+            .bind(&source)
+            .bind(&location)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "INSERT INTO installations(id,game_source_id,location_key,state,install_path,discovered_at,updated_at) \
+             VALUES(?,?,?,'installed',?,?,?) \
+             ON CONFLICT(game_source_id,location_key) DO UPDATE SET state='installed', \
+             install_path=excluded.install_path, updated_at=MAX(updated_at, excluded.updated_at)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&source)
+        .bind(&location)
+        .bind(&folder)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        self.bump(&mut tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.refresh().await
+    }
+
     /// Undoes `remove`: puts the entries back and shows the game again. Only entries that
     /// belonged to this game are accepted, so this can never add a different program.
     pub async fn restore(&self, game_id: &str, entries: &[ManualEntry]) -> Result<(), String> {

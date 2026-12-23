@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   formatPlaytime,
-  isInstalled,
+  notReadyWords,
   storeLabel,
 } from '@/components/library/game-text'
 import { ArtFallback } from '@/components/library/game-art'
@@ -27,6 +27,7 @@ import {
 import { TvStatCard } from './tv-details'
 import { tvFocus } from './tv-focus'
 import { TvHints } from './tv-hints'
+import { TvLiveBackground } from './tv-live-background'
 import { TvPan } from './tv-pan'
 import { TvCover } from './tv-tiles'
 import './tv.css'
@@ -182,11 +183,10 @@ export function Inspector({ open }: { open: (game: LibraryItem) => void }) {
               <span className="tv-inspector__title">{item.title}</span>
               <span className="tv-inspector__meta">
                 {storeLabel(item) ?? 'Personal'} ·{' '}
-                {isInstalled(item)
-                  ? item.playedMs
+                {notReadyWords(item) ??
+                  (item.playedMs
                     ? formatPlaytime(item.playedMs)
-                    : 'Not played yet'
-                  : 'Not installed'}
+                    : 'Not played yet')}
               </span>
             </button>
           ))}
@@ -231,7 +231,7 @@ function InspectorPreview({
     storeLabel(game) ?? 'Personal',
     facts.genres[0] ?? null,
     facts.releaseDate ? String(facts.releaseDate.getFullYear()) : null,
-    isInstalled(game) ? 'Installed' : 'Not installed',
+    notReadyWords(game) ?? 'Installed',
   ].filter(Boolean)
   return (
     <div className="tv-inspector__preview">
@@ -252,6 +252,7 @@ function InspectorPreview({
             }
           />
         )}
+        <TvLiveBackground gameId={game.id} />
       </div>
       <div className="tv-inspector__heading">
         <div>
