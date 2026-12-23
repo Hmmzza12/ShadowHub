@@ -19,7 +19,8 @@ import {
   desktopBack,
 } from '@/features/controller/desktop-controller'
 
-import { MODE_EVENT, type ModeRequest } from './navigation'
+import { MODE_EVENT, requestCouchMode, type ModeRequest } from './navigation'
+import { useOpenOnConnect } from './open-on-connect'
 import './couch.css'
 import { ToastViewport } from '@/components/feedback/toast-viewport'
 import { UnlockWatcher } from '@/features/achievements/unlock-watcher'
@@ -69,6 +70,14 @@ export function ModeRoot() {
       if (!onWelcome) void navigate({ to: '/welcome' })
     } else if (state.data.fullscreen) void navigate({ to: '/tv' })
   }, [state.data, ready, onboarding.data, onWelcome, navigate])
+  useOpenOnConnect(
+    !couch &&
+      !onWelcome &&
+      ready &&
+      onboarding.data !== 'pending' &&
+      state.data?.preferences.openOnConnect === true,
+    () => requestCouchMode(true),
+  )
   useEffect(() => {
     const change = async (enabled: boolean, page?: ModeRequest['page']) => {
       if (changing.current) return

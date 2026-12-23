@@ -230,6 +230,18 @@ pub fn run() -> Result<(), StartupError> {
         scans.clone(),
     ))
     .map_err(StartupError::Playtime)?;
+    // Whether each installed game is still on this PC: at start, when the window is used again, after a scan
+    // and when Play is pressed.
+    let install_check = application::install_check::InstallCheck::new(
+        database.pool().clone(),
+        sources.clone(),
+        Arc::new(infrastructure::volumes::NativeVolumes),
+        Arc::new(|| persistence::playtime::now_ms().unwrap_or(0)),
+    );
+    scans.check_after_scans(install_check.clone());
+    let launches = launches.with_install_check(install_check.clone());
+    install_check.request();
+    tauri::async_runtime::spawn(install_check.clone().run(scans.clone()));
     tauri::async_runtime::block_on(async {
         let _watcher = launches.supervise();
     });
@@ -1040,6 +1052,7 @@ pub fn run() -> Result<(), StartupError> {
             manual_commands::add_manual_game,
             manual_commands::remove_from_library,
             manual_commands::restore_to_library,
+            manual_commands::locate_manual_game,
             manual_commands::game_added_facts,
             manual_commands::game_uninstaller,
             manual_commands::run_game_uninstaller,
@@ -1103,6 +1116,10 @@ pub fn run() -> Result<(), StartupError> {
             commands::wishlist_notice_seen,
             commands::launch_statuses,
             commands::cancel_launch,
+            commands::cancel_game_start,
+            commands::close_game,
+            commands::keep_game_open,
+            commands::force_close_game,
             commands::game_playtime,
             commands::correct_playtime,
             commands::merge_library_games,
@@ -1148,6 +1165,7 @@ pub fn run() -> Result<(), StartupError> {
         ])
         .setup(move |app| {
             events::install(app.handle().clone());
+            infrastructure::controllers::watch(events::controller_connected);
             create_main_window(app, webview_data, fullscreen)?;
             // D97: a game with "close to the tray" ends: the window is brought back.
             let ended = tauri::Manager::state::<application::launch_service::LaunchService>(app)
@@ -1204,6 +1222,20 @@ pub fn run() -> Result<(), StartupError> {
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == "main" => app.exit(0),
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: event @ (tauri::WindowEvent::Focused(_) | tauri::WindowEvent::Resized(_)),
+            ..
+        } if label == "main" => {
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                install_check.request();
+            }
+            if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                events::window_hidden(
+                    window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true),
+                );
+            }
+        }
         tauri::RunEvent::Exit => {
             tauri::async_runtime::block_on(shutdown_cloud.shutdown());
             tauri::async_runtime::block_on(shutdown_local.shutdown());

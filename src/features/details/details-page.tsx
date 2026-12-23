@@ -452,7 +452,7 @@ function Overview({
   return (
     <>
       <StoreMatchNote game={game} />
-      <OverviewMedia overview={overview} />
+      <OverviewMedia key={game.id} overview={overview} />
       {rings ? <OverviewRings game={game} facts={facts} /> : null}
       {studio ? (
         <SessionTracks gameId={game.id} />

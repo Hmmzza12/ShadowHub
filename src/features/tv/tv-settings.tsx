@@ -458,7 +458,16 @@ function useCategories(
                 },
               },
             ],
-      ),
+      ).concat({
+        id: 'background-trailers',
+        title: 'Play trailers in the background',
+        description: 'After a moment on a game, without sound.',
+        control: {
+          kind: 'switch',
+          on: settings.backgroundTrailers,
+          set: (on) => saveCouch({ backgroundTrailers: on }),
+        },
+      }),
     },
     {
       id: 'topbar',
@@ -516,6 +525,16 @@ function useCategories(
             values: HINTS,
             value: ui.preferences.hintStyle,
             set: (id) => ui.update({ hintStyle: id as HintStyle }),
+          },
+        },
+        {
+          id: 'open-on-connect',
+          title: 'Open Shadow Mode when a controller connects',
+          description: 'Only on the desktop, when nothing else is going on.',
+          control: {
+            kind: 'switch',
+            on: settings.openOnConnect,
+            set: (on) => saveCouch({ openOnConnect: on }),
           },
         },
         {
@@ -584,6 +603,8 @@ function useCategories(
                 tvLayout: settings.tvLayout,
                 tvLibraryStyle: settings.tvLibraryStyle,
                 rumble: settings.rumble,
+                openOnConnect: settings.openOnConnect,
+                backgroundTrailers: settings.backgroundTrailers,
               }),
           },
         },

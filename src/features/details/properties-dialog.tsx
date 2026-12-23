@@ -8,7 +8,11 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { Icon, type IconName } from '@/components/icons'
 import { ArtFallback } from '@/components/library/game-art'
-import { formatPlaytime, storeLabel } from '@/components/library/game-text'
+import {
+  formatPlaytime,
+  notReadyWords,
+  storeLabel,
+} from '@/components/library/game-text'
 import { StoreMark } from '@/components/library/store-mark'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { scaleIn } from '@/features/motion/moments'
@@ -174,14 +178,9 @@ export function PropertiesDialog({
   )
   const store = storeLabel(game)
   const drive = /^[A-Za-z]:/.exec(folder.data ?? '')?.[0]
-  const installed = game.installations.some((row) => row.state === 'installed')
   const sub = [
     store ?? 'Added by you',
-    installed
-      ? drive
-        ? `Installed on ${drive}`
-        : 'Installed'
-      : 'Not installed',
+    notReadyWords(game) ?? (drive ? `Installed on ${drive}` : 'Installed'),
     game.playedMs ? `${formatPlaytime(game.playedMs)} played` : null,
   ].filter(Boolean)
 

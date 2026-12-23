@@ -1,4 +1,5 @@
 import type { Direction } from './input'
+import { centreInRow, rowOf } from './row-centre'
 
 export interface Rect {
   left: number
@@ -75,8 +76,14 @@ function land(next: HTMLElement) {
   // D74: the scroll comes first, so focus lands on a tile that is already where it will stay. What reacts to
   // the focus (the ring that slides to the tile, the sound that tells a row from a move along one) then
   // reads the place the tile has, not the one it is about to be scrolled away from.
+  // A row that is moved along is the exception: it slides on so that what has focus comes to its middle, and the
+  // ring follows its tile (it reads the tile's place at every step).
+  const row = rowOf(next)
+  const at = row?.scrollLeft ?? 0
   next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  if (row) row.scrollLeft = at
   next.focus({ preventScroll: true })
+  if (row) centreInRow(row, next)
 }
 
 /** The item closest to a place on the screen: where focus goes when the item that had it is gone. */

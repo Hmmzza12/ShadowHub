@@ -97,6 +97,21 @@ export function ControllersPage() {
         )}
       </SettingsSection>
 
+      <SettingsSection title="Shadow Mode">
+        <SettingRow
+          id="open-on-connect"
+          title="Open Shadow Mode when a controller connects"
+          description="Only while SHADOW HUB is the window in use, no game runs, and you aren’t typing or answering a question."
+        >
+          <Toggle
+            label="Open Shadow Mode when a controller connects"
+            describedBy="open-on-connect-desc"
+            checked={settings.openOnConnect}
+            onChange={(on) => saveCouch({ openOnConnect: on })}
+          />
+        </SettingRow>
+      </SettingsSection>
+
       <SettingsSection title="Button hints">
         <SettingRow
           title="Show hints as"

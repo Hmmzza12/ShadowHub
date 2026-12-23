@@ -1,10 +1,10 @@
 //! Games added by the user ("Added by you"): a name and the program to start. The program path
 //! (lowercase, backslashes) is the game's identity in this source, so launching needs no lookup.
-use super::local_support::{descriptor, failure, installed, safe_absolute};
+use super::local_support::{descriptor, failure, file_state, installed, safe_absolute};
 use crate::{
     domain::*,
     infrastructure::launch::reparse,
-    plugins::{LibrarySource, ScanSink, SourceDescriptor},
+    plugins::{InstalledCopy, LibrarySource, Presence, ScanSink, SourceDescriptor},
 };
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
@@ -67,6 +67,18 @@ impl LibrarySource for ManualSource {
             program,
             arguments: vec![],
         })
+    }
+    /// The program itself, not only its folder.
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let count = copies.len();
+        tokio::task::spawn_blocking(move || {
+            copies
+                .iter()
+                .map(|copy| file_state(Path::new(&copy.source_game_id)))
+                .collect()
+        })
+        .await
+        .unwrap_or_else(|_| vec![Presence::Unknown; count])
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         Ok(Availability::Available)

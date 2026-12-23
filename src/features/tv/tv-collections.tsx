@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fanIntoGrid, rememberStack } from '@/features/motion/pack-3'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { isInstalled, storeLabel } from '@/components/library/game-text'
+import { notReadyWords, storeLabel } from '@/components/library/game-text'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useCollections, useLibraryCounts } from '@/features/shell/shell-data'
 import {
@@ -371,7 +371,7 @@ export function TvCollections() {
                 <div className="tv-search__name">{game.title}</div>
                 <div className="tv-search__meta">
                   {storeLabel(game) ?? 'Personal'} ·{' '}
-                  {isInstalled(game) ? 'Installed' : 'Not installed'}
+                  {notReadyWords(game) ?? 'Installed'}
                 </div>
               </div>
             ))
@@ -472,6 +472,7 @@ function CoverStack({ filter }: { filter: string }) {
 
 /** Aurora (D4): one game of the open collection, as a chip with its cover. */
 function GameChip({ game, onOpen }: { game: LibraryItem; onOpen: () => void }) {
+  const notReady = notReadyWords(game)
   return (
     <button
       type="button"
@@ -495,9 +496,7 @@ function GameChip({ game, onOpen }: { game: LibraryItem; onOpen: () => void }) {
         />
       </span>
       {game.title}
-      {isInstalled(game) ? null : (
-        <span className="tv-game-chip__meta">Not installed</span>
-      )}
+      {notReady ? <span className="tv-game-chip__meta">{notReady}</span> : null}
     </button>
   )
 }

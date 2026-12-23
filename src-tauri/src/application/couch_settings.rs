@@ -23,6 +23,12 @@ pub struct CouchSettings {
     /// Spotlight: the focused tile opens to a landscape picture.
     #[serde(default = "rumble_on")]
     pub tv_landscape_focus: bool,
+    /// Shadow Mode opens by itself when a controller is connected.
+    #[serde(default = "rumble_on")]
+    pub open_on_connect: bool,
+    /// Shadow Mode: a game's trailer plays, without sound, behind its page after a moment.
+    #[serde(default = "rumble_on")]
+    pub background_trailers: bool,
 }
 
 fn rumble_on() -> bool {
@@ -40,6 +46,8 @@ impl Default for CouchSettings {
             rumble: true,
             tv_top_bar: None,
             tv_landscape_focus: true,
+            open_on_connect: true,
+            background_trailers: true,
         }
     }
 }
@@ -80,7 +88,7 @@ impl CouchSettings {
         Ok(())
     }
     pub async fn load(pool: &SqlitePool) -> Result<Self, sqlx::Error> {
-        let settings: Self = sqlx::query_as("SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble,tv_top_bar,tv_landscape_focus FROM couch_settings WHERE singleton=1").fetch_one(pool).await?;
+        let settings: Self = sqlx::query_as("SELECT startup_fullscreen,deadzone,bindings_json,allow_unmapped,tv_layout,tv_library_style,rumble,tv_top_bar,tv_landscape_focus,open_on_connect,background_trailers FROM couch_settings WHERE singleton=1").fetch_one(pool).await?;
         settings
             .validate()
             .map_err(|message| sqlx::Error::Protocol(message.into()))?;
@@ -88,10 +96,11 @@ impl CouchSettings {
     }
     pub async fn save(&self, pool: &SqlitePool) -> Result<(), String> {
         self.validate()?;
-        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=?,tv_top_bar=?,tv_landscape_focus=? WHERE singleton=1")
+        sqlx::query("UPDATE couch_settings SET startup_fullscreen=?,deadzone=?,bindings_json=?,allow_unmapped=?,tv_layout=?,tv_library_style=?,rumble=?,tv_top_bar=?,tv_landscape_focus=?,open_on_connect=?,background_trailers=? WHERE singleton=1")
             .bind(self.startup_fullscreen).bind(self.deadzone).bind(&self.bindings_json).bind(self.allow_unmapped)
             .bind(&self.tv_layout).bind(&self.tv_library_style).bind(self.rumble)
             .bind(&self.tv_top_bar).bind(self.tv_landscape_focus)
+            .bind(self.open_on_connect).bind(self.background_trailers)
             .execute(pool).await.map_err(|_| "Display preferences could not be saved.")?;
         Ok(())
     }

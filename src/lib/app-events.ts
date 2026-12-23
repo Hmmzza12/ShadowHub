@@ -13,6 +13,8 @@ const TOPICS: Record<string, readonly (readonly unknown[])[]> = {
     ['profile'],
     ['save-suggestions'],
   ],
+  // A game was uninstalled, came back, or its drive was unplugged or connected.
+  installs: [['library'], ['handoff'], ['play'], ['metadata']],
   launch: [['launch'], ['library'], ['playtime'], ['profile']],
   saves: [['saves'], ['library']],
   metadata: [['metadata'], ['library'], ['profile']],

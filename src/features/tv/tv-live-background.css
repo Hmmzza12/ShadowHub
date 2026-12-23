@@ -1,0 +1,35 @@
+/* The trailer over the backdrop's picture and under its fades (tv.css), with a fade of its own: a trailer turns
+   bright at any moment, and the logo, the text and the buttons on the left stay readable over it. */
+.tv-live {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 500ms ease-out;
+  pointer-events: none;
+}
+.tv-live[data-moving] {
+  opacity: 1;
+}
+.tv-live__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tv-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--sh-background) 72%, transparent) 0%,
+      color-mix(in srgb, var(--sh-background) 45%, transparent) 45%,
+      transparent 80%
+    ),
+    color-mix(in srgb, var(--sh-background) 18%, transparent);
+}
+/* The Inspector's picture has no text over it. */
+.tv-inspector__art .tv-live::after {
+  content: none;
+}

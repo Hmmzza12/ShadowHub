@@ -62,6 +62,8 @@ struct CoordinatorInner {
     paused: AtomicBool,
     admission: Mutex<()>,
     config: ScanCoordinatorConfig,
+    /// Looks at the scanned source's games again before the page hears about the scan.
+    after_scan: std::sync::OnceLock<super::install_check::InstallCheck>,
 }
 
 impl ScanCoordinator {
@@ -93,8 +95,14 @@ impl ScanCoordinator {
                 paused: AtomicBool::new(false),
                 admission: Mutex::new(()),
                 config,
+                after_scan: std::sync::OnceLock::new(),
             }),
         })
+    }
+
+    /// From now on every scan is followed by a look at whether that source's games are still installed.
+    pub fn check_after_scans(&self, check: super::install_check::InstallCheck) {
+        let _ = self.inner.after_scan.set(check);
     }
 
     pub async fn start_scan(
@@ -128,7 +136,12 @@ impl ScanCoordinator {
         let coordinator = self.clone();
         let run_id = progress.run_id.clone();
         tokio::spawn(async move {
+            let scanned = source.instance_id().clone();
             coordinator.run_supervised(run_id, source, receiver).await;
+            // A scan only reports the games it finds; the ones it no longer finds are looked for here.
+            if let Some(check) = coordinator.inner.after_scan.get() {
+                check.after_scan(&scanned).await;
+            }
             crate::events::notify("scan");
         });
         Ok(progress)

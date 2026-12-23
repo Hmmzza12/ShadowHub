@@ -187,6 +187,16 @@ pub async fn remove_from_library(
     manual.remove(&game_id).await
 }
 
+/// "Locate…": a game no store manages was moved; this is its program now. It stays the same game.
+#[tauri::command]
+pub async fn locate_manual_game(
+    game_id: String,
+    program: String,
+    manual: State<'_, ManualGames>,
+) -> Result<(), String> {
+    manual.locate(&game_id, &program).await
+}
+
 /// Undo for "Remove from library": puts the game back as it was.
 #[tauri::command]
 pub async fn restore_to_library(

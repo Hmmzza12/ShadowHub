@@ -1127,6 +1127,9 @@ describe('TV quick menu (D60)', () => {
     expect(playing).toHaveAttribute('aria-disabled', 'true')
     fireEvent.click(playing)
     expect(launch).not.toHaveBeenCalled()
+    const close = vi.spyOn(playIpc, 'close').mockResolvedValue({} as never)
+    fireEvent.click(within(menu).getByRole('button', { name: 'Close game' }))
+    expect(close).toHaveBeenCalledWith('run-1')
   })
 
   it('offers Install on the store for a game that is not installed, and hands off to it', async () => {

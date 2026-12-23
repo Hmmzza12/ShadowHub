@@ -51,6 +51,13 @@ impl Watcher {
     pub fn claimed_process_id(&self) -> Option<u32> {
         self.spawned_process.as_ref().map(|claim| claim.0)
     }
+    pub fn claimed_process(&self) -> Option<(u32, PathBuf)> {
+        self.spawned_process.clone()
+    }
+    /// SHADOW HUB starts the program itself (a store does not).
+    pub fn is_direct(&self) -> bool {
+        self.direct_attribution
+    }
     pub fn overlaps(&self, other: &Self) -> bool {
         if self.direct_attribution || other.direct_attribution {
             return self.spawned_process.as_ref().is_some_and(|left| {

@@ -43,6 +43,8 @@ pub const SETTINGS_ALLOWLIST: &[(&str, &[&str])] = &[
             "rumble",
             "tv_top_bar",
             "tv_landscape_focus",
+            "open_on_connect",
+            "background_trailers",
         ],
     ),
     (

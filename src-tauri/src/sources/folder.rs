@@ -2,8 +2,8 @@ use super::local_support::{self, descriptor, failure, installed, safe_absolute, 
 use crate::{
     domain::*,
     plugins::{
-        ConfigurationFieldDescriptor, ConfigurationFieldKind, LibrarySource, ScanSink,
-        SourceDescriptor,
+        ConfigurationFieldDescriptor, ConfigurationFieldKind, InstalledCopy, LibrarySource,
+        Presence, ScanSink, SourceDescriptor,
     },
 };
 use async_trait::async_trait;
@@ -562,6 +562,50 @@ impl LibrarySource for FolderSource {
             arguments: vec![],
             working_directory: None,
         })
+    }
+    /// The folder with a program in it: an uninstaller can leave settings or saves behind. The programs the
+    /// last scan listed are looked at first, and the folder is searched only when none of them is left.
+    async fn presence(&self, copies: Vec<InstalledCopy>) -> Vec<Presence> {
+        let mut listed: std::collections::BTreeMap<String, Vec<PathBuf>> = Default::default();
+        if let Roots::Stored(pool) = &self.roots {
+            let rows: Vec<(String, String)> = sqlx::query_as(
+                "SELECT source_game_id, path FROM folder_executables WHERE source_instance_id=? ORDER BY rank",
+            )
+            .bind(self.id.as_str())
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+            for (game, path) in rows {
+                listed.entry(game).or_default().push(path.into());
+            }
+        }
+        let count = copies.len();
+        tokio::task::spawn_blocking(move || {
+            copies
+                .iter()
+                .map(|copy| {
+                    let root = Path::new(&copy.source_game_id);
+                    match local_support::folder_state(root) {
+                        Presence::Present => {}
+                        other => return other,
+                    }
+                    if listed
+                        .get(&copy.source_game_id)
+                        .is_some_and(|programs| programs.iter().any(|path| path.is_file()))
+                    {
+                        return Presence::Present;
+                    }
+                    let mut issues = 0;
+                    match choose(root, &mut issues) {
+                        Some(_) => Presence::Present,
+                        None if issues > 0 => Presence::Unknown,
+                        None => Presence::Gone,
+                    }
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_else(|_| vec![Presence::Unknown; count])
     }
     async fn availability(&self) -> Result<Availability, SourceError> {
         if self.roots().await?.is_empty() {

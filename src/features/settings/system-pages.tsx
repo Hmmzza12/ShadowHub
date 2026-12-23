@@ -458,7 +458,6 @@ export function AboutPage() {
               ? 'Every local feature is on. Cloud arrives after the beta.'
               : 'Every local feature is free. Cloud is optional.'}
           </p>
-          <p>Made in Morocco</p>
         </div>
         <Button
           variant="ghost"

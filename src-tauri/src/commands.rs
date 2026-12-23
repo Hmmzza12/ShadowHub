@@ -294,6 +294,42 @@ pub async fn cancel_launch(
 ) -> Result<(), String> {
     launches.cancel(&id).await
 }
+/// Cancel while a game is still starting. True when its store may still open it.
+#[tauri::command]
+pub async fn cancel_game_start(
+    id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<bool, String> {
+    launches.cancel_start(&id).await
+}
+/// Asks a running game to close, as its own ✕ does.
+#[tauri::command]
+pub async fn close_game(
+    id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<crate::application::launch_service::LaunchStatus, String> {
+    launches.close(&id).await
+}
+/// "Keep playing": forgets that the game was asked to close.
+#[tauri::command]
+pub async fn keep_game_open(
+    id: String,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<(), String> {
+    launches.keep_open(&id).await
+}
+/// Ends a game that did not close by itself, after the person chose it.
+#[tauri::command]
+pub async fn force_close_game(
+    id: String,
+    confirmed: bool,
+    launches: State<'_, crate::application::launch_service::LaunchService>,
+) -> Result<(), String> {
+    if !confirmed {
+        return Err("Choose Force close first.".into());
+    }
+    launches.force_close(&id).await
+}
 #[tauri::command]
 pub async fn game_playtime(
     game_id: String,
@@ -375,6 +411,7 @@ struct LibraryInstallationDto {
     game_source_id: String,
     location_key: String,
     state: &'static str,
+    drive_away: bool,
 }
 
 #[derive(Serialize)]
@@ -876,6 +913,7 @@ impl From<LibraryInstallation> for LibraryInstallationDto {
         Self {
             game_source_id: installation.game_source_id,
             location_key: installation.location_key,
+            drive_away: installation.drive_away,
             state: match installation.state {
                 crate::domain::InstallationState::Installed => "installed",
                 crate::domain::InstallationState::NotInstalled => "notInstalled",

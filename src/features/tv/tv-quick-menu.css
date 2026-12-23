@@ -231,6 +231,15 @@
   text-align: left;
   cursor: pointer;
 }
+/* Under Play: Close game, Cancel, Locate… Wide as Play, and Force close in the warning's colour. */
+.tv-quick__row--game {
+  width: 100%;
+  margin-top: 4px;
+}
+.tv-quick__row--game[data-tone='danger'],
+.tv-quick__row--game[data-tone='danger'] svg {
+  color: var(--sh-danger);
+}
 .tv-quick__row svg {
   flex: none;
   color: var(--sh-text-2);
