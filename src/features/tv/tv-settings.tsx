@@ -9,6 +9,8 @@ import {
 import { slideSettingsPage } from '@/features/motion/pack-3'
 import { playSound } from '@/features/sound/engine'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ActionKey } from '@/components/controller/action-key'
+import { useActionKeys } from '@/components/controller/action-keys'
 import { PadKey } from '@/components/controller/pad-key'
 import {
   orderedThemes,
@@ -62,10 +64,44 @@ type Control =
   | { kind: 'action'; run: () => void; value?: string }
   | { kind: 'info'; value: string }
 
+/** What the two buttons do on a game; the keyboard has only the first. */
+function OpenOrPlay() {
+  const { pad } = useActionKeys()
+  return (
+    <>
+      <ActionKey action="confirm" /> opens details
+      {pad ? (
+        <>
+          ; <ActionKey action="options" /> plays directly
+        </>
+      ) : null}
+      .
+    </>
+  )
+}
+
+function TopBarWords() {
+  const { pad } = useActionKeys()
+  return (
+    <>
+      The default for every theme. A row of icons in the middle of the screen.{' '}
+      {pad ? (
+        <>
+          <ActionKey action="pageUp" /> and <ActionKey action="pageDown" />{' '}
+          bring
+        </>
+      ) : (
+        'Going up from the first row brings'
+      )}{' '}
+      it in; it folds away while you move between games.
+    </>
+  )
+}
+
 interface TvRow {
   id: string
-  title: string
-  description?: string
+  title: ReactNode
+  description?: ReactNode
   control: Control
 }
 
@@ -284,7 +320,7 @@ function useCategories(
     {
       id: 'details-first',
       title: 'Open details first',
-      description: 'A opens details; X plays directly.',
+      description: <OpenOrPlay />,
       control: {
         kind: 'switch',
         on: ui.preferences.openDetailsFirst,
@@ -481,9 +517,11 @@ function useCategories(
         id: `topbar-${id}`,
         title: name!,
         description:
-          id === 'icons'
-            ? 'The default for every theme. A row of icons in the middle of the screen. L2 and R2 bring it in; it folds away while you move between games.'
-            : 'The tabs along the top, always there, with their names.',
+          id === 'icons' ? (
+            <TopBarWords />
+          ) : (
+            'The tabs along the top, always there, with their names.'
+          ),
         control: {
           kind: 'pick' as const,
           chosen: id === tv.topBar,
@@ -561,7 +599,11 @@ function useCategories(
         },
         {
           id: 'hold',
-          title: 'Hold ≡ for the power menu',
+          title: (
+            <>
+              Hold <ActionKey action="menu" /> for the power menu
+            </>
+          ),
           description: 'One second, anywhere in Shadow Mode.',
           control: {
             kind: 'switch',
@@ -582,7 +624,11 @@ function useCategories(
         ...buttonActions.map((action, i) => ({
           id: `bind-${action}`,
           title: `Button for ${action}`,
-          description: 'A picks the next free button.',
+          description: (
+            <>
+              <ActionKey action="confirm" /> picks the next free button.
+            </>
+          ),
           control: {
             kind: 'action' as const,
             value: buttonHint(pad, bindings[i]!),

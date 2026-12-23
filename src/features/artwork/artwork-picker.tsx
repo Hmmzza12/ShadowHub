@@ -15,6 +15,7 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import { usePictureCounts } from '@/features/library/picture-counts'
 import { scaleIn } from '@/features/motion/moments'
 import { playSound } from '@/features/sound/engine'
+import { ActionKey } from '@/components/controller/action-key'
 import { TvHints } from '@/features/tv/tv-hints'
 import {
   artPickerIpc,
@@ -392,7 +393,7 @@ export function ArtworkPicker({
           role="tablist"
           aria-label="Kind of picture"
         >
-          {tv ? <span className="sh-ap__kbd">L2</span> : null}
+          {tv ? <ActionKey action="pageUp" /> : null}
           {KINDS.map(([id, label]) => (
             <button
               key={id}
@@ -408,14 +409,14 @@ export function ArtworkPicker({
               {label}
             </button>
           ))}
-          {tv ? <span className="sh-ap__kbd">R2</span> : null}
+          {tv ? <ActionKey action="pageDown" /> : null}
         </div>
         <div
           className="sh-ap__kinds sh-ap__sources"
           role="tablist"
           aria-label="Where pictures come from"
         >
-          {tv ? <span className="sh-ap__kbd">L1</span> : null}
+          {tv ? <ActionKey action="previous" /> : null}
           {sources.map(([id, label]) => (
             <button
               key={id}
@@ -431,7 +432,7 @@ export function ArtworkPicker({
               {label}
             </button>
           ))}
-          {tv ? <span className="sh-ap__kbd">R1</span> : null}
+          {tv ? <ActionKey action="next" /> : null}
         </div>
         <div
           className="sh-ap__body"

@@ -752,6 +752,15 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* News: where it is from and when stay whole on one line; the title gives way. */
+.tv-news__item .tv-list__title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.tv-news__meta {
+  flex: none;
+  white-space: nowrap;
+}
 .tv-list__meta,
 .tv-list-empty {
   color: var(--sh-text-2);
@@ -2462,4 +2471,40 @@
 .tv-canvas::-webkit-scrollbar,
 .tv-canvas *::-webkit-scrollbar {
   display: none;
+}
+
+/* The tabs of a game's page (tv-tab-motion.ts). The picture shrinks to a band where a list needs the room: the page's
+   own colour fades in over its lower part, and the trailer fades with it. */
+.tv-details__shade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    transparent 90px,
+    var(--sh-background) 250px
+  );
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+.tv-details__live {
+  position: absolute;
+  inset: 0;
+  transition: opacity 200ms ease-out;
+}
+.tv-details__live[data-off] {
+  opacity: 0;
+}
+.tv-details[data-shifting] > .tv-details__hero {
+  overflow: visible;
+}
+.tv-details__tab::after {
+  transform-origin: left center;
+}
+/* The copy of a page that is leaving starts nothing of its own. */
+[data-page-ghost] *,
+[data-page-ghost] *::before,
+[data-page-ghost] *::after {
+  animation: none !important;
+  transition: none !important;
 }

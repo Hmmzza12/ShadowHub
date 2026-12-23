@@ -13,6 +13,7 @@ import {
   storeLabel,
   unlinked,
 } from '@/components/library/game-text'
+import { ActionKey } from '@/components/controller/action-key'
 import { useController } from '@/features/controller/controller-context'
 import { buttonActions, emitAction } from '@/features/controller/input'
 import { hintGlyphs, useHintStyle } from '@/features/controller/hint-style'
@@ -52,7 +53,7 @@ import {
 } from './tv-data'
 import { TvHints } from './tv-hints'
 import { tvModal } from './tv-modal-store'
-import { removeFromLibraryTv } from './tv-remove'
+import { removeFromLibraryTv, useLeaveTvGame } from './tv-remove'
 import './tv-quick-menu.css'
 
 /** The saves line under the title, in the saves colour, from the real backup state. */
@@ -134,6 +135,7 @@ function PlayRow({
 }) {
   const navigate = useNavigate()
   const client = useQueryClient()
+  const leaveGame = useLeaveTvGame()
   const launches = useLaunchStatuses()
   const launch = launchStateFor(game.id, launches.data)
   const now = useNow(launch?.kind === 'running')
@@ -289,7 +291,9 @@ function PlayRow({
             className="tv-quick__row tv-quick__row--game"
             onClick={() => {
               onClose()
-              void removeFromLibraryTv(game, client)
+              void removeFromLibraryTv(game, client).then((removed) => {
+                if (removed) leaveGame(game.id)
+              })
             }}
           >
             <Icon name="eyeoff" size={22} />
@@ -589,7 +593,11 @@ export function QuickMenu({
             <Icon name="power" size={18} />
             Power…
           </button>
-          {holdHint ? <span className="tv-quick__hold">hold ≡</span> : null}
+          {holdHint ? (
+            <span className="tv-quick__hold">
+              hold <ActionKey action="menu" />
+            </span>
+          ) : null}
           <TvHints
             hints={[
               { action: 'confirm', label: 'Select' },

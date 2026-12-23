@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { fillHoldRing, releaseHoldRing } from '@/features/motion/pack-2'
+import { useActionKeys } from '@/components/controller/action-keys'
 import { applyFinalState } from '@/features/motion/motion'
 
 export type HoldRingState = 'idle' | 'fill' | 'cancel' | 'done'
@@ -18,6 +19,7 @@ export function HoldRing({
   ms: number
   onIdle: () => void
 }) {
+  const { pad } = useActionKeys()
   const circle = useRef<SVGCircleElement>(null)
   useEffect(() => {
     const ring = circle.current
@@ -51,7 +53,7 @@ export function HoldRing({
         strokeDashoffset="226"
       />
       <text x="40" y="49" textAnchor="middle" className="tv-holdring__glyph">
-        ≡
+        {pad ? '≡' : 'M'}
       </text>
     </svg>
   )

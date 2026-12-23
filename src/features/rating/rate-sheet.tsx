@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Icon } from '@/components/icons'
 import { focusables } from '@/features/controller/spatial'
 import { scaleIn } from '@/features/motion/moments'
+import { librarySelection } from '@/features/library/selection'
 import { playSound } from '@/features/sound/engine'
 import { TvHints } from '@/features/tv/tv-hints'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
@@ -223,6 +224,7 @@ function Sheet({
     },
     onSuccess: () => {
       playSound(beaten ? 'beaten' : 'ratingSaved')
+      librarySelection.acted(game.id)
       void client.invalidateQueries({ queryKey: ['metadata'] })
       void client.invalidateQueries({ queryKey: ['library'] })
       void client.invalidateQueries({ queryKey: ['profile'] })
@@ -246,6 +248,7 @@ function Sheet({
         )
     },
     onSuccess: () => {
+      librarySelection.acted(game.id)
       void client.invalidateQueries({ queryKey: ['metadata'] })
       void client.invalidateQueries({ queryKey: ['library'] })
       void client.invalidateQueries({ queryKey: ['profile'] })

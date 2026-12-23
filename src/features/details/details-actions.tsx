@@ -3,7 +3,6 @@ import { playSound } from '@/features/sound/engine'
 import { fanCovers } from '@/features/motion/pack-2'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { Menu, MenuItem } from '@/components/menu/menu'
 import { ModalDialog } from '@/components/feedback/modal-dialog'
@@ -17,10 +16,12 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { rateSheet } from '@/features/rating/rate-store'
 import { PropertiesDialog } from './properties-dialog'
 import { useOpenFolder } from './open-folder'
+import { useLeaveGame } from './leave-game'
 import { RemoveDialog } from './remove-dialog'
 import { undoFailed } from './undo-failed'
 import { artworkPicker } from '@/features/artwork/artwork-store'
 import { librarySelection } from '@/features/library/selection'
+import { changeEntry, showInLibrary } from '@/features/library/show-in-library'
 import { useCollections } from '@/features/shell/shell-data'
 import {
   collectionsIpc,
@@ -80,6 +81,42 @@ export function FavoriteButton({
     }
     was.current = favorite
   }, [favorite])
+  const client = useQueryClient()
+  const saved = () => {
+    librarySelection.acted(game.id)
+    // In Favorites the game goes from the list at once, and its star with it: the way back is the toast's.
+    if (!favorite || !librarySelection.shows('favorites', game.id)) return
+    const { id, title } = game
+    toasts.done({
+      title: 'Removed from Favorites',
+      detail: title,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void changeEntry(id, { favorite: true })
+            .then(() => {
+              librarySelection.putBack({ ...game, favorite: true })
+              toasts.done({ title: 'Back in Favorites', detail: title })
+            })
+            .catch((cause: unknown) =>
+              undoFailed(
+                `undo-favorite:${id}`,
+                `${title} is not a favorite now.`,
+                typeof cause === 'string'
+                  ? cause
+                  : 'The library could not be changed. Try again.',
+              ),
+            )
+            .finally(() => {
+              void client.invalidateQueries({ queryKey: ['metadata'] })
+              void client.invalidateQueries({ queryKey: ['library'] })
+              void client.invalidateQueries({
+                queryKey: LIBRARY_COUNTS_QUERY_KEY,
+              })
+            }),
+      },
+    })
+  }
   return (
     <button
       type="button"
@@ -88,7 +125,7 @@ export function FavoriteButton({
       aria-pressed={favorite}
       title={favorite ? 'Remove from favorites' : 'Add to favorites'}
       disabled={!details}
-      onClick={() => save.mutate({ favorite: !favorite })}
+      onClick={() => save.mutate({ favorite: !favorite }, { onSuccess: saved })}
     >
       <span ref={star} aria-hidden="true">
         {favorite ? '★' : '☆'}
@@ -119,11 +156,13 @@ export function CollectionsMenu({ game }: { game: LibraryItem }) {
       add
         ? collectionsIpc.addGames(id, [game.id])
         : collectionsIpc.removeGames(id, [game.id]),
-    onSuccess: (collection, { add }) =>
+    onSuccess: (collection, { add }) => {
+      librarySelection.acted(game.id)
       toasts.done({
         title: add ? 'Added to collection' : 'Removed from collection',
         detail: collection.name,
-      }),
+      })
+    },
     onSettled: refresh,
   })
   const member = new Set(membership.data ?? [])
@@ -284,7 +323,7 @@ export function MoreMenu({
   revision: number
   size?: 'hero' | 'pane'
 }) {
-  const navigate = useNavigate()
+  const leaveGame = useLeaveGame()
   const queryClient = useQueryClient()
   const save = useSaveEntry(details, game.id)
   const refresh = () => {
@@ -374,13 +413,14 @@ export function MoreMenu({
                     onSuccess: () => {
                       const { id, title } = game
                       if (hidden) {
+                        librarySelection.acted(id)
                         toasts.done({
                           title: 'Shown in the library',
                           detail: title,
                         })
                         return
                       }
-                      const wasShown = librarySelection.clear(id)
+                      const wasShown = librarySelection.leave(id)
                       toasts.done({
                         title: 'Hidden',
                         detail: title,
@@ -388,23 +428,10 @@ export function MoreMenu({
                         action: {
                           label: 'Undo',
                           run: () =>
-                            void metadataIpc
-                              .details(id)
-                              .then((now) =>
-                                metadataIpc.collection(
-                                  {
-                                    gameId: id,
-                                    favorite: now.collection?.favorite ?? false,
-                                    status: now.collection?.status ?? null,
-                                    updatedAt: now.collection?.updatedAt ?? 0,
-                                    hidden: false,
-                                  },
-                                  now.revision,
-                                ),
-                              )
+                            void showInLibrary(id)
                               .then(() => {
                                 if (wasShown)
-                                  librarySelection.select({
+                                  librarySelection.putBack({
                                     ...game,
                                     hidden: false,
                                   })
@@ -425,7 +452,7 @@ export function MoreMenu({
                               .finally(refresh),
                         },
                       })
-                      void navigate({ to: '/library' })
+                      leaveGame()
                     },
                   },
                 )
@@ -527,7 +554,10 @@ export function MoreMenu({
         <PropertiesDialog
           game={game}
           revision={revision}
-          onClose={() => setProperties(false)}
+          onClose={() => {
+            setProperties(false)
+            librarySelection.release()
+          }}
           onRemove={
             own &&
             windowsUninstaller.isSuccess &&

@@ -646,6 +646,50 @@ describe('library tiles', () => {
   })
 })
 
+describe('hiding a game keeps the place', () => {
+  it('stays in Favorites, selects the next game there, and Undo selects it again', async () => {
+    let hidden = false
+    configure({
+      page: () => ({
+        items: [
+          game('g-1', 'Ashen Gate', { favorite: true }),
+          ...(hidden ? [] : [game('g-2', 'Blue Harbor', { favorite: true })]),
+          game('g-3', 'Cold Orbit', { favorite: true }),
+        ],
+      }),
+    })
+    vi.spyOn(metadataIpc, 'collection').mockImplementation(async (entry) => {
+      hidden = !!entry.hidden
+    })
+    const done = vi.spyOn(toasts, 'done')
+    const history = createMemoryHistory({
+      initialEntries: ['/library?filter=favorites&q=o'],
+    })
+    render(<App history={history} />)
+    const tile = await screen.findByRole('article', { name: /Blue Harbor/ })
+    fireEvent.click(tile)
+    const pane = screen.getByRole('complementary', { name: 'Details' })
+    await within(pane).findByRole('heading', { name: 'Blue Harbor' })
+    fireEvent.click(within(pane).getByRole('button', { name: 'More actions' }))
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Hide from library' }),
+    )
+    expect(
+      await within(pane).findByRole('heading', { name: 'Cold Orbit' }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByRole('article', { name: /Blue Harbor/ })).toBeNull(),
+    )
+    expect(history.location.href).toBe('/library?filter=favorites&q=o')
+    await waitFor(() => expect(done).toHaveBeenCalled())
+    act(() => done.mock.calls.at(-1)![0].action!.run())
+    expect(
+      await screen.findByRole('article', { name: /Blue Harbor/ }),
+    ).toHaveAttribute('aria-current', 'true')
+    expect(history.location.href).toBe('/library?filter=favorites&q=o')
+  })
+})
+
 describe('detail pane game summary', () => {
   async function selectGame(item: LibraryItem) {
     await renderLibrary()

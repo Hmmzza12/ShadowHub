@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAchievements } from '@/features/details/details-data'
 import { AchievementIcon } from '@/features/library/achievement-icon'
@@ -29,10 +29,31 @@ import { rarityWords, unlockWords } from '@/features/library/achievement-words'
 import { tickToast } from '@/features/achievements/unlock-toasts'
 import { couchIpcFree } from '@/features/artwork/desktop-switch'
 import { toasts } from '@/features/feedback/toast-queue'
+import { motionAllowed } from '@/features/motion/motion'
 import { playSound } from '@/features/sound/engine'
 import { achievementIpc, type AchievementItem } from '@/lib/achievement-ipc'
 import { tvModal } from './tv-modal-store'
 import './tv-achievements.css'
+
+/**
+ * How many rows are drawn: a screenful with the tab, so that it opens at once, and the rest a few at a time as soon as
+ * the page has stopped moving. All of them at once when nothing moves.
+ */
+function useRowsDrawn(total: number) {
+  const [drawn, setDrawn] = useState(() =>
+    motionAllowed() ? 16 : Number.POSITIVE_INFINITY,
+  )
+  const more = drawn < total
+  useEffect(() => {
+    if (!more) return
+    const timer = setTimeout(
+      () => setDrawn((now) => now + 20),
+      drawn === 16 ? 300 : 30,
+    )
+    return () => clearTimeout(timer)
+  }, [drawn, more])
+  return drawn
+}
 
 /** D7: nothing to show is a centred card with the real reason, on every theme. */
 function Empty({ line, onCreate }: { line: string; onCreate?: () => void }) {
@@ -172,6 +193,7 @@ export function TvAchievements({
     }
   }
   useAchievementReread(gameId, data, refresh.mutate)
+  const drawn = useRowsDrawn(data?.items.length ?? 0)
   useIconsArriving(data, achievements.refetch)
   if (!data) return null
   if (!data.items.length)
@@ -286,7 +308,7 @@ export function TvAchievements({
         ) : null}
       </div>
       <ul className="tv-ach__items" aria-label="Achievements">
-        {shown.map((item) => {
+        {shown.slice(0, drawn).map((item) => {
           const concealed = isConcealed(item)
           const unlocked = item.state === 'unlocked'
           const target = item.progressTarget

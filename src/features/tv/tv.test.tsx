@@ -2348,9 +2348,10 @@ describe('TV Store and Wishlist (ST1, ST2)', () => {
       name: 'Your wishlist is empty',
     })
     expect(card.closest('.tv-empty')).not.toBeNull()
-    expect(
-      screen.getByText('Press Y on a game in the Store to keep it here.'),
-    ).toBeVisible()
+    // No controller here: the keyboard's own key is named, not Y.
+    expect(card.closest('.tv-empty')).toHaveTextContent(
+      'Press F on a game in the Store to keep it here.',
+    )
   })
 
   it('lists the Wishlist as big rows: Y removes, X changes the sort', async () => {

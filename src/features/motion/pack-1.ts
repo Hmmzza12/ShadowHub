@@ -7,6 +7,7 @@ import {
   animateValue,
   applyFinalState,
   motionAllowed,
+  playFrames,
 } from './motion'
 import { atRest, between, intersect, ringBox, slides } from './ring-geometry'
 
@@ -536,54 +537,114 @@ export async function backupDone(parts: {
   }
 }
 
+/** How long the old page takes to go, and the new one to come in after it. */
+const PAGE_OUT = 90
+const PAGE_IN = 200
+/** The page copy that is leaving carries this mark, so that none can be left on the screen. */
+const PAGE_GHOST = 'data-page-ghost'
+/** The new page's own arrival, ended by the next change. */
+let arriving: Animation | null = null
+
 /**
- * 9 · A tab changes (LT / RT): the old page slides 60 px out the way you came from and fades (220 ms),
- * the new one slides in from the other side (320 ms, 80 ms later); the pill glides to the new tab.
+ * 9 · A page changes (LT / RT, or a tab pressed): the old page (the copy `leavePage` left, or `oldPage`) fades out
+ * first, in 90 ms; then the new one fades in from 40 px on the side you moved towards, in 200 ms. The two are never
+ * readable together. A new change ends the one before it.
  */
 export function slideTab(
   oldPage: HTMLElement | null,
   newPage: HTMLElement | null,
   direction: 1 | -1,
 ) {
-  if (!motionAllowed()) return
-  if (oldPage)
-    void animateTo(
-      oldPage,
-      { translateX: -direction * 60, opacity: 0 },
-      { duration: 220, ease: 'inQuad' },
-    )
-  // D83: the new page slides in at full opacity. Starting it from nothing showed the empty screen behind
-  // it (a black frame) until it faded up; what fades is the old page, as a copy (leavePage).
-  if (newPage)
-    void animateFromTo(
-      newPage,
-      { translateX: direction * 60 },
-      { translateX: 0 },
-      { duration: 320, ease: 'outExpo' },
-    ).then(() => {
-      newPage.style.transform = ''
+  arriving?.cancel()
+  arriving = null
+  const copy = document.querySelector<HTMLElement>(`[${PAGE_GHOST}]`)
+  const old = oldPage ?? copy
+  if (!motionAllowed()) {
+    copy?.remove()
+    return
+  }
+  const from = Number(old?.dataset.from ?? 1)
+  if (old) {
+    const going = playFrames(old, [{ opacity: from }, { opacity: 0 }], {
+      duration: PAGE_OUT * from,
+      easing: 'linear',
+      fill: 'both',
     })
+    if (old === copy)
+      if (going)
+        // Cancelled, the copy is still wanted: the next change goes on from it.
+        going.finished.then(
+          () => copy.remove(),
+          () => undefined,
+        )
+      else copy.remove()
+  }
+  if (newPage)
+    arriving = playFrames(
+      newPage,
+      [
+        { opacity: 0, transform: `translateX(${direction * 40}px)` },
+        { opacity: 1, transform: 'translateX(0)' },
+      ],
+      {
+        duration: PAGE_IN,
+        delay: old ? PAGE_OUT * from : 0,
+        easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)',
+      },
+    )
 }
 
-/** Copies of pages that are leaving carry this mark, so that none can be left on the screen. */
-const PAGE_GHOST = 'data-page-ghost'
-
 /**
- * D83: a page that is being replaced (LT / RT, or a tab pressed) stays on the screen as a copy of itself,
- * where it was, and slides 60 px out the way you came from while it fades (240 ms) over the new page,
- * which is already there underneath. A crossfade: no frame in between is empty. The copy cannot be
- * reached, has none of the ids or game marks of the page, and is removed when it has gone (and a moment
- * later whatever happens).
+ * D83: a page that is about to be replaced stays on the screen as a copy of itself, exactly as it was (its scrolled
+ * lists, its focused tile), until `slideTab` fades it out. The copy cannot be reached, has none of the ids or
+ * game marks of the page, and is removed when it has gone (and a moment later whatever happens).
  */
-export function leavePage(page: HTMLElement | null, direction: 1 | -1) {
-  for (const left of document.querySelectorAll(`[${PAGE_GHOST}]`)) left.remove()
-  if (!page?.parentElement || !motionAllowed()) return
+export function leavePage(page: HTMLElement | null) {
+  const last = document.querySelector<HTMLElement>(`[${PAGE_GHOST}]`)
+  if (!page?.parentElement || !motionAllowed()) {
+    last?.remove()
+    return
+  }
+  const look = getComputedStyle(page)
+  const seen = look.opacity === '' ? 1 : Number(look.opacity)
+  if (last && seen < 0.05) {
+    // The page was not to be seen yet: what is on the screen is still the copy before it, and that one goes on.
+    const left = getComputedStyle(last).opacity
+    for (const animation of last.getAnimations?.() ?? []) animation.cancel()
+    last.dataset.from = left
+    last.style.opacity = left
+    return
+  }
+  last?.remove()
+  const originals = page.querySelectorAll<HTMLElement>('*')
+  const scrolled: [number, number, number][] = []
+  originals.forEach((one, index) => {
+    if (one.scrollTop || one.scrollLeft)
+      scrolled.push([index, one.scrollTop, one.scrollLeft])
+  })
   const copy = page.cloneNode(true) as HTMLElement
+  const copies = [...copy.querySelectorAll<HTMLElement>('*')]
+  // A copy has no focus: the tile that had it keeps its size and its ring.
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && page.contains(focused))
+    originals.forEach((one, index) => {
+      if (!focused.contains(one)) return
+      const { width, height, boxShadow, transform, background, outline } =
+        getComputedStyle(one)
+      Object.assign(copies[index]!.style, {
+        width,
+        height,
+        boxShadow,
+        transform,
+        background,
+        outline,
+      })
+    })
   copy.setAttribute('aria-hidden', 'true')
   copy.setAttribute('inert', '')
   copy.setAttribute(PAGE_GHOST, '')
   for (const marked of copy.querySelectorAll(
-    '[id],[data-game-id],[data-focus-default],[data-cover-id],[data-store-key],[tabindex]',
+    '[id],[data-game-id],[data-focus-default],[data-cover-id],[data-store-key],[data-tv-view],[tabindex]',
   )) {
     for (const name of [
       'id',
@@ -591,18 +652,26 @@ export function leavePage(page: HTMLElement | null, direction: 1 | -1) {
       'data-focus-default',
       'data-cover-id',
       'data-store-key',
+      'data-tv-view',
       'tabindex',
     ])
       marked.removeAttribute(name)
   }
   copy.removeAttribute('id')
-  Object.assign(copy.style, { pointerEvents: 'none', zIndex: '3' })
+  copy.dataset.from = String(seen)
+  Object.assign(copy.style, {
+    pointerEvents: 'none',
+    zIndex: '3',
+    opacity: String(seen),
+    transform: look.transform === 'none' ? '' : look.transform,
+  })
   page.parentElement.insertBefore(copy, page.nextSibling)
-  void animateTo(
-    copy,
-    { translateX: -direction * 60, opacity: 0 },
-    { duration: 240, ease: 'inQuad' },
-  ).finally(() => copy.remove())
+  for (const [index, top, left] of scrolled) {
+    copies[index]!.scrollTop = top
+    copies[index]!.scrollLeft = left
+  }
+  // A trailer cannot be copied: its picture is under it.
+  for (const film of copy.querySelectorAll('video')) film.remove()
   after(1500, () => copy.remove())
 }
 

@@ -128,11 +128,25 @@
 .tv-details--orbit .tv-details__tabs {
   align-items: center;
 }
-.tv-details--orbit .tv-details__tab[aria-selected='true']::after {
-  display: none;
+/* The filled pill is the tab's line here: it glides to the new tab (tv-tab-motion.ts), under the names. */
+.tv-details--orbit .tv-details__tabs {
+  isolation: isolate;
 }
 .tv-details--orbit .tv-details__tab {
   padding: 8px 18px;
+  transition: color 120ms ease-out;
+}
+:root[data-theme='aurora']
+  .tv-details--orbit
+  .tv-details__tab[aria-selected='true'] {
+  background: none;
+}
+.tv-details--orbit .tv-details__tab[aria-selected='true']::after {
+  inset: 0;
+  z-index: -1;
+  height: auto;
+  border-radius: inherit;
+  background: var(--sh-foreground);
 }
 .tv-details--orbit[data-tab='overview'] .tv-details__panel {
   height: 168px;
@@ -163,9 +177,8 @@
 }
 
 /* AU6: on the other tabs the art shrinks to a band and the title gets smaller */
-.tv-details--orbit:not([data-tab='overview']) .tv-backdrop {
-  -webkit-mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
-  mask-image: linear-gradient(180deg, #000 90px, transparent 250px);
+.tv-details--orbit:not([data-tab='overview']) .tv-details__shade {
+  opacity: 1;
 }
 .tv-details--orbit:not([data-tab='overview']) > .tv-details__hero {
   flex: none;

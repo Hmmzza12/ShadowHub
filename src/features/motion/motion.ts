@@ -287,3 +287,22 @@ export function after(ms: number, work: () => void) {
     work()
   }, ms)
 }
+
+/**
+ * A move or a fade that the graphics card runs on its own (the browser's animation, not Anime.js): it stays even while
+ * the page behind it is being built or a trailer plays. The same guard as `animateTo`: null, and nothing moves, when
+ * motion is off; one that is running ends at once when it is turned off.
+ */
+export function playFrames(
+  element: Element,
+  frames: Keyframe[],
+  options: KeyframeAnimationOptions,
+): Animation | null {
+  if (!motionAllowed() || typeof element.animate !== 'function') return null
+  const animation = element.animate(frames, { fill: 'backwards', ...options })
+  const entry: Running = { complete: () => animation.finish() }
+  running.add(entry)
+  const over = () => void running.delete(entry)
+  animation.finished.then(over, over)
+  return animation
+}

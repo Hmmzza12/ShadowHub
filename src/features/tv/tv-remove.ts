@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { toasts } from '@/features/feedback/toast-queue'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
@@ -39,4 +40,26 @@ export async function removeFromLibraryTv(
   void client.invalidateQueries({ queryKey: LIBRARY_COUNTS_QUERY_KEY })
   toasts.done({ title: 'Removed from library', detail: game.title })
   return true
+}
+
+let gone: ((gameId: string) => void) | null = null
+
+/** The shell keeps which game each screen was on; it hears here that one of them left the library. */
+export function onTvGameGone(listener: (gameId: string) => void) {
+  gone = listener
+  return () => {
+    if (gone === listener) gone = null
+  }
+}
+
+/** The game left the library: from its own page, back to the screen it was opened from. Elsewhere nothing moves. */
+export function useLeaveTvGame() {
+  const navigate = useNavigate()
+  const router = useRouter()
+  return (gameId: string) => {
+    if (!router.state.location.pathname.startsWith('/tv/game/')) return
+    gone?.(gameId)
+    if (router.history.length > 1) router.history.back()
+    else void navigate({ to: '/tv' })
+  }
 }

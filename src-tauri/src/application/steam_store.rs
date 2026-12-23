@@ -3,6 +3,7 @@
 //! game (news a few hours, reviews about a day) and paced by the shared provider HTTP gate.
 //! Nothing is crawled in the background.
 
+use super::steam_overview::{Overview, Trailer};
 use crate::providers::http::ProviderHttp;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -192,11 +193,12 @@ pub trait SteamStoreClient: Send + Sync {
         Ok(None)
     }
     /// The store page's trailers, screenshots, requirements and languages; none when it has no page for the game.
-    async fn overview(
-        &self,
-        _app_id: &str,
-    ) -> Result<Option<super::steam_overview::Overview>, String> {
+    async fn overview(&self, _app_id: &str) -> Result<Option<Overview>, String> {
         Ok(None)
+    }
+    /// The trailers Steam's US store lists for a game, and nothing else of that store.
+    async fn us_trailers(&self, _app_id: &str) -> Result<Vec<Trailer>, String> {
+        Ok(Vec::new())
     }
 }
 
@@ -251,10 +253,7 @@ impl SteamStoreClient for HttpSteamStore {
             .map_err(|_| "Steam game information could not be read.")?;
         Ok(parse_info(&value, app_id))
     }
-    async fn overview(
-        &self,
-        app_id: &str,
-    ) -> Result<Option<super::steam_overview::Overview>, String> {
+    async fn overview(&self, app_id: &str) -> Result<Option<Overview>, String> {
         let url = info_url(app_id, self.country.as_deref(), self.language)
             .ok_or("Steam game information could not be read.")?;
         let value: serde_json::Value = self
@@ -263,6 +262,20 @@ impl SteamStoreClient for HttpSteamStore {
             .await
             .map_err(|_| "Steam game information could not be read.")?;
         Ok(super::steam_overview::parse_overview(&value, app_id))
+    }
+    async fn us_trailers(&self, app_id: &str) -> Result<Vec<Trailer>, String> {
+        if self.country.as_deref() == Some("US") {
+            return Ok(Vec::new());
+        }
+        let mut url = info_url(app_id, Some("US"), self.language)
+            .ok_or("Steam trailers could not be read.")?;
+        url.query_pairs_mut().append_pair("filters", "movies");
+        let value: serde_json::Value = self
+            .http
+            .json(self.http.client.get(url))
+            .await
+            .map_err(|_| "Steam trailers could not be read.")?;
+        Ok(super::steam_overview::parse_trailers(&value, app_id))
     }
     async fn news(&self, app_id: &str) -> Result<Vec<NewsItem>, String> {
         let url = format!(
@@ -607,48 +620,85 @@ impl SteamStoreService {
     /// The Steam page's trailers, screenshots, requirements and languages for the game's page (D101): for a Steam
     /// game, or a game matched to one by name. Kept for three days; with `network` false (a game is running) only
     /// what is kept answers.
-    pub async fn overview(
-        &self,
-        game_id: &str,
-        network: bool,
-    ) -> Result<Option<super::steam_overview::Overview>, String> {
+    ///
+    /// Some games are sold in the person's country but list their trailers only elsewhere. For those the US store is
+    /// asked for the trailers, at most once in the same three days. A page hidden in the person's country is not a
+    /// page here either: it is never looked for in another one.
+    pub async fn overview(&self, game_id: &str, network: bool) -> Result<Option<Overview>, String> {
         let Some(app_id) = self.app_id(game_id).await? else {
             return Ok(None);
         };
         let now = (self.clock)();
-        let cached: Option<(String, i64)> = sqlx::query_as(
-            "SELECT payload_json, fetched_at FROM game_overview_cache WHERE app_id=?",
+        let recent = |at: i64| now >= at && now - at < OVERVIEW_TTL_MS;
+        // A page without trailers of its own, not looked for in the US store in the last three days.
+        let ask_us = |page: &Overview| match page.us_asked_at {
+            Some(asked) => !recent(asked),
+            None => page.trailers.is_empty(),
+        };
+        let complete = |kept: &Option<Overview>, at: Option<i64>| {
+            at.is_some_and(recent) && !kept.as_ref().is_some_and(ask_us)
+        };
+        let (kept, at) = self.kept_overview(&app_id).await;
+        if !network || complete(&kept, at) {
+            return Ok(kept);
+        }
+        let _turn = self.single.lock().await;
+        // Another page may have asked for the same game while this one waited.
+        let (kept, at) = self.kept_overview(&app_id).await;
+        if complete(&kept, at) {
+            return Ok(kept);
+        }
+        let (mut overview, at) = match at.filter(|at| recent(*at)) {
+            Some(at) => (kept, at),
+            None => match self.client.overview(&app_id).await {
+                Ok(mut fresh) => {
+                    // The US store's trailers stay with a page that still lists none of its own.
+                    if let (Some(fresh), Some(kept)) = (&mut fresh, kept) {
+                        if fresh.trailers.is_empty() && kept.us_asked_at.is_some() {
+                            fresh.us_asked_at = kept.us_asked_at;
+                            fresh.trailers = kept.trailers;
+                        }
+                    }
+                    (fresh, now)
+                }
+                Err(_) => return Ok(kept),
+            },
+        };
+        if let Some(page) = overview.as_mut().filter(|page| ask_us(page)) {
+            // Counts as asked even when it fails, so it stays at one request in three days.
+            page.us_asked_at = Some(now);
+            if let Ok(trailers) = self.client.us_trailers(&app_id).await {
+                page.trailers = trailers;
+            }
+        }
+        let json = serde_json::to_string(&overview).unwrap_or_else(|_| "null".into());
+        let _ = sqlx::query(
+            "INSERT INTO game_overview_cache(app_id,payload_json,fetched_at) VALUES(?,?,?) \
+             ON CONFLICT(app_id) DO UPDATE SET payload_json=excluded.payload_json, fetched_at=excluded.fetched_at",
         )
         .bind(&app_id)
+        .bind(json)
+        .bind(at)
+        .execute(&self.pool)
+        .await;
+        Ok(overview)
+    }
+
+    /// What is kept of a game's Steam page, and when Steam was asked for it. `None` inside a record means that
+    /// Steam had no page for the game.
+    async fn kept_overview(&self, app_id: &str) -> (Option<Overview>, Option<i64>) {
+        let record: Option<(String, i64)> = sqlx::query_as(
+            "SELECT payload_json, fetched_at FROM game_overview_cache WHERE app_id=?",
+        )
+        .bind(app_id)
         .fetch_optional(&self.pool)
         .await
         .ok()
         .flatten();
-        let kept = cached
-            .as_ref()
-            .and_then(|(json, _)| serde_json::from_str(json).ok());
-        if let Some((_, at)) = &cached {
-            if now >= *at && now - *at < OVERVIEW_TTL_MS {
-                return Ok(kept);
-            }
+        match record {
+            Some((json, at)) => (serde_json::from_str(&json).ok().flatten(), Some(at)),
+            None => (None, None),
         }
-        if network {
-            let _turn = self.single.lock().await;
-            if let Ok(fresh) = self.client.overview(&app_id).await {
-                let json = serde_json::to_string(&fresh).unwrap_or_else(|_| "null".into());
-                let _ = sqlx::query(
-                    "INSERT INTO game_overview_cache(app_id,payload_json,fetched_at) VALUES(?,?,?) \
-                     ON CONFLICT(app_id) DO UPDATE SET payload_json=excluded.payload_json, fetched_at=excluded.fetched_at",
-                )
-                .bind(&app_id)
-                .bind(json)
-                .bind(now)
-                .execute(&self.pool)
-                .await;
-                return Ok(fresh);
-            }
-        }
-        Ok(kept)
     }
 
     async fn epic_info(&self, game_id: &str) -> Option<GameInfo> {

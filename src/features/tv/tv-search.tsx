@@ -10,6 +10,7 @@ import { useCollections } from '@/features/shell/shell-data'
 import { libraryIpc } from '@/lib/ipc'
 import { FAVORITE_HINT, useFocusWithin } from './tv-data'
 import { TvHints } from './tv-hints'
+import { keptList } from './tv-return'
 import { TvKeyboard } from './tv-keyboard'
 import { TvCover } from './tv-tiles'
 import './tv.css'
@@ -18,8 +19,8 @@ import './tv.css'
 export function TvSearch() {
   const navigate = useNavigate()
   const { appearance } = useAppearance()
-  const [query, setQuery] = useState('')
-  const [term, setTerm] = useState('')
+  const [query, setQuery] = useState(() => keptList() ?? '')
+  const [term, setTerm] = useState(() => keptList() ?? '')
   useEffect(() => {
     const timer = setTimeout(() => setTerm(query.trim()), 150)
     return () => clearTimeout(timer)
@@ -83,6 +84,7 @@ export function TvSearch() {
           ? 'tv-screen tv-search tv-search--card'
           : 'tv-screen tv-search'
       }
+      data-tv-view={query}
       aria-label="Search"
     >
       <div className="tv-search__keyboard">

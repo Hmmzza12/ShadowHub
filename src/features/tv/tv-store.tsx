@@ -22,6 +22,8 @@ import {
   SEARCH_HINT,
   useFocusWithin,
 } from './tv-data'
+import { ActionKey } from '@/components/controller/action-key'
+import { Bumper } from './tv-library'
 import { TvHints, type TvHint } from './tv-hints'
 import { StoreTile } from './tv-store-tile'
 import { TvStoreSearch } from './tv-store-search'
@@ -253,11 +255,7 @@ export function TvStore() {
         aria-label="Lists"
         inert={searching}
       >
-        {studio ? (
-          <span className="tv-filters__bumper" aria-hidden="true">
-            LB
-          </span>
-        ) : null}
+        {studio ? <Bumper side="left" /> : null}
         {STORE_LISTS.map(([id, label]) => (
           <button
             key={id}
@@ -271,11 +269,7 @@ export function TvStore() {
             {label}
           </button>
         ))}
-        {studio ? (
-          <span className="tv-filters__bumper" aria-hidden="true">
-            RB
-          </span>
-        ) : null}
+        {studio ? <Bumper side="right" /> : null}
       </div>
       {studio ? (
         <p className="tv-studio-eyebrow">Store · Steam and Epic</p>
@@ -436,7 +430,10 @@ export function TvWishlist() {
             <Icon name="heart" size={48} />
           </span>
           <h1>Your wishlist is empty</h1>
-          <p>Press Y on a game in the Store to keep it here.</p>
+          <p>
+            Press <ActionKey action="favorite" /> on a game in the Store to keep
+            it here.
+          </p>
         </div>
       ) : null}
       {studio ? (

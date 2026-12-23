@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { librarySelection } from '@/features/library/selection'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import type { LibraryItem } from '@/lib/ipc'
 import { metadataIpc, type GameDetails } from '@/lib/metadata-ipc'
@@ -53,6 +54,7 @@ export function GeneralTab({
         },
         revision,
       ),
+    onSuccess: () => librarySelection.hold(game.id),
     onSettled: refresh,
   })
   const hidden = collection?.hidden ?? game.hidden ?? false

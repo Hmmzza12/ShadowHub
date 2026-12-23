@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useRouterState } from '@tanstack/react-router'
 import { Button, UnavailableButton } from '@/components/feedback/button'
 import { unlinked } from '@/components/library/game-text'
 import { requestCouchMode } from '@/features/couch/navigation'
 import { toasts } from '@/features/feedback/toast-queue'
-import { removeFromLibraryTv } from '@/features/tv/tv-remove'
+import { removeFromLibraryTv, useLeaveTvGame } from '@/features/tv/tv-remove'
 import { tvModal } from '@/features/tv/tv-modal-store'
 import type { LibraryItem } from '@/lib/ipc'
 import { manualIpc } from '@/lib/manual-ipc'
@@ -18,7 +18,7 @@ import { MISSING_FILE, MISSING_PROGRAM } from './missing-words'
  */
 export function MissingGame({ game }: { game: LibraryItem }) {
   const client = useQueryClient()
-  const navigate = useNavigate()
+  const leaveGame = useLeaveTvGame()
   const tv = useRouterState({
     select: (state) => state.location.pathname.startsWith('/tv'),
   })
@@ -52,8 +52,7 @@ export function MissingGame({ game }: { game: LibraryItem }) {
   }
   const remove = async () => {
     if (!tv) setRemoving(true)
-    else if (await removeFromLibraryTv(game, client))
-      void navigate({ to: '/tv' })
+    else if (await removeFromLibraryTv(game, client)) leaveGame(game.id)
   }
   return (
     <span className="sh-play-action__install">

@@ -59,7 +59,7 @@ export function PrivacyPage() {
         <Sent
           title="Trailers"
           when="Automatic"
-          description="A game’s trailer loads from Steam’s video server when you open the game’s page, and in Shadow Mode when you stay on a game for a moment. Steam’s server sees your IP address and which trailer it is. Never offline, with Reduce motion or while a game runs. You can turn the Shadow Mode ones off in Settings › Appearance."
+          description="A game’s trailer loads from Steam’s video server when you open the game’s page, and in Shadow Mode when you stay on a game for a moment. Steam’s server sees your IP address and which trailer it is. When Steam lists no trailer for your Windows region, the app asks Steam’s US store for one, by app number. Never offline, with Reduce motion or while a game runs. You can turn the Shadow Mode ones off in Settings › Appearance."
         />
         <Sent
           title="Your Steam account"

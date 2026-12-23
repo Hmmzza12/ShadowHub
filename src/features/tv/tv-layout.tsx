@@ -6,11 +6,13 @@ import { HoldRing, type HoldRingState } from './tv-hold-ring'
 import { PadGoneCard } from './tv-pad-gone'
 import { TvModalHost } from './tv-modal'
 import { useTvModalOpen } from './tv-modal-store'
-import { removeFromLibraryTv } from './tv-remove'
+import { onTvGameGone, removeFromLibraryTv, useLeaveTvGame } from './tv-remove'
 import { useNoTipsOrContextMenu } from './tv-quiet'
 import { HintSlotContext } from './tv-hint-slot'
 import { keepFocusClear } from './tv-clearance'
-import { restoreTvView } from './tv-return'
+import { ActionKey } from '@/components/controller/action-key'
+import { keptGameGone, restoreTvView } from './tv-return'
+import { gamePlace, tileFor, type GamePlace } from './tv-next'
 import { TvToasts } from './tv-toasts'
 import { openShadowMode } from '@/features/motion/pack-3'
 import {
@@ -112,6 +114,18 @@ function highlight(element: HTMLElement) {
 function tabOf(path: string) {
   const index = TABS.findIndex(([to]) => to !== '/tv' && path.startsWith(to))
   return index < 0 ? 0 : index
+}
+
+/** The big pages in the order of the top bar, for the side a new one comes in from; -1 for a game's page. */
+const PAGES = [
+  ...TABS.map(([to]) => to),
+  '/tv/search',
+  '/tv/profile',
+  '/tv/settings',
+]
+function pageOf(path: string) {
+  if (path === '/tv' || path === '/tv/') return 0
+  return PAGES.findIndex((to) => to !== '/tv' && path.startsWith(to))
 }
 
 /**
@@ -340,9 +354,12 @@ export function TvLayout() {
 
   // D98: focus is never lost. If the item that had it goes away (a list that reloads, a row that is removed), it
   // moves to the item nearest the place it was. A screen change is the screen's own first focus, above.
+  // A game that leaves its list gives focus to the next one, also when a menu over the screen was what took it away.
   const lastPlace = useRef<{ element: HTMLElement; rect: Rect } | null>(null)
+  const lastGame = useRef<GamePlace | null>(null)
   useLayoutEffect(() => {
     lastPlace.current = null
+    lastGame.current = null
   }, [path])
   useEffect(() => {
     let frame = 0
@@ -350,6 +367,9 @@ export function TvLayout() {
       const element = event.target
       if (element instanceof HTMLElement && element !== document.body)
         lastPlace.current = { element, rect: element.getBoundingClientRect() }
+      // The menus are not in the page: the game they are about stays the one to come back to.
+      if (element instanceof HTMLElement && element.closest('.tv-main'))
+        lastGame.current = gamePlace(element)
     }
     const recover = () => {
       const place = lastPlace.current
@@ -357,11 +377,18 @@ export function TvLayout() {
       const active = document.activeElement
       if (!place || !scope || !document.hasFocus()) return
       if (active && active !== document.body && scope.contains(active)) return
-      if (place.element.isConnected && scope.contains(place.element)) {
+      if (
+        place.element.isConnected &&
+        scope.contains(place.element) &&
+        !place.element.closest('[inert]')
+      ) {
         place.element.focus()
         return
       }
-      const next = nearestTo(scope, place.rect, place.element)
+      const next =
+        (scope.tagName !== 'DIALOG' && lastGame.current
+          ? tileFor(lastGame.current, scope.querySelector('.tv-main'))
+          : null) ?? nearestTo(scope, place.rect, place.element)
       if (next) {
         next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         next.focus({ preventScroll: true })
@@ -654,25 +681,48 @@ export function TvLayout() {
     toggleFavorite,
   ])
 
-  // D83: when one top tab is replaced by another, the page that is leaving stays as a copy and fades away
-  // over the new one (a crossfade: no empty frame between them), taken before the page changes.
+  // D83: when one big page is replaced by another, the page that is leaving stays as a copy, taken before the page
+  // changes, and fades out before the new one comes in (slideTab, below).
   useEffect(() => {
-    const topTab = (where: string) =>
-      where === '/tv' ||
-      (TABS.some(([to]) => to !== '/tv' && where.startsWith(to)) &&
-        !where.startsWith('/tv/game/'))
     return router.subscribe('onBeforeNavigate', (event) => {
       const from = event.fromLocation?.pathname
       const to = event.toLocation.pathname
-      if (!from || !event.pathChanged || !topTab(from) || !topTab(to)) return
-      const direction = tabOf(to) > tabOf(from) ? 1 : -1
-      leavePage(document.querySelector<HTMLElement>('.tv-main'), direction)
+      if (!from || !event.pathChanged) return
+      if (pageOf(from) < 0 || pageOf(to) < 0 || pageOf(from) === pageOf(to))
+        return
+      leavePage(document.querySelector<HTMLElement>('.tv-main'))
     })
   }, [router])
 
+  // A game removed on its own page: back to the screen it was opened from, on the next game.
+  const leaveGame = useLeaveTvGame()
+  useEffect(
+    () =>
+      onTvGameGone((id) => {
+        const next = keptGameGone(id)
+        for (const [screen, game] of remembered.current)
+          if (game === id)
+            if (next) remembered.current.set(screen, next)
+            else remembered.current.delete(screen)
+      }),
+    [],
+  )
+
   const current = tabOf(path)
-  // D66 (9): changing top tab (LT / RT or a press) slides the new page in from the side you moved
-  // towards and glides the pill; the direction follows the order of the tabs.
+  // D66 (9): changing page (LT / RT or a press) slides the new page in from the side you moved
+  // towards and glides the pill; the direction follows the order of the top bar.
+  const lastPage = useRef(pageOf(path))
+  useLayoutEffect(() => {
+    const before = lastPage.current
+    const now = pageOf(path)
+    lastPage.current = now
+    if (before >= 0 && now >= 0 && before !== now)
+      slideTab(
+        null,
+        document.querySelector<HTMLElement>('.tv-main'),
+        now > before ? 1 : -1,
+      )
+  }, [path])
   const tabs = useRef<HTMLElement | null>(null)
   const lastTab = useRef<{ index: number; tab: HTMLElement | null } | null>(
     null,
@@ -686,8 +736,6 @@ export function TvLayout() {
     const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]') ?? null
     const before = lastTab.current
     if (onTab && before && before.index !== current) {
-      const direction = current > before.index ? 1 : -1
-      slideTab(null, document.querySelector<HTMLElement>('.tv-main'), direction)
       if (nav && tab && before.tab?.isConnected)
         void glidePill(nav, rectOfElement(before.tab), rectOfElement(tab), tab)
     }
@@ -822,7 +870,9 @@ export function TvLayout() {
               <b>{banner.title}</b>
               {banner.detail ? <span> · {banner.detail}</span> : null}
               {banner.actions?.length ? (
-                <span className="tv-banner__more">≡ Options</span>
+                <span className="tv-banner__more">
+                  <ActionKey action="menu" /> Options
+                </span>
               ) : null}
             </div>
           ) : null}
@@ -856,8 +906,7 @@ export function TvLayout() {
                         (removed) => {
                           if (!removed) return
                           tvProperties.close()
-                          if (path.startsWith('/tv/game/'))
-                            void navigate({ to: '/tv' })
+                          leaveGame(properties.id)
                         },
                       )
                   : undefined
