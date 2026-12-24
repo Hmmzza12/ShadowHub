@@ -8,7 +8,7 @@ export function NotFound() {
         to="/"
         className="w-fit rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
       >
-        Return to the application shell
+        Back to the library
       </Link>
     </main>
   )

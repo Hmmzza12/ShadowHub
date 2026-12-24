@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CountUp } from '@/features/motion/count-up'
 import { formatPlaytime } from '@/components/library/game-text'
@@ -95,7 +95,11 @@ export function SpecStrip({
     ])
   if (!cells.length) return null
   return (
-    <dl className="sh-spec" aria-label="Key numbers">
+    <dl
+      className="sh-spec"
+      aria-label="Key numbers"
+      style={{ '--cells': cells.length } as CSSProperties}
+    >
       {cells.map(([key, value, note]) => (
         <div key={key} className="sh-spec__cell">
           <dt className="sh-spec__k">{key}</dt>

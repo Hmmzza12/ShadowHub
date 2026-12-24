@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { found, scanBeta } from './scan-beta.mjs'
+import { found, localPaths, scanBeta } from './scan-beta.mjs'
 
 describe('scan-beta', () => {
   it('names the forbidden words that occur', () => {
@@ -32,5 +32,13 @@ describe('scan-beta', () => {
     expect(
       scanBeta({ pageFolder: folder, exePath: join(folder, 'exe.bin') }).page,
     ).toEqual({})
+  })
+
+  it('counts the folders of this PC, in both slashes and in wide text', () => {
+    const folder = ['D:', 'work', 'app'].join(String.fromCharCode(92))
+    const count = (text, kind) => localPaths(Buffer.from(text, kind), [folder])
+    expect(count(`a ${folder} b D:/Work/app/src c`, 'latin1')).toBe(2)
+    expect(count(`a ${folder} b`, 'utf16le')).toBe(1)
+    expect(count('cargo/registry shadow-hub/src/lib.rs', 'latin1')).toBe(0)
   })
 })

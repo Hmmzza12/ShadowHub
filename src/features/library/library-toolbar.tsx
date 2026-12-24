@@ -1,3 +1,4 @@
+import { PickMenu } from '@/components/menu/pick-menu'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
 import type { LibrarySort } from '@/lib/ipc'
 import { requestCouchMode } from '@/features/couch/navigation'
@@ -89,20 +90,17 @@ export function LibraryToolbar({
           Ctrl K
         </kbd>
       </label>
-      <span className="sh-select-pill">
-        <select
-          aria-label="Sort"
-          value={sort}
-          onChange={(event) => onSort(event.currentTarget.value as LibrarySort)}
-        >
-          {(Object.keys(SORT_LABELS) as LibrarySort[]).map((value) => (
-            <option key={value} value={value}>
-              {SORT_LABELS[value]}
-            </option>
-          ))}
-        </select>
-        <span aria-hidden="true">▾</span>
-      </span>
+      <PickMenu
+        className="sh-pick--toolbar"
+        label="Sort"
+        hideLabel
+        value={sort}
+        options={(Object.keys(SORT_LABELS) as LibrarySort[]).map((id) => ({
+          value: id,
+          label: SORT_LABELS[id],
+        }))}
+        onChange={(next) => onSort(next as LibrarySort)}
+      />
       <button
         type="button"
         className="sh-pill"

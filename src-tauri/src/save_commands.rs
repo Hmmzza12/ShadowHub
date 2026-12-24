@@ -78,13 +78,50 @@ pub fn missing_roots(roots: &[Root]) -> Vec<String> {
         .map(|root| root.id.clone())
         .collect()
 }
-/// The ids of the approved folders that can't be found, for Settings › Save rules ("Folder missing").
+/// An approved folder that can't be found: whose it is, and whether it is in use.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingFolder {
+    pub root_id: String,
+    pub game_id: String,
+    pub active: bool,
+}
+/// The approved folders that can't be found: "Folder missing" in Settings › Save rules, and every badge.
 #[tauri::command]
-pub async fn save_missing_roots(engine: State<'_, SaveEngine>) -> Result<Vec<String>> {
+pub async fn save_missing_folders(engine: State<'_, SaveEngine>) -> Result<Vec<MissingFolder>> {
     let roots = engine.store.all_roots().await?;
-    tokio::task::spawn_blocking(move || missing_roots(&roots))
+    let profiles = engine.store.profiles().await?;
+    tokio::task::spawn_blocking(move || missing_folders(&roots, &profiles))
         .await
         .map_err(|_| "save_worker_failed".into())
+}
+pub fn missing_folders(roots: &[Root], profiles: &[Profile]) -> Vec<MissingFolder> {
+    let gone = missing_roots(roots);
+    roots
+        .iter()
+        .filter(|root| gone.contains(&root.id))
+        .filter_map(|root| {
+            let profile = profiles.iter().find(|p| p.id == root.profile_id)?;
+            Some(MissingFolder {
+                root_id: root.id.clone(),
+                game_id: profile.game_id.clone(),
+                active: profile.active,
+            })
+        })
+        .collect()
+}
+/// Whether a folder that was just chosen can be backed up, before the person is asked to approve it.
+#[tauri::command]
+pub async fn save_check_folder(
+    engine: State<'_, SaveEngine>,
+    game_id: String,
+    root: RootInput,
+    beside: Vec<PathBuf>,
+) -> Result<Inspection> {
+    logged(
+        "save_check_folder",
+        engine.check_folder(&game_id, root, beside).await,
+    )
 }
 #[tauri::command]
 pub async fn save_view(engine: State<'_, SaveEngine>, game_id: Option<String>) -> Result<View> {
@@ -281,6 +318,19 @@ mod tests {
             named("changed", dir.path(), "file"),
         ];
         assert_eq!(missing_roots(&roots), ["gone", "gone-file", "changed"]);
+        // Whose they are, for the badge of that game; a profile that is off has none.
+        let profile = Profile {
+            id: "p".into(),
+            game_id: "game".into(),
+            game_source_id: None,
+            name: "Saves".into(),
+            active: true,
+            auto_backup: true,
+            created_at: 1,
+        };
+        let missing = missing_folders(&roots, std::slice::from_ref(&profile));
+        assert_eq!(missing.len(), 3);
+        assert!(missing.iter().all(|m| m.game_id == "game" && m.active));
         assert_eq!(std::fs::read(&file).unwrap(), b"synthetic");
     }
 

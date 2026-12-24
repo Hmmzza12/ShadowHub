@@ -28,6 +28,7 @@ import { PlayAction } from '@/features/details/play-action'
 import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { useUiPreferences } from '@/features/settings/ui-preferences'
 import { systemName, systemShort } from '@/features/settings/emulator-systems'
+import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
 import { libraryIpc } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
@@ -187,6 +188,7 @@ function SavesMeter() {
     queryFn: () => saveIpc.view(null),
     retry: false,
   })
+  const missing = useGamesWithoutFolder()
   const games = new Map<string, boolean>()
   for (const profile of view.data?.profiles ?? []) {
     const copies = profile.history.some((s) => s.state !== 'pruned')
@@ -195,10 +197,14 @@ function SavesMeter() {
       copies || !!games.get(profile.profile.gameId),
     )
   }
+  // A game whose folder can't be found isn't protected now, whatever copies it has.
+  const gone = [...games.keys()].filter((id) => missing.has(id)).length
   const total = games.size
   if (!view.data || total === 0) return null
-  const safe = [...games.values()].filter(Boolean).length
-  const waiting = total - safe
+  const safe = [...games].filter(
+    ([id, copied]) => copied && !missing.has(id),
+  ).length
+  const waiting = total - safe - gone
   return (
     <div className="sh-meter" data-saves-pulse>
       <div className="sh-meter__t">
@@ -217,15 +223,27 @@ function SavesMeter() {
       >
         <i style={{ width: `${(safe / total) * 100}%` }} />
       </div>
-      {waiting > 0 ? (
+      {waiting + gone > 0 ? (
         <div className="sh-meter__d">
-          {waiting} {waiting === 1 ? 'game is' : 'games are'} not backed up yet
+          {[
+            gone
+              ? `${gone} save ${gone === 1 ? 'folder' : 'folders'} missing`
+              : null,
+            waiting
+              ? `${waiting} ${waiting === 1 ? 'game is' : 'games are'} not backed up yet`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}{' '}
           ·{' '}
           <button
             type="button"
             className="sh-set-link"
             onClick={() =>
-              void navigate({ to: '/settings', search: { page: 'saves' } })
+              void navigate({
+                to: '/settings',
+                search: { page: gone ? 'save-rules' : 'saves' },
+              })
             }
           >
             Fix

@@ -6,6 +6,7 @@ import { useGame } from '@/features/details/details-data'
 import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
+import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import { saveError, saveIpc, type SaveSnapshot } from '@/lib/save-ipc'
 import { CachedArtwork } from '@/features/library/cached-artwork'
@@ -60,6 +61,7 @@ export function TvSaves() {
     retry: false,
     staleTime: 30_000,
   })
+  const missing = useGamesWithoutFolder()
   const [selected, setSelected] = useState<string | null>(null)
   const onSnapshot = useFocusWithin('.tv-saves__timeline')
 
@@ -100,20 +102,24 @@ export function TvSaves() {
       )
   }, [view.data])
 
-  const state = (profileId: string) => {
+  const state = (profileId: string, gameId: string) => {
+    if (missing.has(gameId))
+      return { text: 'Save folder missing', problem: true, gone: true }
     const binding = cloud.data?.bindings.find((b) => b.profileId === profileId)
     if (binding?.state === 'conflict')
-      return { text: 'Save conflict', problem: true }
+      return { text: 'Save conflict', problem: true, gone: false }
     if (binding?.enabled && binding.state === 'synced')
       return {
         text: binding.lastSync
           ? `Cloud synced ${ago(binding.lastSync)}`
           : 'Cloud synced',
         problem: false,
+        gone: false,
       }
     return null
   }
   const current = games.find((game) => game.gameId === selected) ?? games[0]
+  const currentState = current ? state(current.profileId, current.gameId) : null
   const refresh = () =>
     void queryClient.invalidateQueries({ queryKey: ['saves'] })
   const backup = useMutation({
@@ -225,7 +231,7 @@ export function TvSaves() {
       >
         <div className="tv-menu-group__label">GAMES WITH SAVES</div>
         {games.map((game, index) => {
-          const status = state(game.profileId)
+          const status = state(game.profileId, game.gameId)
           return (
             <button
               key={game.gameId}
@@ -274,11 +280,15 @@ export function TvSaves() {
             {current.snapshots.length}{' '}
             {current.snapshots.length === 1 ? 'copy' : 'copies'} ·{' '}
             {formatBytes(current.bytes)} on this PC
-            {state(current.profileId)
-              ? ` · ${state(current.profileId)!.text}`
-              : ''}
+            {currentState ? ` · ${currentState.text}` : ''}
           </div>
-          {state(current.profileId)?.problem ? (
+          {currentState?.gone ? (
+            <div className="tv-sheet__warning" role="status">
+              <b>The save folder of {current.title} can’t be found.</b> Its
+              copies are kept. Connect its drive, or choose where the saves are
+              now on the desktop, in the game’s Saves.
+            </div>
+          ) : currentState?.problem ? (
             <div className="tv-sheet__warning" role="status">
               <b>{current.title} has a save conflict.</b> This PC and Cloud both
               changed it. Nothing is lost until you choose, on the desktop in

@@ -14,13 +14,26 @@ import {
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
-import { manualIpc } from '@/lib/manual-ipc'
 import {
+  plainPath,
   samePath,
   saveError,
   saveIpc,
   type SaveCandidate,
 } from '@/lib/save-ipc'
+import { manualIpc } from '@/lib/manual-ipc'
+import {
+  AskedPath,
+  FolderHolds,
+  FolderRefusal,
+  RefusedFolder,
+} from '@/features/saves/chosen-folder'
+import {
+  checkFolder,
+  chooseFolder,
+  type ChosenFolder,
+} from '@/features/saves/folder-check'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
 import { cn } from '@/lib/utils'
 import {
   formatBytes,
@@ -53,6 +66,7 @@ export function SavesCard({
   compact?: boolean
 }) {
   const saves = useSaveSummary(game.id)
+  const gone = useSaveFolderGone(game.id)
   const profile = useProfileState()
   const openTab = useOpenTab(game.id)
   const navigate = useNavigate()
@@ -75,7 +89,14 @@ export function SavesCard({
   let dot: 'saves' | 'off' | 'problems' = 'saves'
   let title: string
   let line: string
-  if (saves.conflict) {
+  if (gone) {
+    dot = 'problems'
+    title = 'Save folder missing'
+    line =
+      saves.snapshotCount === 0
+        ? 'Connect its drive, or choose where the saves are now.'
+        : `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'copy' : 'copies'} · ${formatBytes(saves.bytes)} kept on this PC`
+  } else if (saves.conflict) {
     dot = 'problems'
     title = 'Save conflict'
     line = 'This PC and Cloud have different saves. Choose which to keep.'
@@ -92,7 +113,7 @@ export function SavesCard({
     saves.lastSyncAt !== null
   ) {
     title = `Synced to Cloud · ${ago(saves.lastSyncAt)}`
-    line = `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'snapshot' : 'snapshots'} · backed up on this PC ${ago(saves.lastBackupAt)}`
+    line = `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'copy' : 'copies'} · backed up on this PC ${ago(saves.lastBackupAt)}`
   } else if (profile.kind === 'offline') {
     title = 'Backed up on this PC · uploads paused'
     line = 'Uploads resume when you’re back online. Nothing is lost.'
@@ -101,7 +122,7 @@ export function SavesCard({
     line =
       profile.kind === 'free'
         ? 'Cloud would keep these on your other PCs too.'
-        : `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'snapshot' : 'snapshots'} · ${formatBytes(saves.bytes)}`
+        : `${saves.snapshotCount} ${saves.snapshotCount === 1 ? 'copy' : 'copies'} · ${formatBytes(saves.bytes)}`
   }
 
   return (
@@ -112,7 +133,7 @@ export function SavesCard({
     >
       <div className="sh-card__head">
         <span className="sh-card__label">SAVES</span>
-        {saves.lastBackupAt !== null ? <BackupShield /> : null}
+        {saves.lastBackupAt !== null && !gone ? <BackupShield /> : null}
       </div>
       <div className="sh-card__value" id={`saves-${game.id}`}>
         <span
@@ -147,6 +168,7 @@ export function SavesCard({
           profileName={saves.activeProfile.name}
           autoBackup={saves.activeProfile.autoBackup}
           path={saves.activeRoot.path}
+          gone={gone}
         />
       ) : null}
       {backup.isError ? (
@@ -403,12 +425,15 @@ function SaveFolder({
   profileName,
   autoBackup,
   path,
+  gone,
 }: {
   game: LibraryItem
   profileId: string
   profileName: string
   autoBackup: boolean
   path: string
+  /** The folder can't be found right now, so it can't be opened either. */
+  gone: boolean
 }) {
   const found = useQuery({
     queryKey: ['saves', 'discover', game.id],
@@ -435,21 +460,23 @@ function SaveFolder({
             ? 'Steam’s save folder'
             : 'chosen by you'}
       </div>
-      <p className="sh-card__path" title={path}>
-        {path}
+      <p className="sh-card__path" title={plainPath(path)}>
+        {plainPath(path)}
       </p>
       <div className="sh-card__actions">
         <SetSaveLocation game={game} replacing={replacing} />
-        <button
-          type="button"
-          className="sh-link"
-          onClick={() => {
-            setError(null)
-            open.mutate()
-          }}
-        >
-          Open folder
-        </button>
+        {gone ? null : (
+          <button
+            type="button"
+            className="sh-link"
+            onClick={() => {
+              setError(null)
+              open.mutate()
+            }}
+          >
+            Open folder
+          </button>
+        )}
         {suggestion ? (
           <SetSaveLocation
             game={game}
@@ -482,17 +509,19 @@ export function SetSaveLocation({
   automatic?: SaveCandidate
 }) {
   const queryClient = useQueryClient()
-  const [folder, setFolder] = useState<string | null>(null)
+  const [folder, setFolder] = useState<ChosenFolder | null>(null)
+  const [choosing, setChoosing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pick = async () => {
-    if (automatic) {
-      setError(null)
-      setFolder(automatic.path)
-      return
-    }
-    const chosen = await manualIpc
-      .pickFolder(`Choose where ${game.title} keeps its saves`)
-      .catch(() => null)
+  /** Checked right away, before anything is asked: a folder that can't be used never gets to the approval. */
+  const pick = async (found?: SaveCandidate) => {
+    setChoosing(true)
+    const chosen = found
+      ? await checkFolder(game.id, found.path, found.filters)
+      : await chooseFolder(
+          game.id,
+          `Choose where ${game.title} keeps its saves`,
+        ).catch(() => null)
+    setChoosing(false)
     if (chosen) {
       setError(null)
       setFolder(chosen)
@@ -500,13 +529,15 @@ export function SetSaveLocation({
   }
   const save = useMutation({
     mutationFn: async (path: string) => {
+      // Another folder may have been chosen instead of the one found.
+      const found = automatic?.path === path ? automatic : null
       const profileId = await saveIpc.create(
         game.id,
-        automatic?.profile.trim() ? automatic.profile.slice(0, 80) : 'Saves',
+        found?.profile.trim() ? found.profile.slice(0, 80) : 'Saves',
         [
           {
             path,
-            filters: automatic?.filters ?? {
+            filters: found?.filters ?? {
               extensions: [],
               include: [],
               exclude: [],
@@ -537,15 +568,27 @@ export function SetSaveLocation({
   return (
     <>
       {replacing ? (
-        <button type="button" className="sh-link" onClick={() => void pick()}>
+        <button
+          type="button"
+          className="sh-link"
+          disabled={choosing}
+          onClick={() => void pick(automatic)}
+        >
           {automatic ? 'Use Steam’s save folder' : 'Change folder…'}
         </button>
       ) : (
-        <Button variant="ghost" onClick={() => void pick()}>
+        <Button variant="ghost" disabled={choosing} onClick={() => void pick()}>
           Set location…
         </Button>
       )}
-      {folder ? (
+      {folder?.refused ? (
+        <RefusedFolder
+          folder={folder}
+          choosing={choosing}
+          onAgain={() => void pick()}
+          onCancel={() => setFolder(null)}
+        />
+      ) : folder ? (
         <ModalDialog
           open
           title={`Back up this folder for ${game.title}?`}
@@ -568,24 +611,18 @@ export function SetSaveLocation({
                 variant="primary"
                 busy={save.isPending}
                 busyLabel="Backing up…"
-                onClick={() => save.mutate(folder)}
+                onClick={() => save.mutate(folder.path)}
               >
                 Back up this folder
               </Button>
             </>
           }
         >
-          <p className="sh-card__path" title={folder}>
-            {folder}
-          </p>
-          {error ? (
-            <p
-              className="sh-field__message sh-field__message--error"
-              role="alert"
-            >
-              <span aria-hidden="true">●</span> {error}
-            </p>
-          ) : null}
+          <div className="sh-chosen">
+            <AskedPath path={folder.path} />
+            <FolderHolds folder={folder} />
+            {error ? <FolderRefusal reason={error} /> : null}
+          </div>
         </ModalDialog>
       ) : null}
     </>

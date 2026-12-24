@@ -190,7 +190,8 @@ it('counts every filter and sorts rarest first by default, unknown rarity last (
   expect(names()).toEqual(['Hidden achievement'])
   fireEvent.click(screen.getByRole('button', { name: /^Unlocked/ }))
   expect(names()).toEqual(['Open the Door'])
-  fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
+  fireEvent.click(screen.getByRole('option', { name: /^(A to Z|Name)/ }))
   fireEvent.click(screen.getByRole('button', { name: /^All/ }))
   // A to Z follows the real names (the hidden one is "Spoiler Name" underneath), shown as hidden.
   expect(names()).toEqual([
@@ -280,14 +281,14 @@ it('requires review and confirmation for a local user correction', async () => {
   fireEvent.click(
     await screen.findByRole('button', { name: 'Correct to unlocked' }),
   )
-  const review = screen.getByRole('button', { name: 'Review correction' })
+  const review = screen.getByRole('button', { name: 'Continue' })
   expect(review).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Reason for correction'), {
+  fireEvent.change(screen.getByLabelText('Why it’s different'), {
     target: { value: 'Verified from the local save' },
   })
   fireEvent.click(review)
   expect(correct).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm correction' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(correct).toHaveBeenCalledWith(
       'game',
@@ -518,7 +519,7 @@ describe('a game tracked by hand, from Steam’s public list', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Got it' })
     expect(dialog).toHaveTextContent('4.1% of players')
     expect(dialog).toHaveTextContent('Not yet')
-    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(within(dialog).getByRole('switch'))
     await waitFor(() =>
       expect(tick).toHaveBeenCalledWith('game', 'A', true, null),
     )
@@ -526,7 +527,7 @@ describe('a game tracked by hand, from Steam’s public list', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(list).toHaveTextContent('By you')
     // The row's own tick does not open the details.
-    fireEvent.click(within(list).getByRole('checkbox'))
+    fireEvent.click(within(list).getByRole('switch'))
     await waitFor(() => expect(tick).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole('dialog', { name: 'Got it' })).toBeNull()
   })

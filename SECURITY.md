@@ -6,7 +6,7 @@ others learn about it.
 ## How to report
 
 Use GitHub's private form: open this repository's **Security** tab and choose **Report a vulnerability**
-([direct link](../../security/advisories/new)). You need a GitHub account.
+([direct link](https://github.com/Hmmzza12/ShadowHub/security/advisories/new)). You need a GitHub account.
 
 Please don't describe the problem in a public issue, on Discord or on Reddit.
 
@@ -25,7 +25,7 @@ fix is out, and credit you if you'd like. There is no paid bounty.
 
 ## Which versions
 
-Only the newest release gets security fixes.
+Only the newest release gets security fixes. The website's [download page](https://shadowhub-launcher.pages.dev/download) always has it.
 
 ## Testing
 

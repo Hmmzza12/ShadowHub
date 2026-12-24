@@ -37,6 +37,7 @@ import { CachedArtwork } from '@/features/library/cached-artwork'
 import { useLaunchStatuses, useNow } from '@/features/library/library-data'
 import { showInLibrary } from '@/features/library/show-in-library'
 import { ago } from '@/features/shell/shell-data'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
 import { LIBRARY_COUNTS_QUERY_KEY } from '@/lib/collections-ipc'
 import { playIpc, type LibraryItem } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
@@ -59,10 +60,14 @@ import './tv-quick-menu.css'
 /** The saves line under the title, in the saves colour, from the real backup state. */
 function SavesLine({ game }: { game: LibraryItem }) {
   const saves = useSaveSummary(game.id)
+  const gone = useSaveFolderGone(game.id)
   if (saves.isPending) return null
   let text: string
   let tone: 'saves' | 'problem' | 'off' = 'saves'
-  if (saves.conflict) {
+  if (gone) {
+    text = 'Save folder missing'
+    tone = 'problem'
+  } else if (saves.conflict) {
     text = 'Save conflict'
     tone = 'problem'
   } else if (saves.profiles.length === 0) {

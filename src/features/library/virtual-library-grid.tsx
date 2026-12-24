@@ -21,7 +21,7 @@ import type { LaunchStatus, LibraryItem } from '@/lib/ipc'
 import type { LibraryLayout } from '@/lib/appearance-ipc'
 import { GameArt } from '@/components/library/game-art'
 import { LandscapeArt } from '@/components/library/landscape-art'
-import { SaveStatus } from '@/components/library/save-status'
+import { GameSaveStatus } from '@/components/library/save-status'
 import { StoreMark } from '@/components/library/store-mark'
 import {
   formatPlaytime,
@@ -311,9 +311,9 @@ function Caption({
   const store = storeLabel(item)
   const more = item.sources.length > 1 ? ` +${item.sources.length - 1}` : ''
   return (
-    <SaveStatus
+    <GameSaveStatus
       className="sh-caption"
-      status={item.saveStatus ?? 'local'}
+      game={item}
       store={store ? `${store}${more}` : null}
     />
   )
@@ -562,7 +562,7 @@ function GameCard({
             {item.lastPlayedAt ? ago(item.lastPlayedAt, now) : 'Never'}
           </div>
           <div className="sh-row__saves">
-            {item.saveStatus ? <SaveStatus status={item.saveStatus} /> : '—'}
+            {item.saveStatus ? <GameSaveStatus game={item} /> : '—'}
           </div>
         </>
       ) : (

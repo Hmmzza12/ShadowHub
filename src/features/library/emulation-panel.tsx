@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
+import { SelectField } from '@/features/settings/settings-controls'
 import { emulationIpc, type EmulationGameDetails } from '@/lib/emulation-ipc'
 import type { LibrarySource } from '@/lib/ipc'
 
@@ -10,23 +12,14 @@ export function EmulationPanel({ sources }: { sources: LibrarySource[] }) {
   if (emulated.length === 0) return null
 
   return (
-    <section
-      className="emulation-details"
-      aria-labelledby="emulation-details-title"
-    >
-      <div className="detail-section-heading">
-        <div>
-          <p className="eyebrow">Local emulation</p>
-          <h3 id="emulation-details-title">ROM and emulator</h3>
-        </div>
-      </div>
+    <div>
       {emulated.map((source) => (
         <EmulationAssociation
           associationId={source.gameSourceId}
           key={source.gameSourceId}
         />
       ))}
-    </section>
+    </div>
   )
 }
 
@@ -40,7 +33,7 @@ function EmulationAssociation({ associationId }: { associationId: string }) {
   if (details.isPending) return <p role="status">Loading emulation details…</p>
   if (details.isError) {
     return (
-      <p className="form-error" role="alert">
+      <p className="sh-set-error" role="alert">
         {message(details.error, 'Emulation details could not be loaded.')}
       </p>
     )
@@ -82,66 +75,64 @@ function PreferenceForm({ details }: { details: EmulationGameDetails }) {
   }
 
   return (
-    <form className="emulation-preference" onSubmit={submit}>
+    <form className="sh-set-form" onSubmit={submit}>
       <div className="emulation-summary">
         <strong>{details.importedTitle}</strong>
         <span>{details.platform}</span>
         <span>{details.sourceLabel}</span>
       </div>
-      <label htmlFor={`emulator-${details.associationId}`}>
-        Emulator profile
-      </label>
-      <select
-        id={`emulator-${details.associationId}`}
+      <SelectField
+        label="Emulator"
         value={profileId}
-        onChange={(event) => setProfileId(event.target.value)}
-      >
-        {details.compatibleProfiles.map((profile) => (
-          <option key={profile.id} value={profile.id}>
-            {profile.name} · {profile.status}
-          </option>
-        ))}
-      </select>
-      {chosenProfile?.statusMessage ? (
-        <p className="field-help">{chosenProfile.statusMessage}</p>
-      ) : null}
-
-      <label htmlFor={`rom-${details.associationId}`}>ROM or playlist</label>
-      <select
-        id={`rom-${details.associationId}`}
+        options={details.compatibleProfiles.map((profile) => ({
+          value: profile.id,
+          label:
+            profile.status === 'available'
+              ? profile.name
+              : `${profile.name} · ${profile.status === 'invalid' ? 'needs fixing in Settings' : 'not found'}`,
+        }))}
+        onChange={setProfileId}
+        hint={chosenProfile?.statusMessage}
+      />
+      <SelectField
+        label="Game file"
         value={romFileId}
-        onChange={(event) => setRomFileId(event.target.value)}
-      >
-        {details.files.map((file) => (
-          <option key={file.id} value={file.id} disabled={!file.available}>
-            {file.relativePath}
-            {file.discNumber ? ` · Disc ${file.discNumber}` : ''}
-            {file.isPlaylist ? ' · Playlist' : ''}
-            {!file.available ? ' · Missing' : ''}
-          </option>
-        ))}
-      </select>
-      <p className="field-help">
-        The platform identity above is retained for metadata matching. Saving
-        this choice does not start the emulator.
-      </p>
+        options={details.files.map((file) => ({
+          value: file.id,
+          disabled: !file.available,
+          label: [
+            file.relativePath,
+            file.discNumber ? `Disc ${file.discNumber}` : null,
+            file.isPlaylist ? 'All discs' : null,
+            file.available ? null : 'Missing',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        }))}
+        onChange={setRomFileId}
+        hint="Saving this choice does not start the game."
+      />
       {save.isError ? (
-        <p className="form-error" role="alert">
-          {message(save.error, 'The launch preference could not be saved.')}
+        <p className="sh-set-error" role="alert">
+          {message(save.error, 'The choice could not be saved.')}
         </p>
       ) : null}
       {save.isSuccess ? (
-        <p className="form-success" role="status">
-          Emulation launch preference saved.
+        <p className="sh-set-note" role="status">
+          Saved.
         </p>
       ) : null}
-      <button
-        className="text-action"
-        type="submit"
-        disabled={!canSave || save.isPending}
-      >
-        {save.isPending ? 'Saving…' : 'Save emulation preference'}
-      </button>
+      <div className="sh-set-form__foot sh-srule__end">
+        <Button
+          type="submit"
+          variant="primary"
+          busy={save.isPending}
+          busyLabel="Saving…"
+          disabled={!canSave}
+        >
+          Save
+        </Button>
+      </div>
     </form>
   )
 }

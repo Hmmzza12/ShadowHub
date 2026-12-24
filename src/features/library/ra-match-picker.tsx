@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { SelectField } from '@/features/settings/settings-controls'
 import { Button } from '@/components/feedback/button'
 import type { AchievementDetails } from '@/lib/achievement-ipc'
 import { raIpc, raMatchQuery, raMatchWords } from '@/lib/ra-ipc'
@@ -109,20 +110,16 @@ export function RaMatchPicker({
         </Button>
       </form>
       {found.length ? (
-        <label className="ach-pick__field">
-          RetroAchievements game
-          <select
-            value={picked}
-            disabled={save.isPending}
-            onChange={(event) => setChoice(event.target.value)}
-          >
-            {found.map((game) => (
-              <option key={game.id} value={game.id}>
-                {game.title} · {game.achievements} achievements
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label="RetroAchievements game"
+          value={picked}
+          disabled={save.isPending}
+          options={found.map((game) => ({
+            value: String(game.id),
+            label: `${game.title} · ${game.achievements} achievements`,
+          }))}
+          onChange={setChoice}
+        />
       ) : null}
       <p className="ach-pick__note" role="status">
         {results.isPending && asked.trim()

@@ -129,6 +129,17 @@
 .sh-srule__body .sh-set-error {
   margin: 0;
 }
+/* The same body on a game's own page, as a card of its own. */
+.sh-srule__page {
+  border-radius: var(--sh-radius-card);
+  background: var(--sh-raise);
+}
+.sh-srule__page:focus {
+  outline: none;
+}
+.sh-srule__page > .sh-srule__body {
+  padding: 18px;
+}
 .sh-srule__profile {
   display: flex;
   flex-direction: column;
@@ -199,6 +210,7 @@
 .sh-srule__do {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px;
   margin-left: auto;
 }
 .sh-srule__add {
@@ -267,12 +279,6 @@
 }
 .sh-srule__files li > span:last-child {
   flex: none;
-}
-.sh-srule__ask {
-  margin: 0 0 10px;
-  font-size: var(--sh-size-small);
-  color: var(--sh-foreground);
-  overflow-wrap: anywhere;
 }
 .sh-srule__state {
   margin: 0;
@@ -346,7 +352,6 @@
   align-items: center;
   gap: 10px 14px;
 }
-.sh-srule__failed > p {
+.sh-srule__failed > .sh-chosen__refused {
   flex: 1 1 220px;
-  margin: 0;
 }

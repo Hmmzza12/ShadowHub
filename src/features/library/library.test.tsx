@@ -255,9 +255,10 @@ describe('library toolbar', () => {
     ).toBeVisible()
     expect(await screen.findByText('248 games · 96 installed')).toBeVisible()
 
-    const sort = screen.getByRole('combobox', { name: 'Sort' })
-    expect(sort).toHaveValue('recent')
-    fireEvent.change(sort, { target: { value: 'playtime' } })
+    const sort = screen.getByRole('button', { name: 'Sort' })
+    expect(sort).toHaveTextContent('Recently played')
+    fireEvent.click(sort)
+    fireEvent.click(screen.getByRole('option', { name: 'Most played' }))
     await waitFor(() =>
       expect(appearanceIpc.setLibraryView).toHaveBeenCalledWith(
         'playtime',

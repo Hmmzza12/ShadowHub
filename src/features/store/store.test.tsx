@@ -522,13 +522,11 @@ describe('Wishlist (OB3)', () => {
     vi.spyOn(storeIpc, 'wishlist').mockResolvedValue(wishlist())
     show('/discover/wishlist')
     const list = await screen.findByRole('list', { name: 'Wishlist' })
-    fireEvent.change(screen.getByLabelText('Sort'), {
-      target: { value: 'price' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
+    fireEvent.click(screen.getByRole('option', { name: /price/i }))
     expect(names(list)).toEqual(['Zebra Game', 'Alpha Game', 'Wanted Game'])
-    fireEvent.change(screen.getByLabelText('Sort'), {
-      target: { value: 'name' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sort' }))
+    fireEvent.click(screen.getByRole('option', { name: /name|A to Z/i }))
     expect(names(list)[0]).toBe('Alpha Game')
   })
 

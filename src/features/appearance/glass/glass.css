@@ -161,6 +161,7 @@
    full sidebar (shell.css), and none of the ancestors of these is a backdrop root (a filter, an opacity
    below 1, a mask or a clip-path would turn the blur off): see glass-layers.test.ts. */
 :root[data-theme='glass'] .sh-menu,
+:root[data-theme='glass'] .sh-pw__list,
 :root[data-theme='glass'] .sh-dialog,
 :root[data-theme='glass'] .sh-ap,
 :root[data-theme='glass'] .sh-ag,

@@ -8,11 +8,11 @@ use std::{cmp::Ordering, sync::Arc, time::Duration};
 
 /// The small file: `{"version": "0.10.0", "text": "One short line."}`. Https only. While it is empty, the
 /// app checks nothing and Settings says so.
-const LATEST_VERSION_FILE: &str = "";
+const LATEST_VERSION_FILE: &str = "https://shadowhub-launcher.pages.dev/version.json";
 /// What Download and What's new open. Fixed here: the file can never choose a page. Both are needed, with
 /// the address above, before the app checks anything.
-const DOWNLOAD_PAGE: &str = "";
-const WHATS_NEW_PAGE: &str = "";
+const DOWNLOAD_PAGE: &str = "https://shadowhub-launcher.pages.dev/download";
+const WHATS_NEW_PAGE: &str = "https://shadowhub-launcher.pages.dev/changelog";
 
 /// Development builds only, with SHADOW_HUB_VERSION_TEST=1: the same three on this PC, for a test file.
 #[cfg(debug_assertions)]

@@ -1,3 +1,4 @@
+pub mod already_open;
 pub mod artwork;
 pub mod billing_browser;
 pub mod controllers;

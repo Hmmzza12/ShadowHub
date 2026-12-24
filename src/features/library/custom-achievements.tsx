@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Icon, type IconName } from '@/components/icons'
+import { ConsentRow, Toggle } from '@/features/settings/settings-controls'
 import { Button } from '@/components/feedback/button'
 import {
   achievementIpc,
@@ -54,15 +55,17 @@ export function TickControl({
   const [today] = useState(() => dayValue(Date.now()))
   return (
     <span className="ach-tick">
-      <label className="ach-tick__box">
-        <input
-          type="checkbox"
+      <span className="ach-tick__box">
+        <span aria-hidden="true">
+          {unlocked ? 'Got it' : 'Mark as unlocked'}
+        </span>
+        <Toggle
+          label={`Got ${item.name}`}
           checked={unlocked}
           disabled={busy}
-          onChange={(event) => onTick(event.target.checked, null)}
+          onChange={(on) => onTick(on, null)}
         />
-        {unlocked ? 'Got it' : 'Mark as unlocked'}
-      </label>
+      </span>
       {unlocked && item.unlockedAt ? (
         <label className="ach-tick__date">
           <input
@@ -219,16 +222,11 @@ export function CustomEditor({
           ) : null}
         </div>
       </fieldset>
-      <label className="ach-editor__check">
-        <input
-          type="checkbox"
-          checked={draft.hidden}
-          onChange={(event) =>
-            setDraft({ ...draft, hidden: event.target.checked })
-          }
-        />
-        Hidden until unlocked
-      </label>
+      <ConsentRow
+        label="Hidden until unlocked"
+        checked={draft.hidden}
+        onChange={(hidden) => setDraft({ ...draft, hidden })}
+      />
       {message ? (
         <p role="alert" className="ach-warning ach-warning--error">
           {message}

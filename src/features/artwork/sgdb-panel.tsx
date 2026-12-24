@@ -1,3 +1,4 @@
+import { PickMenu } from '@/components/menu/pick-menu'
 import { useEffect, useRef, useState } from 'react'
 import {
   useInfiniteQuery,
@@ -304,58 +305,47 @@ export function SgdbPanel({
               </button>
             ))}
           </div>
-          <label className="sh-sgdb__select">
-            Style
-            <select
-              value={filters.style ?? ''}
-              onChange={(event) =>
-                setFilters({ ...filters, style: event.target.value || null })
-              }
-            >
-              <option value="">Any</option>
-              {styles.map((style) => (
-                <option key={style} value={style}>
-                  {STYLE_NAMES[style] ?? style}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PickMenu
+            label="Style"
+            value={filters.style ?? ''}
+            options={[
+              { value: '', label: 'Any' },
+              ...styles.map((style) => ({
+                value: style,
+                label: STYLE_NAMES[style] ?? style,
+              })),
+            ]}
+            onChange={(style) =>
+              setFilters({ ...filters, style: style || null })
+            }
+          />
           {sizes.length ? (
-            <label className="sh-sgdb__select">
-              Size
-              <select
-                value={filters.dimension ?? ''}
-                onChange={(event) =>
-                  setFilters({
-                    ...filters,
-                    dimension: event.target.value || null,
-                  })
-                }
-              >
-                <option value="">Any</option>
-                {sizes.map((size) => (
-                  <option key={size} value={size}>
-                    {size.replace('x', ' × ')}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <label className="sh-sgdb__select">
-            Sort
-            <select
-              value={filters.sort}
-              onChange={(event) =>
-                setFilters({
-                  ...filters,
-                  sort: event.target.value as SgdbFilters['sort'],
-                })
+            <PickMenu
+              label="Size"
+              value={filters.dimension ?? ''}
+              options={[
+                { value: '', label: 'Any' },
+                ...sizes.map((size) => ({
+                  value: size,
+                  label: size.replace('x', ' × '),
+                })),
+              ]}
+              onChange={(size) =>
+                setFilters({ ...filters, dimension: size || null })
               }
-            >
-              <option value="liked">SteamGridDB order</option>
-              <option value="newest">Newest</option>
-            </select>
-          </label>
+            />
+          ) : null}
+          <PickMenu
+            label="Sort"
+            value={filters.sort}
+            options={[
+              { value: 'liked', label: 'SteamGridDB order' },
+              { value: 'newest', label: 'Newest' },
+            ]}
+            onChange={(sort) =>
+              setFilters({ ...filters, sort: sort as SgdbFilters['sort'] })
+            }
+          />
         </div>
       ) : null}
       {images.isError ? (

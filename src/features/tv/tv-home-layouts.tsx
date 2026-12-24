@@ -8,11 +8,12 @@ import {
   storeLabel,
 } from '@/components/library/game-text'
 import { ArtFallback } from '@/components/library/game-art'
-import { SaveStatus } from '@/components/library/save-status'
+import { GameSaveStatus } from '@/components/library/save-status'
 import { useSaveSummary } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import { ago, useLibraryCounts } from '@/features/shell/shell-data'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
 import type { LibraryItem } from '@/lib/ipc'
 import {
   FAVORITE_HINT,
@@ -280,7 +281,7 @@ function InspectorPreview({
       </div>
       <Stats game={game} />
       <div className="tv-inspector__saves">
-        <SaveStatus status={game.saveStatus ?? 'local'} />
+        <GameSaveStatus game={game} />
         <span className="tv-inspector__saves-line">{savesLine(saves)}</span>
         <button
           type="button"
@@ -318,6 +319,7 @@ export function Shelf({
 }) {
   const { meta } = useHeroFacts(game)
   const saves = useSaveSummary(game?.id ?? '')
+  const gone = useSaveFolderGone(game?.id ?? '')
   return (
     <section className="tv-screen tv-home tv-shelf" aria-label="Home">
       <TvPan>
@@ -345,8 +347,8 @@ export function Shelf({
               <div className="tv-hero-meta">{meta}</div>
               <div className="tv-hero-chips">
                 <span className="tv-chip">
-                  <SaveStatus status={game.saveStatus ?? 'local'} />
-                  {saves.lastBackupAt
+                  <GameSaveStatus game={game} />
+                  {saves.lastBackupAt && !gone
                     ? ` · backed up ${ago(saves.lastBackupAt)}`
                     : ''}
                 </span>
@@ -464,7 +466,7 @@ export function Wall({ open }: { open: (game: LibraryItem) => void }) {
             ]
               .filter(Boolean)
               .join(' · ')}{' '}
-            <SaveStatus status={game.saveStatus ?? 'local'} />
+            <GameSaveStatus game={game} />
           </div>
         </div>
       ) : null}

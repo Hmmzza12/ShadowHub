@@ -116,6 +116,8 @@ export function Toggle({
 export interface Option {
   value: string
   label: string
+  /** Shown, but can't be chosen. */
+  disabled?: boolean
 }
 
 /** A dropdown whose list is made of buttons, so Up, Down and Enter (or the D-pad and A) choose from it. */
@@ -141,7 +143,7 @@ export function Dropdown({
     if (open)
       (
         box.current?.querySelector<HTMLElement>('[aria-selected="true"]') ??
-        box.current?.querySelector<HTMLElement>('[role="option"]')
+        box.current?.querySelector<HTMLElement>('[role="option"]:enabled')
       )?.focus()
   }, [open])
   const move = (event: KeyboardEvent) => {
@@ -155,7 +157,9 @@ export function Dropdown({
       return
     }
     const items = [
-      ...(box.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+      ...(box.current?.querySelectorAll<HTMLElement>(
+        '[role="option"]:enabled',
+      ) ?? []),
     ]
     const at = items.indexOf(document.activeElement as HTMLElement)
     const step =
@@ -198,10 +202,12 @@ export function Dropdown({
           void tvModal
             .pick({
               title: label,
-              options: options.map((option) => ({
-                id: option.value,
-                label: option.label,
-              })),
+              options: options
+                .filter((option) => !option.disabled)
+                .map((option) => ({
+                  id: option.value,
+                  label: option.label,
+                })),
               selected: value,
             })
             .then((picked) => {
@@ -225,6 +231,7 @@ export function Dropdown({
               type="button"
               role="option"
               aria-selected={option.value === value}
+              disabled={option.disabled}
               className="sh-pw__option"
               onClick={() => {
                 setOpen(false)

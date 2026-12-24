@@ -404,6 +404,7 @@
   font-size: var(--sh-size-body);
   line-height: var(--sh-leading-body);
   color: var(--sh-text-2);
+  text-wrap: pretty;
 }
 .sh-dialog--compact p {
   font-size: var(--sh-size-small);

@@ -26,7 +26,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.sh-statp__tabs button {
+.sh-statp__tabs > button {
   min-height: 36px;
   padding: 0 16px;
   border: 1px solid var(--sh-line-2, var(--sh-border));
@@ -35,19 +35,11 @@
   color: var(--sh-text-2);
   font: inherit;
 }
-.sh-statp__tabs button[aria-pressed='true'] {
+.sh-statp__tabs > button[aria-pressed='true'] {
   background: var(--sh-foreground);
   border-color: var(--sh-foreground);
   color: var(--sh-background);
   font-weight: var(--sh-weight-strong, 600);
-}
-.sh-statp__yearpick select {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--sh-line-2, var(--sh-border));
-  border-radius: var(--sh-radius-pill);
-  background: var(--sh-raise);
-  color: var(--sh-foreground);
 }
 .sh-statp__empty {
   margin: 0;

@@ -3,3 +3,6 @@ contact_links:
   - name: Questions and help
     url: https://discord.gg/WGrCmgpsEG
     about: Ask on Discord. Issues are for bugs and ideas.
+  - name: What's new
+    url: https://shadowhub-launcher.pages.dev/changelog
+    about: See what changed in the newest version.

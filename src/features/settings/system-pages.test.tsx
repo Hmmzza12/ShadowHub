@@ -68,15 +68,13 @@ describe('System and About', () => {
     Object.assign(globalThis, { __BETA__: true })
     try {
       vi.spyOn(appIpc, 'about').mockResolvedValue({
-        version: '0.9.0-beta.3',
+        version: '0.10.0',
         portable: false,
         dataFolder: 'C:\\Data',
         edition: 'beta',
       })
       render(<AboutPage />, { wrapper })
-      expect(
-        await screen.findByText(/^Beta · Version 0\.9\.0-beta\.3/),
-      ).toBeVisible()
+      expect(await screen.findByText(/^Beta · Version 0\.10\.0/)).toBeVisible()
       expect(screen.getByText(/Cloud arrives after the beta/)).toBeVisible()
     } finally {
       Object.assign(globalThis, { __BETA__: false })

@@ -1,45 +1,28 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { Icon } from '@/components/icons'
 import { SmallGameArt } from '@/features/artwork/small-game-art'
-import { libraryIpc, type LibrarySource } from '@/lib/ipc'
-import { manualIpc } from '@/lib/manual-ipc'
+import { libraryIpc } from '@/lib/ipc'
 import {
-  samePath,
   saveError,
-  saveIpc,
+  type MissingFolder,
   type SaveProfileView,
   type SaveView,
 } from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
-import { AddProfile, FoundFolders, JsonRule } from './save-rule-add'
-import type { NewProfile } from './save-rule-data'
 import {
-  SaveActionDialog,
-  SaveProfile,
-  type FolderState,
-  type SaveAction,
-} from './save-rule-profile'
+  InterruptedRestores,
+  SaveRuleBody,
+  type RuleGame,
+} from './save-rule-body'
+import { useMissingFolders } from '@/features/saves/missing-folders'
+import { useFolderState } from './save-rule-folders'
+import { SaveActionDialog, type SaveAction } from './save-rule-profile'
 import { Chip, Segmented } from './settings-controls'
 import './save-rules.css'
 
 const PAGE = 50
-const PENDING = ['prepared', 'applying', 'needs_recovery']
-
-/** A game in the list: from the library, or known only by its save profile (a hidden or removed game). */
-interface RuleGame {
-  id: string
-  title: string
-  coverId?: string | null
-  sources: LibrarySource[]
-}
 
 /**
  * Settings › Save rules, SAVE PROFILES: every game with its folders. A row opens to its save profiles; more
@@ -72,12 +55,7 @@ export function SaveProfiles({
     placeholderData: keepPreviousData,
     retry: false,
   })
-  const missing = useQuery({
-    queryKey: ['saves', 'missing-folders'],
-    queryFn: saveIpc.missingRoots,
-    refetchInterval: 30_000,
-    retry: false,
-  })
+  const missing = useMissingFolders()
   const profiles = useMemo(() => {
     const map = new Map<string, SaveProfileView[]>()
     for (const profile of view?.profiles ?? [])
@@ -101,45 +79,13 @@ export function SaveProfiles({
     }
     return listed
   }, [games.data, games.hasNextPage, profiles, search, show, view?.gameTitles])
-  const interrupted = (view?.jobs ?? []).filter(
-    (job) => PENDING.includes(job.state) || job.errorCode,
-  )
   const pick = (next: 'saves' | 'all') => {
     setShow(next)
     setOpen(null)
   }
   return (
     <>
-      {interrupted.map((job) => {
-        const owner = view?.profiles.find((p) => p.profile.id === job.profileId)
-        const title =
-          (owner && view?.gameTitles[owner.profile.gameId]) ?? 'A game'
-        return (
-          <div
-            key={job.id}
-            className="sh-alert sh-alert--warning sh-srule__alert"
-            role="alert"
-          >
-            <span>
-              <b>A restore of {title} did not finish.</b>{' '}
-              {job.errorCode
-                ? saveError(job.errorCode)
-                : 'Check it before backing up or restoring again.'}{' '}
-              Safety copy from {new Date(job.createdAt).toLocaleString()}.
-            </span>
-            <span className="sh-alert__actions">
-              <Button
-                disabled={view?.busy}
-                onClick={() =>
-                  setAction({ kind: 'recover', id: job.id, title })
-                }
-              >
-                Recover originals…
-              </Button>
-            </span>
-          </div>
-        )
-      })}
+      <InterruptedRestores view={view} act={setAction} />
       <div className="sh-set-grp">
         <div className="sh-srule__tools">
           <label className="sh-srule__search">
@@ -180,7 +126,7 @@ export function SaveProfiles({
                 key={game.id}
                 game={game}
                 profiles={profiles.get(game.id) ?? []}
-                missing={missing.data}
+                missing={missing}
                 open={open === game.id}
                 onToggle={() => setOpen(open === game.id ? null : game.id)}
                 busy={view.busy}
@@ -250,12 +196,6 @@ export function SaveProfiles({
   )
 }
 
-type Panel =
-  | { kind: 'add'; start: NewProfile }
-  | { kind: 'json' }
-  | { kind: 'found' }
-  | null
-
 function GameRule({
   game,
   profiles,
@@ -268,55 +208,19 @@ function GameRule({
   game: RuleGame
   profiles: SaveProfileView[]
   /** Folders that can't be found; undefined until this PC has been checked. */
-  missing: string[] | undefined
+  missing: MissingFolder[] | undefined
   open: boolean
   onToggle: () => void
   busy: boolean
   act: (action: SaveAction) => void
 }) {
-  const client = useQueryClient()
-  const [panel, setPanel] = useState<Panel>(null)
-  const [notice, setNotice] = useState('')
-  const active = profiles.filter((p) => p.profile.active)
-  const roots = active.flatMap((p) => p.roots)
-  // The same look in Steam's save folder as on the game's page: a folder it finds too is Steam's.
-  const found = useQuery({
-    queryKey: ['saves', 'discover', game.id],
-    queryFn: () => saveIpc.discover(game.id, null),
-    enabled: roots.length > 0,
-    staleTime: 5 * 60_000,
-    retry: false,
-  })
-  const look = useMutation({
-    mutationFn: () => saveIpc.discover(game.id, null),
-    onSuccess: (candidates) => {
-      client.setQueryData(['saves', 'discover', game.id], candidates)
-      setPanel(candidates.length ? { kind: 'found' } : null)
-      setNotice(
-        candidates.length
-          ? ''
-          : 'Nothing in Steam’s save folder for this game. Add the exact folder.',
-      )
-    },
-  })
-  const folder = useMutation({
-    mutationFn: () =>
-      manualIpc.pickFolder(`Choose where ${game.title} keeps its saves`),
-    onSuccess: (path) => {
-      if (path)
-        setPanel({ kind: 'add', start: { name: 'Saves', roots: [{ path }] } })
-    },
-  })
-  const state: FolderState = {
-    missing: (id) => missing?.includes(id) ?? false,
-    automatic: (path) =>
-      found.data
-        ? found.data.some((c) => c.available && samePath(c.path, path))
-        : null,
-  }
+  const { state, roots, known, checked } = useFolderState(
+    game.id,
+    profiles,
+    missing,
+  )
   const gone = roots.filter((root) => state.missing(root.id)).length
   const mine = roots.filter((r) => state.automatic(r.path) === false).length
-  const checked = missing !== undefined && !found.isPending
   const folders = `${roots.length} ${roots.length === 1 ? 'folder' : 'folders'}`
   const line = !profiles.length
     ? 'No save folder yet'
@@ -324,7 +228,7 @@ function GameRule({
       ? 'Turned off · its copies are kept'
       : gone
         ? `${folders} · ${gone === roots.length ? 'not found on this PC' : `${gone} not found on this PC`}`
-        : !found.data
+        : !known
           ? folders
           : mine === 0
             ? `${folders} · Steam’s save folder`
@@ -337,11 +241,7 @@ function GameRule({
         className="sh-srule__head"
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
-        onClick={() => {
-          setPanel(null)
-          setNotice('')
-          onToggle()
-        }}
+        onClick={onToggle}
       >
         <SmallGameArt
           gameId={game.id}
@@ -368,99 +268,14 @@ function GameRule({
         <span className="sh-srule__turn" aria-hidden="true" />
       </button>
       {open ? (
-        <div className="sh-srule__body" id={bodyId}>
-          {profiles.map((profile) => (
-            <SaveProfile
-              key={profile.profile.id}
-              data={profile}
-              title={game.title}
-              named={profiles.length > 1}
-              folders={state}
-              busy={busy}
-              act={act}
-            />
-          ))}
-          {!profiles.length && !panel ? (
-            <p className="sh-srule__none">
-              No save folder for this game yet. Add the folder where it keeps
-              its saves. If it’s a Steam game, SHADOW HUB can look in Steam’s
-              save folder.
-            </p>
-          ) : null}
-          {panel?.kind === 'add' ? (
-            <AddProfile
-              game={game}
-              start={panel.start}
-              onDone={(message) => {
-                setPanel(null)
-                setNotice(message)
-              }}
-            />
-          ) : panel?.kind === 'json' ? (
-            <JsonRule
-              game={game}
-              onUse={(start) => setPanel({ kind: 'add', start })}
-              onClose={() => setPanel(null)}
-            />
-          ) : (
-            <>
-              {panel?.kind === 'found' && found.data ? (
-                <FoundFolders
-                  found={found.data}
-                  onUse={(start) => setPanel({ kind: 'add', start })}
-                />
-              ) : null}
-              <div className="sh-srule__add">
-                <Button
-                  disabled={folder.isPending}
-                  onClick={() => {
-                    setNotice('')
-                    folder.mutate()
-                  }}
-                >
-                  + Add folder…
-                </Button>
-                <Button
-                  busy={look.isPending}
-                  busyLabel="Looking…"
-                  onClick={() => look.mutate()}
-                >
-                  Look in Steam’s save folder
-                </Button>
-                <span className="sh-srule__space" />
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    setPanel({
-                      kind: 'add',
-                      start: { name: 'Saves', roots: [] },
-                    })
-                  }
-                >
-                  Type exact paths
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setPanel({ kind: 'json' })}
-                >
-                  Use a JSON rule
-                </Button>
-              </div>
-            </>
-          )}
-          {notice ? (
-            <p className="sh-set-note" role="status">
-              {notice}
-            </p>
-          ) : null}
-          {look.isError || folder.isError ? (
-            <p className="sh-set-error" role="alert">
-              {look.isError
-                ? saveError(look.error)
-                : 'The folder dialog could not be shown.'}
-            </p>
-          ) : null}
-        </div>
+        <SaveRuleBody
+          id={bodyId}
+          game={game}
+          profiles={profiles}
+          folders={state}
+          busy={busy}
+          act={act}
+        />
       ) : null}
     </li>
   )

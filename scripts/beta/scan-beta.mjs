@@ -30,6 +30,24 @@ export function found(text, words) {
   return words.filter((word) => text.includes(word))
 }
 
+/** How often a program names one of `folders`, with either slash, as plain or as wide (UTF-16) text. */
+export function localPaths(bytes, folders) {
+  const plain = bytes.toString('latin1').toLowerCase()
+  const texts = folders.flatMap((folder) => {
+    const name = folder.toLowerCase()
+    return [name, name.replaceAll('\\', '/')]
+  })
+  return [...new Set(texts)].reduce(
+    (sum, text) =>
+      sum +
+      plain.split(text).length -
+      1 +
+      plain.split([...text].join('\0')).length -
+      1,
+    0,
+  )
+}
+
 export function scanBeta({ pageFolder, exePath }) {
   const files = readdirSync(pageFolder, { recursive: true })
     .map(String)

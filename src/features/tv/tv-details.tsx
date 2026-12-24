@@ -8,6 +8,7 @@ import { ArtFallback, HeroFallback } from '@/components/library/game-art'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { ago } from '@/features/shell/shell-data'
 import {
@@ -437,6 +438,7 @@ function Overview({
 }) {
   const achievements = useAchievements(gameId)
   const saves = useSaveSummary(gameId)
+  const gone = useSaveFolderGone(gameId)
   const main = facts.completion?.mainMinutes
   const cards = [
     achievements.data && achievements.data.total > 0 ? (
@@ -464,13 +466,15 @@ function Overview({
           : 'Not backed up yet'
       }
       line={
-        saves.conflict
-          ? 'Save conflict'
-          : saves.lastSyncAt
-            ? 'Cloud synced'
-            : saves.lastBackupAt
-              ? `Backed up ${ago(saves.lastBackupAt)}`
-              : undefined
+        gone
+          ? 'Save folder missing'
+          : saves.conflict
+            ? 'Save conflict'
+            : saves.lastSyncAt
+              ? 'Cloud synced'
+              : saves.lastBackupAt
+                ? `Backed up ${ago(saves.lastBackupAt)}`
+                : undefined
       }
     />,
     <TvStatCard
@@ -497,6 +501,7 @@ function OrbitOverview({
   steam: boolean
 }) {
   const saves = useSaveSummary(gameId)
+  const gone = useSaveFolderGone(gameId)
   const latest = news[0]
   return (
     <div className="tv-cards tv-orbit__cards">
@@ -509,13 +514,15 @@ function OrbitOverview({
       <div className="tv-card">
         <div className="tv-card__label">SAVES</div>
         <div className="tv-card__value">
-          {saves.conflict
-            ? 'Save conflict'
-            : saves.lastSyncAt
-              ? 'Cloud synced'
-              : saves.lastBackupAt
-                ? 'Backed up'
-                : 'Not backed up yet'}
+          {gone
+            ? 'Save folder missing'
+            : saves.conflict
+              ? 'Save conflict'
+              : saves.lastSyncAt
+                ? 'Cloud synced'
+                : saves.lastBackupAt
+                  ? 'Backed up'
+                  : 'Not backed up yet'}
         </div>
         {saves.snapshotCount ? (
           <div className="tv-card__line">

@@ -13,14 +13,15 @@ export const SORT_LABELS: Record<LibrarySort, string> = {
   rating: 'Your rating',
 }
 
-const SAVE_WORDS: Record<SaveStatus, string> = {
+const SAVE_WORDS: Record<SaveStatus | 'missing', string> = {
+  missing: 'Save folder missing',
   conflict: 'Save conflict',
   cloud: 'Cloud synced',
   backed_up: 'Backed up',
   local: 'Local only',
 }
 
-export function saveStatusWords(status: SaveStatus) {
+export function saveStatusWords(status: SaveStatus | 'missing') {
   return SAVE_WORDS[status]
 }
 

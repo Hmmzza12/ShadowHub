@@ -61,7 +61,15 @@ function show(profiles: SaveProfileView[], missing: string[] = []) {
       return { revision: 1, total: items.length, items } as never
     },
   )
-  vi.spyOn(saveIpc, 'missingRoots').mockResolvedValue(missing)
+  vi.spyOn(saveIpc, 'missingFolders').mockResolvedValue(
+    missing.map((rootId) => ({ rootId, gameId: 'g1', active: true })),
+  )
+  // Every folder can be used unless a test says why not.
+  if (!vi.isMockFunction(saveIpc.checkFolder))
+    vi.spyOn(saveIpc, 'checkFolder').mockResolvedValue({
+      fileCount: 2,
+      bytes: 2048,
+    })
   vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
   const view: SaveView = {
     profiles,
@@ -100,14 +108,22 @@ it('adds a chosen folder only after its exact path is approved', async () => {
   fireEvent.click(screen.getByRole('button', { name: '+ Add folder…' }))
   const add = await screen.findByRole('button', { name: 'Add profile' })
   expect(add).toBeDisabled()
-  fireEvent.click(screen.getByRole('switch', { name: /^I checked these/ }))
+  fireEvent.click(
+    await screen.findByRole('switch', { name: /^I checked these/ }),
+  )
+  // The chosen folder is shown; its exact path can still be changed behind Advanced.
+  expect(screen.queryByLabelText(/^Exact files or folders/)).toBeNull()
+  expect(screen.getByText('E:\\Synthetic\\Saves')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
   // Changing the path asks for the approval again.
   fireEvent.change(screen.getByLabelText(/^Exact files or folders/), {
     target: { value: 'E:\\Synthetic\\Other' },
   })
   expect(add).toBeDisabled()
   expect(create).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('switch', { name: /^I checked these/ }))
+  fireEvent.click(
+    await screen.findByRole('switch', { name: /^I checked these/ }),
+  )
   fireEvent.click(add)
   await waitFor(() =>
     expect(create).toHaveBeenCalledWith(
@@ -121,6 +137,52 @@ it('adds a chosen folder only after its exact path is approved', async () => {
       ],
       null,
     ),
+  )
+})
+
+it('+ Add folder… refuses a folder that can’t be used at once, and shows no form', async () => {
+  vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('E:\\Library')
+  vi.spyOn(saveIpc, 'checkFolder').mockRejectedValue('save_root_library')
+  show([profile([root('r1', 'E:\\A')])])
+  await openRow(/^Ashen Gate/)
+  fireEvent.click(screen.getByRole('button', { name: '+ Add folder…' }))
+  const refused = await screen.findByRole('dialog', {
+    name: 'This folder can’t be used',
+  })
+  expect(within(refused).getByText('E:\\Library')).toBeVisible()
+  expect(within(refused).getByRole('alert')).toHaveTextContent(
+    'This folder holds a whole game library',
+  )
+  fireEvent.click(within(refused).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.queryByRole('button', { name: 'Add profile' })).toBeNull()
+})
+
+it('typed paths: the one that can’t be used says why, and nothing can be approved', async () => {
+  vi.spyOn(saveIpc, 'checkFolder').mockImplementation(async (_game, root) => {
+    if (root.path === 'E:\\Big') throw 'save_folder_too_many_files:5120'
+    return { fileCount: 1, bytes: 10 }
+  })
+  show([profile([root('r1', 'E:\\A')])])
+  await openRow(/^Ashen Gate/)
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Type exact paths' }))
+  fireEvent.change(screen.getByLabelText(/^Exact files or folders/), {
+    target: { value: 'E:\\Small\nE:\\Big' },
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'E:\\Big: This folder has 5,120 files.',
+  )
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add profile' })).toBeNull()
+  // Another folder takes the place of that one.
+  vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('E:\\Other')
+  fireEvent.click(screen.getByRole('button', { name: 'Choose another folder' }))
+  expect(
+    await screen.findByRole('switch', { name: /^I checked these/ }),
+  ).not.toBeChecked()
+  expect(screen.getByLabelText(/^Exact files or folders/)).toHaveValue(
+    'E:\\Small\nE:\\Other',
   )
 })
 
@@ -231,6 +293,8 @@ it('says which line of a JSON rule is wrong, and the app’s own check has the l
   expect(badJsonLine('{\n  "a": [1')).toBe(2)
   show([profile([root('r1', 'E:\\A')])])
   await openRow(/^Ashen Gate/)
+  expect(screen.queryByRole('button', { name: 'Use a JSON rule' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
   fireEvent.click(screen.getByRole('button', { name: 'Use a JSON rule' }))
   const text = screen.getByLabelText('Save rule as JSON')
   // The example is in the app's own format, for this game.

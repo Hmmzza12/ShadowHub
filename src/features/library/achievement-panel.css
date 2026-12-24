@@ -168,21 +168,7 @@
   font-weight: 700;
 }
 .ach-sort {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin-left: auto;
-  color: var(--sh-text-2);
-  font-size: 13px;
-}
-.ach-sort select {
-  min-height: 36px;
-  padding-inline: 12px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--sh-raise);
-  color: var(--sh-foreground);
-  font: inherit;
 }
 .ach-options {
   position: relative;
@@ -492,14 +478,6 @@
 .ach-correction label {
   font-weight: 600;
 }
-.ach-correction input {
-  min-height: 2.75rem;
-  padding-inline: 0.6rem;
-  border: 1px solid var(--sh-line-2, var(--sh-line));
-  border-radius: 0.4rem;
-  background: var(--sh-background);
-  color: var(--sh-foreground);
-}
 
 /* Tracked by hand (Round 3A): the tick and its date, the editor, and the row's own actions */
 .ach-empty__actions {
@@ -513,20 +491,11 @@
   justify-items: end;
   gap: 6px;
 }
-.ach-tick__box,
-.ach-editor__check {
+.ach-tick__box {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  cursor: pointer;
-}
-.ach-tick__box input,
-.ach-editor__check input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--sh-accent);
 }
 .ach-row--unlocked .ach-tick__box {
   color: var(--sh-accent-text, var(--sh-accent));
@@ -706,14 +675,6 @@
   gap: 4px;
   color: var(--sh-text-2);
   font-size: 12.5px;
-}
-.ach-pick__field select {
-  max-width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--sh-line-2, var(--sh-line));
-  border-radius: 8px;
-  background: var(--sh-sunk);
-  color: var(--sh-foreground);
 }
 .ach-pick__note {
   margin: 0;

@@ -7,7 +7,13 @@ import { useIsStudio } from '@/features/appearance/appearance-context'
 import { formatBytes } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
 import { ago } from '@/features/shell/shell-data'
-import { manualIpc } from '@/lib/manual-ipc'
+import {
+  AskedPath,
+  FolderHolds,
+  FolderRefusal,
+  RefusedFolder,
+} from '@/features/saves/chosen-folder'
+import { chooseFolder, type ChosenFolder } from '@/features/saves/folder-check'
 import {
   plainPath,
   saveError,
@@ -19,7 +25,7 @@ import {
   type SaveSnapshot,
 } from '@/lib/save-ipc'
 import { cn } from '@/lib/utils'
-import { NO_FILTERS } from './save-rule-data'
+import { filterWords, NO_FILTERS } from './save-rule-data'
 import { ConsentRow } from './settings-controls'
 
 const COPIES = 20
@@ -54,8 +60,11 @@ export type SaveAction =
       kind: 'change'
       data: SaveProfileView
       root: SaveRoot
-      path: string
+      /** The one chosen instead, and what the check said about it. */
+      folder: ChosenFolder
       title: string
+      /** The folder it replaces can't be found. */
+      gone: boolean
     }
 
 function filtersOf(root: SaveRoot): SaveFilters {
@@ -69,6 +78,16 @@ function filtersOf(root: SaveRoot): SaveFilters {
   }
 }
 
+/** Asks for the folder that takes the place of `root`, and checks it next to the profile's other folders. */
+function chooseInstead(data: SaveProfileView, root: SaveRoot, title: string) {
+  return chooseFolder(
+    data.profile.gameId,
+    `Choose where ${title} keeps its saves now`,
+    filtersOf(root),
+    data.roots.filter((r) => r.id !== root.id).map((r) => r.path),
+  )
+}
+
 /** One save profile of a game: its folders, its copies and its settings. */
 export function SaveProfile({
   data,
@@ -77,6 +96,7 @@ export function SaveProfile({
   folders,
   busy,
   act,
+  start,
 }: {
   data: SaveProfileView
   title: string
@@ -85,13 +105,17 @@ export function SaveProfile({
   folders: FolderState
   busy: boolean
   act: (action: SaveAction) => void
+  /** Which part is open at first; left out, the theme decides. */
+  start?: 'copies' | 'closed'
 }) {
   const client = useQueryClient()
   const p = data.profile
   // ST7: in Studio the version history is the list you see, not a closed disclosure.
   const studio = useIsStudio()
   const [part, setPart] = useState<'copies' | 'settings' | null>(
-    studio && data.history.length ? 'copies' : null,
+    data.history.length && (start ? start === 'copies' : studio)
+      ? 'copies'
+      : null,
   )
   const [notice, setNotice] = useState('')
   const run = useMutation({
@@ -103,12 +127,10 @@ export function SaveProfile({
     },
   })
   const locked = busy || run.isPending
-  const change = (root: SaveRoot) =>
+  const change = (root: SaveRoot, gone: boolean) =>
     run.mutate(async () => {
-      const path = await manualIpc.pickFolder(
-        `Choose where ${title} keeps its saves now`,
-      )
-      if (path) act({ kind: 'change', data, root, path, title })
+      const folder = await chooseInstead(data, root, title)
+      if (folder) act({ kind: 'change', data, root, folder, title, gone })
       return ''
     })
   const last = data.history[0]
@@ -158,16 +180,7 @@ export function SaveProfile({
               </div>
               {p.active ? (
                 <span className="sh-srule__do">
-                  {gone ? (
-                    <Button
-                      variant="ghost"
-                      disabled={locked}
-                      aria-label={`Change ${plainPath(root.path)}`}
-                      onClick={() => change(root)}
-                    >
-                      Change…
-                    </Button>
-                  ) : (
+                  {gone ? null : (
                     <Button
                       variant="ghost"
                       aria-label={`Open ${plainPath(root.path)}`}
@@ -178,9 +191,17 @@ export function SaveProfile({
                         })
                       }
                     >
-                      Open folder
+                      Open
                     </Button>
                   )}
+                  <Button
+                    variant="ghost"
+                    disabled={locked}
+                    aria-label={`Change ${plainPath(root.path)}`}
+                    onClick={() => change(root, gone)}
+                  >
+                    Change…
+                  </Button>
                   <Button
                     variant="ghost"
                     disabled={locked}
@@ -319,19 +340,15 @@ function ProfileSettings({
       />
       <ul className="sh-srule__scope" aria-label="How each folder is read">
         {data.roots.map((root) => {
-          const filters = filtersOf(root)
-          const only = [...filters.extensions, ...filters.include]
           return (
             <li key={root.id}>
               <span className="sh-srule__path" title={plainPath(root.path)}>
                 {plainPath(root.path)}
               </span>
               <span>
-                {root.kind === 'file' ? 'One file' : 'Folder'} ·{' '}
-                {only.length ? `only ${only.join(', ')}` : 'everything in it'}
-                {filters.exclude.length
-                  ? `, not ${filters.exclude.join(', ')}`
-                  : ''}
+                {root.kind === 'file'
+                  ? 'One file'
+                  : `Folder · ${filterWords(filtersOf(root))}`}
               </span>
             </li>
           )
@@ -592,7 +609,7 @@ export function SaveActionDialog({
             action.kind === 'change'
               ? [
                   ...kept,
-                  { path: action.path, filters: filtersOf(action.root) },
+                  { path: action.folder.path, filters: filtersOf(action.root) },
                 ]
               : kept
           if (next.length) {
@@ -626,14 +643,21 @@ export function SaveActionDialog({
   const lost = useMutation({
     mutationFn: async () => {
       if (action.kind !== 'backup') return
-      const missing = await saveIpc.missingRoots()
+      const missing = (await saveIpc.missingFolders()).map((m) => m.rootId)
       const root =
         action.data.roots.find((r) => missing.includes(r.id)) ??
         action.data.roots[0]
-      const path = await manualIpc.pickFolder(
-        `Choose where ${action.title} keeps its saves now`,
-      )
-      if (root && path) onAct({ ...action, kind: 'change', root, path: path })
+      if (!root) return
+      const folder = await chooseInstead(action.data, root, action.title)
+      if (folder) onAct({ ...action, kind: 'change', root, folder, gone: true })
+    },
+  })
+  // The one chosen can't be used: another one is asked about in its place.
+  const again = useMutation({
+    mutationFn: async () => {
+      if (action.kind !== 'change') return
+      const folder = await chooseInstead(action.data, action.root, action.title)
+      if (folder) onAct({ ...action, folder })
     },
   })
   const missingFolder = MISSING.includes(saveErrorCode(run.error))
@@ -676,7 +700,7 @@ export function SaveActionDialog({
     },
     change: {
       title: `Use this folder for ${action.title}?`,
-      body: `It replaces the one that can’t be found. Copies of the old folder are kept.${others}`,
+      body: `It replaces ${action.kind === 'change' && action.gone ? 'the one that can’t be found' : 'the folder used now'}. Copies of the old folder are kept.${others}`,
       go: 'Use this folder',
       agree: 'I checked this exact path and allow local backups of it.',
     },
@@ -685,13 +709,22 @@ export function SaveActionDialog({
     action.kind === 'reuse'
       ? action.data.roots.map((root) => root.path)
       : action.kind === 'change'
-        ? [action.path]
+        ? [action.folder.path]
         : action.kind === 'remove'
           ? [action.root.path]
           : []
   const cancel = () => {
     if (!run.isPending) onClose()
   }
+  if (action.kind === 'change' && action.folder.refused)
+    return (
+      <RefusedFolder
+        folder={action.folder}
+        choosing={again.isPending}
+        onAgain={() => again.mutate()}
+        onCancel={onClose}
+      />
+    )
   return (
     <ModalDialog
       open
@@ -720,49 +753,54 @@ export function SaveActionDialog({
         </>
       }
     >
-      {paths.map((path) => (
-        <p key={path} className="sh-srule__ask">
-          {plainPath(path)}
-        </p>
-      ))}
-      {action.kind === 'restore' ? (
-        <p className="sh-srule__ask">
-          {new Date(action.snapshot.createdAt).toLocaleString()} ·{' '}
-          {formatBytes(action.snapshot.totalBytes)}
-        </p>
-      ) : null}
-      {text.agree ? (
-        <ConsentRow
-          label={text.agree}
-          checked={agreed}
-          onChange={setAgreed}
-          disabled={run.isPending}
-        />
-      ) : null}
-      {run.isPending && action.kind !== 'backup' ? (
-        <p className="sh-set-note" role="status">
-          Don’t close SHADOW HUB until this is done.
-        </p>
-      ) : null}
-      {run.isError ? (
-        <div className="sh-srule__failed">
-          <p className="sh-set-error" role="alert">
-            {missingFolder && action.kind === 'restore'
-              ? 'The save folder can’t be found, so nothing was restored. Connect its drive or put the folder back, then try again.'
-              : saveError(run.error)}
+      <div className="sh-chosen">
+        {paths.map((path) => (
+          <AskedPath key={path} path={path} />
+        ))}
+        {action.kind === 'change' ? (
+          <FolderHolds folder={action.folder} />
+        ) : null}
+        {action.kind === 'restore' ? (
+          <p>
+            {new Date(action.snapshot.createdAt).toLocaleString()} ·{' '}
+            {formatBytes(action.snapshot.totalBytes)}
           </p>
-          {missingFolder && action.kind === 'backup' ? (
-            <Button busy={lost.isPending} onClick={() => lost.mutate()}>
-              Change…
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {lost.isError ? (
-        <p className="sh-set-error" role="alert">
-          The folder dialog could not be shown. Try again.
-        </p>
-      ) : null}
+        ) : null}
+        {text.agree ? (
+          <ConsentRow
+            label={text.agree}
+            checked={agreed}
+            onChange={setAgreed}
+            disabled={run.isPending}
+          />
+        ) : null}
+        {run.isPending && action.kind !== 'backup' ? (
+          <p className="sh-set-note" role="status">
+            Don’t close SHADOW HUB until this is done.
+          </p>
+        ) : null}
+        {run.isError ? (
+          <div className="sh-srule__failed">
+            <FolderRefusal
+              reason={
+                missingFolder && action.kind === 'restore'
+                  ? 'The save folder can’t be found, so nothing was restored. Connect its drive or put the folder back, then try again.'
+                  : saveError(run.error)
+              }
+            />
+            {missingFolder && action.kind === 'backup' ? (
+              <Button busy={lost.isPending} onClick={() => lost.mutate()}>
+                Change…
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {lost.isError ? (
+          <p className="sh-set-error" role="alert">
+            The folder dialog could not be shown. Try again.
+          </p>
+        ) : null}
+      </div>
     </ModalDialog>
   )
 }

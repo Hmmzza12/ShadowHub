@@ -1,4 +1,4 @@
-// Builds SHADOW HUB 0.9 Beta: the page with VITE_BETA=1, the program with `--features beta`, one
+// Builds the SHADOW HUB beta: the page with VITE_BETA=1, the program with `--features beta`, one
 // per-user NSIS installer (unsigned), a scan of the result, and the installer plus its SHA-256 in
 // the folder given with --out. Never run the two halves apart: a half-applied beta would show
 // Cloud in the page or open it in the program.
@@ -14,9 +14,10 @@ import {
   readdirSync,
   writeFileSync,
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
 import { listsAddress } from './lists-address.mjs'
-import { scanBeta } from './scan-beta.mjs'
+import { localPaths, scanBeta } from './scan-beta.mjs'
 
 const outIndex = process.argv.indexOf('--out')
 if (outIndex < 0 || !process.argv[outIndex + 1]) {
@@ -41,6 +42,17 @@ if (lists) env.VITE_CLOUD_ENDPOINT = lists
 console.log('achievement lists:', lists || 'no server')
 delete env.VITE_TEST_SERVICE
 delete env.VITE_DESIGN_PREVIEW
+// Rust writes the place of its source files into the program. Name them without this PC's folders.
+const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo')
+delete env.RUSTFLAGS
+env.CARGO_ENCODED_RUSTFLAGS = [
+  `--remap-path-prefix=${root}=shadow-hub`,
+  `--remap-path-prefix=${cargoHome}=cargo`,
+].join('\x1f')
+// The same for the C libraries Rust builds (Microsoft's compiler; it drops this start of each path). From the
+// user's folder on, because some of them are built through Windows' short names (CARGO~1).
+env.CFLAGS = `/d1trimfile:${homedir()}${sep}`
+env.CXXFLAGS = env.CFLAGS
 
 const build = spawnSync(
   'npm',
@@ -63,6 +75,15 @@ if (Object.keys(scan.page).length) {
   console.error(
     'The page of this beta still carries Cloud or test-service words.',
   )
+  process.exit(1)
+}
+
+const leaks = localPaths(
+  readFileSync(join(root, 'src-tauri', 'target', 'release', 'shadow-hub.exe')),
+  [root, homedir()],
+)
+if (leaks) {
+  console.error('The program names folders of this PC, times:', leaks)
   process.exit(1)
 }
 
