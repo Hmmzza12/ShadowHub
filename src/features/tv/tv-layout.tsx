@@ -58,17 +58,13 @@ import { useUiPreferencesQuery } from '@/features/settings/ui-preferences'
 import { defaultUiPreferences } from '@/lib/ui-ipc'
 import { GlassBackdrop } from '@/features/appearance/glass/glass-backdrop'
 import { PlusBadge } from '@/components/shell/plus-badge'
+import { useSavesBadge } from '@/features/saves/saves-overview'
 import { ProfileAvatar } from '@/features/profile/profile-avatar'
 import { useProfile } from '@/features/profile/use-profile'
 import { useProfileState, useRunningGame } from '@/features/shell/shell-data'
 import { PropertiesDialog } from '@/features/details/properties-dialog'
 import { TvCanvas } from './tv-canvas'
-import {
-  useClock,
-  useSavesBadge,
-  useToggleFavorite,
-  useTvSettings,
-} from './tv-data'
+import { useClock, useToggleFavorite, useTvSettings } from './tv-data'
 import { tvFocus } from './tv-focus'
 import { closeGame, openLocked } from './tv-open'
 import { ArtworkHost } from '@/features/artwork/artwork-host'
@@ -340,7 +336,10 @@ export function TvLayout() {
         waited > 1500
           ? (focusables(
               document.querySelector('.tv-main') ?? document.body,
-            )[0] ?? scope?.querySelector<HTMLElement>('nav[aria-label="TV"] a'))
+            )[0] ??
+            scope?.querySelector<HTMLElement>(
+              'nav[aria-label="Shadow Mode"] a',
+            ))
           : null
       const landing = target ?? first
       if (landing) {
@@ -498,7 +497,7 @@ export function TvLayout() {
         if (
           action === 'down' &&
           from instanceof HTMLElement &&
-          from.closest('nav[aria-label="TV"]')
+          from.closest('nav[aria-label="Shadow Mode"]')
         ) {
           const entry =
             filterChip(scope) ??
@@ -788,7 +787,7 @@ export function TvLayout() {
                 }
               />
             ) : (
-              <nav className="tv-tabs" aria-label="TV" ref={tabs}>
+              <nav className="tv-tabs" aria-label="Shadow Mode" ref={tabs}>
                 {TABS.map(([to, label], index) => (
                   <Link
                     key={to}
@@ -836,16 +835,12 @@ export function TvLayout() {
                   <path d="M20 20l-3.5-3.5" />
                 </svg>
               </Link>
-              <span
-                className={
-                  badge === 'Saves safe'
-                    ? 'tv-badge'
-                    : 'tv-badge tv-badge--problem'
-                }
-              >
-                <span className="tv-badge__dot" aria-hidden="true" />
-                {badge}
-              </span>
+              {badge ? (
+                <span className={`tv-badge tv-badge--${badge.tone}`}>
+                  <span className="tv-badge__dot" aria-hidden="true" />
+                  {badge.text}
+                </span>
+              ) : null}
               <Link
                 to="/tv/profile"
                 className="tv-avatar"

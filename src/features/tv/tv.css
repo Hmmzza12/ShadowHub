@@ -98,6 +98,9 @@
 .tv-badge--problem .tv-badge__dot {
   background: var(--sh-problems);
 }
+.tv-badge--off .tv-badge__dot {
+  background: var(--sh-text-3);
+}
 .tv-avatar {
   display: inline-flex;
   border-radius: 50%;
@@ -621,6 +624,8 @@
 /* The cover grid's rows are measured: 12 px under the text keeps the next row's focus ring (6 px)
    off it. */
 .tv-library--portrait .tv-library__row {
+  /* The covers of a row stay in line when one game's strip needs a second line. */
+  align-items: start;
   padding-bottom: 12px;
 }
 .tv-library__rows {
@@ -2271,26 +2276,36 @@
   box-sizing: border-box;
   /* The same height with or without the bar, so the covers of a row line up. */
   min-height: 58px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-radius: 0 0 var(--sh-radius-tile, 12px) var(--sh-radius-tile, 12px);
   background: var(--sh-raise);
   color: var(--sh-text-2);
   font-size: var(--sh-tv-size-small, 16px);
   text-align: left;
 }
+/* Long numbers, or achievements ticked by hand: the achievements go on a line of their own, never cut in two. */
 .tv-strip__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
+  white-space: nowrap;
 }
 .tv-strip__ach {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 2px 4px;
   margin-left: auto;
 }
+/* The strip carries on from the art: no rounded corners between the two (the focused cover keeps its own). */
+.tv-cover:not(:focus):has(> [data-detail-strip]) > .tv-cover__art {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
 .tv-strip__hand {
-  padding: 0 6px;
+  padding: 0 4px;
   border: 1px solid var(--sh-line-2, var(--sh-line));
   border-radius: 5px;
   font-size: 0.85em;

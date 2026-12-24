@@ -138,6 +138,11 @@ function configure(
   vi.spyOn(playIpc, 'choices').mockResolvedValue([])
   vi.spyOn(windowIpc, 'power').mockResolvedValue()
   vi.spyOn(windowIpc, 'close').mockResolvedValue()
+  // One game, backed up and its folder there: the saves badge says "Saves safe".
+  vi.spyOn(saveIpc, 'view').mockResolvedValue(
+    saveView([snapshot('s1', Date.now() - 3_600_000)]),
+  )
+  vi.spyOn(saveIpc, 'missingFolders').mockResolvedValue([])
 }
 
 function open(path = '/tv') {
@@ -153,11 +158,11 @@ describe('TV shell', () => {
   it('opens old Couch mode links in Shadow Mode, with tabs, clock and the saves badge', async () => {
     configure()
     open('/couch')
-    const nav = await screen.findByRole('navigation', { name: 'TV' })
+    const nav = await screen.findByRole('navigation', { name: 'Shadow Mode' })
     // The saved choice (text tabs) arrives a moment after the first draw, which has the default icon bar.
     await waitFor(() =>
       expect(
-        within(screen.getByRole('navigation', { name: 'TV' }))
+        within(screen.getByRole('navigation', { name: 'Shadow Mode' }))
           .getAllByRole('link')
           .map((link) => link.textContent),
       ).toEqual([
@@ -170,12 +175,15 @@ describe('TV shell', () => {
       ]),
     )
     expect(
-      within(screen.getByRole('navigation', { name: 'TV' })).getByRole('link', {
-        name: 'Home',
-      }),
+      within(screen.getByRole('navigation', { name: 'Shadow Mode' })).getByRole(
+        'link',
+        {
+          name: 'Home',
+        },
+      ),
     ).toHaveAttribute('aria-current', 'page')
     expect(nav).toBeTruthy()
-    expect(screen.getByText('Saves safe')).toBeVisible()
+    expect(await screen.findByText('Saves safe')).toBeVisible()
   })
 
   it('shows Spotlight on Obsidian and Rows on Aurora unless a layout is chosen', async () => {
@@ -218,25 +226,25 @@ describe('TV shell', () => {
     const view = open('/tv/game/game-1')
     await screen.findByRole('tab', { name: 'Overview', selected: true })
     expect(document.querySelectorAll('header')).toHaveLength(1)
-    expect(screen.getAllByText('Saves safe')).toHaveLength(1)
+    expect(await screen.findAllByText('Saves safe')).toHaveLength(1)
     expect(document.querySelectorAll('.tv-clock')).toHaveLength(1)
     expect(document.querySelectorAll('.tv-avatar')).toHaveLength(1)
     expect(document.querySelector('.tv-top__back')).toHaveTextContent('Back')
-    expect(screen.queryByRole('navigation', { name: 'TV' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Shadow Mode' })).toBeNull()
     view.unmount()
     open('/tv/library')
-    await screen.findByRole('navigation', { name: 'TV' })
+    await screen.findByRole('navigation', { name: 'Shadow Mode' })
     expect(document.querySelectorAll('header')).toHaveLength(1)
-    expect(screen.getAllByText('Saves safe')).toHaveLength(1)
+    expect(await screen.findAllByText('Saves safe')).toHaveLength(1)
   })
 
   it('LT and RT switch the top tabs on every TV screen; LB and RB leave the tabs alone (C3)', async () => {
     configure()
     open('/tv/library')
-    await screen.findByRole('navigation', { name: 'TV' })
+    await screen.findByRole('navigation', { name: 'Shadow Mode' })
     const current = () =>
       screen
-        .getByRole('navigation', { name: 'TV' })
+        .getByRole('navigation', { name: 'Shadow Mode' })
         .querySelector('[aria-current="page"]')?.textContent
     expect(current()).toBe('Library')
     // pageDown is RT, pageUp is LT: Library, Store, Wishlist, and back.
@@ -776,9 +784,12 @@ describe('TV Home layouts (part B)', () => {
     )
     // The nav tabs stay where they were.
     expect(
-      within(screen.getByRole('navigation', { name: 'TV' })).getByRole('link', {
-        name: 'Home',
-      }),
+      within(screen.getByRole('navigation', { name: 'Shadow Mode' })).getByRole(
+        'link',
+        {
+          name: 'Home',
+        },
+      ),
     ).toHaveAttribute('aria-current', 'page')
   })
 
@@ -816,7 +827,7 @@ describe('TV Home layouts (part B)', () => {
     ).toBeVisible()
     // Search is not a tab: none of them is marked current.
     expect(
-      within(screen.getByRole('navigation', { name: 'TV' }))
+      within(screen.getByRole('navigation', { name: 'Shadow Mode' }))
         .getAllByRole('link')
         .filter((link) => link.getAttribute('aria-current')),
     ).toHaveLength(0)
@@ -989,9 +1000,11 @@ describe('TV quick menu (D60)', () => {
       vi.restoreAllMocks()
       const backedUp = saveView([snapshot('s1', Date.now() - 120_000)])
       backedUp.profiles[0]!.profile.gameId = 'game-0'
-      vi.spyOn(saveIpc, 'view').mockResolvedValue(backedUp)
       vi.spyOn(cloudIpc, 'view').mockRejectedValue(new Error('offline'))
-      const { menu } = await openOver({ theme })
+      const { menu } = await openOver({
+        theme,
+        before: () => vi.mocked(saveIpc.view).mockResolvedValue(backedUp),
+      })
       expect(menu.querySelector('.tv-quick__title')).toHaveTextContent(
         'A Game 0',
       )
@@ -1083,12 +1096,14 @@ describe('TV quick menu (D60)', () => {
   it('without a game it is headed Shadow Mode with Saves safe, and focus is on Home layout', async () => {
     configure()
     open('/tv/settings')
-    await screen.findByRole('navigation', { name: 'TV' })
+    await screen.findByRole('navigation', { name: 'Shadow Mode' })
     tvFocus.set(null)
     act(() => emitAction('menu'))
     const menu = await screen.findByRole('dialog', { name: 'Quick menu' })
     expect(within(menu).getByText('Shadow Mode')).toBeVisible()
-    expect(within(menu).getByText('Saves safe')).toBeVisible()
+    expect(await within(menu).findByText('Saves safe')).toBeVisible()
+    expect(within(menu).getByText('SHADOW MODE')).toBeVisible()
+    expect(within(menu).queryByText(/\bTV\b/)).toBeNull()
     expect(within(menu).queryByRole('button', { name: 'Play' })).toBeNull()
     expect(within(menu).queryByRole('button', { name: /^Favorite/ })).toBeNull()
     expect(document.activeElement).toHaveAccessibleName(/Home layout/)
@@ -1459,6 +1474,158 @@ describe('Shadow Mode settings (Batch E-TV)', () => {
       expect(screen.getByRole('button', { name: /Appearance/ })).toHaveFocus(),
     )
   })
+})
+
+describe('Shadow Mode settings: changing the theme keeps the place', () => {
+  const row = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-tv-setting="${id}"]`)!
+  const ORDER = ['obsidian', 'aurora', 'studio', 'glass']
+  /** The theme the page is drawn in now; the settings store the one asked for, as the app does. */
+  function start(theme: string) {
+    configure({ theme })
+    let resolvedThemeId = theme
+    vi.spyOn(appearanceIpc, 'update').mockImplementation(async (next) => {
+      resolvedThemeId = next.themeId
+      return {
+        ...fallbackAppearance,
+        activeThemeId: resolvedThemeId,
+        resolvedThemeId,
+      }
+    })
+    vi.spyOn(uiIpc, 'get').mockResolvedValue(defaultUiPreferences)
+    vi.spyOn(uiIpc, 'save').mockImplementation(async (next) => next)
+    return () => resolvedThemeId
+  }
+  const drawn = (theme: string) =>
+    waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe(theme)
+      expect(document.querySelector('.tv-set--aurora') !== null).toBe(
+        theme === 'aurora',
+      )
+    })
+  /** Opens the settings in a theme, then one of its pages with the controller's A. */
+  async function openPage(theme: string, page: string) {
+    const now = start(theme)
+    open('/tv/settings')
+    await drawn(theme)
+    const home = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        `[data-tv-category="${page}"]`,
+      )
+      expect(found).not.toBeNull()
+      return found!
+    })
+    act(() => home.focus())
+    act(() => emitAction('confirm'))
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute('data-tv-setting'),
+    )
+    return now
+  }
+  const steps: [string, (by: 1 | -1) => void][] = [
+    ['the controller', (by) => emitAction(by === 1 ? 'right' : 'left')],
+    ['L1 and R1', (by) => emitAction(by === 1 ? 'next' : 'previous')],
+    [
+      'the keyboard',
+      (by) =>
+        void fireEvent.keyDown(document.activeElement!, {
+          key: by === 1 ? 'ArrowRight' : 'ArrowLeft',
+        }),
+    ],
+  ]
+
+  it.each(steps)(
+    'Appearance: ‹ › with %s goes through every theme and back, on the same row',
+    async (_, press) => {
+      const now = await openPage('obsidian', 'appearance')
+      expect(row('theme')).toHaveFocus()
+      const themes = [...ORDER.slice(1), ORDER[0]!]
+      for (const [by, order] of [
+        [1, themes],
+        [-1, [...ORDER].reverse()],
+      ] as const)
+        for (const theme of order) {
+          act(() => press(by))
+          await drawn(theme)
+          expect(now()).toBe(theme)
+          expect(row('theme')).toHaveFocus()
+          expect(
+            screen.getByRole('heading', { name: 'Appearance' }),
+          ).toBeVisible()
+        }
+    },
+  )
+
+  it('Theme: choosing each theme stays on the Theme page, on the row pressed', async () => {
+    await openPage('aurora', 'theme')
+    for (const theme of ['obsidian', 'glass', 'aurora', 'studio', 'aurora']) {
+      act(() => row(`theme-${theme}`).focus())
+      act(() => emitAction('confirm'))
+      await drawn(theme)
+      expect(row(`theme-${theme}`)).toHaveFocus()
+      expect(row(`theme-${theme}`)).toBeChecked()
+      expect(screen.getByRole('heading', { name: 'Theme' })).toBeVisible()
+    }
+  })
+
+  it('goes back to where each way of drawing was scrolled', async () => {
+    await openPage('obsidian', 'theme')
+    document.querySelector('.tv-set__panel')!.scrollTop = 40
+    act(() => row('theme-aurora').focus())
+    act(() => emitAction('confirm'))
+    await drawn('aurora')
+    document.querySelector('.tv-set--aurora')!.scrollTop = 25
+    act(() => row('theme-studio').focus())
+    act(() => emitAction('confirm'))
+    await drawn('studio')
+    expect(document.querySelector('.tv-set__panel')!.scrollTop).toBe(40)
+    act(() => row('theme-aurora').focus())
+    act(() => emitAction('confirm'))
+    await drawn('aurora')
+    expect(document.querySelector('.tv-set--aurora')!.scrollTop).toBe(25)
+  })
+
+  it('Graphite, Silver, Home layout and Library style keep the row too', async () => {
+    await openPage('aurora', 'appearance')
+    for (const id of ['palette', 'layout', 'style']) {
+      act(() => row(id).focus())
+      for (const by of ['right', 'right', 'left'] as const) {
+        const before = row(id).textContent
+        act(() => emitAction(by))
+        await waitFor(() => expect(row(id).textContent).not.toBe(before))
+        expect(row(id)).toHaveFocus()
+        expect(
+          screen.getByRole('heading', { name: 'Appearance' }),
+        ).toBeVisible()
+      }
+    }
+  })
+
+  it.each([
+    ['obsidian', 'aurora'],
+    ['aurora', 'studio'],
+    ['obsidian', 'glass'],
+  ])(
+    'after %s to %s, Back goes to the settings home on that page',
+    async (from, to) => {
+      await openPage(from, 'theme')
+      act(() => row(`theme-${to}`).focus())
+      act(() => emitAction('confirm'))
+      await drawn(to)
+      act(() => emitAction('back'))
+      await waitFor(() =>
+        expect(document.activeElement).toHaveAttribute(
+          'data-tv-category',
+          'theme',
+        ),
+      )
+      if (to === 'aurora')
+        expect(screen.getByText('Choose a card to change it.')).toBeVisible()
+      // Once more leaves the settings, as before.
+      act(() => emitAction('back'))
+      await waitFor(() => expect(document.querySelector('.tv-set')).toBeNull())
+    },
+  )
 })
 
 describe('Shadow Mode settings: the Aurora palette (D61)', () => {
@@ -2175,7 +2342,7 @@ describe('the stored TV layout (C3)', () => {
   it('is never written by changing theme, opening Shadow Mode or visiting its pages', async () => {
     configure({ theme: 'studio' })
     open('/tv')
-    await screen.findByRole('navigation', { name: 'TV' })
+    await screen.findByRole('navigation', { name: 'Shadow Mode' })
     for (const to of ['/tv/library', '/tv/store', '/tv/saves', '/tv']) {
       act(() => emitAction('next'))
       void to
@@ -2453,7 +2620,7 @@ describe('the profile on the TV', () => {
     expect(game).toHaveAttribute('data-focus-default')
     expect(within(game).getByText('12 of 40 achievements')).toBeVisible()
     // No tab claims to be the current page, and the header avatar says where the person is.
-    const nav = screen.getByRole('navigation', { name: 'TV' })
+    const nav = screen.getByRole('navigation', { name: 'Shadow Mode' })
     expect(
       within(nav).queryAllByRole('link', { current: 'page' }),
     ).toHaveLength(0)

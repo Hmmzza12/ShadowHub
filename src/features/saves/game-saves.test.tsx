@@ -208,6 +208,33 @@ it('a missing folder is said at the top, and Change… asks to approve the new o
   ).toBeDisabled()
 })
 
+it('says Protected only when the folder in use really has its last backup', async () => {
+  const [now] = base.profiles
+  const shown = show(base)
+  expect(await screen.findByRole('group', { name: 'Protected' })).toBeVisible()
+  shown.unmount()
+  // Its last backup was not made: the copies are older than the saves.
+  const over = show({
+    ...base,
+    sizeSkips: [{ profileId: 'p1', sizeBytes: 9, limitBytes: 1, skippedAt: 1 }],
+  })
+  expect(
+    await screen.findByText('Last backup skipped: over the size limit'),
+  ).toBeVisible()
+  expect(screen.queryByText('Protected')).toBeNull()
+  over.unmount()
+  // Another folder is in use now; only the old one has copies.
+  show({
+    ...base,
+    profiles: [
+      { ...now!, profile: { ...now!.profile, id: 'old', active: false } },
+      { ...now!, history: [], bytes: 0 },
+    ],
+  })
+  expect(await screen.findByText('Not backed up yet')).toBeVisible()
+  expect(screen.queryByText('Protected')).toBeNull()
+})
+
 it('a folder that can’t be used is refused before any approval, and another one can be chosen', async () => {
   vi.spyOn(manualIpc, 'pickFolder')
     .mockResolvedValueOnce('E:\\')

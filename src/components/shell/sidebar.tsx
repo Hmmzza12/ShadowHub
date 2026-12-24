@@ -29,6 +29,11 @@ import { animateTo, motionAllowed } from '@/features/motion/motion'
 import { useUiPreferences } from '@/features/settings/ui-preferences'
 import { systemName, systemShort } from '@/features/settings/emulator-systems'
 import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
+import {
+  countSaves,
+  gameSavesStates,
+  notProtected,
+} from '@/features/saves/saves-overview'
 import { libraryIpc } from '@/lib/ipc'
 import { saveIpc } from '@/lib/save-ipc'
 import { ProfileCard } from './profile-card'
@@ -189,32 +194,20 @@ function SavesMeter() {
     retry: false,
   })
   const missing = useGamesWithoutFolder()
-  const games = new Map<string, boolean>()
-  for (const profile of view.data?.profiles ?? []) {
-    const copies = profile.history.some((s) => s.state !== 'pruned')
-    games.set(
-      profile.profile.gameId,
-      copies || !!games.get(profile.profile.gameId),
-    )
-  }
-  // A game whose folder can't be found isn't protected now, whatever copies it has.
-  const gone = [...games.keys()].filter((id) => missing.has(id)).length
-  const total = games.size
-  if (!view.data || total === 0) return null
-  const safe = [...games].filter(
-    ([id, copied]) => copied && !missing.has(id),
-  ).length
-  const waiting = total - safe - gone
+  if (!view.data) return null
+  const count = countSaves(gameSavesStates(view.data, missing))
+  const { safe, waiting, inUse: total } = count
+  if (total === 0) return null
   return (
-    <div className="sh-meter" data-saves-pulse>
-      <div className="sh-meter__t">
+    <div className="sh-saves-meter" data-saves-pulse>
+      <div className="sh-saves-meter__t">
         <span>Saves protected</span>
         <b data-copies>
           {safe} of {total}
         </b>
       </div>
       <div
-        className="sh-meter__bar"
+        className="sh-saves-meter__bar"
         role="meter"
         aria-label="Saves protected"
         aria-valuemin={0}
@@ -223,12 +216,10 @@ function SavesMeter() {
       >
         <i style={{ width: `${(safe / total) * 100}%` }} />
       </div>
-      {waiting + gone > 0 ? (
-        <div className="sh-meter__d">
+      {safe < total ? (
+        <div className="sh-saves-meter__d">
           {[
-            gone
-              ? `${gone} save ${gone === 1 ? 'folder' : 'folders'} missing`
-              : null,
+            ...notProtected(count),
             waiting
               ? `${waiting} ${waiting === 1 ? 'game is' : 'games are'} not backed up yet`
               : null,
@@ -242,7 +233,9 @@ function SavesMeter() {
             onClick={() =>
               void navigate({
                 to: '/settings',
-                search: { page: gone ? 'save-rules' : 'saves' },
+                search: {
+                  page: count.gone || count.unfinished ? 'save-rules' : 'saves',
+                },
               })
             }
           >

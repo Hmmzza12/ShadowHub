@@ -35,7 +35,7 @@
 :root[data-theme='aurora'] .sh-nav-item[aria-current='page']::before {
   display: none;
 }
-:root[data-theme='aurora'] .sh-meter {
+:root[data-theme='aurora'] .sh-saves-meter {
   border-radius: 16px;
 }
 /* AU1's rail has no CONTINUE card: the "Continue playing" banner above the grid has it. */

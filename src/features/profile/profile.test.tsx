@@ -154,7 +154,7 @@ describe('Settings › Profile (D)', () => {
     const page = screen.getByRole('region', { name: 'Profile' })
     expect(within(page).queryByText('Preview')).toBeNull()
     expect(
-      within(page).getByRole('button', { name: 'Preview on TV' }),
+      within(page).getByRole('button', { name: 'Preview in Shadow Mode' }),
     ).toBeVisible()
     expect(within(page).queryByText(/sample/i)).toBeNull()
     expect(screen.getByRole('button', { name: 'Profile' })).toBeVisible()

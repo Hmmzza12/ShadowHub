@@ -134,7 +134,8 @@ export function ControllerQuestion({
           </Button>
         </span>
         <p className="sh-cq__note">
-          Switch any time with the TV button, F11, or ≡ on your controller.
+          Switch any time with the Shadow Mode button, F11, or ≡ on your
+          controller.
         </p>
       </div>
     </div>

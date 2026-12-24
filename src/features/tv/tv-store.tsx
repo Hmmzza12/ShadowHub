@@ -102,7 +102,7 @@ function wishlisted(key: string) {
     `[data-store-key="${CSS.escape(key)}"] .tv-store-tile__art, [data-store-key="${CSS.escape(key)}"] .tv-srow__art`,
   )
   const tab = document.querySelector<HTMLElement>(
-    'nav[aria-label="TV"] a[href$="/tv/wishlist"]',
+    'nav[aria-label="Shadow Mode"] a[href$="/tv/wishlist"]',
   )
   void flyHeartOver(art, tab, () => {})
 }

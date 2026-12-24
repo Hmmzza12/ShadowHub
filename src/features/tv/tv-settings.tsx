@@ -152,6 +152,8 @@ function step(control: Extract<Control, { kind: 'choice' }>, by: 1 | -1) {
 /** Every TV setting, grouped as the board's categories (T1), with the stored values. */
 function useCategories(
   onError: (message: string | null) => void,
+  /** Just before another theme is drawn: where the page is scrolled to can still be read. */
+  beforeTheme: () => void,
 ): TvCategory[] {
   const { appearance, replace } = useAppearance()
   const tv = useTvSettings()
@@ -205,7 +207,10 @@ function useCategories(
         reduceMotion: appearance.reduceMotion,
         ...changes,
       })
-      .then(replace)
+      .then((next) => {
+        beforeTheme()
+        replace(next)
+      })
       .catch(fail('The theme could not be changed. Try again.'))
   }
   const windowsOff = useWindowsAnimationsOff()
@@ -248,7 +253,7 @@ function useCategories(
     {
       id: 'theme',
       title: 'Theme',
-      description: 'Changes colours and the whole TV style.',
+      description: 'Changes colours and the whole Shadow Mode style.',
       control: {
         kind: 'choice',
         values: themes,
@@ -928,6 +933,20 @@ const LAUNCH_NAMES: Record<LaunchStyle, string> = {
   off: 'Off',
 }
 
+/** The page's own name in this theme: Aurora has Games & launching and System as one page. */
+function pageIn(page: string, aurora: boolean) {
+  if (aurora)
+    return page === 'games' || page === 'system' ? 'games-system' : page
+  return page === 'games-system' ? 'games' : page
+}
+
+/** What scrolls when a page is longer than the screen: Aurora's whole page, the other themes' right side. */
+function scrollerOf(screen: HTMLElement | null) {
+  return screen?.classList.contains('tv-set--aurora')
+    ? screen
+    : (screen?.querySelector<HTMLElement>('.tv-set__panel') ?? null)
+}
+
 const SELECT_HINTS: TvHint[] = [
   { action: 'confirm', label: 'Select' },
   { action: 'favorite', label: 'Preview' },
@@ -951,13 +970,20 @@ export function TvSettings() {
   // D103: the preview shows what the row with focus would choose, before it is chosen; Y opens it full screen.
   const [peek, setPeek] = useState<string | null>(null)
   const [fullPreview, setFullPreview] = useState(false)
+  // Inside a page (on one of its rows), or on the settings home: Aurora's cards, the other themes' list of pages.
+  // The same in every theme, so changing the theme from a row stays on that row's page.
+  const [inside, setInside] = useState(false)
   useEffect(() => {
-    const onFocus = (event: FocusEvent) =>
-      setPeek(
-        (event.target as HTMLElement | null)
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null
+      const row =
+        target
           ?.closest?.('[data-tv-setting]')
-          ?.getAttribute('data-tv-setting') ?? null,
-      )
+          ?.getAttribute('data-tv-setting') ?? null
+      setPeek(row)
+      if (row) setInside(true)
+      else if (target?.closest?.('[data-tv-category]')) setInside(false)
+    }
     document.addEventListener('focusin', onFocus)
     return () => document.removeEventListener('focusin', onFocus)
   }, [])
@@ -969,7 +995,17 @@ export function TvSettings() {
   })
   const aurora = appearance.resolvedThemeId === 'aurora'
   const [error, setError] = useState<string | null>(null)
-  const all = useCategories(setError)
+  const screen = useRef<HTMLElement>(null)
+  // Aurora draws a page's rows in a column of their own, so between it and another theme they are new elements:
+  // the row that had focus takes it again, before anything is painted, and each way of drawing scrolls to where
+  // it was last.
+  const scrolls = useRef(new Map<boolean, number>())
+  const keepScroll = () => {
+    const page = scrollerOf(screen.current)
+    // Which one is on the page now, also when presses come faster than the answers.
+    if (page) scrolls.current.set(page === screen.current, page.scrollTop)
+  }
+  const all = useCategories(setError, keepScroll)
   // W-T2 (as drawn): Aurora merges Games & launching and System into one card, with ⚙ (W-T1).
   const categories: TvCategory[] = aurora
     ? [
@@ -986,13 +1022,30 @@ export function TvSettings() {
         },
       ]
     : all
-  const [current, setCurrent] = useState(categories[0]!.id)
-  const [open, setOpen] = useState<string | null>(null)
+  const [chosen, setCurrent] = useState(categories[0]!.id)
+  const current = pageIn(chosen, aurora)
   const latest = useRef(categories)
   useEffect(() => {
     latest.current = categories
   })
-  const screen = useRef<HTMLElement>(null)
+  const drawnFor = useRef(aurora)
+  const focusedRow = useRef(peek)
+  useLayoutEffect(() => {
+    focusedRow.current = peek
+  }, [peek])
+  useLayoutEffect(() => {
+    if (drawnFor.current === aurora) return
+    drawnFor.current = aurora
+    const page = scrollerOf(screen.current)
+    if (page) page.scrollTop = scrolls.current.get(aurora) ?? 0
+    const row = focusedRow.current
+      ? screen.current?.querySelector<HTMLElement>(
+          `[data-tv-setting="${CSS.escape(focusedRow.current)}"]`,
+        )
+      : null
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [aurora])
   // D66 (32): the page slides in from the direction of the category picked.
   const panel = useRef<HTMLDivElement>(null)
   const shownCategory = useRef(current)
@@ -1039,10 +1092,14 @@ export function TvSettings() {
     const onTab = (event: Event) =>
       change(event, (event as CustomEvent<1 | -1>).detail)
     const onBack = (event: Event) => {
-      if (!open) return
+      // From a row back to the settings home, on the page it belongs to. From there, Back leaves the settings.
+      if (!inside) return
       event.preventDefault()
-      pendingFocus.current = `[data-tv-category="${open}"]`
-      setOpen(null)
+      const page = `[data-tv-category="${current}"]`
+      const listed = screen.current?.querySelector<HTMLElement>(page)
+      if (listed) listed.focus()
+      else pendingFocus.current = page
+      setInside(false)
     }
     window.addEventListener('tv-direction', onDirection)
     window.addEventListener('tv-tab', onTab)
@@ -1052,7 +1109,7 @@ export function TvSettings() {
       window.removeEventListener('tv-tab', onTab)
       window.removeEventListener('tv-back', onBack)
     }
-  }, [open])
+  }, [current, inside])
 
   const launchPeek = /^launch-(hexfold|warp|off)$/.exec(peek ?? '')?.[1] as
     LaunchStyle | undefined
@@ -1081,7 +1138,7 @@ export function TvSettings() {
     </p>
   ) : null
 
-  if (aurora && open === null)
+  if (aurora && !inside)
     return (
       <section
         ref={screen}
@@ -1099,7 +1156,8 @@ export function TvSettings() {
               data-tv-category={category.id}
               data-focus-default={index === 0 ? true : undefined}
               onClick={() => {
-                setOpen(category.id)
+                setCurrent(category.id)
+                setInside(true)
                 focusFirstRow()
               }}
             >
@@ -1122,7 +1180,7 @@ export function TvSettings() {
     )
 
   if (aurora) {
-    const category = categories.find((c) => c.id === open)!
+    const category = categories.find((c) => c.id === current)!
     return (
       <section
         ref={screen}

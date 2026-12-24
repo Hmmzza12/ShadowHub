@@ -14,6 +14,12 @@ import { useLaunchStatuses } from '@/features/library/library-data'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { RestorePoints } from '@/features/cloud/restore-points'
 import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
+import {
+  countSaves,
+  gameSavesStates,
+  isUnfinished,
+  notProtected,
+} from '@/features/saves/saves-overview'
 import { appIpc } from '@/lib/app-ipc'
 import { libraryIpc } from '@/lib/ipc'
 import {
@@ -196,21 +202,14 @@ export function SavesPage() {
 
   const data = view.data!
   const withLocation = perGame.size
-  const gone = [...perGame.keys()].filter((id) => missing.has(id)).length
-  const protectedGames = [...perGame].filter(
-    ([id, g]) => g.last && !missing.has(id),
-  ).length
-  const waiting = withLocation - protectedGames - gone
+  const count = countSaves(gameSavesStates(data, missing))
+  const protectedGames = count.safe
   const copies = [...perGame.values()].reduce((sum, g) => sum + g.copies, 0)
   const latest = [...perGame.entries()]
     .filter(([, g]) => g.last)
     .sort((a, b) => b[1].last!.createdAt - a[1].last!.createdAt)[0]
   const conflict = items.find((game) => game.saveStatus === 'conflict')
-  const interrupted = data.jobs.filter(
-    (j) =>
-      ['prepared', 'applying', 'needs_recovery'].includes(j.state) ||
-      j.errorCode,
-  )
+  const interrupted = data.jobs.filter(isUnfinished)
   const skips = data.sizeSkips ?? []
   const current = data.settings
   const change = (next: Partial<SaveSettings>) =>
@@ -277,10 +276,9 @@ export function SavesPage() {
               : withLocation === protectedGames
                 ? 'Every game with a save location'
                 : [
-                    gone
-                      ? `${gone} save ${gone === 1 ? 'folder' : 'folders'} missing`
-                      : null,
-                    waiting ? `${waiting} not backed up yet` : null,
+                    ...notProtected(count),
+                    count.waiting ? `${count.waiting} not backed up yet` : null,
+                    count.off ? `${count.off} switched off` : null,
                   ]
                     .filter(Boolean)
                     .join(' · ')}

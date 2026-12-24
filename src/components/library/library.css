@@ -276,6 +276,8 @@
   gap: 6px;
   min-width: 0;
   pointer-events: none;
+  /* On a small cover a longer word ("Not installed") goes under the store's mark instead of being cut off. */
+  flex-wrap: wrap;
 }
 .sh-art__tags > .sh-art__badge {
   position: static;
@@ -817,7 +819,7 @@
 .sh-strip {
   box-sizing: border-box;
   /* The same height with or without the bar, so the tiles of a row line up (the grid reserves 44 px). */
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 10px;
   border-radius: 0 0 var(--sh-radius-tile, 10px) var(--sh-radius-tile, 10px);
   background: var(--sh-raise);
@@ -829,8 +831,14 @@
   align-items: center;
   gap: 8px;
   min-height: 16px;
+  /* Always one line: the grid has no room for a second. On a small cover "Manual" gives way first. */
+  white-space: nowrap;
+}
+.sh-strip__row > :first-child {
+  flex: none;
 }
 .sh-strip__ach {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -838,6 +846,9 @@
 }
 /* Achievements the person ticks themselves: counted, but never mistaken for official ones. */
 .sh-strip__hand {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0 4px;
   border: 1px solid var(--sh-line-2, var(--sh-line));
   border-radius: 4px;

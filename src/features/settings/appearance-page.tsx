@@ -33,10 +33,11 @@ import {
   type ThemeImportFile,
 } from '@/lib/appearance-ipc'
 import type { TvLayout, TvLibraryStyle } from '@/lib/couch-ipc'
-import type {
-  AuroraPalette,
-  GlassBackground,
-  GlassStrength,
+import {
+  defaultUiPreferences,
+  type AuroraPalette,
+  type GlassBackground,
+  type GlassStrength,
 } from '@/lib/ui-ipc'
 import { cn } from '@/lib/utils'
 import {
@@ -118,7 +119,10 @@ export function AppearancePage() {
   })
   const restore = useMutation({
     mutationFn: appearanceIpc.restoreDefaults,
-    onSuccess: replace,
+    onSuccess: (next) => {
+      replace(next)
+      ui.update({ libraryTiles: defaultUiPreferences.libraryTiles })
+    },
   })
   const update = (changes: Partial<AppearanceUpdate>) =>
     save.mutate({
@@ -156,7 +160,7 @@ export function AppearancePage() {
   }) => {
     setTvError(null)
     tv.save(changes).catch(() =>
-      setTvError('That TV setting could not be saved. Try again.'),
+      setTvError('That Shadow Mode setting could not be saved. Try again.'),
     )
   }
 
@@ -535,7 +539,7 @@ export function AppearancePage() {
         </SettingRow>
         <SettingRow
           title="Restore appearance defaults"
-          description="Obsidian, the cover grid and the standard cover size."
+          description="Obsidian, the cover grid with Detailed covers, and the standard cover size."
         >
           <Button
             variant="secondary"

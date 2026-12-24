@@ -48,7 +48,9 @@ describe('controller on the desktop', () => {
     expect(couchIpc.fullscreen).not.toHaveBeenCalled()
     act(() => emitAction('menu'))
     await waitFor(() => expect(couchIpc.fullscreen).toHaveBeenCalledWith(true))
-    expect(await screen.findByRole('navigation', { name: 'TV' })).toBeVisible()
+    expect(
+      await screen.findByRole('navigation', { name: 'Shadow Mode' }),
+    ).toBeVisible()
   })
 })
 

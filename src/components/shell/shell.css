@@ -792,7 +792,7 @@
 .sh-sidebar[data-mode='rail'] .sh-profile__action,
 .sh-sidebar[data-mode='rail'] .sh-new-collection,
 .sh-sidebar[data-mode='rail'] .sh-more,
-.sh-sidebar[data-mode='rail'] .sh-meter,
+.sh-sidebar[data-mode='rail'] .sh-saves-meter,
 .sh-sidebar[data-mode='rail'] .sh-continue {
   display: none;
 }
@@ -906,7 +906,7 @@
 }
 
 /* OB1: the saves meter (`.prot`) */
-.sh-meter {
+.sh-saves-meter {
   flex: none;
   margin: 8px 12px 0;
   padding: 12px;
@@ -914,30 +914,30 @@
   background: var(--sh-raise);
   box-shadow: inset 0 0 0 1px var(--sh-line);
 }
-.sh-meter__t {
+.sh-saves-meter__t {
   display: flex;
   justify-content: space-between;
   margin-bottom: 8px;
   font-size: var(--sh-size-small);
   color: var(--sh-text-2);
 }
-.sh-meter__t b {
+.sh-saves-meter__t b {
   color: var(--sh-saves-text);
   font-variant-numeric: tabular-nums;
 }
-.sh-meter__bar {
+.sh-saves-meter__bar {
   height: 5px;
   overflow: hidden;
   border-radius: 3px;
   background: var(--sh-line-2);
 }
-.sh-meter__bar i {
+.sh-saves-meter__bar i {
   display: block;
   height: 100%;
   border-radius: 3px;
   background: var(--sh-saves);
 }
-.sh-meter__d {
+.sh-saves-meter__d {
   margin-top: 8px;
   font-size: var(--sh-size-meta);
   color: var(--sh-text-2);

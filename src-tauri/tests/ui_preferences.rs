@@ -47,9 +47,9 @@ async fn a_new_library_starts_with_the_boards_defaults() {
         ),
         ("art", "calm")
     );
-    // The short start-up logo is on and tiles are clean until the person chooses otherwise (D66, D68).
+    // The short start-up logo is on and tiles are Detailed until the person chooses otherwise (D66, D68).
     assert!(preferences.startup_animation);
-    assert_eq!(preferences.library_tiles, "clean");
+    assert_eq!(preferences.library_tiles, "detailed");
     // A game's own logo stands in for its name until the person turns it off.
     assert!(preferences.game_logos);
     // Everyone who already uses Aurora gets Graphite (D61).
@@ -252,4 +252,73 @@ async fn follow_windows_chosen_by_hand_stays_across_restarts() {
         .unwrap();
     let kept = UiPreferences::load(again.pool()).await.unwrap();
     assert!(!kept.motion_ignore_system);
+}
+
+/// New users start with Detailed tiles; a PC that already used the app keeps what is saved, chosen or not.
+#[tokio::test]
+async fn detailed_tiles_are_for_new_users_and_an_update_changes_nobodys_tiles() {
+    let mut files: Vec<_> =
+        std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|kind| kind == "sql"))
+            .collect();
+    files.sort();
+    const GAME: &str =
+        "INSERT INTO games (id,title,title_sort,created_at,updated_at) VALUES ('g','G','g',1,1)";
+    const WELCOMED: &str = "UPDATE ui_preferences SET onboarding='done'";
+    const CHOSEN: &str = "UPDATE ui_preferences SET library_tiles='detailed'";
+    for (before, expected) in [
+        // New: nothing has happened on this PC yet.
+        (vec![], "detailed"),
+        // Updating, with the "clean" that 0.9 saved for everybody.
+        (vec![GAME, WELCOMED], "clean"),
+        // The welcome was finished, but there are no games yet.
+        (vec![WELCOMED], "clean"),
+        // "Show the welcome again" was pressed before the update.
+        (vec![GAME], "clean"),
+        // Updating, with Detailed chosen.
+        (vec![GAME, WELCOMED, CHOSEN], "detailed"),
+    ] {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        // The schema_version view reads sqlx's own ledger, which the migrator would normally create.
+        sqlx::raw_sql(
+            "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, \
+             installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, success BOOLEAN NOT NULL, \
+             checksum BLOB NOT NULL, execution_time BIGINT NOT NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut updated = false;
+        for file in &files {
+            if file
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("0059")
+            {
+                for step in &before {
+                    sqlx::raw_sql(*step).execute(&pool).await.unwrap();
+                }
+                updated = true;
+            }
+            let sql = std::fs::read_to_string(file).unwrap();
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert!(updated);
+        let tiles: String = sqlx::query_scalar("SELECT library_tiles FROM ui_preferences")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(tiles, expected, "{before:?}");
+    }
 }

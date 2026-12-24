@@ -48,10 +48,10 @@ import {
   cycleLayout,
   layoutName,
   useClock,
-  useSavesBadge,
   useTvGames,
   useTvSettings,
 } from './tv-data'
+import { useSavesBadge } from '@/features/saves/saves-overview'
 import { TvHints } from './tv-hints'
 import { tvModal } from './tv-modal-store'
 import { removeFromLibraryTv, useLeaveTvGame } from './tv-remove'
@@ -383,7 +383,7 @@ function useSearchButtonName() {
 }
 
 /**
- * TV MODE: Home layout (‹ value ›, the D-pad changes it), Search, TV settings, Back to desktop. A
+ * SHADOW MODE: Home layout (‹ value ›, the D-pad changes it), Search, TV settings, Back to desktop. A
  * hidden game's "Show in library" and the current banner's action follow them, only when there is
  * one, so the rows of the board keep their places.
  */
@@ -436,7 +436,7 @@ function ModeRows({
   )
   return (
     <section className="tv-quick__section" aria-label="Shadow Mode">
-      <div className="tv-quick__label">TV MODE</div>
+      <div className="tv-quick__label">SHADOW MODE</div>
       <button
         type="button"
         ref={layoutRow}
@@ -530,7 +530,7 @@ function Recent({ onClose }: { onClose: () => void }) {
 /**
  * The quick menu (≡), one layout in every theme (D60, board 53): the focused game's header, Play,
  * four tiles, the TV mode rows, the games last played, and Power with the pad's hints. With no
- * game focused it is headed "TV mode" and the game section is gone.
+ * game focused it is headed "Shadow Mode" and the game section is gone.
  */
 export function QuickMenu({
   game,
@@ -643,13 +643,17 @@ export function QuickMenu({
               <div className="tv-quick__title">Shadow Mode</div>
               <div className="tv-quick__meta">
                 <span className="tv-quick__clock">{clock}</span>
-                <span aria-hidden="true"> · </span>
-                <span
-                  className={`tv-quick__saves tv-quick__saves--${badge === 'Saves safe' ? 'saves' : 'problem'}`}
-                >
-                  <span aria-hidden="true">● </span>
-                  {badge}
-                </span>
+                {badge ? (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span
+                      className={`tv-quick__saves tv-quick__saves--${badge.tone}`}
+                    >
+                      <span aria-hidden="true">● </span>
+                      {badge.text}
+                    </span>
+                  </>
+                ) : null}
               </div>
             </div>
           </header>
