@@ -125,7 +125,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Licence
 
-Copyright © 2026 SHADOW.
+Copyright © 2026 SHADOW (Hamza).
 
 The code is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). If you
 change it and share it, or run a changed copy as a service for others, you must offer them your source code
