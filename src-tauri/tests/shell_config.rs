@@ -21,7 +21,7 @@ fn shell_defers_window_creation_until_after_storage_initialization() {
 }
 
 #[test]
-fn the_beta_installer_is_a_per_user_nsis_that_fetches_webview2_only_when_missing() {
+fn the_beta_installer_is_a_per_user_nsis_that_carries_the_webview2_setup() {
     let config = config();
     assert_eq!(config["bundle"]["active"], true);
     assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
@@ -37,10 +37,11 @@ fn the_beta_installer_is_a_per_user_nsis_that_fetches_webview2_only_when_missing
     let hooks = include_str!("../installer-hooks.nsh");
     assert!(hooks.contains("NSIS_HOOK_POSTUNINSTALL"));
     assert!(hooks.contains(r#"DeleteRegKey HKCU "Software\SHADOW HUB""#));
-    // WebView2 is not bundled (it is large); the small bootstrapper runs only when it is missing.
+    // Microsoft's small setup for WebView2 is inside, and runs only when WebView2 is missing. The mode that downloads
+    // it would do so over plain http and run the file unchecked.
     assert_eq!(
         config["bundle"]["windows"]["webviewInstallMode"]["type"],
-        "downloadBootstrapper"
+        "embedBootstrapper"
     );
     // The install folder and data paths follow these two: they stay the same across versions so a
     // newer beta installs over an older one.
