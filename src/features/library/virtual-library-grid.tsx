@@ -111,7 +111,7 @@ export function LibraryGrid({
     ? (availableWidth - (columns - 1) * GRID_GAP_COLUMN) / columns
     : availableWidth
   const gap = grid ? GRID_GAP_ROW : LIST_GAP
-  // D68 (I9): Settings › Appearance › Library: Clean (default) or Detailed.
+  // D68 (I9): Settings › Appearance › Library: Clean or Detailed (the default).
   const tiles = useUiPreferencesQuery().data?.libraryTiles
   const detailed = grid && tiles === 'detailed'
   const rowHeight = wide

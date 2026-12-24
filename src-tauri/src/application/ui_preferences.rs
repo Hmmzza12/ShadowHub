@@ -40,7 +40,8 @@ pub struct UiPreferences {
     /// D66: the short logo plays every time the app starts (on by default).
     #[serde(default = "startup_animation_default")]
     pub startup_animation: bool,
-    /// D68: library tiles are "clean" (cover art only) or "detailed" (a slim strip under the art).
+    /// D68: library tiles are "clean" (cover art only) or "detailed" (a slim strip under the art; where new
+    /// users start, see migration 0059).
     #[serde(default = "library_tiles_default")]
     pub library_tiles: String,
     /// A game's own logo stands in for its name on its page and in the library's side panel (on by default).
@@ -57,7 +58,7 @@ fn startup_animation_default() -> bool {
 }
 
 fn library_tiles_default() -> String {
-    "clean".into()
+    "detailed".into()
 }
 
 fn glass_background_default() -> String {

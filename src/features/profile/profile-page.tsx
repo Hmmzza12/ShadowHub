@@ -96,7 +96,7 @@ export function ProfilePage() {
           className="sh-profile-page__tv"
           onClick={() => requestCouchMode(true, '/tv/profile')}
         >
-          Preview on TV
+          Preview in Shadow Mode
         </Button>
         <div className="sh-profile-page__who">
           <ProfileAvatar profile={view} />

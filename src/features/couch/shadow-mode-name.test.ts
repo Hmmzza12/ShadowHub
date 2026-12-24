@@ -20,20 +20,19 @@ function sources(folder: string): string[] {
 }
 
 describe('the name Shadow Mode (D69)', () => {
-  it('leaves no "TV mode" or "TV settings" in any text a person reads', () => {
+  it('is the only name in any text a person reads; "TV" is left for a real television', () => {
     const offenders: string[] = []
     for (const file of sources(SRC)) {
-      readFileSync(file, 'utf8')
+      // Comments out, then one line: a text that wraps in the source ("TV" / "mode") is found too.
+      const text = readFileSync(file, 'utf8')
         .split('\n')
-        .forEach((line, index) => {
-          const text = line.trim()
-          const comment =
-            text.startsWith('//') ||
-            text.startsWith('/*') ||
-            text.startsWith('*')
-          if (!comment && /TV mode|TV Mode|TV settings/.test(line))
-            offenders.push(`${relative(SRC, file)}:${index + 1}`)
-        })
+        .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      for (const [found] of text.matchAll(
+        /\bTV (mode|settings?|style|button|layout)\b|\bon TV\b|aria-label="TV"/gi,
+      ))
+        offenders.push(`${relative(SRC, file)}: ${found}`)
     }
     expect(offenders).toEqual([])
   })

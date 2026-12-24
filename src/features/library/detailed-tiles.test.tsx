@@ -42,8 +42,10 @@ function show(tiles: LibraryTiles, items: LibraryItem[]) {
 describe('the Detailed library tiles (D68, I9)', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('Clean is the default and adds nothing under the art', async () => {
-    expect(defaultUiPreferences.libraryTiles).toBe('clean')
+  it('Detailed is the default', () =>
+    expect(defaultUiPreferences.libraryTiles).toBe('detailed'))
+
+  it('Clean adds nothing under the art', async () => {
     const { container } = show('clean', [game({ playedMs: 3_600_000 })])
     await waitFor(() =>
       expect(container.querySelector('.sh-tile')).not.toBeNull(),
@@ -139,7 +141,7 @@ describe('the strip (D68, I9)', () => {
 
 describe('the strip keeps one height (D68)', () => {
   it.each([
-    ['components/library/library.css', '.sh-strip', 'min-height: 42px'],
+    ['components/library/library.css', '.sh-strip', 'min-height: 44px'],
     ['features/tv/tv.css', '.tv-strip', 'min-height: 58px'],
   ])(
     'so the tiles of a row line up, with or without the bar: %s',

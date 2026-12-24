@@ -37,7 +37,7 @@ export interface UiPreferences {
   glassStrength: GlassStrength
   /** D66: the short logo plays every time the app starts. */
   startupAnimation: boolean
-  /** D68: library tiles are cover art only (clean) or have a slim strip under the art (detailed). */
+  /** D68: library tiles are cover art only (clean) or have a slim strip under the art (detailed, where new users start). */
   libraryTiles: LibraryTiles
   /** A game's own logo stands in for its name on its page and in the library's side panel. */
   gameLogos: boolean
@@ -60,7 +60,7 @@ export const defaultUiPreferences: UiPreferences = {
   glassBackground: 'art',
   glassStrength: 'calm',
   startupAnimation: true,
-  libraryTiles: 'clean',
+  libraryTiles: 'detailed',
   gameLogos: true,
 }
 

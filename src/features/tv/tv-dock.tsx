@@ -130,7 +130,12 @@ export function TvDock({
 
   return (
     <>
-      <nav ref={root} className="tv-dock" aria-label="TV" data-shown={shown}>
+      <nav
+        ref={root}
+        className="tv-dock"
+        aria-label="Shadow Mode"
+        data-shown={shown}
+      >
         <span className="tv-dock__bar" aria-hidden="true" />
         <span className="tv-dock__pill" ref={pill} aria-hidden="true" />
         {tabs.map((tab, index) => (

@@ -4,6 +4,7 @@ import { Button } from '@/components/feedback/button'
 import type { LibrarySource } from '@/lib/ipc'
 import { RefusedFolder } from '@/features/saves/chosen-folder'
 import { chooseFolder, type ChosenFolder } from '@/features/saves/folder-check'
+import { isUnfinished } from '@/features/saves/saves-overview'
 import {
   saveError,
   saveIpc,
@@ -27,8 +28,6 @@ export interface RuleGame {
   coverId?: string | null
   sources: LibrarySource[]
 }
-
-const PENDING = ['prepared', 'applying', 'needs_recovery']
 
 type Panel =
   | { kind: 'add'; start: NewProfile }
@@ -288,9 +287,7 @@ export function InterruptedRestores({
   view: SaveView | undefined
   act: (action: SaveAction) => void
 }) {
-  const interrupted: SaveJob[] = (view?.jobs ?? []).filter(
-    (job) => PENDING.includes(job.state) || job.errorCode,
-  )
+  const interrupted: SaveJob[] = (view?.jobs ?? []).filter(isUnfinished)
   return interrupted.map((job) => {
     const owner = view?.profiles.find((p) => p.profile.id === job.profileId)
     const title = (owner && view?.gameTitles[owner.profile.gameId]) ?? 'A game'

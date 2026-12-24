@@ -19,7 +19,21 @@ import { ago } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
 import { saveError, saveIpc } from '@/lib/save-ipc'
 import { useMissingFolders, useSaveFolderGone } from './missing-folders'
+import { gameSavesStates, type GameSavesState } from './saves-overview'
 import './game-saves.css'
+
+/** The top card's words: "Protected" only when that is true now, as in the sidebar and Shadow Mode. */
+const STATUS: Record<GameSavesState, { dot: string; text: string }> = {
+  safe: { dot: 'saves', text: 'Protected' },
+  gone: { dot: 'problems', text: 'Save folder missing' },
+  unfinished: { dot: 'problems', text: 'Restore not finished' },
+  skipped: {
+    dot: 'problems',
+    text: 'Last backup skipped: over the size limit',
+  },
+  waiting: { dot: 'off', text: 'Not backed up yet' },
+  off: { dot: 'off', text: 'Not backed up any more' },
+}
 
 const REASONS: Record<string, string> = {
   manual: 'Backed up by you',
@@ -82,13 +96,14 @@ export function GameSaves({ game }: { game: LibraryItem }) {
     .flatMap((view) => view.history)
     .filter((snapshot) => snapshot.state === 'available')
     .sort((a, b) => b.createdAt - a.createdAt)
-  const status = gone
-    ? { dot: 'problems', text: 'Save folder missing' }
-    : !saves.activeProfile
-      ? { dot: 'off', text: 'Not backed up any more' }
-      : saves.lastBackupAt === null
-        ? { dot: 'off', text: 'Not backed up yet' }
-        : { dot: 'saves', text: 'Protected' }
+  const status =
+    STATUS[
+      (view.data &&
+        gameSavesStates(view.data, new Set(gone ? [gameId] : [])).get(
+          gameId,
+        )) ??
+        'waiting'
+    ]
   if (view.isError && !view.data)
     return (
       <section className="sh-saves-tab" aria-label="Saves">
@@ -124,7 +139,7 @@ export function GameSaves({ game }: { game: LibraryItem }) {
         />
       ) : (
         <>
-          <div className="sh-protected" role="group" aria-label="Protected">
+          <div className="sh-protected" role="group" aria-label={status.text}>
             <div className="sh-protected__head">
               <span
                 className={`sh-status-dot sh-status-dot--${status.dot}`}

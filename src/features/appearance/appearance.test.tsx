@@ -267,6 +267,35 @@ describe('appearance management', () => {
     )
   })
 
+  it('Restore defaults brings the Detailed library back too', async () => {
+    const { saveUi } = renderSettings(state(), {
+      ui: { libraryTiles: 'clean', soundVolume: 25 },
+    })
+    const tiles = await screen.findByRole('radiogroup', {
+      name: 'Library tiles',
+    })
+    await waitFor(() =>
+      expect(within(tiles).getByRole('radio', { name: 'Clean' })).toBeChecked(),
+    )
+    expect(
+      screen.getByText(
+        'Obsidian, the cover grid with Detailed covers, and the standard cover size.',
+      ),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }))
+    await waitFor(() =>
+      expect(
+        within(tiles).getByRole('radio', { name: 'Detailed' }),
+      ).toBeChecked(),
+    )
+    expect(appearanceIpc.restoreDefaults).toHaveBeenCalledOnce()
+    // Only the tiles: the other preferences of this PC stay.
+    expect(saveUi).toHaveBeenCalledExactlyOnceWith(
+      { ...defaultUiPreferences, libraryTiles: 'detailed', soundVolume: 25 },
+      expect.anything(),
+    )
+  })
+
   it('puts a switch back and says so when saving fails', async () => {
     const { saveUi } = renderSettings()
     saveUi.mockRejectedValueOnce('Settings could not be saved.')
