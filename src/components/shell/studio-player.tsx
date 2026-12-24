@@ -7,6 +7,7 @@ import { PlayAction } from '@/features/details/play-action'
 import { gameFacts } from '@/features/details/details-data'
 import { useUiPreferences } from '@/features/settings/ui-preferences'
 import { ago, useRunningGame } from '@/features/shell/shell-data'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
 import { libraryIpc } from '@/lib/ipc'
 import { metadataIpc } from '@/lib/metadata-ipc'
 import { saveIpc } from '@/lib/save-ipc'
@@ -50,6 +51,7 @@ export function StudioPlayerBar() {
     enabled: !!game?.lastPlayedAt,
     retry: false,
   })
+  const gone = useSaveFolderGone(game?.id ?? '')
   if (!ui.preferences.playerBar || !game?.lastPlayedAt) return null
 
   const main = gameFacts(details.data).completion?.mainMinutes
@@ -125,7 +127,12 @@ export function StudioPlayerBar() {
         )}
       </div>
       <div className="sh-player__saves">
-        {newest > 0 ? (
+        {gone ? (
+          <>
+            <span className="sh-dot sh-dot--problems" aria-hidden="true" />
+            Save folder missing
+          </>
+        ) : newest > 0 ? (
           <>
             <span className="sh-dot sh-dot--saves" aria-hidden="true" />
             Saves backed up · {ago(newest, now)}

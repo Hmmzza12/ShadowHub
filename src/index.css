@@ -481,27 +481,10 @@
     gap: var(--sh-space-5);
   }
 
-  .emulation-form,
-  .emulation-preference {
-    margin-block: var(--sh-space-4);
-    padding: var(--sh-space-4);
-    border: 1px solid var(--sh-border);
-    border-radius: var(--sh-radius-medium);
-    background: var(--sh-surface);
-  }
-
   .path-value {
     overflow-wrap: anywhere;
     font-family: 'Cascadia Mono', Consolas, monospace;
     font-size: 0.75rem;
-  }
-
-  .emulation-details {
-    display: grid;
-    gap: var(--sh-space-3);
-    margin-block: var(--sh-space-4);
-    padding-block: var(--sh-space-4);
-    border-block: 1px solid var(--sh-border);
   }
 
   .emulation-summary {
@@ -523,8 +506,26 @@
     }
   }
   .merge-controls {
-    @apply shrink-0 overflow-auto rounded-xl border bg-card p-4 text-sm leading-6;
+    @apply flex shrink-0 flex-wrap items-center gap-2 overflow-auto rounded-xl border bg-card p-4 text-sm leading-6;
     max-height: 40dvh;
+  }
+  .merge-controls > p:first-child {
+    @apply mr-auto font-semibold;
+  }
+  .merge-controls__ask {
+    @apply w-full;
+  }
+  .merge-controls__ask h2 {
+    @apply text-base font-semibold;
+  }
+  .merge-controls__ask ul {
+    @apply my-2;
+  }
+  .merge-controls__ask p {
+    @apply text-muted-foreground;
+  }
+  .merge-controls__do {
+    @apply mt-3 flex flex-wrap gap-2;
   }
   .diagnostic-list {
     @apply m-0 max-h-96 list-none divide-y overflow-auto p-0;
@@ -900,28 +901,6 @@ figcaption {
   overflow-wrap: anywhere;
 }
 
-.save-management textarea {
-  width: 100%;
-  min-height: 5rem;
-}
-.save-management p,
-.save-management label {
-  overflow-wrap: anywhere;
-}
-.save-management details {
-  margin-block: var(--sh-space-3);
-}
-.save-management summary {
-  cursor: pointer;
-  padding-block: var(--sh-space-2);
-}
-.save-confirm,
-.save-history-row {
-  padding: var(--sh-space-3);
-  margin-block: var(--sh-space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--sh-radius-medium);
-}
 .extension-row p {
   margin-block: 0.65rem;
 }

@@ -64,3 +64,18 @@ it('says each code once, and says when a restore was put back', () => {
   )
   expect(saveError('save_something_new')).toBe(SAVE_ERROR_UNKNOWN)
 })
+
+it('says how big a folder really is', () => {
+  const GB = 1024 ** 3
+  expect(saveError(`save_folder_too_big:${Math.round(3.4 * GB)}`)).toMatch(
+    /^This folder holds 3\.4 GB\. The most that can be backed up is 2 GB\./,
+  )
+  expect(saveError(`save_folder_too_big:${2 * GB + 1}`)).toMatch(
+    /^This folder holds just over 2 GB\./,
+  )
+  expect(saveError(`save_folder_too_big:${40 * GB}+`)).toMatch(
+    /^This folder holds more than 40\.0 GB\./,
+  )
+  expect(saveError('save_folder_too_many_files:5120')).toContain('5,120 files')
+  expect(saveError('save_folder_file_too_big:314572800')).toContain('300 MB')
+})

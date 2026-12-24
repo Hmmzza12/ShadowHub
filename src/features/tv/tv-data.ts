@@ -5,6 +5,7 @@ import { popFavoriteOver } from '@/features/motion/moments'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppearance } from '@/features/appearance/appearance-context'
 import { useController } from '@/features/controller/controller-context'
+import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
 import { cloudIpc } from '@/lib/cloud-ipc'
 import type {
   CouchSettings,
@@ -95,8 +96,9 @@ export function useClock() {
   return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-/** "Saves safe" unless a Cloud copy is in conflict. */
+/** "Saves safe" unless a save folder can't be found or a Cloud copy is in conflict. */
 export function useSavesBadge() {
+  const gone = useGamesWithoutFolder().size
   const view = useQuery({
     queryKey: ['cloud', 'view'],
     queryFn: cloudIpc.view,
@@ -106,6 +108,7 @@ export function useSavesBadge() {
   const conflict = (view.data?.bindings ?? []).some(
     (binding) => binding.state === 'conflict',
   )
+  if (gone) return gone === 1 ? 'Save folder missing' : 'Save folders missing'
   return conflict ? 'Save conflict' : 'Saves safe'
 }
 

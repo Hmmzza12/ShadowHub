@@ -389,7 +389,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.sh-pw__option:hover,
+.sh-pw__option:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sh-pw__option:hover:enabled,
 .sh-pw__option[aria-selected='true'] {
   background: var(--sh-raise-3, var(--sh-raise));
 }

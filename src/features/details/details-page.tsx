@@ -18,7 +18,7 @@ import {
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/feedback/button'
 import { useGlassGame } from '@/features/appearance/glass/glass-store'
-import { SaveStatus } from '@/components/library/save-status'
+import { GameSaveStatus } from '@/components/library/save-status'
 import {
   addedByYou,
   formatPlaytime,
@@ -371,7 +371,7 @@ function Hero({
             </span>
           ) : null}
           <span className="sh-pill-chip">
-            <SaveStatus status={game.saveStatus ?? 'local'} />
+            <GameSaveStatus game={game} />
           </span>
           <InstalledChip gameId={game.id} />
         </div>

@@ -27,3 +27,12 @@ export function badJsonLine(text: string): number | null {
       .length
   }
 }
+
+/** What of a folder is backed up, in words. */
+export function filterWords(filters: SaveFilters = NO_FILTERS) {
+  const only = [...filters.extensions, ...filters.include]
+  return (
+    (only.length ? `only ${only.join(', ')}` : 'everything in it') +
+    (filters.exclude.length ? `, not ${filters.exclude.join(', ')}` : '')
+  )
+}

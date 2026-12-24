@@ -72,6 +72,16 @@ pub enum StartupError {
     Tauri(#[from] tauri::Error),
 }
 
+impl StartupError {
+    /// The library is in use by this program's own open window: nothing is wrong.
+    pub fn already_open(&self) -> bool {
+        matches!(
+            self,
+            Self::Storage(infrastructure::storage::StorageError::AlreadyLocked { .. })
+        )
+    }
+}
+
 pub fn run() -> Result<(), StartupError> {
     let storage = StorageRuntime::initialize_current()?;
     let diagnostics = Diagnostics::install(&storage.paths().logs)?;
@@ -894,7 +904,8 @@ pub fn run() -> Result<(), StartupError> {
             save_commands::save_restore_at_preview,
             save_commands::save_restore_at,
             save_commands::save_open_folder,
-            save_commands::save_missing_roots,
+            save_commands::save_missing_folders,
+            save_commands::save_check_folder,
             save_commands::save_restore_batches,
             save_commands::save_restore_batch_undo,
             save_commands::save_manifest,

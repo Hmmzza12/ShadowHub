@@ -13,6 +13,7 @@ import { toasts } from '@/features/feedback/toast-queue'
 import { useLaunchStatuses } from '@/features/library/library-data'
 import { ago, useProfileState } from '@/features/shell/shell-data'
 import { RestorePoints } from '@/features/cloud/restore-points'
+import { useGamesWithoutFolder } from '@/features/saves/missing-folders'
 import { appIpc } from '@/lib/app-ipc'
 import { libraryIpc } from '@/lib/ipc'
 import {
@@ -111,6 +112,7 @@ function useSavesView(gameId: string | null) {
 export function SavesPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const missing = useGamesWithoutFolder()
   const view = useSavesView(null)
   const games = useInfiniteQuery({
     queryKey: ['library', 'saves-list'],
@@ -194,7 +196,11 @@ export function SavesPage() {
 
   const data = view.data!
   const withLocation = perGame.size
-  const protectedGames = [...perGame.values()].filter((g) => g.last).length
+  const gone = [...perGame.keys()].filter((id) => missing.has(id)).length
+  const protectedGames = [...perGame].filter(
+    ([id, g]) => g.last && !missing.has(id),
+  ).length
+  const waiting = withLocation - protectedGames - gone
   const copies = [...perGame.values()].reduce((sum, g) => sum + g.copies, 0)
   const latest = [...perGame.entries()]
     .filter(([, g]) => g.last)
@@ -270,7 +276,14 @@ export function SavesPage() {
               ? 'No save locations yet'
               : withLocation === protectedGames
                 ? 'Every game with a save location'
-                : `${withLocation - protectedGames} not backed up yet`}
+                : [
+                    gone
+                      ? `${gone} save ${gone === 1 ? 'folder' : 'folders'} missing`
+                      : null,
+                    waiting ? `${waiting} not backed up yet` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
           </div>
         </div>
         <div className="sh-sum__card">

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { PickMenu } from '@/components/menu/pick-menu'
 import { Button } from '@/components/feedback/button'
 import {
   useIsAurora,
@@ -155,19 +156,13 @@ export function WishlistPage() {
           {entries.length} {entries.length === 1 ? 'game' : 'games'}
         </span>
         {entries.length > 1 ? (
-          <label className="sh-store__sort">
-            Sort
-            <select
-              value={sort}
-              onChange={(event) => setSort(event.target.value as Sort)}
-            >
-              {SORTS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PickMenu
+            className="sh-store__sort"
+            label="Sort"
+            value={sort}
+            options={SORTS.map(([value, label]) => ({ value, label }))}
+            onChange={(next) => setSort(next as Sort)}
+          />
         ) : null}
       </header>
 

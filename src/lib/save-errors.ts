@@ -1,12 +1,29 @@
+import { formatBytes } from './format-bytes'
+
 /**
  * What went wrong with saves, in words: what happened, then what to do. The save engine answers with a code;
  * the code goes to the log (`save_command_failed`), never to the person. A code belongs to the first group that
  * names it, and `save-errors.test.ts` checks every code the engine has against this list.
  */
 interface Group {
-  says: string
+  /** The words, or how to say them with the number the engine puts after the code ("save_folder_too_big:123"). */
+  says: string | ((number: Amount | null) => string)
   codes: string[]
 }
+
+interface Amount {
+  value: number
+  /** There is more: the engine stopped counting. */
+  more: boolean
+}
+const size = (amount: Amount, most: string) => {
+  const words = formatBytes(amount.value)
+  // "2.0 GB, and 2 GB is the most" would read like a mistake.
+  if (words.replace('.0', '') === most) return `just over ${most}`
+  return amount.more ? `more than ${words}` : words
+}
+const count = (amount: Amount) =>
+  `${amount.more ? 'more than ' : ''}${amount.value.toLocaleString()}`
 
 export const SAVE_ERROR_GROUPS: Group[] = [
   {
@@ -92,8 +109,71 @@ export const SAVE_ERROR_GROUPS: Group[] = [
     ],
   },
   {
-    says: 'This folder is too big a place to back up. Choose the game’s own save folder inside it.',
-    codes: ['save_root_too_broad', 'save_protected_root'],
+    says: 'This is a whole drive. Choose the folder on it where the game keeps its saves.',
+    codes: ['save_root_drive'],
+  },
+  {
+    says: 'This is one of Windows’ own folders, so it can’t be used. Choose the game’s own save folder.',
+    codes: ['save_root_windows'],
+  },
+  {
+    says: 'This is the folder Windows keeps all programs in. Choose the game’s own folder inside it.',
+    codes: ['save_root_programs'],
+  },
+  {
+    says: 'This is one of your main folders, with much more in it than one game’s saves. Choose the game’s own folder inside it.',
+    codes: ['save_root_personal'],
+  },
+  {
+    says: 'This folder holds a whole game library, not one game’s saves. Choose the game’s own save folder.',
+    codes: ['save_root_library'],
+  },
+  {
+    says: 'This file is directly on a drive, not in a folder. Put it in a folder of its own, then choose that folder.',
+    codes: ['save_root_file_on_drive'],
+  },
+  {
+    says: (amount) =>
+      `This folder holds ${amount ? size(amount, '2 GB') : 'too much'}. The most that can be backed up is 2 GB. Choose a smaller folder, or only the save files.`,
+    codes: ['save_folder_too_big'],
+  },
+  {
+    says: (amount) =>
+      `This folder has ${amount ? count(amount) : 'too many'} files. The most that can be backed up is 4,096. Choose a smaller folder, or only the save files.`,
+    codes: ['save_folder_too_many_files'],
+  },
+  {
+    says: (amount) =>
+      `This folder has ${amount ? count(amount) : 'too many'} files and folders in it. The most that can be looked through is 8,192. Choose a smaller folder.`,
+    codes: ['save_folder_too_many_items'],
+  },
+  {
+    says: (amount) =>
+      `One file in this folder is ${amount ? size(amount, '256 MB') : 'too big'}. The most for one file is 256 MB. Choose the folder with only the saves in it.`,
+    codes: ['save_folder_file_too_big'],
+  },
+  {
+    says: (amount) =>
+      `These folders hold ${amount ? size(amount, '2 GB') : 'too much'} together. The most that can be backed up is 2 GB. Choose fewer or smaller folders.`,
+    codes: ['save_folders_too_big'],
+  },
+  {
+    says: (amount) =>
+      `These folders have ${amount ? count(amount) : 'too many'} files together. The most that can be backed up is 4,096. Choose fewer or smaller folders.`,
+    codes: ['save_folders_too_many_files'],
+  },
+  {
+    says: (amount) =>
+      `This folder holds ${amount ? formatBytes(amount.value) : 'more'}, over the size limit per game you set. Choose a smaller folder, or raise the limit in Settings › Saves & backups.`,
+    codes: ['save_folder_over_game_cap'],
+  },
+  {
+    says: 'There is a link to another place inside this folder. Links aren’t followed, so it can’t be backed up. Choose a folder without links.',
+    codes: ['save_folder_has_link'],
+  },
+  {
+    says: 'A file or folder in here has a name Windows can’t use safely. Rename it, or choose another folder.',
+    codes: ['save_folder_name_unusable'],
   },
   {
     says: 'This folder holds SHADOW HUB’s own data. Choose the game’s save folder instead.',
@@ -324,6 +404,11 @@ const words = new Map(
   ),
 )
 
+function amountIn(text: string): Amount | null {
+  const found = /^[a-z_]+:(\d+)(\+?)$/.exec(text)
+  return found ? { value: Number(found[1]), more: found[2] === '+' } : null
+}
+
 /** The code alone: a restore that was put back says so after it. */
 export function saveErrorCode(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).split(':')[0]!
@@ -331,7 +416,8 @@ export function saveErrorCode(error: unknown) {
 
 export function saveError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
-  const known = words.get(saveErrorCode(error)) ?? SAVE_ERROR_UNKNOWN
+  const says = words.get(saveErrorCode(error)) ?? SAVE_ERROR_UNKNOWN
+  const known = typeof says === 'string' ? says : says(amountIn(text))
   return text.includes('originals restored')
     ? `The restore stopped and your saves were put back as they were. ${known}`
     : known

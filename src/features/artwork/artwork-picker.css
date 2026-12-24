@@ -379,20 +379,6 @@
   color: var(--on-accent);
   font-weight: 700;
 }
-.sh-sgdb__select {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--sh-text-3);
-}
-.sh-sgdb__select select {
-  padding: 4px 8px;
-  border: 1px solid var(--sh-line);
-  border-radius: 7px;
-  background: var(--sh-raise-2, var(--sh-sunk));
-  color: var(--sh-foreground);
-  font: inherit;
-}
 .sh-sgdb__badges {
   position: absolute;
   top: 6px;

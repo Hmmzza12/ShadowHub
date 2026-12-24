@@ -1,14 +1,24 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/feedback/button'
 import { EmptyCard } from '@/components/feedback/empty-card'
 import { SetSaveLocation } from '@/features/details/details-cards'
 import { formatBytes, useSaveSummary } from '@/features/details/details-data'
 import { toasts } from '@/features/feedback/toast-queue'
+import {
+  FirstSaveFolder,
+  InterruptedRestores,
+  SaveRuleBody,
+} from '@/features/settings/save-rule-body'
+import { useFolderState } from '@/features/settings/save-rule-folders'
+import {
+  SaveActionDialog,
+  type SaveAction,
+} from '@/features/settings/save-rule-profile'
 import { ago } from '@/features/shell/shell-data'
 import type { LibraryItem } from '@/lib/ipc'
 import { saveError, saveIpc } from '@/lib/save-ipc'
-import { SaveManagement } from './save-management'
+import { useMissingFolders, useSaveFolderGone } from './missing-folders'
 import './game-saves.css'
 
 const REASONS: Record<string, string> = {
@@ -20,19 +30,27 @@ const REASONS: Record<string, string> = {
 
 /**
  * A game's Saves tab: the Protected card on top (status, how many copies, the last backup, Back up now
- * and Restore…), the copies as a timeline (board 33, 42), and, with no save location yet, a centred
- * card with the two ways to set one. The careful parts (approving a folder, restoring with a safety
- * copy) are the existing Save Management flow, opened from here.
+ * and Restore…), the copies as a timeline (board 33, 42), and its folders in the same form as an opened game in
+ * Settings › Save rules. With no save folder yet there is only a centred card with the ways to set one.
  */
 export function GameSaves({ game }: { game: LibraryItem }) {
   const gameId = game.id
   const gameTitle = game.title
-  const sources = game.sources
   const saves = useSaveSummary(gameId)
+  // The same answer as the summary's, asked again while the tab is open: a backup may be running.
+  const view = useQuery({
+    queryKey: ['saves', 'view', gameId],
+    queryFn: () => saveIpc.view(gameId),
+    retry: false,
+    refetchInterval: 5000,
+  })
+  const missing = useMissingFolders()
+  const folders = useFolderState(gameId, saves.profiles, missing)
+  const gone = useSaveFolderGone(gameId)
   const client = useQueryClient()
-  const [tools, setTools] = useState(false)
-  const [discover, setDiscover] = useState(0)
-  const toolsRef = useRef<HTMLDivElement>(null)
+  const [action, setAction] = useState<SaveAction | null>(null)
+  const [restores, setRestores] = useState(0)
+  const foldersRef = useRef<HTMLDivElement>(null)
   const backup = useMutation({
     mutationFn: () => saveIpc.backup(saves.activeProfile!.id),
     onSuccess: (result) => {
@@ -44,12 +62,16 @@ export function GameSaves({ game }: { game: LibraryItem }) {
       })
     },
   })
-  const open = (find: boolean) => {
-    setTools(true)
-    if (find) setDiscover((n) => n + 1)
-    requestAnimationFrame(() =>
-      toolsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-    )
+  const showCopies = () => {
+    setRestores((n) => n + 1)
+    requestAnimationFrame(() => {
+      foldersRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      // The newest copy's own Restore…, so the keyboard carries on where the eye is.
+      const first = foldersRef.current?.querySelector<HTMLElement>(
+        '.sh-srule__copy button',
+      )
+      ;(first ?? foldersRef.current)?.focus({ preventScroll: true })
+    })
   }
   if (saves.isPending)
     return (
@@ -60,33 +82,55 @@ export function GameSaves({ game }: { game: LibraryItem }) {
     .flatMap((view) => view.history)
     .filter((snapshot) => snapshot.state === 'available')
     .sort((a, b) => b.createdAt - a.createdAt)
-  const none = saves.profiles.length === 0
+  const status = gone
+    ? { dot: 'problems', text: 'Save folder missing' }
+    : !saves.activeProfile
+      ? { dot: 'off', text: 'Not backed up any more' }
+      : saves.lastBackupAt === null
+        ? { dot: 'off', text: 'Not backed up yet' }
+        : { dot: 'saves', text: 'Protected' }
+  if (view.isError && !view.data)
+    return (
+      <section className="sh-saves-tab" aria-label="Saves">
+        <p className="sh-set-error" role="alert">
+          {saveError(view.error)}
+        </p>
+      </section>
+    )
 
   return (
     <section className="sh-saves-tab" aria-label="Saves">
-      {none ? (
-        <EmptyCard
-          title="No save location yet"
-          text={`Say where ${gameTitle} keeps its saves and they are backed up here. For a Steam game, SHADOW HUB can look in Steam’s save folder.`}
-        >
-          <Button variant="primary" onClick={() => open(true)}>
-            Look in Steam’s save folder
-          </Button>
-          <SetSaveLocation game={game} />
-        </EmptyCard>
+      <InterruptedRestores view={view.data} act={setAction} />
+      {!saves.profiles.length ? (
+        <FirstSaveFolder
+          game={game}
+          card={({ look, looking, advanced }) => (
+            <EmptyCard
+              title="No save location yet"
+              text={`Say where ${gameTitle} keeps its saves and they are backed up here. For a Steam game, SHADOW HUB can look in Steam’s save folder.`}
+            >
+              <Button
+                variant="primary"
+                busy={looking}
+                busyLabel="Looking…"
+                onClick={look}
+              >
+                Look in Steam’s save folder
+              </Button>
+              <SetSaveLocation game={game} />
+              {advanced}
+            </EmptyCard>
+          )}
+        />
       ) : (
         <>
           <div className="sh-protected" role="group" aria-label="Protected">
             <div className="sh-protected__head">
               <span
-                className={`sh-status-dot sh-status-dot--${saves.lastBackupAt === null ? 'off' : 'saves'}`}
+                className={`sh-status-dot sh-status-dot--${status.dot}`}
                 aria-hidden="true"
               />
-              <strong>
-                {saves.lastBackupAt === null
-                  ? 'Not backed up yet'
-                  : 'Protected'}
-              </strong>
+              <strong>{status.text}</strong>
             </div>
             <p className="sh-protected__facts">
               {copies.length} {copies.length === 1 ? 'copy' : 'copies'} ·{' '}
@@ -105,7 +149,7 @@ export function GameSaves({ game }: { game: LibraryItem }) {
               >
                 Back up now
               </Button>
-              <Button variant="secondary" onClick={() => open(false)}>
+              <Button variant="secondary" onClick={showCopies}>
                 Restore…
               </Button>
             </div>
@@ -134,18 +178,35 @@ export function GameSaves({ game }: { game: LibraryItem }) {
               ))}
             </ol>
           ) : null}
+          <div
+            className="sh-srule__page"
+            role="group"
+            aria-label="Save folders"
+            tabIndex={-1}
+            ref={foldersRef}
+          >
+            <SaveRuleBody
+              // Restore… opens the copies, also when they were closed again.
+              key={restores}
+              game={game}
+              profiles={saves.profiles}
+              folders={folders.state}
+              busy={!!view.data?.busy}
+              act={setAction}
+              start={restores ? 'copies' : 'closed'}
+            />
+          </div>
         </>
       )}
-      <div ref={toolsRef}>
-        <SaveManagement
-          gameId={gameId}
-          gameTitle={gameTitle}
-          sources={sources}
-          compact
-          addOpen={tools}
-          discoverSignal={discover}
+      {action ? (
+        <SaveActionDialog
+          // Another question starts unanswered.
+          key={action.kind}
+          action={action}
+          onAct={setAction}
+          onClose={() => setAction(null)}
         />
-      </div>
+      ) : null}
     </section>
   )
 }

@@ -444,7 +444,7 @@ impl AchievementService {
         let message = if !state.available && items.is_empty() {
             state.option.message.clone()
         } else if !state.available {
-            format!("{} Showing the last cached result.", state.option.message)
+            format!("{} Showing what was found last time.", state.option.message)
         } else if items.is_empty() {
             // Read and empty: the source's own words for "none yet" (RetroAchievements: no set), or why it
             // couldn't be read. Never read: ask for a refresh.
@@ -464,7 +464,7 @@ impl AchievementService {
                             format!("{name} has no achievements for this game yet.")
                         }),
                 },
-                None => "No cached achievements yet. Refresh to check this provider.".into(),
+                None => "No achievements read yet. Choose Refresh to look for them.".into(),
             }
         } else if mode == "manual" {
             if steam_key {
@@ -567,9 +567,9 @@ impl AchievementService {
             let provider = self
                 .registry
                 .get(&ProviderId::new(provider_id))
-                .ok_or("Achievement provider is unavailable.")?;
+                .ok_or("That achievement list isn’t available.")?;
             if !provider.supports(&identity) {
-                return Err("That provider does not support this game.".into());
+                return Err("That achievement list doesn’t cover this game.".into());
             }
         }
         self.store
@@ -650,7 +650,7 @@ impl AchievementService {
             let state = states
                 .iter()
                 .find(|state| state.provider.id().as_str() == id)
-                .ok_or("That provider does not support this game.")?;
+                .ok_or("That achievement list doesn’t cover this game.")?;
             self.refresh_one(game_id, identity, state).await?;
             return self.details(game_id).await;
         }
@@ -659,7 +659,7 @@ impl AchievementService {
             let state = states
                 .iter()
                 .find(|state| state.provider.id().as_str() == id)
-                .ok_or("No achievement provider supports this game.")?;
+                .ok_or("No achievement list covers this game.")?;
             self.refresh_one(game_id, identity, state).await?;
             return self.details(game_id).await;
         }
@@ -758,7 +758,7 @@ impl AchievementService {
             if states.iter().any(|state| state.provider.overlays_list()) {
                 return self.details(game_id).await;
             }
-            return Err("No achievement provider supports this game.".into());
+            return Err("No achievement list covers this game.".into());
         };
         self.refresh_one(game_id, identity, target).await?;
         self.details(game_id).await
@@ -988,11 +988,11 @@ impl AchievementService {
                     provider_id,
                     "unavailable",
                     Some("provider_unavailable"),
-                    Some("The selected provider is unavailable or requires configuration."),
+                    Some("The chosen achievement list isn’t available, or isn’t set up yet."),
                     now_ms()?,
                 )
                 .await?;
-            return Err("The selected provider is unavailable or requires configuration.".into());
+            return Err("The chosen achievement list isn’t available, or isn’t set up yet.".into());
         }
         let permit = self.slots.clone().acquire_owned();
         tokio::pin!(permit);
@@ -1100,11 +1100,11 @@ impl AchievementService {
                         provider_id,
                         "failed",
                         Some("unsupported_game"),
-                        Some("The selected provider does not support this game."),
+                        Some("The chosen achievement list doesn’t cover this game."),
                         now_ms()?,
                     )
                     .await?;
-                Err("The selected provider does not support this game.".into())
+                Err("The chosen achievement list doesn’t cover this game.".into())
             }
             Err(error) => {
                 let (code, message) = provider_error(&error);
@@ -1480,6 +1480,9 @@ impl AchievementService {
             // made again once it has had time to.
             for wait in [0, 45] {
                 tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                if service.store.removed(&game_id).await {
+                    return;
+                }
                 if let Err(error) = service.refresh(&game_id, None).await {
                     tracing::info!(event="achievement_exit_refresh_skipped",game_id=%game_id,message=%error,"Post-session achievement refresh did not complete");
                 }
@@ -1789,7 +1792,7 @@ fn percent(unlocked: usize, total: usize) -> Option<f64> {
 }
 
 /// Every game that is a Steam app: in a Steam library (any Steam source) or matched to one, without
-/// custom achievements of its own. Ordered, so passes move through the library steadily.
+/// custom achievements of its own. A game removed from the library is left alone. Ordered, so passes move through the library steadily.
 async fn steam_game_ids(pool: &sqlx::SqlitePool) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT game_id FROM ( \
@@ -1798,6 +1801,7 @@ async fn steam_game_ids(pool: &sqlx::SqlitePool) -> Vec<String> {
            UNION SELECT game_id FROM art_matches WHERE linked=1 \
          ) WHERE game_id IN (SELECT id FROM games) \
            AND game_id NOT IN (SELECT game_id FROM achievement_custom_definitions) \
+           AND game_id NOT IN (SELECT game_id FROM removed_games) \
          ORDER BY game_id",
     )
     .fetch_all(pool)
@@ -1822,8 +1826,13 @@ fn kind_text(kind: AchievementProviderKind) -> &'static str {
 fn provider_error(error: &ProviderError) -> (&'static str, &'static str) {
     match error {
         ProviderError::Safe { code } => (code, provider_message(code)),
-        ProviderError::Unavailable { .. } => ("provider_unavailable", "Provider is unavailable."),
-        ProviderError::RequestFailed { .. } => ("request_failed", "Provider request failed."),
+        ProviderError::Unavailable { .. } => (
+            "provider_unavailable",
+            "That achievement list isn’t available.",
+        ),
+        ProviderError::RequestFailed { .. } => {
+            ("request_failed", "The achievements could not be read.")
+        }
     }
 }
 
@@ -1834,10 +1843,12 @@ fn provider_message(code: &str) -> &'static str {
         "credential_store_unavailable" => "Windows Credential Manager is unavailable.",
         "credentials_rejected" => "The saved account or key was not accepted.",
         "not_found" => "The game wasn't found there.",
-        "network_unavailable" => "The achievement provider is offline.",
-        "rate_limited" => "The achievement provider rate-limited the request.",
-        "invalid_response" => "The achievement provider returned invalid data.",
-        "response_too_large" => "The achievement provider response exceeded safety limits.",
+        "network_unavailable" => {
+            "The achievements could not be reached. Check your internet connection."
+        }
+        "rate_limited" => "Too many requests just now. Try again in a few minutes.",
+        "invalid_response" => "The answer could not be read. Try again later.",
+        "response_too_large" => "The answer was too large, so it was not used.",
         _ => "Achievement refresh failed.",
     }
 }

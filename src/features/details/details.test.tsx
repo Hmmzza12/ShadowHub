@@ -786,6 +786,10 @@ describe('Set location… for a game whose save folder is unknown', () => {
     vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue(
       'D:\\Saved Games\\Star Drift',
     )
+    vi.spyOn(saveIpc, 'checkFolder').mockResolvedValue({
+      fileCount: 2,
+      bytes: 2048,
+    })
     const create = vi.spyOn(saveIpc, 'create').mockResolvedValue('p-new')
     const done = vi.spyOn(toasts, 'done')
     const backup = vi.spyOn(saveIpc, 'backup').mockResolvedValue({
@@ -822,6 +826,30 @@ describe('Set location… for a game whose save folder is unknown', () => {
   })
 })
 
+describe('Set location… with a folder that can’t be used', () => {
+  it('says why at once, and never offers to back it up', async () => {
+    configure({ saves: { ...saves(0), profiles: [] } })
+    vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('C:\\Users\\You')
+    vi.spyOn(saveIpc, 'checkFolder').mockRejectedValue('save_root_personal')
+    await renderDetails()
+    fireEvent.click(
+      await within(side()).findByRole('button', { name: 'Set location…' }),
+    )
+    const refused = await screen.findByRole('dialog', {
+      name: 'This folder can’t be used',
+    })
+    expect(within(refused).getByRole('alert')).toHaveTextContent(
+      'This is one of your main folders',
+    )
+    expect(
+      within(refused).queryByRole('button', { name: 'Back up this folder' }),
+    ).toBeNull()
+    expect(
+      within(refused).getByRole('button', { name: 'Choose another folder' }),
+    ).toBeEnabled()
+  })
+})
+
 describe('the save folder on the Saves card (Settings redesign)', () => {
   function withFolder(path: string): SaveView {
     const view = saves(2)
@@ -838,6 +866,30 @@ describe('the save folder on the Saves card (Settings redesign)', () => {
     ]
     return view
   }
+
+  it('a missing folder is said on the card, with its plain path and no Open folder', async () => {
+    configure({ saves: withFolder('\\\\?\\D:\\Old Saves') })
+    vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
+    vi.spyOn(saveIpc, 'missingFolders').mockResolvedValue([
+      { rootId: 'r-1', gameId: 'g-1', active: true },
+    ])
+    await renderDetails()
+    expect(await within(side()).findByText('Save folder missing')).toBeVisible()
+    // The badge by the name says the same.
+    expect(document.querySelector('.sh-hero__meta')).toHaveTextContent(
+      'Save folder missing',
+    )
+    expect(document.querySelector('.sh-hero__meta')).not.toHaveTextContent(
+      'Backed up',
+    )
+    expect(within(side()).getByText('D:\\Old Saves')).toBeVisible()
+    expect(
+      within(side()).queryByRole('button', { name: 'Open folder' }),
+    ).toBeNull()
+    expect(
+      within(side()).getByRole('button', { name: 'Change folder…' }),
+    ).toBeVisible()
+  })
 
   it('says when the folder is Steam’s own', async () => {
     configure({ saves: withFolder('C:\\Users\\You\\Saved Games\\Star Drift') })
@@ -864,6 +916,10 @@ describe('the save folder on the Saves card (Settings redesign)', () => {
     configure({ saves: withFolder('D:\\Old Saves') })
     vi.spyOn(saveIpc, 'discover').mockResolvedValue([])
     vi.spyOn(manualIpc, 'pickFolder').mockResolvedValue('E:\\New Saves')
+    vi.spyOn(saveIpc, 'checkFolder').mockResolvedValue({
+      fileCount: 2,
+      bytes: 2048,
+    })
     const create = vi.spyOn(saveIpc, 'create').mockResolvedValue('p-new')
     const configureProfile = vi
       .spyOn(saveIpc, 'configure')
@@ -919,7 +975,7 @@ describe('details cards: saves and missing games', () => {
     expect(
       await within(side()).findByText('Backed up on this PC · 2 h ago'),
     ).toBeVisible()
-    expect(card()).toHaveTextContent('6 snapshots · 48 MB')
+    expect(card()).toHaveTextContent('6 copies · 48 MB')
     expect(
       within(card()).getByRole('button', { name: 'History' }),
     ).toBeVisible()

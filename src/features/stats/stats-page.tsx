@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CountUp } from '@/features/motion/count-up'
 import { useNavigate } from '@tanstack/react-router'
+import { PickMenu } from '@/components/menu/pick-menu'
 import { Button } from '@/components/feedback/button'
 import { CachedArtwork } from '@/features/library/cached-artwork'
 import {
@@ -109,19 +110,16 @@ export function StatsPage() {
             All time
           </button>
           {period === 'year' && years.length > 1 ? (
-            <label className="sh-statp__yearpick">
-              <span className="sr-only">Year</span>
-              <select
-                value={view?.year}
-                onChange={(event) => setYear(Number(event.target.value))}
-              >
-                {years.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <PickMenu
+              label="Year"
+              hideLabel
+              value={String(view?.year ?? '')}
+              options={years.map((value) => ({
+                value: String(value),
+                label: String(value),
+              }))}
+              onChange={(next) => setYear(Number(next))}
+            />
           ) : null}
         </div>
       </header>

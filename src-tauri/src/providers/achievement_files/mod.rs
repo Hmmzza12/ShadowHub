@@ -229,7 +229,8 @@ impl AchievementFilesProvider {
     async fn games_with_unlocks(&self) -> Vec<String> {
         let games: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT game_id FROM achievement_observations \
-             WHERE provider_id=? AND unlock_state='unlocked' ORDER BY game_id",
+             WHERE provider_id=? AND unlock_state='unlocked' \
+               AND game_id NOT IN (SELECT game_id FROM removed_games) ORDER BY game_id",
         )
         .bind(PROVIDER_ID)
         .fetch_all(&self.pool)
@@ -256,7 +257,7 @@ impl AchievementFilesProvider {
         games
     }
 
-    /// Every library game that has a local achievement file: a game whose Steam app has a folder in the
+    /// Every library game (not one removed from it) that has a local achievement file: a game whose Steam app has a folder in the
     /// shared or added folders, or (for games not in a Steam library) whose install folder holds one. Also
     /// learns the app number of games that are not a Steam app but whose folder names one.
     pub async fn games_with_files(&self) -> Vec<String> {
@@ -271,10 +272,12 @@ impl AchievementFilesProvider {
             .map(|stored| stored.folders)
             .unwrap_or_default();
         let store = AchievementStore::new(self.pool.clone());
-        let games: Vec<String> = sqlx::query_scalar("SELECT id FROM games ORDER BY id")
-            .fetch_all(&self.pool)
-            .await
-            .unwrap_or_default();
+        let games: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM games WHERE id NOT IN (SELECT game_id FROM removed_games) ORDER BY id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
         let mut apps: Vec<(String, Option<crate::domain::SteamApp>, Vec<PathBuf>)> = Vec::new();
         for game in games {
             let app = store.steam_app(&game).await.ok().flatten();

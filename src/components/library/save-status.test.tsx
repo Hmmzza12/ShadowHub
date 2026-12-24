@@ -1,31 +1,34 @@
-import { render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
-import { SaveStatus } from './save-status'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { saveIpc } from '@/lib/save-ipc'
+import { GameSaveStatus } from './save-status'
 
-afterEach(() => Object.assign(globalThis, { __BETA__: false }))
+afterEach(() => vi.restoreAllMocks())
 
-describe('SaveStatus in the beta edition (B3)', () => {
-  it('shows "Local only" in a full build', () => {
-    const { container } = render(<SaveStatus status="local" store="Steam" />)
-    expect(container).toHaveTextContent('Steam · Local only')
-  })
-
-  it('leaves "Local only" out in the beta, where Cloud is closed, and keeps the store', () => {
-    Object.assign(globalThis, { __BETA__: true })
-    const alone = render(<SaveStatus status="local" />)
-    expect(alone.container).toBeEmptyDOMElement()
-    const withStore = render(<SaveStatus status="local" store="Steam" />)
-    expect(withStore.container).toHaveTextContent('Steam')
-    expect(withStore.container).not.toHaveTextContent('Local only')
-  })
-
-  it('still says Backed up and Save conflict in the beta', () => {
-    Object.assign(globalThis, { __BETA__: true })
-    expect(
-      render(<SaveStatus status="backed_up" />).container,
-    ).toHaveTextContent('Backed up')
-    expect(
-      render(<SaveStatus status="conflict" />).container,
-    ).toHaveTextContent('Save conflict')
-  })
+it('says "Save folder missing" only for the game whose folder in use is gone', async () => {
+  vi.spyOn(saveIpc, 'missingFolders').mockResolvedValue([
+    { rootId: 'r1', gameId: 'gone', active: true },
+    // A folder it is no longer backed up from doesn't matter.
+    { rootId: 'r2', gameId: 'moved', active: false },
+  ])
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {['gone', 'moved', 'fine'].map((id) => (
+        <p key={id} data-testid={id}>
+          <GameSaveStatus
+            game={{ id, saveStatus: 'backed_up' }}
+            store="Steam"
+          />
+        </p>
+      ))}
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(/Save folder missing/)).toBeVisible()
+  expect(screen.getByTestId('gone')).toHaveTextContent(
+    'Steam · Save folder missing',
+  )
+  for (const id of ['moved', 'fine'])
+    expect(screen.getByTestId(id)).toHaveTextContent('Steam · Backed up')
+  expect(saveIpc.missingFolders).toHaveBeenCalledTimes(1)
 })

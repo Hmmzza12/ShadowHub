@@ -5,6 +5,10 @@ fn main() {
         std::process::exit(shadow_hub_lib::extensions::runtime::worker_main());
     }
     if let Err(error) = shadow_hub_lib::run() {
+        if error.already_open() {
+            shadow_hub_lib::infrastructure::already_open::show();
+            return;
+        }
         shadow_hub_lib::infrastructure::startup_error::show(&error);
         eprintln!("SHADOW HUB could not start: {error}");
         std::process::exit(1);

@@ -1,4 +1,10 @@
-use super::{fs, model::*, restore, store::Store};
+use super::{
+    fs,
+    model::*,
+    places::{plain, under, Places},
+    restore,
+    store::Store,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -272,11 +278,22 @@ impl SaveEngine {
         };
         let data = self.data.clone();
         let pid = profile.id.clone();
+        let places = self.places().await?;
+        let cancel = self.cancel.clone();
+        // A folder of this game that is backed up now was approved before, and stays as it is.
+        let approved = self.approved_paths(&profile.game_id).await?;
+        let cap = self.store.settings().await?.game_cap_bytes;
         let roots = tokio::task::spawn_blocking(move || {
             let mut roots = vec![];
+            let mut total = fs::Measure::default();
             for input in inputs {
                 input.filters.validate()?;
                 let (path, kind, identity) = fs::approve(&input.path, &data)?;
+                if !approved.contains(&plain(Path::new(&path))) {
+                    let found = look(Path::new(&path), &input.filters, &places, cap, &cancel)?;
+                    total.files += found.files;
+                    total.bytes += found.bytes;
+                }
                 roots.push(Root {
                     id: id(),
                     profile_id: pid.clone(),
@@ -289,12 +306,102 @@ impl SaveEngine {
                 });
             }
             reject_overlaps(&roots)?;
+            if total.bytes > MAX_SNAPSHOT_BYTES {
+                return Err(format!("save_folders_too_big:{}", total.bytes));
+            }
+            if total.files > MAX_FILES {
+                return Err(format!("save_folders_too_many_files:{}", total.files));
+            }
             Ok::<_, String>(roots)
         })
         .await
         .map_err(worker)??;
         self.store.add(&profile, &roots).await?;
         Ok(profile.id)
+    }
+    async fn places(&self) -> Result<Places> {
+        let paths = |sql: &'static str| {
+            let pool = self.store.0.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(sql)
+                    .fetch_all(&pool)
+                    .await
+                    .map_err(db)
+            }
+        };
+        let libraries = paths(
+            "SELECT path FROM source_scan_paths UNION SELECT directory_path FROM rom_sources",
+        )
+        .await?;
+        let games = paths(
+            "SELECT DISTINCT install_path FROM installations WHERE state='installed' AND install_path IS NOT NULL",
+        )
+        .await?;
+        tokio::task::spawn_blocking(move || {
+            let mut places = Places::on_this_pc();
+            places.libraries = libraries.iter().map(|p| plain(Path::new(p))).collect();
+            places.games = games
+                .iter()
+                .map(Path::new)
+                .map(|p| match p.parent() {
+                    Some(folder) if p.is_file() => plain(folder),
+                    _ => plain(p),
+                })
+                .collect();
+            places
+        })
+        .await
+        .map_err(worker)
+    }
+    async fn approved_paths(&self, game: &str) -> Result<BTreeSet<String>> {
+        Ok(sqlx::query_scalar::<_, String>(
+            "SELECT r.path FROM save_roots r JOIN save_profiles p ON p.id=r.profile_id WHERE p.game_id=? AND p.active=1",
+        )
+        .bind(game)
+        .fetch_all(&self.store.0)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|path| plain(Path::new(path)))
+        .collect())
+    }
+    /// Whether a folder the person just chose can be backed up, before they are asked to approve it. The same
+    /// checks run again when it is saved. `beside` are the folders it would be backed up together with.
+    pub async fn check_folder(
+        &self,
+        game: &str,
+        input: RootInput,
+        beside: Vec<PathBuf>,
+    ) -> Result<Inspection> {
+        let places = self.places().await?;
+        let approved = self.approved_paths(game).await?;
+        let data = self.data.clone();
+        let cancel = self.cancel.clone();
+        let cap = self.store.settings().await?.game_cap_bytes;
+        tokio::task::spawn_blocking(move || {
+            input.filters.validate()?;
+            let (path, _, _) = fs::approve(&input.path, &data)?;
+            let path = Path::new(&path);
+            let chosen = plain(path);
+            if beside
+                .iter()
+                .map(|other| plain(other))
+                .any(|other| under(&chosen, &other) || under(&other, &chosen))
+            {
+                return Err("save_overlapping_roots".into());
+            }
+            let found = if approved.contains(&chosen) {
+                fs::measure(path, &input.filters, &cancel)?
+            } else {
+                look(path, &input.filters, &places, cap, &cancel)?
+            };
+            Ok(Inspection {
+                file_count: found.files,
+                bytes: found.bytes,
+            })
+        })
+        .await
+        .map_err(worker)?
     }
     pub async fn configure_profile(
         &self,
@@ -311,6 +418,10 @@ impl SaveEngine {
         }
         let roots = self.store.roots(id).await?;
         let data = self.data.clone();
+        // A profile that was off is approved anew; one in use only gets another name or choice.
+        let anew = active && !self.store.profile(id).await?.active;
+        let places = self.places().await?;
+        let cancel = self.cancel.clone();
         let approved = if active {
             if !confirmed {
                 return Err("save_scope_confirmation_required".into());
@@ -321,6 +432,12 @@ impl SaveEngine {
                     let (path, kind, identity) = fs::approve(Path::new(&r.path), &data)?;
                     if kind != r.kind {
                         return Err("save_root_kind_changed".into());
+                    }
+                    if anew {
+                        places.check(Path::new(&path))?;
+                        let filters: Filters = serde_json::from_str(&r.filters_json)
+                            .map_err(|_| "invalid_save_filters")?;
+                        fs::measure(Path::new(&path), &filters, &cancel)?;
                     }
                     r.path = path;
                     r.identity = identity;
@@ -922,6 +1039,21 @@ impl SaveEngine {
     pub async fn shutdown(&self) {
         self.cancel.store(true, Ordering::Release);
         let _guard = self.gate.lock().await;
+    }
+}
+/// What a folder nobody approved yet has to pass: it is not one of the big places, and it fits the limits.
+fn look(
+    path: &Path,
+    filters: &Filters,
+    places: &Places,
+    cap: Option<i64>,
+    cancel: &AtomicBool,
+) -> Result<fs::Measure> {
+    places.check(path)?;
+    let found = fs::measure(path, filters, cancel)?;
+    match cap.and_then(|cap| u64::try_from(cap).ok()) {
+        Some(cap) if found.bytes > cap => Err(format!("save_folder_over_game_cap:{}", found.bytes)),
+        _ => Ok(found),
     }
 }
 fn reject_overlaps(roots: &[Root]) -> Result<()> {

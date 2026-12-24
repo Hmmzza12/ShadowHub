@@ -1071,3 +1071,7 @@ button.sh-set-typechip:focus-visible {
   font-size: var(--sh-size-small);
   color: var(--sh-foreground);
 }
+/* No single word left alone on the last line. */
+.sh-set-consent > span:first-child {
+  text-wrap: balance;
+}

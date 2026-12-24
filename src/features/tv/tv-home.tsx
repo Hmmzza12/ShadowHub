@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { tvFocus } from './tv-focus'
 import { useNavigate } from '@tanstack/react-router'
 import { formatPlaytime } from '@/components/library/game-text'
-import { SaveStatus } from '@/components/library/save-status'
+import { GameSaveStatus } from '@/components/library/save-status'
 import { gameFacts, useGameMetadata } from '@/features/details/details-data'
 import { PlayAction } from '@/features/details/play-action'
 import { usePrioritizeArt } from '@/features/library/library-data'
@@ -204,7 +204,7 @@ function Spotlight({
           <div className="tv-hero-meta">{meta}</div>
           <div className="tv-hero-chips">
             <span className="tv-chip">
-              <SaveStatus status={game.saveStatus ?? 'local'} />
+              <GameSaveStatus game={game} />
             </span>
             {left ? <span className="tv-chip">{left}</span> : null}
           </div>
@@ -286,7 +286,7 @@ function Rows({
             <div className="tv-hero-meta">
               {meta}
               <span className="tv-chip">
-                <SaveStatus status={game.saveStatus ?? 'local'} />
+                <GameSaveStatus game={game} />
               </span>
             </div>
             <div className="tv-hero-actions">

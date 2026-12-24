@@ -5,6 +5,7 @@ mod cloud_files_tests;
 pub mod discovery;
 pub mod fs;
 pub mod model;
+pub mod places;
 pub mod restore;
 #[cfg(all(test, windows))]
 mod safety_tests;

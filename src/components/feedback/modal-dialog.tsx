@@ -60,6 +60,14 @@ export function ModalDialog({
     }
   }, [open])
 
+  // A question that is taken away while it is open gives the focus back too.
+  useEffect(
+    () => () => {
+      if (opener.current?.isConnected) opener.current.focus()
+    },
+    [],
+  )
+
   return (
     <dialog
       ref={dialog}

@@ -1,4 +1,4 @@
-//! Which build this is. The friends' beta (0.9) has no paid Cloud: every Cloud, sign-in and
+//! Which build this is. The beta has no paid Cloud: every Cloud, sign-in and
 //! billing path refuses before any network call, while all local features stay on. The
 //! build chooses the edition (`--features beta`); services receive it as a value so the
 //! refusal is covered by ordinary tests.

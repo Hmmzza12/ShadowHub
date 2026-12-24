@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { SelectField } from '@/features/settings/settings-controls'
 import { Button } from '@/components/feedback/button'
 import type { AchievementDetails } from '@/lib/achievement-ipc'
 import { rpcs3Ipc } from '@/lib/rpcs3-ipc'
@@ -47,22 +48,20 @@ export function TrophyListPicker({
   })
   return (
     <div className="ach-pick" role="group" aria-label="Choose trophy list">
-      <label className="ach-pick__field">
-        Trophy list
-        <select
-          value={picked}
-          disabled={lists.isPending || save.isPending}
-          onChange={(event) => setChoice(event.target.value)}
-        >
-          <option value="auto">Find it on its own</option>
-          {(lists.data ?? []).map((list) => (
-            <option key={list.id} value={list.id}>
-              {list.title ? `${list.title} (${list.id})` : list.id}
-            </option>
-          ))}
-          <option value="none">This game has no trophies</option>
-        </select>
-      </label>
+      <SelectField
+        label="Trophy list"
+        value={picked}
+        disabled={lists.isPending || save.isPending}
+        options={[
+          { value: 'auto', label: 'Find it on its own' },
+          ...(lists.data ?? []).map((list) => ({
+            value: list.id,
+            label: list.title ? `${list.title} (${list.id})` : list.id,
+          })),
+          { value: 'none', label: 'This game has no trophies' },
+        ]}
+        onChange={setChoice}
+      />
       <p className="ach-pick__note" role="status">
         {lists.isError
           ? 'RPCS3’s trophy lists could not be read.'

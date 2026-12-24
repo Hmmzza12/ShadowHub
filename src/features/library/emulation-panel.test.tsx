@@ -74,9 +74,12 @@ it('shows platform and multi-disc availability without treating selection as lau
   const save = vi.spyOn(emulationIpc, 'prefer').mockResolvedValue()
   show()
   expect(await screen.findByText('playstation-2')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Game file' }))
   expect(screen.getByRole('option', { name: /Disc 1/ })).toBeEnabled()
   expect(screen.getByRole('option', { name: /Disc 2.*Missing/ })).toBeDisabled()
-  expect(screen.getByText(/Saving this choice does not start/)).toBeVisible()
+  expect(
+    screen.getByText(/Saving this choice does not start the game/),
+  ).toBeVisible()
   expect(save).not.toHaveBeenCalled()
 })
 
@@ -84,13 +87,11 @@ it('persists an explicit emulator and ROM preference', async () => {
   vi.spyOn(emulationIpc, 'details').mockResolvedValue(details)
   const save = vi.spyOn(emulationIpc, 'prefer').mockResolvedValue()
   show()
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Save emulation preference' }),
-  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith('association-1', 'profile-a', 'disc-1'),
   )
-  expect(await screen.findByText(/preference saved/)).toBeVisible()
+  expect(await screen.findByText('Saved.')).toBeVisible()
 })
 
 it('isolates detail-loading failures from the rest of the game view', async () => {

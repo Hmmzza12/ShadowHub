@@ -29,6 +29,7 @@ body:
     attributes:
       label: SHADOW HUB version
       description: Settings › About
+      placeholder: 0.10.0
     validations:
       required: true
   - type: input
@@ -49,10 +50,10 @@ body:
         - Saves
         - Achievements
         - Store or wishlist
-        - Pictures
+        - Pictures or trailers
         - Emulators
         - Settings
-        - Installing
+        - Installing or updating
         - Somewhere else
     validations:
       required: true

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { PickMenu } from '@/components/menu/pick-menu'
 import { Button } from '@/components/feedback/button'
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog'
 import { tickToast } from '@/features/achievements/unlock-toasts'
@@ -645,19 +646,13 @@ export function AchievementPanel({
             </button>
           ))}
         </div>
-        <label className="ach-sort">
-          Sort
-          <select
-            value={shownSort}
-            onChange={(event) => setSort(event.target.value as Sort)}
-          >
-            {sorts.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <PickMenu
+          className="ach-sort"
+          label="Sort"
+          value={shownSort}
+          options={sorts.map(([value, label]) => ({ value, label }))}
+          onChange={(next) => setSort(next as Sort)}
+        />
         {custom ? (
           <Button
             variant="secondary"
@@ -773,10 +768,11 @@ export function AchievementPanel({
             <strong>{correction.unlocked ? 'unlocked' : 'locked'}</strong>?
           </p>
           <label htmlFor="achievement-correction-reason">
-            Reason for correction
+            Why it’s different
           </label>
           <input
             id="achievement-correction-reason"
+            className="sh-input"
             value={correction.reason}
             maxLength={512}
             disabled={correct.isPending || correction.reviewed}
@@ -788,46 +784,45 @@ export function AchievementPanel({
               })
             }
           />
-          <p>
-            This appends separate user evidence. It does not alter official
-            provider history.
-          </p>
-          {correction.reviewed ? (
-            <>
-              <p role="status">Review complete. Save this correction?</p>
-              <button
-                type="button"
-                disabled={correct.isPending}
-                onClick={() => correct.mutate()}
+          <p>Saved as your own change. The game’s own record isn’t touched.</p>
+          <div className="ach-editor__actions">
+            {correction.reviewed ? (
+              <>
+                <p role="status">Save this change?</p>
+                <Button
+                  variant="primary"
+                  disabled={correct.isPending}
+                  onClick={() => correct.mutate()}
+                >
+                  {correct.isPending ? 'Saving…' : 'Save'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={correct.isPending}
+                  onClick={() =>
+                    setCorrection({ ...correction, reviewed: false })
+                  }
+                >
+                  Edit reason
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={!correction.reason.trim() || correct.isPending}
+                onClick={() => setCorrection({ ...correction, reviewed: true })}
               >
-                {correct.isPending ? 'Saving...' : 'Confirm correction'}
-              </button>
-              <button
-                type="button"
-                disabled={correct.isPending}
-                onClick={() =>
-                  setCorrection({ ...correction, reviewed: false })
-                }
-              >
-                Edit reason
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={!correction.reason.trim() || correct.isPending}
-              onClick={() => setCorrection({ ...correction, reviewed: true })}
+                Continue
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              disabled={correct.isPending}
+              onClick={() => setCorrection(null)}
             >
-              Review correction
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={correct.isPending}
-            onClick={() => setCorrection(null)}
-          >
-            Cancel correction
-          </button>
+              Cancel
+            </Button>
+          </div>
         </div>
       ) : null}
     </section>
@@ -933,7 +928,7 @@ function AchievementRow({
             <span className="ach-tag ach-tag--source">HARDCORE</span>
           ) : null}
           {item.userCorrected ? (
-            <span className="ach-tag ach-tag--plain">User corrected</span>
+            <span className="ach-tag ach-tag--plain">Changed by you</span>
           ) : null}
         </div>
         <p>

@@ -1,0 +1,53 @@
+/* A small choice in a toolbar: a pill with the app's own list under it. */
+.sh-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sh-text-2);
+  font-size: var(--sh-size-small);
+}
+.sh-pick .sh-pw__dd-button {
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--sh-line-2, var(--sh-line));
+  border-radius: var(--sh-radius-pill);
+  background: var(--sh-raise);
+  box-shadow: none;
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-small);
+  white-space: nowrap;
+}
+.sh-pick .sh-pw__dd-button:hover:not(:disabled) {
+  background: var(--sh-raise-2, var(--sh-raise));
+}
+.sh-pick .sh-pw__dd-button:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: 2px;
+}
+.sh-pick .sh-pw__list {
+  z-index: 20;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.sh-pick .sh-pw__option {
+  color: var(--sh-foreground);
+  font: inherit;
+  font-size: var(--sh-size-small);
+  text-align: left;
+}
+.sh-pick .sh-pw__option:focus-visible {
+  outline: 2px solid var(--sh-ring);
+  outline-offset: -2px;
+}
+/* Beside the library's search: the size and tint of the other pills there. */
+.sh-pick--toolbar .sh-pw__dd-button {
+  height: var(--sh-control-height);
+  border-color: color-mix(in srgb, var(--sh-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--sh-foreground) 7%, transparent);
+  font-size: var(--sh-size-body);
+}
+.sh-pick--toolbar .sh-pw__dd-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sh-foreground) 11%, transparent);
+}

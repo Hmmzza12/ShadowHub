@@ -1,5 +1,8 @@
 //! Windows filesystem boundary. Guards live for the entire operation, not just validation.
-use super::model::*;
+use super::{
+    model::*,
+    places::{plain, under},
+};
 use crate::infrastructure::{launch::path_key, links};
 use sha2::{Digest, Sha256};
 use std::{
@@ -113,7 +116,53 @@ pub fn guard(path: &Path) -> Result<Guards> {
         _directories: directories,
     })
 }
+/// Windows' own folders directly on a drive.
+const WINDOWS_FOLDERS: &[&str] = &[
+    "windows",
+    "windows.old",
+    "winnt",
+    "programdata",
+    "system volume information",
+    "recovery",
+    "boot",
+    "efi",
+    "perflogs",
+    "msocache",
+    "config.msi",
+];
+/// Refuses a drive itself, and what Windows keeps directly on one, by name. `path` is in the spelling of `plain`.
+fn main_folder_of_a_drive(path: &str) -> Result<()> {
+    let mut parts = path.split('\\');
+    let (_drive, name, deeper) = (parts.next(), parts.next(), parts.next());
+    let code = match name {
+        None => "save_root_drive",
+        Some(_) if deeper.is_some() => return Ok(()),
+        Some("users" | "documents and settings") => "save_root_personal",
+        Some(name) if name.starts_with("program files") => "save_root_programs",
+        Some(name) if name.starts_with('$') || WINDOWS_FOLDERS.contains(&name) => {
+            "save_root_windows"
+        }
+        Some(_) => return Ok(()),
+    };
+    Err(code.into())
+}
+/// A file's folder is written to in a restore, and for a file directly on a drive that is the drive.
+fn not_on_the_drive_itself(file: &Path) -> Result<()> {
+    if file
+        .parent()
+        .is_some_and(|folder| folder.parent().is_none())
+    {
+        return Err("save_root_file_on_drive".into());
+    }
+    Ok(())
+}
+/// What no operation may use, however it was approved: a whole drive, Windows' own folders, Program Files,
+/// the person's home and main folders, and SHADOW HUB's data. A folder directly on a drive is an ordinary place.
 pub fn safe_root(path: &Path, data: &Path) -> Result<()> {
+    // By name first: Windows doesn't let anyone look into some of its own folders.
+    let written = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let written = written.strip_prefix(r"\\?\").unwrap_or(&written);
+    main_folder_of_a_drive(written.trim_end_matches('\\'))?;
     let canonical = match fs::symlink_metadata(path) {
         Ok(_) => {
             validate(path)?;
@@ -135,28 +184,22 @@ pub fn safe_root(path: &Path, data: &Path) -> Result<()> {
         }
         Err(_) => return Err("save_root_unavailable".into()),
     };
-    let raw = canonical
-        .to_string_lossy()
-        .replace(r"\\?\", "")
-        .to_lowercase();
-    if canonical.components().count() < 4 {
-        return Err("save_root_too_broad".into());
-    }
-    let under =
-        |child: &str, parent: &str| child == parent || child.starts_with(&format!("{parent}\\"));
-    for key in [
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramData",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
+    let raw = plain(&canonical);
+    main_folder_of_a_drive(&raw)?;
+    for (key, code) in [
+        ("SystemRoot", "save_root_windows"),
+        ("ProgramData", "save_root_windows"),
+        ("ProgramFiles", "save_root_programs"),
+        ("ProgramFiles(x86)", "save_root_programs"),
+        ("ProgramW6432", "save_root_programs"),
+        ("USERPROFILE", "save_root_personal"),
+        ("APPDATA", "save_root_personal"),
+        ("LOCALAPPDATA", "save_root_personal"),
     ] {
         if let Some(value) = std::env::var_os(key) {
             let base = value.to_string_lossy().to_lowercase();
             if raw == base || (key == "SystemRoot" && under(&raw, &base)) {
-                return Err("save_protected_root".into());
+                return Err(code.into());
             }
             if key == "USERPROFILE"
                 && [
@@ -169,15 +212,11 @@ pub fn safe_root(path: &Path, data: &Path) -> Result<()> {
                 .iter()
                 .any(|n| raw == format!("{base}\\{n}"))
             {
-                return Err("save_root_too_broad".into());
+                return Err(code.into());
             }
         }
     }
-    let data = fs::canonicalize(data)
-        .map_err(|_| "save_storage_unavailable")?
-        .to_string_lossy()
-        .replace(r"\\?\", "")
-        .to_lowercase();
+    let data = plain(&fs::canonicalize(data).map_err(|_| "save_storage_unavailable")?);
     if under(&raw, &data) || under(&data, &raw) {
         return Err("save_root_overlaps_storage".into());
     }
@@ -189,9 +228,14 @@ pub fn approve(path: &Path, data: &Path) -> Result<(String, String, String)> {
         "directory"
     } else if path.is_file() {
         "file"
+    } else if matches!(path.try_exists(), Ok(false)) {
+        return Err("save_path_missing".into());
     } else {
         return Err("save_root_not_regular".into());
     };
+    if kind == "file" {
+        not_on_the_drive_itself(path)?;
+    }
     let anchor = if kind == "directory" {
         path
     } else {
@@ -217,6 +261,7 @@ pub fn root_guard(root: &Root, data: &Path) -> Result<Guards> {
     let path = Path::new(&root.path);
     safe_root(path, data)?;
     let anchor = if root.kind == "file" {
+        not_on_the_drive_itself(path)?;
         path.parent().ok_or("save_root_unavailable")?
     } else {
         path
@@ -273,7 +318,7 @@ fn walk(
 ) -> Result<()> {
     check_cancel(budget.cancel)?;
     budget.visited += 1;
-    if budget.visited > 8192 || depth > 16 {
+    if budget.visited > MAX_VISITED || depth > MAX_DEPTH {
         return Err("save_traversal_limit".into());
     }
     validate(path)?;
@@ -313,6 +358,94 @@ fn walk(
         files.push((relative.into(), path.into()));
     }
     Ok(())
+}
+/// What a folder holds, by names and sizes only.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Measure {
+    pub files: usize,
+    pub bytes: u64,
+}
+const MAX_VISITED: usize = 8192;
+const MAX_DEPTH: usize = 16;
+/// How far a folder that is over a limit is still counted, to say how big it really is.
+const COUNT_ITEMS: usize = 300_000;
+const COUNT_FOR: std::time::Duration = std::time::Duration::from_secs(4);
+/// A code with the number behind it: "save_folder_too_big:5368709120", with "+" when there is more.
+fn over(code: &str, number: u64, more: bool) -> String {
+    format!("{code}:{number}{}", if more { "+" } else { "" })
+}
+/// Looks whether a folder (or file) can be backed up as it is now: the same limits as `capture`, but without
+/// opening a file, so it can be asked before anything is approved.
+pub fn measure(path: &Path, filters: &Filters, cancel: &AtomicBool) -> Result<Measure> {
+    filters.validate()?;
+    let started = std::time::Instant::now();
+    let mut found = Measure::default();
+    let (mut visited, mut largest, mut more) = (1usize, 0u64, false);
+    let mut waiting = vec![(path.to_path_buf(), String::new(), 0usize)];
+    if path.is_file() {
+        waiting.clear();
+        found.files = 1;
+        found.bytes = fs::metadata(path)
+            .map_err(|_| "save_file_unavailable")?
+            .len();
+        largest = found.bytes;
+    }
+    'count: while let Some((folder, relative, depth)) = waiting.pop() {
+        for child in fs::read_dir(&folder).map_err(|_| "save_directory_unreadable")? {
+            check_cancel(cancel)?;
+            if visited >= COUNT_ITEMS || (visited > MAX_VISITED && started.elapsed() > COUNT_FOR) {
+                more = true;
+                break 'count;
+            }
+            visited += 1;
+            let child = child.map_err(|_| "save_directory_unreadable")?;
+            let name = child
+                .file_name()
+                .into_string()
+                .map_err(|_| "save_path_encoding")?;
+            if name.starts_with(".shadow-restore-") {
+                return Err("save_restore_artifacts_require_recovery".into());
+            }
+            let rel = if relative.is_empty() {
+                name
+            } else {
+                format!("{relative}/{name}")
+            };
+            if !valid_relative(&rel) {
+                return Err("save_folder_name_unusable".into());
+            }
+            let path = child.path();
+            match links::kind(&path) {
+                Ok(links::Kind::Link) => return Err("save_folder_has_link".into()),
+                Ok(_) => {}
+                Err(_) => return Err("save_path_unavailable".into()),
+            }
+            let details = child.metadata().map_err(|_| "save_file_unavailable")?;
+            if details.is_dir() {
+                if depth + 1 > MAX_DEPTH {
+                    return Err("save_traversal_limit".into());
+                }
+                waiting.push((path, rel, depth + 1));
+            } else if filters.accepts(&rel) {
+                found.files += 1;
+                found.bytes = found.bytes.saturating_add(details.len());
+                largest = largest.max(details.len());
+            }
+        }
+    }
+    if found.bytes > MAX_SNAPSHOT_BYTES {
+        return Err(over("save_folder_too_big", found.bytes, more));
+    }
+    if found.files > MAX_FILES {
+        return Err(over("save_folder_too_many_files", found.files as u64, more));
+    }
+    if visited > MAX_VISITED {
+        return Err(over("save_folder_too_many_items", visited as u64, more));
+    }
+    if largest > MAX_FILE_BYTES {
+        return Err(over("save_folder_file_too_big", largest, more));
+    }
+    Ok(found)
 }
 pub fn capture(roots: &[Root], data: &Path, cancel: &AtomicBool) -> Result<Captured> {
     if roots.is_empty() || roots.len() > MAX_ROOTS {

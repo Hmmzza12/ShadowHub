@@ -203,53 +203,6 @@
   font-family: var(--sh-font-numbers);
 }
 
-/* Save history (ST7): the copies of a game as a list, one a line: a dot (green for the latest),
-   what it was and when in the mono face, and its actions on the right. */
-:root[data-theme='studio'] .save-history {
-  margin-top: 8px;
-}
-:root[data-theme='studio'] .save-history-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 16px;
-  padding: 12px 8px 12px 28px;
-  border-bottom: 1px solid var(--sh-line);
-}
-:root[data-theme='studio'] .save-history-row::before {
-  position: absolute;
-  top: 50%;
-  left: 10px;
-  width: 9px;
-  height: 9px;
-  margin-top: -5px;
-  border-radius: 50%;
-  background: var(--sh-text-3);
-  content: '';
-}
-:root[data-theme='studio'] .save-history-row:first-of-type::before {
-  background: var(--sh-saves);
-}
-:root[data-theme='studio'] .save-history-row > strong {
-  grid-column: 1;
-  font-weight: 400;
-}
-:root[data-theme='studio'] .save-history-row > p {
-  grid-column: 1;
-  margin: 2px 0 0;
-  color: var(--sh-text-3);
-  font-family: var(--sh-font-numbers);
-  font-size: var(--sh-size-small);
-}
-:root[data-theme='studio'] .save-history-row > .form-actions {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
-:root[data-theme='studio'] .save-history-row > div:not(.form-actions) {
-  grid-column: 1 / -1;
-}
-
 /* Plans & billing (ST9): three flat cards, light names, big monospace prices, the Cloud card ringed
    in blue; the free card says "Current plan", the others "Coming after the beta" in plain words. */
 :root[data-theme='studio'] .sh-plans {

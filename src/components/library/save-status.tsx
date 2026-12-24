@@ -1,18 +1,39 @@
-import type { SaveStatus as Status } from '@/lib/ipc'
+import { useSaveFolderGone } from '@/features/saves/missing-folders'
+import type { LibraryItem, SaveStatus as Status } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import { saveStatusWords } from './game-text'
 import './library.css'
 
 /**
- * The one save status line (dot + words) used by tiles, list rows and the detail pane. Problems
- * colour only for a conflict; saves colour marks a backup or a Cloud copy.
+ * A game's save status line, everywhere it shows: tiles, list rows, the game's own page and Shadow Mode. When its
+ * save folder can't be found it says so, as the Saves page does: "Backed up" would hide that nothing new is.
  */
+export function GameSaveStatus({
+  game,
+  store,
+  className,
+}: {
+  game: Pick<LibraryItem, 'id' | 'saveStatus'>
+  store?: string | null
+  className?: string
+}) {
+  const gone = useSaveFolderGone(game.id)
+  return (
+    <SaveStatus
+      status={gone ? 'missing' : (game.saveStatus ?? 'local')}
+      store={store}
+      className={className}
+    />
+  )
+}
+
+/** The line itself (dot + words). Problems colour for a conflict or a missing folder; saves colour for a copy. */
 export function SaveStatus({
   status,
   store,
   className,
 }: {
-  status: Status
+  status: Status | 'missing'
   store?: string | null
   className?: string
 }) {

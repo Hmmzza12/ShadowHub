@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/feedback/button'
 import { libraryIpc, type LibraryItem } from '@/lib/ipc'
 
 export function MergeControls({
@@ -29,19 +30,23 @@ export function MergeControls({
   if (!selected.length) return null
   return (
     <section className="merge-controls" aria-label="Selected games">
-      <p>{selected.length} games selected</p>
+      <p>
+        {selected.length} {selected.length === 1 ? 'game' : 'games'} selected
+      </p>
       {!confirm ? (
-        <button
-          type="button"
-          className="text-action"
+        <Button
+          variant="ghost"
           disabled={selected.length < 2}
           onClick={() => setConfirm(true)}
         >
           Merge selected games
-        </button>
+        </Button>
       ) : (
-        <section aria-label="Merge confirmation">
-          <h2>Combine these library records?</h2>
+        <section
+          className="merge-controls__ask"
+          aria-label="Merge confirmation"
+        >
+          <h2>Combine these into one game?</h2>
           <ul>
             {selected.map((game) => (
               <li key={game.id}>
@@ -51,42 +56,35 @@ export function MergeControls({
             ))}
           </ul>
           <p>
-            The first selected record survives. User-authored titles win;
-            conflicting original values remain in the saved history. All
-            sources, installations, and sessions are kept. You can split
-            associations later.
+            The first one you picked stays. Titles you wrote yourself are kept,
+            and so are all stores, installs and play time. You can split them
+            again later.
           </p>
-          <button
-            type="button"
-            className="primary-action"
-            disabled={merge.isPending}
-            onClick={() => merge.mutate()}
-          >
-            {merge.isPending ? 'Merging…' : 'Confirm merge'}
-          </button>
-          <button
-            type="button"
-            className="text-action"
-            disabled={merge.isPending}
-            onClick={() => setConfirm(false)}
-          >
-            Cancel merge
-          </button>
+          <div className="merge-controls__do">
+            <Button
+              variant="primary"
+              disabled={merge.isPending}
+              onClick={() => merge.mutate()}
+            >
+              {merge.isPending ? 'Merging…' : 'Confirm merge'}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={merge.isPending}
+              onClick={() => setConfirm(false)}
+            >
+              Cancel merge
+            </Button>
+          </div>
         </section>
       )}
-      <button
-        type="button"
-        className="text-action"
-        disabled={merge.isPending}
-        onClick={() => {
-          setConfirm(false)
-          onClear()
-        }}
-      >
-        Clear selection
-      </button>
+      {confirm ? null : (
+        <Button variant="ghost" onClick={onClear}>
+          Clear selection
+        </Button>
+      )}
       {merge.isError ? (
-        <p role="alert" className="form-error">
+        <p role="alert" className="sh-set-error">
           {mergeError(merge.error)}
         </p>
       ) : null}

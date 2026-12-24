@@ -28,7 +28,7 @@ export function DiagnosticLogPanel() {
   if (logs.isPending) return <p role="status">Loading recent diagnostics…</p>
   if (logs.isError) {
     return (
-      <p className="form-error" role="alert">
+      <p className="sh-set-error" role="alert">
         Diagnostic logs could not be read.
       </p>
     )
@@ -61,9 +61,9 @@ export function DiagnosticLogPanel() {
         ))}
       </ol>
       {malformed > 0 ? (
-        <p className="field-help" role="status">
-          {malformed} malformed {malformed === 1 ? 'entry was' : 'entries were'}{' '}
-          skipped.
+        <p className="sh-set-note" role="status">
+          {malformed} {malformed === 1 ? 'entry' : 'entries'} could not be read
+          and {malformed === 1 ? 'was' : 'were'} left out.
         </p>
       ) : null}
       {logs.hasNextPage ? (

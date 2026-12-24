@@ -236,6 +236,15 @@ impl AchievementStore {
             .map_err(db_error)
     }
 
+    /// Whether the person removed the game from the library: its achievements are not read any more.
+    pub async fn removed(&self, game_id: &str) -> bool {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM removed_games WHERE game_id=?")
+            .bind(game_id)
+            .fetch_one(&self.pool)
+            .await
+            .is_ok_and(|count| count > 0)
+    }
+
     pub async fn game_title(&self, game_id: &str) -> Result<String, String> {
         sqlx::query_scalar("SELECT title FROM games WHERE id=?")
             .bind(game_id)
@@ -596,7 +605,7 @@ impl AchievementStore {
         .await
         .map_err(db_error)?;
         if kind.as_deref() != Some("local") {
-            return Err("Official achievement evidence cannot be changed. Select a local provider achievement.".into());
+            return Err("Achievements from a store can’t be changed by hand.".into());
         }
         sqlx::query("INSERT INTO achievement_user_corrections(id,game_id,provider_id,achievement_id,unlock_state,reason,created_at,reverses_id) VALUES(?,?,?,?,?,?,?,NULL)")
             .bind(Uuid::new_v4().to_string())

@@ -1,3 +1,4 @@
+import { formatBytes } from '@/lib/format-bytes'
 import { useQuery } from '@tanstack/react-query'
 import { overviewIpc } from '@/lib/overview-ipc'
 import { achievementIpc } from '@/lib/achievement-ipc'
@@ -177,11 +178,7 @@ export function useSaveSummary(gameId: string) {
 
 export type SaveSummary = ReturnType<typeof useSaveSummary>
 
-export function formatBytes(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-}
+export { formatBytes }
 
 /** "1 h 30 m", "2 h", "30 m": one session is short enough to show minutes. */
 export function sessionLength(ms: number) {

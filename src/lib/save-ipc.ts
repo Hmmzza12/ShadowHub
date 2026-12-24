@@ -148,6 +148,12 @@ export interface SaveSuggestion {
   changedAt: number | null
   later: boolean
 }
+/** An approved folder that can't be found: whose it is, and whether it is in use. */
+export interface MissingFolder {
+  rootId: string
+  gameId: string
+  active: boolean
+}
 const named = (picks: SaveSuggestion[]) =>
   picks.map(({ gameId, path }) => ({ gameId, path }))
 export const saveIpc = {
@@ -206,8 +212,22 @@ export const saveIpc = {
   /** Opens the profile's save folder in File Explorer: the one named, else the first that is there. */
   openFolder: (profileId: string, rootId: string | null = null) =>
     invoke<void>('save_open_folder', { profileId, rootId }),
-  /** The ids of the approved folders and files that can't be found on this PC right now. */
-  missingRoots: () => invoke<string[]>('save_missing_roots'),
+  /** The approved folders and files that can't be found on this PC right now. */
+  missingFolders: () => invoke<MissingFolder[]>('save_missing_folders'),
+  /**
+   * Whether a folder that was just chosen can be backed up, and what is in it. Asked before the person approves
+   * it; the same check runs again when it is saved. `beside`: the folders it would be backed up together with.
+   */
+  checkFolder: (
+    gameId: string,
+    root: { path: string; filters: SaveFilters },
+    beside: string[] = [],
+  ) =>
+    invoke<{ fileCount: number; bytes: number }>('save_check_folder', {
+      gameId,
+      root,
+      beside,
+    }),
   undoRestoreBatch: (batchId: string) =>
     invoke<RestoreBatch>('save_restore_batch_undo', {
       batchId,

@@ -494,6 +494,59 @@ async fn a_gone_file_clears_its_unlocks_and_an_unreachable_folder_keeps_them() {
     assert!(files.games_to_read().await.is_empty());
     write();
     assert_eq!(read().await, expect(true));
+
+    // Removed from the library: neither its file nor its earlier unlocks are looked at, until it is back.
+    set_removed(&db, "steam", true).await;
+    assert!(files.games_to_read().await.is_empty());
+    set_removed(&db, "steam", false).await;
+    assert_eq!(files.games_to_read().await, ["steam"]);
+}
+
+async fn set_removed(db: &Database, game: &str, removed: bool) {
+    let sql = if removed {
+        "INSERT INTO removed_games(game_id,removed_at) VALUES(?,1)"
+    } else {
+        "DELETE FROM removed_games WHERE game_id=?"
+    };
+    sqlx::query(sql)
+        .bind(game)
+        .execute(db.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_background_pass_leaves_removed_games_alone() {
+    let (temp, db) = database().await;
+    let id = "steam-local-achievements";
+    let service = service(&db, &temp, vec![Fake::new(id, false, snapshot(&[]))]).await;
+    set_removed(&db, "steam", true).await;
+    let read = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT game_id FROM achievement_definitions ORDER BY 1",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap()
+    };
+    assert!(
+        service
+            .refresh_next_steam_game(db.pool(), id, i64::MAX)
+            .await
+    );
+    assert!(
+        !service
+            .refresh_next_steam_game(db.pool(), id, i64::MAX)
+            .await
+    );
+    assert_eq!(read().await, ["other"]);
+    set_removed(&db, "steam", false).await;
+    assert!(
+        service
+            .refresh_next_steam_game(db.pool(), id, i64::MAX)
+            .await
+    );
+    assert_eq!(read().await, ["other", "steam"]);
 }
 
 /// A picture in the app's cache, a different one for each shade.
